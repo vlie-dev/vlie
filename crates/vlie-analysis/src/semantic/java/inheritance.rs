@@ -897,23 +897,23 @@ impl SemanticVisitor for AbstractMethodNotImplementedVisitor {
 
 /// An anonymous class a Java file declares, a constant's class body
 /// included.
-pub(super) struct AnonymousClass<'db> {
+pub(crate) struct AnonymousClass<'db> {
     /// The class.
-    pub(super) class: TypeId<'db>,
+    pub(crate) class: TypeId<'db>,
     /// The body whose expression creates it.
-    pub(super) declaring: vlie_hir::FunctionLoc<'db>,
+    pub(crate) declaring: vlie_hir::FunctionLoc<'db>,
     /// Its index in the declaring body's `anonymous_classes`.
-    pub(super) index: u32,
+    pub(crate) index: u32,
     /// The type its creation names.
-    pub(super) base_type: TypeRef,
+    pub(crate) base_type: TypeRef,
     /// Where javac reports about the class: its body's `{`, or a
     /// constant's name.
-    pub(super) at: TextRange,
+    pub(crate) at: TextRange,
 }
 
 /// Every anonymous class of the file `cx` checks, once each, in the order
 /// of the bodies that declare them.
-pub(super) fn anonymous_classes<'db>(cx: &SemanticContext<'db>) -> Vec<AnonymousClass<'db>> {
+pub(crate) fn anonymous_classes<'db>(cx: &SemanticContext<'db>) -> Vec<AnonymousClass<'db>> {
     let db = cx.db();
     let root = cx.cst_root();
     let mut bodies = cx.functions();

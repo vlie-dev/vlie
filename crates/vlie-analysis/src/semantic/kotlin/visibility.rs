@@ -4,9 +4,9 @@
 //! Kotlin visibility & access checks (theme `EK04`).
 //!
 //! The theme's *resolve-then-flag* member-access cards (`InvisibleReference`,
-//! `InvisibleSetter`) need a member access to resolve against the receiver's
-//! **inferred** type, which requires the Kotlin expression-inference walk and so
-//! stay reserved. But **ExposedVisibility** does not: it compares the visibility
+//! `InvisibleSetter`) resolve a member access against a receiver whose type is
+//! declared; `InvisibleReference` also reads a call's resolution, so the HIR
+//! tier (`crate::hir`) holds it. **ExposedVisibility** needs neither: it compares the visibility
 //! of each type *referenced by a declaration* (return, parameter, property,
 //! receiver, supertype, type-parameter bound, or a `typealias` expansion) against
 //! the declaration's own effective visibility. Both the referenced type's
@@ -373,80 +373,6 @@ fn user_type_name_token(user_type: &SyntaxNode) -> Option<SyntaxToken> {
 // subtype relationships) is under-reported.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// K04002 — a `receiver.member` access resolves to a member whose visibility
-/// forbids access at the use site.
-pub struct KotlinInvisibleReferenceCheck;
-
-impl SemanticCheck for KotlinInvisibleReferenceCheck {
-    fn name(&self) -> &'static str {
-        "KotlinInvisibleReferenceCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KInvisibleReference]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinInvisibleReferenceVisitor)
-    }
-}
-
-struct KotlinInvisibleReferenceVisitor;
-
-impl SemanticVisitor for KotlinInvisibleReferenceVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::KT_DOT_EXPR]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(hit) = resolve_dot_member(cx, node) else {
-            return;
-        };
-        if let ReadDecision::Flag(cause) = read_decision(cx, node, hit.owner, hit.member.visibility)
-            && !call_reaches_another_class(cx, node, hit.owner)
-        {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KInvisibleReference,
-                hit.name_token.text_range(),
-                [
-                    hit.member_name.clone(),
-                    SmolStr::new_static(cause),
-                    hit.owner_name,
-                ],
-            ));
-        }
-    }
-}
-
-/// Whether `dot` is the callee of a call that inference resolved to a function
-/// of a class other than `owner`: an extension, which answers a call where the
-/// receiver's own member of the name isn't accessible.
-fn call_reaches_another_class<'db>(
-    cx: &SemanticContext<'db>,
-    dot: &SyntaxNode,
-    owner: TypeId<'db>,
-) -> bool {
-    let Some(call) = dot
-        .parent()
-        .filter(|parent| parent.kind() == SyntaxKind::KT_CALL_EXPR)
-    else {
-        return false;
-    };
-    let ptr = vlie_hir::CstPtr::new(call.text_range(), call.kind());
-    cx.functions().into_iter().any(|func| {
-        let body = vlie_hir::function_body(cx.db(), func);
-        let Some(&call) = body.source_map.expr_map.get(&ptr) else {
-            return false;
-        };
-        vlie_infer::inference(cx.db(), func)
-            .call_resolutions
-            .get(call)
-            .is_some_and(|def| {
-                matches!(def.kind, vlie_hir::DefKind::Function(member) if member.owner != owner)
-            })
-    })
-}
-
 /// K04003 — an assignment `receiver.prop = ...` targets a property whose setter
 /// visibility (a `private set`) forbids the write, while the property itself is
 /// readable.
@@ -533,17 +459,20 @@ impl SemanticVisitor for KotlinInvisibleSetterVisitor {
 
 /// A resolved member access: the type that declares the member, the single
 /// matching member, and the CST range to point the diagnostic at.
-struct MemberHit<'db> {
-    owner: TypeId<'db>,
-    owner_name: SmolStr,
-    member: MemberDecl,
-    member_name: SmolStr,
-    name_token: SyntaxToken,
+pub(crate) struct MemberHit<'db> {
+    pub(crate) owner: TypeId<'db>,
+    pub(crate) owner_name: SmolStr,
+    pub(crate) member: MemberDecl,
+    pub(crate) member_name: SmolStr,
+    pub(crate) name_token: SyntaxToken,
 }
 
 /// Resolve a `KT_DOT_EXPR` to `(owner type, member)` within the sound receiver
 /// subset. Returns `None` (skip) whenever anything is uncertain.
-fn resolve_dot_member<'db>(cx: &SemanticContext<'db>, dot: &SyntaxNode) -> Option<MemberHit<'db>> {
+pub(crate) fn resolve_dot_member<'db>(
+    cx: &SemanticContext<'db>,
+    dot: &SyntaxNode,
+) -> Option<MemberHit<'db>> {
     let receiver = dot.children().next()?;
     let name_token = dot_member_token(dot)?;
     let member_name = SmolStr::new(name_token.text());
@@ -788,7 +717,7 @@ fn find_member<'db>(
 
 /// Outcome of a use-site visibility decision for reading a member.
 #[derive(PartialEq, Eq)]
-enum ReadDecision {
+pub(crate) enum ReadDecision {
     /// Definitely visible — never flag.
     Visible,
     /// Definitely invisible — flag with this sub-cause (`private`/`protected`).
@@ -800,7 +729,7 @@ enum ReadDecision {
 /// Decide whether a member with visibility `vis` declared in `owner` is
 /// accessible at `access_node`. Only ever returns [`ReadDecision::Flag`] when the
 /// invisibility is certain.
-fn read_decision(
+pub(crate) fn read_decision(
     cx: &SemanticContext<'_>,
     access_node: &SyntaxNode,
     owner: TypeId<'_>,

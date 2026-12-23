@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Java's file-level HIR checks, one module per diagnostic theme: the rules
+//! that read an expression's inferred type or a body's call and name
+//! resolutions, which the semantic tier never does.
+
+use super::HirFileCheck;
+
+mod anonymous_deprecation;
+mod construction;
+mod preview_use;
+mod synthetic_names;
+mod this_escape;
+mod varargs;
+mod version_gates;
+
+/// Every Java file-level HIR check, in the order the driver runs them.
+pub(super) fn file_checks() -> &'static [&'static dyn HirFileCheck] {
+    &[
+        &version_gates::JavaUnconditionalInstanceofPatternCheck,
+        &version_gates::JavaReifiableInstanceofTypeCheck,
+        &version_gates::JavaPatternSwitchSelectorCheck,
+        &version_gates::JavaPrimitivePatternsGateCheck,
+        &anonymous_deprecation::AnonymousConstructorDeprecationCheck,
+        &construction::EnumConstantForwardReferenceCheck,
+        &construction::EarlyInstanceMemberUseCheck,
+        &synthetic_names::SyntheticNameConflictCheck,
+        &preview_use::PreviewFeatureUseCheck,
+        &varargs::AnonymousConstructorVarargsCheck,
+        &this_escape::ThisEscapeCheck,
+    ]
+}

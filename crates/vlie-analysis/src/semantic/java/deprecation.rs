@@ -518,11 +518,10 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
         }
     }
 
-    /// An anonymous class's constructor calls the superclass constructor
-    /// its creation selects (JLS 15.9.5.1), a use javac reports at the
-    /// class body's `{` beside the creation's own at `new`.
+    /// An anonymous class's methods override as a named class's do, a use
+    /// javac reports at the class body's `{`. The superclass constructor its
+    /// creation selects is the HIR tier's.
     fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let db = cx.db();
         let removal = cx.check_enabled(DiagnosticKind::ForRemovalApiUse);
         let ordinary = cx.check_enabled(DiagnosticKind::DeprecatedApiUse);
         if !removal && !ordinary {
@@ -559,55 +558,6 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
                     out,
                 );
             }
-            let body = vlie_hir::function_body(db, anonymous.declaring);
-            let Some((creation, _)) = body.body.exprs.iter().find(|(_, e)| {
-                matches!(e, vlie_hir::Expr::NewAnonymous { anonymous_type_id, .. }
-                    if matches!(anonymous_type_id.origin(db),
-                        DeclOrigin::Anonymous { anon_index, .. } if anon_index == anonymous.index))
-            }) else {
-                continue;
-            };
-            let inference = vlie_infer::inference(db, anonymous.declaring);
-            let Some(vlie_hir::DefKind::Constructor(constructor)) = inference
-                .constructor_resolution(creation)
-                .map(|def| def.kind)
-            else {
-                continue;
-            };
-            let owner = constructor.owner;
-            if !matches!(
-                owner.origin(db),
-                DeclOrigin::Source(_) | DeclOrigin::Bytecode
-            ) {
-                continue;
-            }
-            let kind = match cx
-                .type_decl(owner)
-                .member_deprecation(db, constructor.index)
-            {
-                Deprecation::ForRemoval if removal => DiagnosticKind::ForRemovalApiUse,
-                Deprecation::Deprecated if ordinary => DiagnosticKind::DeprecatedApiUse,
-                _ => continue,
-            };
-            let outermost = |tid: vlie_salsa::TypeId<'_>| tid.fqn(db).class_path.first().cloned();
-            let same_outermost = matches!(owner.origin(db), DeclOrigin::Source(f) if cx.declares(f))
-                && root
-                    .covering_element(anonymous.at)
-                    .ancestors()
-                    .filter(|a| is_type_declaration(a.kind()))
-                    .last()
-                    .and_then(|top| top.children().find(|c| c.kind() == SyntaxKind::NAME))
-                    .and_then(|n| ident(&n))
-                    .is_some_and(|top| Some(top) == outermost(owner));
-            if same_outermost {
-                continue;
-            }
-            let class = qualified_name(cx, owner);
-            out.push(Diagnostic::with_args(
-                kind,
-                anonymous.at,
-                [SmolStr::new(format!("{class}()")), class],
-            ));
         }
     }
 }
@@ -1029,7 +979,7 @@ fn is_proprietary(cx: &SemanticContext<'_>, tid: vlie_salsa::TypeId<'_>) -> bool
 }
 
 /// `tid`'s qualified name, `p.Old`.
-fn qualified_name(cx: &SemanticContext<'_>, tid: vlie_salsa::TypeId<'_>) -> SmolStr {
+pub(crate) fn qualified_name(cx: &SemanticContext<'_>, tid: vlie_salsa::TypeId<'_>) -> SmolStr {
     let fqn = tid.fqn(cx.db());
     let classes = fqn.class_path.join(".");
     if fqn.package.is_empty() {
@@ -1067,14 +1017,14 @@ fn outermost_class(node: &SyntaxNode) -> Option<SmolStr> {
 }
 
 /// The identifier a name node holds, without the trivia before it.
-fn ident(node: &SyntaxNode) -> Option<SmolStr> {
+pub(crate) fn ident(node: &SyntaxNode) -> Option<SmolStr> {
     node.descendants_with_tokens()
         .filter_map(|e| e.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
         .map(|t| SmolStr::new(t.text()))
 }
 
-fn is_type_declaration(kind: SyntaxKind) -> bool {
+pub(crate) fn is_type_declaration(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::CLASS_DECL

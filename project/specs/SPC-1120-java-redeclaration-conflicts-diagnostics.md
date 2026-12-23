@@ -42,7 +42,7 @@ Theme `05` covers 16 implemented naming-collision and redeclaration diagnostics 
 - `J05004` is a syntax-analysis check (`LabelCheck` in `crates/vlie-parser/src/analysis/java/label.rs`).
 - `J05001`, `J05003`, and `J05015` are cross-unit semantic-analysis checks (`CrossUnitDuplicateCheck` in `crates/vlie-analysis/src/semantic/java/redeclaration.rs`) that query the workspace type index, file compilations, and `package-info.java` registry.
 - `J05002`, `J05005`–`J05014` are single-unit semantic-analysis checks in `crates/vlie-analysis/src/semantic/java/redeclaration.rs` (`RedeclarationCheck`, `MemberRedeclarationCheck`, `SameBinaryNameCheck`, and `FileNameCheck`) that inspect the CST, lowered pattern scopes, and source file name.
-- `J05016` is a semantic-analysis check (`SyntheticNameConflictCheck` in `crates/vlie-analysis/src/semantic/java/synthetic_names.rs`) that inspects inferred bodies and superclass fields.
+- `J05016` is a HIR-analysis file check (`SyntheticNameConflictCheck` in `crates/vlie-analysis/src/hir/java/synthetic_names.rs`) that inspects inferred bodies and superclass fields.
 - `J05001` reports cross-file top-level duplicates and `J05002` reports same-unit duplicates, so the two never double-report.
 - Every code in theme `05` has `Error` severity except `J05015`, which is a `Warning` in the `always` lint category.
 

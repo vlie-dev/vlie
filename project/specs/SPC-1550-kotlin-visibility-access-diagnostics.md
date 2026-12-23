@@ -15,7 +15,7 @@ states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 | Implementation state | **Implemented**                                                                                                                 |
 | Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                    |
 | Reserved codes       | **0**                                                                                                                           |
-| Emitting crates      | `vlie-analysis` (`semantic/kotlin/visibility.rs`), `vlie-infer` (`walk/resolve.rs`, `lib.rs`), `vlie-resolve` (`import_map.rs`) |
+| Emitting crates      | `vlie-analysis` (`semantic/kotlin/visibility.rs`, `hir/kotlin/visibility.rs`), `vlie-infer` (`walk/resolve.rs`, `lib.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 4 descriptors are declared in `crates/vlie-common/src/diagnostics/kind.rs` with `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc`. Every code has 3–5 gold fixtures under `tests/diagnostics/kotlin/04-visibility-and-access/`.
 
@@ -26,7 +26,7 @@ Theme `04` (`visibility-and-access`) covers Kotlin access-control violations det
 ## Boundary
 
 - Every Kotlin visibility stage (`vlie-analysis` for `K04002` and `K04003`, and `vlie-infer` for `K04002` and `K04004`) follows a resolve-then-flag policy matching Java's `REQ-4306`: invisible members and types remain bound and unpoisoned rather than falling through to unresolved-reference errors, so hover and go-to-definition keep working at rejected sites. This policy holds unless keeping invisible candidates bound causes Kotlin overload resolution to pick an inaccessible overload over a visible candidate that `kotlinc` selects (producing wrong downstream types — compare Java's JLS §15.12.2.1 / `REQ-2326` accessibility filtering in `SPC-1100`), or `kotlinc` drops invisible candidates before resolution so its diagnostics diverge from `K04002`.
-- `K04001`, `K04002`, and `K04003` run as semantic analysis checks in `crates/vlie-analysis/src/semantic/kotlin/visibility.rs`.
+- `K04001` and `K04003` run as semantic analysis checks in `crates/vlie-analysis/src/semantic/kotlin/visibility.rs`. `K04002` runs as a HIR-analysis file check (`KotlinInvisibleReferenceCheck` in `crates/vlie-analysis/src/hir/kotlin/visibility.rs`) that finds the access from a receiver whose type is declared and reads the call's resolution only to drop a call that an extension of another class answers.
 - `K04002` also emits from two additional stages:
 - `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `lib.rs`): `check_member_visible` (shared with Java `J04001`) reports inaccessible members of source top-level owners at resolved field accesses and calls (skipping `protected`), and the bare-name fallback reports private top-level functions and properties from other files.
 - `vlie-resolve` (`crates/vlie-resolve/src/import_map.rs`): `resolve_kotlin_named_import` reports named imports targeting private top-level declarations in another file.

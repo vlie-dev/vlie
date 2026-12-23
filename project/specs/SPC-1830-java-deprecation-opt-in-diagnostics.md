@@ -36,7 +36,7 @@ states:
 - **Implemented codes:** 5 (`J30001`–`J30005`) — 4 `Warning` codes (`J30001` `removal`, on by default; `J30002` `deprecation`, off by default; `J30003` `always`, on by default; `J30004` `restricted`, off by default) and 1 `Error` code (`J30005`).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-analysis` (`DeprecatedTypeUseCheck`, `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and `ProfileImportCheck` in `crates/vlie-analysis/src/semantic/java/deprecation.rs` for `J30001`, `J30002`, `J30003`, and `J30005`).
+- `vlie-analysis` (`DeprecatedTypeUseCheck`, `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and `ProfileImportCheck` in `crates/vlie-analysis/src/semantic/java/deprecation.rs` for `J30001`, `J30002`, `J30003`, and `J30005`; `AnonymousConstructorDeprecationCheck` in `crates/vlie-analysis/src/hir/java/anonymous_deprecation.rs` for `J30001` and `J30002` at the superclass constructor an anonymous class's implicit constructor calls).
 - `vlie-infer` (`crates/vlie-infer/src/walk/deprecation.rs` for `J30001`–`J30005`).
 
 ## Scope

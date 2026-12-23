@@ -95,7 +95,7 @@ Every Java feature threshold lives once in `JAVA_FEATURES` (`crates/vlie-common/
 | `J27003`            | `SealedClassBelowMinVersion`                                                       | `sealed` / `non-sealed` modifiers                                                                                            | 17 (15–16)                   |
 | `J27004`            | `PatternMatchingInstanceofBelowMinVersion`                                         | Type patterns in `instanceof`                                                                                                | 16 (14–15)                   |
 | `J27005`            | `SwitchExpressionBelowMinVersion`                                                  | Switch expressions                                                                                                           | 14 (12–13)                   |
-| `J27006`            | `PatternMatchingSwitchBelowMinVersion`                                             | Patterns in `switch` (syntax) and non-legacy switch selectors (semantic, `vlie-analysis/src/semantic/java/version_gates.rs`) | 21 (17–20)                   |
+| `J27006`            | `PatternMatchingSwitchBelowMinVersion`                                             | Patterns in `switch` (syntax) and non-legacy switch selectors (HIR analysis, `vlie-analysis/src/hir/java/version_gates.rs`) | 21 (17–20)                   |
 | `J27007`            | `RecordPatternsBelowMinVersion`                                                    | Record patterns in `instanceof` or `switch`                                                                                  | 21 (19–20)                   |
 | `J27008` / `J27012` | `UnderscoreAsIdentifier` / `UnderscoreNotAllowed` (plus `JUnderscoreWithBrackets`) | `_` keyword (9+) and unnamed variables/patterns                                                                              | 22 (21)                      |
 | `J27009`            | `ModuleImportsBelowMinVersion`                                                     | `import module M;`                                                                                                           | 25 (23–24)                   |
@@ -105,7 +105,7 @@ Every Java feature threshold lives once in `JAVA_FEATURES` (`crates/vlie-common/
 
 #### Java shared-code (`J27014 JFeatureBelowMinVersion`) gates
 
-`FeatureGateCheck` (`vlie-parser/src/analysis/java/version_gates.rs`) and semantic checks (`vlie-analysis/src/semantic/java/version_gates.rs`) enforce the remaining `JAVA_FEATURES` rows:
+`FeatureGateCheck` (`vlie-parser/src/analysis/java/version_gates.rs`) and HIR-analysis file checks (`vlie-analysis/src/hir/java/version_gates.rs`) enforce the remaining `JAVA_FEATURES` rows:
 
 - **Java 9**: `PrivateInterfaceMethods`, `PrivateSafeVarargs`, `DiamondWithAnonymousClass`, `TryResourceVariables`, `Modules` (plus `ImportDeprecationElided` marker).
 - **Java 11**: `VarLambdaParameters`.

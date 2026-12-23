@@ -122,6 +122,37 @@ fn element_type<'db>(
     }
 }
 
+/// The type the local variable or parameter `binding` of `func`'s `body`
+/// declares, as written: a local's declaration's, or the method's or
+/// constructor's parameter's. `None` for a local that writes none (`var`).
+fn declared_local_type<'db>(
+    cx: &SemanticContext<'db>,
+    func: vlie_hir::FunctionLoc<'db>,
+    body: &vlie_hir::BodyWithSourceMap<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> Option<TypeRef> {
+    let binds = |pat: vlie_hir::PatId<'db>| matches!(body.body.pats[pat], vlie_hir::Pat::Bind { binding: b, .. } if b == binding);
+    if let Some(declared) = body.body.stmts.iter().find_map(|(_, stmt)| match stmt {
+        vlie_hir::Stmt::Let {
+            pat,
+            type_ref: Some(type_ref),
+            ..
+        } if binds(*pat) => Some(type_ref.clone()),
+        _ => None,
+    }) {
+        return Some(declared);
+    }
+    let index = body.body.params.iter().position(|&p| binds(p))?;
+    let db = cx.db();
+    let tree = vlie_def::queries::item_tree(db, cx.file());
+    match func.class_member(db, tree)? {
+        vlie_def::MemberItem::Method(method) => method.params.get(index),
+        vlie_def::MemberItem::Constructor(constructor) => constructor.params.get(index),
+        _ => None,
+    }
+    .map(|param| param.type_ref.clone())
+}
+
 /// The value category of a field's declared type.
 fn type_value_kind(type_ref: &TypeRef) -> ValueKind {
     match type_ref {
@@ -582,26 +613,11 @@ impl<'db> ValueChecker<'_, 'db> {
         let is_parameter = body.body.params.iter().any(|&p| {
             matches!(body.body.pats[p], vlie_hir::Pat::Bind { binding: b, .. } if b == binding)
         });
-        let ty = *vlie_infer::inference(db, func).binding_types.get(binding)?;
-        let kind = match ty.kind(db) {
-            vlie_types::TypeKind::Primitive(p) => {
-                use vlie_types::PrimitiveType as P;
-                match p {
-                    P::Boolean => ValueKind::Boolean,
-                    P::Char => ValueKind::Char,
-                    P::Float | P::Double => ValueKind::Floating,
-                    P::Byte | P::Short | P::Int | P::Long => ValueKind::Integral,
-                }
-            }
-            vlie_types::TypeKind::Applied { base, args, .. } if args.is_empty() => {
-                if base.is(db, WellKnownType::JavaLangString) {
-                    ValueKind::Str
-                } else {
-                    ValueKind::Other
-                }
-            }
-            _ => ValueKind::Other,
-        };
+        // The kind of the declared type. A `var` local has none written, so
+        // its kind is left unknown.
+        let kind = declared_local_type(self.cx, func, &body, binding)
+            .as_ref()
+            .map_or(ValueKind::Other, type_value_kind);
         let constness = if body.body.bindings[binding].is_mutable || is_parameter {
             Constness::NotConstant
         } else {

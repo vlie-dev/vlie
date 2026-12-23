@@ -311,6 +311,7 @@ Every diagnostic reference card MUST record the diagnostic's analysis tier on it
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/semantic_tier_reads_no_inference.rs]
 
 A semantic analysis check MUST NOT read an expression's inferred type.
 

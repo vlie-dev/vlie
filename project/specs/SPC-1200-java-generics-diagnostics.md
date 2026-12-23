@@ -69,7 +69,7 @@ Theme `09` defines **21 implemented codes** (`J09001`–`J09021`) and **0 reserv
 | `J09020` | `InstanceofReifiableNotSafe`          | Error   | —           | 3        | `vlie-infer`                   |
 | `J09021` | `UncheckedAssignToField`              | Warning | `unchecked` | 3        | `vlie-infer`                   |
 
-- **Emitting stages**: `vlie-parser` (`analysis/java/varargs.rs`), `vlie-analysis` (`semantic/java/generics.rs`, `semantic/java/raw_types.rs`, `semantic/java/varargs.rs`), and `vlie-infer` (`walk/expr.rs`, `walk/flow.rs`, `walk/lint.rs`).
+- **Emitting stages**: `vlie-parser` (`analysis/java/varargs.rs`), `vlie-analysis` (`semantic/java/generics.rs`, `semantic/java/raw_types.rs`, `hir/java/varargs.rs`), and `vlie-infer` (`walk/expr.rs`, `walk/flow.rs`, `walk/lint.rs`).
 
 ## Scope
 
@@ -226,7 +226,7 @@ Emitted by `vlie-infer` (`walk/lint.rs` post-pass). In a validly `@SafeVarargs` 
 Emitted by two stages (REQ-5794, REQ-5696):
 
 - `vlie-parser` (`analysis/java/varargs.rs`): fires on declared methods and constructors without `@SafeVarargs` whose varargs parameter has a non-reifiable element type (in-scope type variable or parameterized type with non-`?` arguments), reported at the name of the first formal parameter (`Check.checkVarargsMethodDecl`).
-- `vlie-analysis` (`semantic/java/varargs.rs`, `AnonymousConstructorVarargsCheck`): fires on anonymous classes (at `{`) and enum constants (at the constant name) whose implicit constructor delegates to a superclass constructor with a non-reifiable varargs element type, regardless of `@SafeVarargs` on the superclass constructor (JLS 15.9.5.1).
+- `vlie-analysis` (`hir/java/varargs.rs`, `AnonymousConstructorVarargsCheck`, a HIR-analysis file check): fires on anonymous classes (at `{`) and enum constants (at the constant name) whose implicit constructor delegates to a superclass constructor with a non-reifiable varargs element type, regardless of `@SafeVarargs` on the superclass constructor (JLS 15.9.5.1).
 
 ### J09016 UncheckedGenericArrayCreation
 

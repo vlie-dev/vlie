@@ -22,7 +22,7 @@ pub(super) const MAX_SUPERTYPE_NODES: usize = 4096;
 /// its text is never its identifier: `<X, /** c */ Y>` gives the second
 /// parameter's `NAME` the text `/** c */ Y`. Every check reads a simple name
 /// through this function, and a `NAME_EXPR` through its `NAME_REF`.
-pub(super) fn ident_text(node: &SyntaxNode) -> Option<String> {
+pub(crate) fn ident_text(node: &SyntaxNode) -> Option<String> {
     let node = if node.kind() == SyntaxKind::NAME_EXPR {
         node.children().find(|c| c.kind() == SyntaxKind::NAME_REF)?
     } else {
@@ -37,7 +37,7 @@ pub(super) fn ident_text(node: &SyntaxNode) -> Option<String> {
 pub(super) use vlie_parser::positioning::{significant_text, source_text};
 
 /// A bare `Applied` type (no arguments) for `tid`, for subtype comparisons.
-pub(super) fn applied<'db>(db: &'db dyn vlie_salsa::Db, tid: TypeId<'db>) -> vlie_types::Type<'db> {
+pub(crate) fn applied<'db>(db: &'db dyn vlie_salsa::Db, tid: TypeId<'db>) -> vlie_types::Type<'db> {
     vlie_types::Type::new(
         db,
         vlie_types::TypeKind::Applied {
@@ -51,7 +51,7 @@ pub(super) fn applied<'db>(db: &'db dyn vlie_salsa::Db, tid: TypeId<'db>) -> vli
 
 /// The last `IDENT` token in `node`'s subtree — the simple name of a
 /// (possibly qualified) `CLASS_TYPE` reference (`a.b.C` → `C`).
-pub(super) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
+pub(crate) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
     node.descendants_with_tokens()
         .filter_map(|c| c.into_token())
         .filter(|t| t.kind() == SyntaxKind::IDENT)
@@ -69,7 +69,7 @@ pub(super) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
 /// classes, 11 of them in one package, and `ExistingPropertyTest.Dog` resolved
 /// to a bare `Dog` in the package whose supertypes declare nothing the class
 /// actually overrides.
-pub(super) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
+pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
     let own = node
         .children()
         .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
@@ -101,13 +101,13 @@ pub(super) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
 }
 
 /// A bare `TypeRef::Named` from a simple class name, for resolution.
-pub(super) fn named_ref(name: &str) -> TypeRef {
+pub(crate) fn named_ref(name: &str) -> TypeRef {
     TypeRef::named([], Name::new(name))
 }
 
 /// Whether `tid` resolves to a declaration of interface kind (a plain interface
 /// or a Kotlin `fun interface`).
-pub(super) fn is_interface(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
+pub(crate) fn is_interface(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
     matches!(
         cx.type_decl(tid).kind(cx.db()),
         DeclKind::Interface | DeclKind::FunInterface | DeclKind::AnnotationDecl
@@ -116,7 +116,7 @@ pub(super) fn is_interface(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
 
 /// The source-declared [`ClassItem`] for `tid`, if it is a class defined in this
 /// workspace's sources.
-pub(super) fn class_item_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option<ClassItem> {
+pub(crate) fn class_item_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option<ClassItem> {
     let DeclOrigin::Source(file_id) = cx.type_decl(tid).origin() else {
         return None;
     };
@@ -133,7 +133,7 @@ pub(super) fn class_item_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option
 /// Where the source declaration of `tid` stands, as its file's path and its
 /// ordinal in the file, which grows with its position; `None` for a type with
 /// no source declaration.
-pub(super) fn declaration_place(
+pub(crate) fn declaration_place(
     cx: &SemanticContext<'_>,
     tid: TypeId<'_>,
 ) -> Option<(String, u32)> {
@@ -148,7 +148,7 @@ pub(super) fn declaration_place(
 /// through its own file's imports and member types, so a supertype from
 /// another file reads its signatures as that file wrote them; a class file
 /// stores its types qualified, so any file's imports resolve them alike.
-pub(super) fn resolve_in_owner<'db>(
+pub(crate) fn resolve_in_owner<'db>(
     cx: &SemanticContext<'db>,
     owner: TypeId<'db>,
     type_ref: &TypeRef,
@@ -167,7 +167,7 @@ pub(super) fn resolve_in_owner<'db>(
 /// the signatures as non-matching, conservatively). `owner` is the type whose
 /// declaration `type_ref` was written in, which [`resolve_in_owner`] reads it
 /// in.
-pub(super) fn erasure_key(
+pub(crate) fn erasure_key(
     cx: &SemanticContext<'_>,
     type_ref: &TypeRef,
     owner: TypeId<'_>,
@@ -184,7 +184,7 @@ pub(super) fn erasure_key(
 
 /// Whether two parameter lists have the same erased signature. `a_owner` and
 /// `b_owner` are the types that declared `a` and `b` — see [`erasure_key`].
-pub(super) fn params_match(
+pub(crate) fn params_match(
     cx: &SemanticContext<'_>,
     a: &[vlie_def::ParamItem],
     a_owner: TypeId<'_>,

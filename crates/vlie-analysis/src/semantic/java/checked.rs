@@ -26,7 +26,7 @@ use crate::semantic::common::{class_item_of, named_ref};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// Resolve a fully-qualified name (`java.lang` / `Throwable`) to a `TypeId`.
-pub(super) fn resolve_fqn<'db>(
+pub(crate) fn resolve_fqn<'db>(
     cx: &SemanticContext<'db>,
     package: &[&str],
     name: &str,
@@ -56,7 +56,7 @@ pub(super) fn is_checked_exception<'db>(
     Some(!unchecked)
 }
 
-pub(super) fn subtype<'db>(
+pub(crate) fn subtype<'db>(
     db: &'db dyn vlie_salsa::Db,
     checker: &mut SubtypeChecker<'db>,
     sub: TypeId<'db>,

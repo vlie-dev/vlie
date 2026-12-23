@@ -43,7 +43,10 @@ pub use driver::{
     diagnostics_for_streaming, diagnostics_for_streaming_at, diagnostics_resuming, forcing_totals,
     order_by_cost, resolve_jobs, warm_shared_queries,
 };
-pub use hir::{HirCheck, HirContext, HirVisitor, builtin_hir_checks, hir_diagnostics};
+pub use hir::{
+    HirCheck, HirContext, HirFileCheck, HirVisitor, builtin_hir_checks, builtin_hir_file_checks,
+    hir_diagnostics,
+};
 pub use module_graph::{ModuleGraph, module_diagnostics};
 pub use semantic::{SemanticCheck, SemanticContext, builtin_semantic_checks, semantic_diagnostics};
 
