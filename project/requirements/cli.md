@@ -764,7 +764,7 @@ Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`, `vlie-mcp`,
 - verification: behavioural
 - tests: [src/main.rs, tests/it/smoke.rs]
 
-Every CLI command SHOULD accept source on stdin with `--stdin --language <lang>` and write results to stdout, so agents need no temporary files.
+Every CLI command SHOULD accept source on stdin with `--stdin --language <lang>` and write results to stdout, so agents need no temporary files. `vlie fmt --stdin` MUST also accept `--stdin-filepath <PATH>`, resolving its settings against that path as for a file on disk and taking the language from its extension unless `--language` is given.
 
 ## REQ-8852
 

@@ -156,6 +156,11 @@ enum Commands {
         /// Language for `--stdin` (`java` or `kotlin`).
         #[arg(long, value_name = "LANG")]
         language: Option<String>,
+
+        /// Logical path of the `--stdin` input: settings resolve against it
+        /// (it need not exist) and its extension names the language.
+        #[arg(long, value_name = "PATH")]
+        stdin_filepath: Option<PathBuf>,
     },
     /// Serve the Language Server Protocol over stdio or emit settings schema.
     Lsp {
@@ -812,6 +817,7 @@ fn run() -> i32 {
             changed_since,
             stdin,
             language,
+            stdin_filepath,
         }) => {
             let options = vlie::fmt::FmtOptions {
                 paths,
@@ -821,6 +827,7 @@ fn run() -> i32 {
                 changed_since,
                 stdin,
                 language,
+                stdin_filepath,
             };
             match vlie::fmt::run_fmt(&options, std::io::stdin().lock()) {
                 Ok(outcome) => {

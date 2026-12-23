@@ -90,6 +90,9 @@ for options and exit codes.
 `[format]` table of `.vlie.toml`, with `[format.java]` and `[format.kotlin]` for one
 language (`.kts` scripts follow Kotlin), or in `.editorconfig`; `.vlie.toml` wins. See
 the [configuration reference](project/specs/SPC-0770-vlie-toml-configuration.md).
+To format a buffer from an editor or hook, pipe it through
+`vlie fmt --stdin --stdin-filepath path/to/File.java`: the settings of that path apply, and
+the file need not exist.
 `static_imports = "first"` (Java) and `alias_imports = "last"` (Kotlin) change where
 organize imports, add-import, completion imports, Fix all, and file moves put static and aliased imports.
 

@@ -1807,6 +1807,73 @@ fn fmt_stdin_uses_the_working_directory_settings() {
     );
 }
 
+/// REQ-8872: `--stdin-filepath` resolves the settings of a path that does
+/// not exist: a glob-matched `.editorconfig` section, and the nested
+/// `.vlie.toml` of its directory, for Java and Kotlin.
+#[test]
+fn fmt_stdin_filepath_resolves_settings_for_the_logical_path() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("nested")).unwrap();
+    std::fs::write(
+        root.join(".editorconfig"),
+        "root = true\n[*]\nindent_size = 4\n[gen/*.{java,kt}]\nindent_size = 8\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("nested/.vlie.toml"),
+        "[format.java]\nindent_width = 2\n[format.kotlin]\nindent_width = 3\n",
+    )
+    .unwrap();
+    let run = |args: &[&str], text: &str| {
+        let out = vlie_fmt(root, args, Some(text));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let java = "class A{int x;}\n";
+    let kotlin = "class K{val x=1}\n";
+    assert_eq!(
+        run(&["--stdin", "--stdin-filepath", "gen/Missing.java"], java),
+        "class A {\n        int x;\n}\n"
+    );
+    assert_eq!(
+        run(&["--stdin", "--stdin-filepath", "gen/Missing.kt"], kotlin),
+        "class K {\n        val x = 1\n}\n"
+    );
+    assert_eq!(
+        run(
+            &["--stdin", "--stdin-filepath", "nested/Missing.java"],
+            java
+        ),
+        "class A {\n  int x;\n}\n"
+    );
+    assert_eq!(
+        run(
+            &["--stdin", "--stdin-filepath", "nested/Missing.kt"],
+            kotlin
+        ),
+        "class K {\n   val x = 1\n}\n"
+    );
+    assert_eq!(
+        run(&["--stdin", "--stdin-filepath", "Missing.java"], java),
+        "class A {\n    int x;\n}\n"
+    );
+
+    let unknown = vlie_fmt(
+        root,
+        &["--stdin", "--stdin-filepath", "notes.txt"],
+        Some(java),
+    );
+    assert_eq!(unknown.status.code(), Some(2));
+    let without_stdin = vlie_fmt(root, &["--stdin-filepath", "A.java"], None);
+    assert_eq!(without_stdin.status.code(), Some(2));
+}
+
 /// REQ-1128: `vlie sync` of a directory with no Maven or Gradle build exits
 /// 2 with a message saying so, and writes no model.
 #[test]
