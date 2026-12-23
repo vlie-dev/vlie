@@ -313,5 +313,5 @@ In `crates/vlie-lsp/src/watch.rs`, the language server watches both the declared
 ## Failure paths
 
 - **Invalid manifest or duplicate project ID**: excluded from `ExtensionSet`, logged via `tracing::warn!`, and reported to stderr by `vlie check` (`REQ-1459`).
-- **Starlark error, unbound name, `load`, or budget overrun while an entry file loads**: `collect_extensions` refuses the extension and returns a `RefusedExtension` that `vlie check` prints as a warning and `vlie lsp` logs (`REQ-1459`).
+- **Starlark error, unbound name, `load`, budget overrun, or no `PLUGIN` value while an entry file loads**: `collect_extensions` refuses the extension and returns a `RefusedExtension` that `vlie check` prints as a warning and `vlie lsp` logs (`REQ-1459`).
 - **Starlark error, budget overrun, or invalid member/fact during `members(cls)`**: discards all members and facts from that plugin for that class, records `ExtensionFailure`, and reports `J33058 ExtensionFailed` at the class's name while analysis of the rest of the file continues (`REQ-1448`).
