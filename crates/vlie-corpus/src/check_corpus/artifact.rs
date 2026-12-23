@@ -135,7 +135,8 @@ pub(crate) struct ProjectArtifact {
     #[serde(default)]
     pub(crate) signal: Option<i32>,
     /// Why the project's sync failed or its model doesn't load. The check
-    /// runs with no classpath, so this is the first thing to read.
+    /// then runs with no classpath, or against an earlier model where
+    /// `sync` is still synced, so this is the first thing to read.
     #[serde(default)]
     pub(crate) sync_error: Option<String>,
     /// The builds a sync that otherwise succeeded recorded as failed, as

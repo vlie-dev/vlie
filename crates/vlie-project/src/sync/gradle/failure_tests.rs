@@ -303,6 +303,27 @@ fn a_failed_build_with_truncated_output_reports_gradles_error() {
     assert!(!root.join(".vlie/project.json").exists());
 }
 
+/// REQ-1127: a built model that breaks a rule fails the sync with the rule
+/// and module, whether Gradle then exits zero or not, and nothing is kept.
+#[cfg(unix)]
+#[test]
+fn a_built_model_breaking_a_rule_fails_the_sync_whatever_the_exit_code() {
+    for code in [0, 1] {
+        let (_tmp, root) = build(&format!(
+            "{}\necho '* What went wrong:' >&2\necho 'late failure' >&2\nexit {code}",
+            writes(&model(&["../outside/src"]))
+        ));
+        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+        let Err(SyncError::InvalidModel(violation)) = synced else {
+            panic!("exit {code}: {synced:?}");
+        };
+        assert_eq!(violation.module.as_deref(), Some(":app"), "exit {code}");
+        assert_eq!(violation.rule, "invalid source path or archive reference");
+        assert!(!root.join(".vlie/sync-output.json").exists());
+        assert!(!root.join(".vlie/project.json").exists());
+    }
+}
+
 /// REQ-9907: a Gradle sync keeps the working set the model on disk names,
 /// in the model it writes and in the one it returns.
 #[cfg(unix)]

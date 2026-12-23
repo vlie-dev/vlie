@@ -13,7 +13,7 @@ use vlie_common::jdk_feature_version;
 mod retry;
 
 use super::Extracted;
-use super::config::{FailedBuild, ProjectConfig};
+use super::config::{FailedBuild, ModelError, ProjectConfig};
 use super::options::{BuildTool, SyncError, SyncOptions};
 use super::tool;
 
@@ -422,13 +422,18 @@ fn run_model(
     // So: if the output exists and parses, use it, and record the failure in
     // the model, which then isn't complete (REQ-8698). If it does not exist or
     // doesn't parse, the exit code is the only evidence there is and the
-    // failure stands.
+    // failure stands. A model that parses and breaks a rule is the failure,
+    // whatever the exit code, so the sync names the rule and module (REQ-1127).
     let parsed = std::fs::File::open(output_path)
         .ok()
         .map(|file| super::config::read_model(std::io::BufReader::new(file)));
     let raw = match parsed {
         Some(Ok(raw)) => raw,
-        Some(Err(parse_error)) => {
+        Some(Err(ModelError::Invalid(violation))) => {
+            std::fs::remove_file(output_path).ok();
+            return Err(violation.into());
+        }
+        Some(Err(ModelError::Json(parse_error))) => {
             std::fs::remove_file(output_path).ok();
             if output.status.success() {
                 return Err(SyncError::ParseError(parse_error.to_string()));

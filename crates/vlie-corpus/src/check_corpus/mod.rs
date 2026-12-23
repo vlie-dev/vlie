@@ -182,13 +182,20 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
             projects::Model::Sync | projects::Model::SyncExcluding(_) => {
                 sync::ensure_synced(project, &dir, args.resync).map_err(|e| e.to_string())
             }
-            projects::Model::OpenJdk { feature } => {
-                openjdk::ensure_model(&dir, feature).map_err(|e| format!("{e:#}"))
-            }
+            projects::Model::OpenJdk { feature } => openjdk::ensure_model(&dir, feature)
+                .map(|()| None)
+                .map_err(|e| format!("{e:#}")),
         };
-        if let Err(error) = modeled {
-            unsynced.push(project.name);
-            sync_errors.insert(project.name, error);
+        match modeled {
+            Ok(None) => {}
+            // The last model stays in use, so the project isn't model-less.
+            Ok(Some(stale)) => {
+                sync_errors.insert(project.name, stale);
+            }
+            Err(error) => {
+                unsynced.push(project.name);
+                sync_errors.insert(project.name, error);
+            }
         }
         prepared.push((*project, dir));
     }

@@ -669,7 +669,7 @@ pub(super) fn generated_roots(
         for dir in dirs {
             let path = dir.to_string_lossy().into_owned();
             if dir_has_source(&dir) && !known.iter().any(|r| r.path == path) {
-                roots.push(source_root_config_impl(path, kind, true));
+                roots.push(source_root_config_impl(&path, kind, true));
             }
         }
     }

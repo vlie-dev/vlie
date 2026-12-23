@@ -369,7 +369,13 @@ fn render(
 
     let detailed: Vec<&Row<'_>> = rows
         .iter()
-        .filter(|r| r.status.needs_attention() || r.status == Status::Fixed)
+        // A project checked against an earlier model keeps its status, and
+        // its section is where its sync error shows (REQ-7925).
+        .filter(|r| {
+            r.status.needs_attention()
+                || r.status == Status::Fixed
+                || r.artifact.is_some_and(|a| a.sync_error.is_some())
+        })
         .collect();
     if detailed.is_empty() {
         return md;
@@ -468,11 +474,17 @@ fn details(md: &mut String, row: &Row<'_>) {
         }
     }
     if let Some(error) = &a.sync_error {
-        let _ = writeln!(
-            md,
-            "The project has no usable model, so the check ran without a classpath:\n\n{}\n",
-            fence(error)
-        );
+        // A failed refresh or a failed write leaves an earlier model, which
+        // the check answers from.
+        let effect = match a.sync {
+            SyncStatus::Synced => {
+                "The project's sync failed, so the check used the model an earlier sync wrote"
+            }
+            SyncStatus::Unsynced => {
+                "The project has no usable model, so the check ran without a classpath"
+            }
+        };
+        let _ = writeln!(md, "{effect}:\n\n{}\n", fence(error));
     }
     if !a.failed_builds.is_empty() {
         let _ = writeln!(
@@ -744,6 +756,24 @@ mod tests {
         // memory clause is left out.
         assert!(page.contains("most likely out of memory, after 1 s."));
         assert!(page.contains("1 added error(s), by code: `J06001` 1."));
+    }
+
+    /// REQ-7925: the page shows a sync error, and says whether the check ran
+    /// without a classpath or against an earlier model.
+    #[test]
+    fn the_page_shows_a_sync_error_and_which_model_the_check_used() {
+        for (sync, sentence) in [
+            (SyncStatus::Unsynced, "ran without a classpath"),
+            (SyncStatus::Synced, "used the model an earlier sync wrote"),
+        ] {
+            let mut measured = run("aaa", &[("hikaricp", 0)]).projects;
+            measured[0].sync = sync;
+            measured[0].sync_error = Some("broken rule (module `:nested`)".to_string());
+            let expected = [project("hikaricp")];
+            let page = render(&[("aaa", 1)], &rows(&expected, &measured), None, usize::MAX);
+            assert!(page.contains(sentence), "{page}");
+            assert!(page.contains("broken rule (module `:nested`)"), "{page}");
+        }
     }
 
     /// Text holding backticks can't close the fence or the span around it.

@@ -74,17 +74,13 @@ pub(super) fn normalize_pom_path(raw: &str) -> PathBuf {
     out
 }
 
-pub(super) fn source_root_config(path: String, kind: &str) -> SourceRootConfig {
+pub(super) fn source_root_config(path: &str, kind: &str) -> SourceRootConfig {
     source_root_config_impl(path, kind, false)
 }
 
-pub(super) fn source_root_config_impl(
-    path: String,
-    kind: &str,
-    generated: bool,
-) -> SourceRootConfig {
+pub(super) fn source_root_config_impl(path: &str, kind: &str, generated: bool) -> SourceRootConfig {
     SourceRootConfig {
-        path: normalize_pom_path(&path).to_string_lossy().into_owned(),
+        path: normalize_pom_path(path).to_string_lossy().into_owned(),
         kind: kind.to_string(),
         language: Some("java".to_string()),
         generated,
@@ -111,10 +107,10 @@ pub(super) fn parse_project_model(
     let mut main_roots: Vec<SourceRootConfig> = Vec::new();
     let mut test_roots: Vec<SourceRootConfig> = Vec::new();
     if let Some(path) = child_text(build, "sourceDirectory") {
-        main_roots.push(source_root_config(path, "source"));
+        main_roots.push(source_root_config(&path, "source"));
     }
     if let Some(path) = child_text(build, "testSourceDirectory") {
-        test_roots.push(source_root_config(path, "test"));
+        test_roots.push(source_root_config(&path, "test"));
     }
 
     let level_of = |node: roxmltree::Node, release: &str, source: &str| JavaLevel {
@@ -203,7 +199,7 @@ pub(super) fn parse_project_model(
                 } else {
                     &mut main_roots
                 };
-                target.push(source_root_config_impl(path, kind, true));
+                target.push(source_root_config_impl(&path, kind, true));
             }
         }
     }
@@ -307,7 +303,7 @@ pub(super) fn parse_project_model(
                 if Path::new(&path).is_dir() && !known {
                     target.push(SourceRootConfig {
                         language: Some("kotlin".to_string()),
-                        ..source_root_config(path, kind)
+                        ..source_root_config(&path, kind)
                     });
                 }
             }
