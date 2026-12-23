@@ -212,6 +212,8 @@ fn parse(stderr: &str) -> Option<Sample> {
         ..Sample::default()
     };
     let (mut total, mut analysis, mut joined) = (None, None, None);
+    // The `VLIE_PHASES=1` record, which only a `--jobs 1` run prints.
+    let mut recorded = None;
     for line in stderr.lines() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("Analyzed ") {
@@ -231,13 +233,16 @@ fn parse(stderr: &str) -> Option<Sample> {
         }
         if let Some(rest) = trimmed.strip_prefix("Cold run ") {
             total = probe::parse_secs(rest).map(|d| d.as_secs_f64());
-            joined = if rest.contains("prefetch not joined") {
+            joined = if rest.contains("prefetch left in the background") {
                 Some(false)
-            } else if rest.contains("prefetch joined") {
+            } else if rest.contains("prefetch joined before analysis") {
                 Some(true)
             } else {
                 None
             };
+        }
+        if let Some(rest) = trimmed.strip_prefix("prefetch joined=") {
+            recorded = Some(rest.parse::<bool>().ok()?);
         }
         if let Some(rest) = trimmed.strip_prefix("Memos: ") {
             sample.memos = leading_number(Some(rest));
@@ -261,6 +266,9 @@ fn parse(stderr: &str) -> Option<Sample> {
     }
     sample.total = total?;
     sample.prefetch_joined = joined?;
+    if recorded.is_some_and(|recorded| recorded != sample.prefetch_joined) {
+        return None;
+    }
     sample.file_analysis = analysis?;
     Some(sample)
 }
@@ -383,25 +391,41 @@ mod tests {
     #[test]
     fn parse_reads_a_joined_prefetch() {
         let stderr = "\
-Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s. Classpath prefetch joined before analysis. No build-system invocation.
+Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s, prefetch joined before analysis. No build-system invocation.
   analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
 ";
+        // Above one worker there is no phase record.
         assert!(parse(stderr).unwrap().prefetch_joined);
-        assert!(
-            parse(&stderr.replace(" Classpath prefetch joined before analysis.", "")).is_none(),
-            "a report that does not state the join is not a report"
-        );
+        let recorded = format!("{stderr}  prefetch joined=true\n");
+        assert!(parse(&recorded).unwrap().prefetch_joined);
+        for (case, report) in [
+            (
+                "the Cold run line does not state the join",
+                recorded.replace(", prefetch joined before analysis", ""),
+            ),
+            (
+                "the two records disagree",
+                recorded.replace("joined=true", "joined=false"),
+            ),
+            (
+                "the record is malformed",
+                recorded.replace("joined=true", "joined=yes"),
+            ),
+        ] {
+            assert!(parse(&report).is_none(), "{case}");
+        }
     }
 
     #[test]
     fn parse_reads_the_check_report() {
         let stderr = "\
 Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
-Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s. Classpath prefetch not joined before analysis. No build-system invocation.
+Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s, prefetch left in the background. No build-system invocation.
   analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
 Phase totals (self time; counted work):
   phase lexing 0.010000s files_lexed=3 tokens_lexed=900
   phase parsing 0.020000s full_parses=3
+  prefetch joined=false
 Memos: 4096 bytes in 12 memo(s), inline size and metadata only.
 ";
         let sample = parse(stderr).unwrap();

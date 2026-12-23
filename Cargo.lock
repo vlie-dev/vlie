@@ -3637,6 +3637,7 @@ dependencies = [
  "libc",
  "libmimalloc-sys",
  "mimalloc",
+ "parking_lot 0.13.0",
  "rowan",
  "rustc-hash 2.1.4",
  "serde",
@@ -3664,6 +3665,7 @@ dependencies = [
  "vlie-workspace",
  "windows-sys 0.61.2",
  "xxhash-rust",
+ "zip",
 ]
 
 [[package]]

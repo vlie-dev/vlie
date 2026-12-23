@@ -63,7 +63,7 @@ pub use proprietary::jdk_proprietary_packages;
 pub use queries::{jdk_has_class_at, jdk_release_view};
 
 /// Accounting for time spent lazily decoding the classpath into stubs.
-pub use timing::{background_decode_elapsed, reset_stub_decode_elapsed, stub_decode_elapsed};
+pub use timing::{reset_stub_decode_elapsed, stub_decode_elapsed};
 
 /// The module a JAR is, and the automatic module name of a plain
 /// (non-modular) JAR, read from the file outside any database.

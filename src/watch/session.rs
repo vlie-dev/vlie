@@ -50,6 +50,9 @@ pub(super) struct WatchSession {
     /// The class files each analyzed file completes, for the same reason
     /// (ADR-0581).
     completed: vlie_analysis::CompletedClassFiles,
+    /// The classpath prefetch, held so the initial analysis and later batches
+    /// run beside it; dropping it would cancel the queue.
+    _prefetch: Option<vlie_stubs::Prefetch>,
 }
 
 impl WatchSession {
@@ -61,6 +64,7 @@ impl WatchSession {
             source_roots,
             config,
             jobs,
+            prefetch,
             ..
         } = loaded;
         let mut registry = SourceRootRegistry::new();
@@ -81,6 +85,7 @@ impl WatchSession {
             jobs,
             findings: BTreeMap::new(),
             completed: vlie_analysis::CompletedClassFiles::new(),
+            _prefetch: prefetch,
         };
         (session, senders)
     }
@@ -281,6 +286,40 @@ mod tests {
             .filter(|d| d.path.ends_with(file))
             .map(|d| (d.diagnostic.kind, d.severity))
             .collect()
+    }
+
+    /// REQ-8884: an unjoined prefetch runs beside the watch's analysis, so the
+    /// session must not cancel it by dropping it.
+    #[test]
+    fn the_watch_keeps_the_prefetch_running() {
+        use std::sync::mpsc;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        write(tmp.path(), "Sample.java", "class Sample {}\n");
+        let (mut loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
+
+        let (warmed, finished) = mpsc::channel();
+        let (release, gate) = mpsc::channel::<()>();
+        let gate = parking_lot::Mutex::new(gate);
+        let mut prefetch = vlie_stubs::Prefetch::with_warm(move |_| {
+            // Held until the gate closes, which lets everything through.
+            let _ = gate.lock().recv();
+            let _ = warmed.send(());
+        });
+        let archives = ["a.jar", "b.jar", "c.jar"]
+            .map(|name| vlie_salsa::JarEntry::new(PathBuf::from(name), [0; 16]));
+        // One worker: the other two archives wait in the queue, which a cancel
+        // would empty.
+        prefetch.replace(archives.to_vec(), 1);
+        loaded.prefetch = Some(prefetch);
+
+        let (_session, _senders) = WatchSession::new(loaded, tmp.path());
+        drop(release);
+        for archive in 0..3 {
+            finished
+                .recv_timeout(Duration::from_secs(30))
+                .unwrap_or_else(|e| panic!("archive {archive} not warmed: {e}"));
+        }
     }
 
     /// REQ-8265: a check interrupted before its first wave reports nothing,

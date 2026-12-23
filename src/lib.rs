@@ -277,9 +277,11 @@ pub struct CheckTimings {
     /// the indexes were already warm on disk, which is the common case on a
     /// second run.
     pub classpath_prefetch: std::time::Duration,
-    /// Whether the check waited for the classpath prefetch before analysis
-    /// ([`PrefetchPolicy::decide`]). When `false` the prefetch kept running
-    /// beside analysis and [`Self::classpath_prefetch`] is zero.
+    /// Whether the check waited for the classpath prefetch before analysis,
+    /// which it does only when the analyzed source dominates the classpath and
+    /// the check isn't of a single file (REQ-8884). When `false` it waited for
+    /// nothing, any prefetch ran beside analysis, and
+    /// [`Self::classpath_prefetch`] is zero.
     pub classpath_prefetch_joined: bool,
     /// Worker threads the analysis phase ran on. Decides whether
     /// [`Self::stub_decode`] can be subtracted from [`Self::analysis`] at all —
@@ -498,7 +500,7 @@ const PREFETCH_ARCHIVE_WEIGHT: u64 = 8;
 
 /// What the check waits for before it starts analyzing.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum PrefetchPolicy {
+enum PrefetchPolicy {
     /// Wait for the classpath prefetch: the decode is a small share of the
     /// run and waiting attributes it to the classpath rather than analysis.
     Join,
@@ -513,14 +515,39 @@ impl PrefetchPolicy {
     /// Archive count says nothing about decode cost (it spans 380x per jar),
     /// so this compares bytes: `analyzed_bytes` of source against
     /// `classpath_bytes` of archives, weighted by [`PREFETCH_ARCHIVE_WEIGHT`].
-    /// A single-file check never joins, and a check with no classpath has
-    /// nothing to wait for.
-    pub fn decide(single_file: bool, analyzed_bytes: u64, classpath_bytes: u64) -> Self {
+    /// A single-file check never joins, and neither does a check with no
+    /// classpath bytes, which has nothing to wait for.
+    fn decide(single_file: bool, analyzed_bytes: u64, classpath_bytes: u64) -> Self {
         let covers = analyzed_bytes.saturating_mul(PREFETCH_ARCHIVE_WEIGHT) >= classpath_bytes;
-        if single_file || !covers {
+        if single_file || classpath_bytes == 0 || !covers {
             Self::Background
         } else {
             Self::Join
+        }
+    }
+}
+
+/// Run `analyze` once `prefetch` is joined, or beside it, as `policy` says,
+/// and return how long the join waited, if there was one.
+///
+/// Dropping a [`vlie_stubs::Prefetch`] cancels its queue, so an unjoined one
+/// is held until `analyze` returns and only then dropped.
+fn analyze_beside_prefetch<T>(
+    prefetch: Option<vlie_stubs::Prefetch>,
+    policy: PrefetchPolicy,
+    analyze: impl FnOnce() -> T,
+) -> (T, Option<std::time::Duration>) {
+    match prefetch {
+        Some(prefetch) if policy == PrefetchPolicy::Join => {
+            let waiting = std::time::Instant::now();
+            prefetch.join();
+            let waited = waiting.elapsed();
+            (analyze(), Some(waited))
+        }
+        running => {
+            let out = analyze();
+            drop(running);
+            (out, None)
         }
     }
 }
@@ -882,28 +909,19 @@ pub fn run_check_for_output(
                 .collect()
         }
     };
-    // Decide what to wait for now that the files to analyze are known. The
-    // prefetch's decode work belongs to the classpath, so waiting keeps it out
-    // of the analysis phase, but a small source tree over a fat classpath, or a
-    // single file, would only block on archives analysis never asks for. A
-    // prefetch left running is cancelled when it drops at the end of the run.
-    let stats = source_stats(&db, &analyzed);
-    let policy = PrefetchPolicy::decide(only.is_some(), stats.bytes as u64, stats.jar_bytes);
-    let mut classpath_prefetch = std::time::Duration::ZERO;
-    let joined = match (prefetch, policy) {
-        (Some(prefetch), PrefetchPolicy::Join) => {
-            let waiting = std::time::Instant::now();
-            prefetch.join();
-            classpath_prefetch = waiting.elapsed();
-            true
-        }
-        _ => false,
-    };
     let costs = store.as_ref().and_then(|store| {
         vlie_analysis::StoreCosts::new(store.clone())
             .inspect_err(|e| tracing::warn!("measured costs unavailable: {e}"))
             .ok()
     });
+    let selecting = started.elapsed();
+    // Decide what to wait for now that the files to analyze are known. The
+    // prefetch's decode work belongs to the classpath, so waiting keeps it out
+    // of the analysis phase, but a small source tree over a fat classpath, or a
+    // single file, would only block on archives analysis never asks for.
+    // Sizing the sources and the wait are outside the analysis time.
+    let stats = source_stats(&db, &analyzed);
+    let policy = PrefetchPolicy::decide(only.is_some(), stats.bytes as u64, stats.jar_bytes);
     let waves = Waves {
         fixes: format == output::OutputFormat::Json,
         size: Waves::CHECK_SIZE,
@@ -914,17 +932,21 @@ pub fn run_check_for_output(
         diet_trees,
         ceiling: RebuildCeiling::CHECK,
     };
-    let (diagnostics, file_timings) = collect_with_timings_sweeping(
-        &mut db,
-        &vfs,
-        &project_root,
-        &analyzed,
-        config,
-        jobs,
-        &waves,
-    );
-    // The wait for the prefetch is its own phase, not part of analysis.
-    let analysis = started.elapsed().saturating_sub(classpath_prefetch);
+    let ((diagnostics, file_timings, analyzing), waited) =
+        analyze_beside_prefetch(prefetch, policy, || {
+            let started = std::time::Instant::now();
+            let (diagnostics, file_timings) = collect_with_timings_sweeping(
+                &mut db,
+                &vfs,
+                &project_root,
+                &analyzed,
+                config,
+                jobs,
+                &waves,
+            );
+            (diagnostics, file_timings, started.elapsed())
+        });
+    let analysis = selecting + analyzing;
     let stub_decode = vlie_stubs::stub_decode_elapsed().saturating_sub(decode_before);
     let declaration_indexes = [
         vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
@@ -956,8 +978,8 @@ pub fn run_check_for_output(
             analysis,
             stub_decode,
             shared_warmup: load_timings.shared_warmup,
-            classpath_prefetch,
-            classpath_prefetch_joined: joined,
+            classpath_prefetch: waited.unwrap_or_default(),
+            classpath_prefetch_joined: waited.is_some(),
             jobs: jobs.threads(),
         },
         jobs,
@@ -3558,52 +3580,51 @@ public class MyBundle {
             PrefetchPolicy::decide(false, archive / PREFETCH_ARCHIVE_WEIGHT - 1, archive),
             Background
         );
-        // An empty classpath leaves nothing to wait for either way.
-        assert_eq!(PrefetchPolicy::decide(false, 0, 0), Join);
+        // An empty classpath leaves nothing to wait for, so nothing is joined.
+        assert_eq!(PrefetchPolicy::decide(false, 0, 0), Background);
+        assert_eq!(PrefetchPolicy::decide(false, mib, 0), Background);
         // A single file never joins, however small the classpath.
         assert_eq!(PrefetchPolicy::decide(true, 80 * mib, 0), Background);
         assert_eq!(PrefetchPolicy::decide(true, u64::MAX, 1), Background);
     }
 
-    /// REQ-8884, REQ-8885: a `--file` check never joins the prefetch and says
-    /// so; a project check reports the join the policy chose for the volumes
-    /// it printed, with the wait charged only when it joined.
+    /// REQ-8884: an unjoined prefetch runs beside analysis, so it must not be
+    /// cancelled before analysis returns; a joined one finishes first.
     #[test]
-    fn the_check_reports_whether_it_joined_the_prefetch() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let (a, b) = (tmp.path().join("A.java"), tmp.path().join("B.java"));
-        std::fs::write(&a, "class A {}").unwrap();
-        std::fs::write(&b, "class B {}").unwrap();
-        let check = |only: Option<&Path>| {
-            run_check_scoped(
-                tmp.path(),
-                None,
-                Some(1),
-                only,
-                None,
-                Measure::default(),
-                |_| {},
-            )
-            .unwrap()
-        };
+    fn the_prefetch_is_joined_first_or_runs_beside_analysis() {
+        use std::sync::mpsc;
+        use std::time::Duration;
 
-        let single = check(Some(&a));
-        assert_eq!(single.stats.files, 1);
-        assert!(!single.timings.classpath_prefetch_joined);
-        assert_eq!(single.timings.classpath_prefetch, std::time::Duration::ZERO);
+        for policy in [PrefetchPolicy::Join, PrefetchPolicy::Background] {
+            let (warmed, finished) = mpsc::channel();
+            let (release, gate) = mpsc::channel::<()>();
+            let gate = parking_lot::Mutex::new(gate);
+            let mut prefetch = vlie_stubs::Prefetch::with_warm(move |_| {
+                // Held until the gate closes, which lets everything through.
+                let _ = gate.lock().recv();
+                let _ = warmed.send(());
+            });
+            let archives = ["a.jar", "b.jar", "c.jar"]
+                .map(|name| vlie_salsa::JarEntry::new(PathBuf::from(name), [0; 16]));
+            // One worker: the other two archives wait in the queue, which a
+            // cancel would empty.
+            prefetch.replace(archives.to_vec(), 1);
 
-        let project = check(None);
-        let (stats, timings) = (project.stats, project.timings);
-        assert_eq!(stats.files, 2);
-        let chosen = PrefetchPolicy::decide(false, stats.bytes as u64, stats.jar_bytes);
-        if chosen == PrefetchPolicy::Background {
-            assert!(!timings.classpath_prefetch_joined);
-            assert_eq!(timings.classpath_prefetch, std::time::Duration::ZERO);
-        }
-        // A tiny tree over any JDK image is a small share of the classpath.
-        if stats.jar_bytes > 1024 * 1024 {
-            assert_eq!(chosen, PrefetchPolicy::Background);
-            assert!(!timings.classpath_prefetch_joined);
+            // A join needs the gate open before it can return.
+            let release = (policy == PrefetchPolicy::Background).then_some(release);
+            let ((), waited) = analyze_beside_prefetch(Some(prefetch), policy, || {
+                let already = if release.is_none() { 3 } else { 0 };
+                assert_eq!(finished.try_iter().count(), already, "{policy:?}");
+                drop(release);
+                for archive in already..3 {
+                    finished
+                        .recv_timeout(Duration::from_secs(30))
+                        .unwrap_or_else(|e| {
+                            panic!("{policy:?}: archive {archive} not warmed: {e}")
+                        });
+                }
+            });
+            assert_eq!(waited.is_some(), policy == PrefetchPolicy::Join);
         }
     }
 }

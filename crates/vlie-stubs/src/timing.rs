@@ -51,6 +51,15 @@ pub(crate) fn in_background<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// The total the current thread's decode time is charged to.
+fn decode_counter() -> &'static AtomicU64 {
+    if BACKGROUND.with(Cell::get) {
+        &BACKGROUND_NANOS
+    } else {
+        &DECODE_NANOS
+    }
+}
+
 /// Run `f`, charging its wall time to the stub-decode total.
 ///
 /// Not reentrant by design: the callers are the two outermost decode entry
@@ -60,12 +69,7 @@ pub(crate) fn in_background<T>(f: impl FnOnce() -> T) -> T {
 pub(crate) fn measure_decode<T>(f: impl FnOnce() -> T) -> T {
     let started = Instant::now();
     let out = f();
-    let counter = if BACKGROUND.with(Cell::get) {
-        &BACKGROUND_NANOS
-    } else {
-        &DECODE_NANOS
-    };
-    counter.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    decode_counter().fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
     out
 }
 
@@ -79,13 +83,6 @@ pub(crate) fn measure_decode<T>(f: impl FnOnce() -> T) -> T {
 /// revisiting alongside D4.
 pub fn stub_decode_elapsed() -> Duration {
     Duration::from_nanos(DECODE_NANOS.load(Ordering::Relaxed))
-}
-
-/// Total decode time spent on prefetch threads so far in this process.
-///
-/// Concurrent with analysis, so it is never part of [`stub_decode_elapsed`].
-pub fn background_decode_elapsed() -> Duration {
-    Duration::from_nanos(BACKGROUND_NANOS.load(Ordering::Relaxed))
 }
 
 /// Reset both counters. For tests that assert on a single decode.
@@ -125,16 +122,20 @@ mod tests {
         assert_eq!(stub_decode_elapsed(), Duration::ZERO);
     }
 
+    /// The totals are process-wide and other tests decode concurrently, so
+    /// this checks which one the thread charges rather than their values.
     #[test]
     fn background_decode_is_not_charged_to_analysis() {
-        reset_stub_decode_elapsed();
-        in_background(|| measure_decode(|| std::thread::sleep(Duration::from_millis(5))));
-        assert_eq!(stub_decode_elapsed(), Duration::ZERO);
-        assert!(background_decode_elapsed() >= Duration::from_millis(5));
-
-        measure_decode(|| std::thread::sleep(Duration::from_millis(5)));
+        assert!(std::ptr::eq(decode_counter(), &DECODE_NANOS));
+        in_background(|| {
+            in_background(|| {});
+            assert!(
+                std::ptr::eq(decode_counter(), &BACKGROUND_NANOS),
+                "a nested scope leaves the outer one in place"
+            );
+        });
         assert!(
-            stub_decode_elapsed() >= Duration::from_millis(5),
+            std::ptr::eq(decode_counter(), &DECODE_NANOS),
             "decode after the background scope is analysis-side again"
         );
     }

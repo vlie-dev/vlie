@@ -708,7 +708,7 @@ fn run() -> i32 {
                 );
                 eprintln!(
                     "Cold run {:.3}s = workspace {:.3}s + classpath {:.3}s + shared warmup {:.3}s \
-                     + prefetch {:.3}s + analysis {:.3}s. {} {sync_note}",
+                     + prefetch {:.3}s + analysis {:.3}s, {}. {sync_note}",
                     t.total().as_secs_f64(),
                     t.workspace_bootstrap.as_secs_f64(),
                     t.classpath_bootstrap.as_secs_f64(),
@@ -716,9 +716,9 @@ fn run() -> i32 {
                     t.classpath_prefetch.as_secs_f64(),
                     t.analysis.as_secs_f64(),
                     if t.classpath_prefetch_joined {
-                        "Classpath prefetch joined before analysis."
+                        "prefetch joined before analysis"
                     } else {
-                        "Classpath prefetch not joined before analysis."
+                        "prefetch left in the background"
                     },
                 );
                 // Jar decoding is demand-driven, so it happens inside the analysis
@@ -905,11 +905,6 @@ fn run() -> i32 {
 /// worker, so above one worker it is thread time; compare it at `--jobs 1`
 /// (REQ-3917). The counts are the same at every worker count.
 fn report_phases(outcome: &vlie::CheckOutcome) {
-    eprintln!(
-        "Classpath prefetch: joined={} wait={:.6}s",
-        outcome.timings.classpath_prefetch_joined,
-        outcome.timings.classpath_prefetch.as_secs_f64()
-    );
     eprintln!("Phase totals (self time; counted work):");
     let times = vlie_common::phase_spans::phase_times();
     for (phase, time) in times {
@@ -948,6 +943,12 @@ fn report_phases(outcome: &vlie::CheckOutcome) {
         forcing.force.as_secs_f64(),
         forcing.passes,
         forcing.cycle_initials
+    );
+    // Not a `phase` row: whether the check waited for the classpath prefetch
+    // before analysis (REQ-8885).
+    eprintln!(
+        "  prefetch joined={}",
+        outcome.timings.classpath_prefetch_joined
     );
 }
 
