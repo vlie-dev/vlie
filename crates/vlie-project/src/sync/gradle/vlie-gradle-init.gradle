@@ -60,6 +60,10 @@ def vlieFirstLine = { text ->
     lines.isEmpty() ? '' : lines.first().trim()
 }
 def vlieNoteResolutionFailure = { String projectPath, String sourceSet, String what, String cause ->
+    // A `null` source set marks a read that no source uses.
+    if (sourceSet == null) {
+        return
+    }
     def modules = vlieResolutionFailures.get(projectPath, new TreeMap())
     def entry = modules.get(what, [sets: new TreeSet(), cause: cause])
     entry.sets << sourceSet
@@ -98,7 +102,13 @@ def vlieNoteConfigurationFailures = { proj, String sourceSet, conf, lenientConfi
     try {
         view?.artifacts?.failures?.each { failure ->
             def message = vlieFirstLine(failure.message)
-            if (!named.any { message.contains(it) }) {
+            // `org.x:y:1` doesn't name `org.x:y:10`, nor `project :a` `project :ab`.
+            def names = { String what ->
+                def bounded = '(?<![\\w.-])' + java.util.regex.Pattern.quote(what) +
+                    '(?![\\w-]|[.:]\\w)'
+                java.util.regex.Pattern.compile(bounded).matcher(message).find()
+            }
+            if (!named.any(names)) {
                 vlieNoteResolutionFailure(proj.path, sourceSet, message, '')
             }
         }
@@ -147,17 +157,33 @@ def vlieReadJavacArgs = { proj, String sourceSet, task ->
 
 // Adds what resolves of a file collection `entry` to `out`, once reading it
 // whole has failed: a configuration resolves leniently and reports what it
-// lacks, and a composite collection is read part by part, so one failing part
-// never drops another.
+// lacks; composite, filtered, subtracted and callable parts are read one by one,
+// so one failing part never drops another. A part that can't be read is
+// reported. Returns `false` when `out` lacks a part that may have resolved.
 def vlieResolvableFiles
 vlieResolvableFiles = { proj, String sourceSet, entry, Collection out ->
+    if (entry == null) {
+        return true
+    }
+    def cause = null
     try {
         out.addAll(proj.files(entry).files)
-        return
+        return true
     } catch (Exception failure) {
+        cause = failure
+    }
+    def read = { part, Collection into ->
+        vlieResolvableFiles(proj, sourceSet, part, into)
+    }
+    def readAll = { parts ->
+        // `every` would stop at the first lost part.
+        parts.toList().collect { read(it, out) }.every { it }
+    }
+    try {
         if (entry instanceof org.gradle.api.artifacts.Configuration) {
             def resolved = null
             def view = null
+            def complete = true
             try {
                 resolved = entry.resolvedConfiguration.lenientConfiguration
             } catch (Exception lenientFailure) {
@@ -168,20 +194,45 @@ vlieResolvableFiles = { proj, String sourceSet, entry, Collection out ->
                 out.addAll(view.files.files)
             } catch (Exception viewFailure) {
                 vlieNoteResolutionError(proj.path, sourceSet, entry.name, viewFailure)
+                complete = false
             }
             vlieNoteConfigurationFailures(proj, sourceSet, entry, resolved, view)
-            return
+            return complete
         }
+        if (entry instanceof org.gradle.api.internal.file.FilteredFileCollection) {
+            def files = [] as LinkedHashSet
+            def complete = read(entry.collection, files)
+            out.addAll(files.findAll { entry.filterSpec.isSatisfiedBy(it) })
+            return complete
+        }
+        if (entry instanceof org.gradle.api.internal.file.SubtractingFileCollection) {
+            def left = [] as LinkedHashSet
+            def right = [] as LinkedHashSet
+            def complete = [read(entry.left, left), read(entry.right, right)].every { it }
+            out.addAll(left.findAll { !right.contains(it) })
+            return complete
+        }
+        if (entry instanceof org.gradle.api.file.ConfigurableFileCollection) {
+            return readAll(entry.from)
+        }
+        if (entry instanceof org.gradle.api.internal.file.CompositeFileCollection) {
+            return readAll(entry.sourceCollections)
+        }
+        if (entry instanceof org.gradle.api.provider.Provider) {
+            return read(entry.getOrNull(), out)
+        }
+        if (entry instanceof java.util.concurrent.Callable) {
+            return read(entry.call(), out)
+        }
+        if (entry instanceof Collection || entry instanceof Object[]) {
+            return readAll(entry)
+        }
+    } catch (Exception failure) {
+        cause = failure
     }
-    def parts = []
-    if (entry instanceof org.gradle.api.file.ConfigurableFileCollection) {
-        parts = entry.from
-    } else if (entry.metaClass.hasProperty(entry, 'sources')) {
-        parts = entry.sources
-    } else if (entry instanceof Collection) {
-        parts = entry
-    }
-    parts.each { vlieResolvableFiles(proj, sourceSet, it, out) }
+    vlieNoteResolutionFailure(proj.path, sourceSet,
+        "unreadable classpath part ${vlieFirstLine(entry)}".toString(), vlieFirstLine(cause.message))
+    return false
 }
 
 // Extract normalized file paths passed on --module-path (-p) or --patch-module
@@ -994,23 +1045,42 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
         } catch (Exception ignored) {
         }
 
-        def lenientConfigFiles = { cfgName ->
-            def out = []
+        // `null` without the configuration.
+        def lenientConfigFiles = { String sourceSet, String cfgName ->
             def cfg = proj.configurations.findByName(cfgName)
             if (cfg == null) {
-                return out
+                return null
             }
+            def out = []
+            def resolved = null
             def view = null
+            try {
+                resolved = cfg.resolvedConfiguration.lenientConfiguration
+            } catch (Exception failure) {
+                vlieNoteResolutionError(proj.path, sourceSet, cfgName, failure)
+            }
             try {
                 view = cfg.incoming.artifactView {
                     lenient = true
                 }
                 view.files.each { f -> out << f }
             } catch (Exception failure) {
-                vlieNoteResolutionError(proj.path, cfgName, cfgName, failure)
+                vlieNoteResolutionError(proj.path, sourceSet, cfgName, failure)
             }
-            vlieNoteConfigurationFailures(proj, cfgName, cfg, null, view)
+            vlieNoteConfigurationFailures(proj, sourceSet, cfg, resolved, view)
             out
+        }
+        def classpathConfiguration = { String infix ->
+            "${selectedVariantName}${infix}CompileClasspath".toString()
+        }
+        // What replaces a compile classpath that failed to read whole.
+        def fallbackFiles = { String sourceSet, String infix, Throwable failure ->
+            def files = lenientConfigFiles(sourceSet, classpathConfiguration(infix))
+            if (files == null) {
+                vlieNoteUnlessReported(proj.path, sourceSet, "${sourceSet} classpath".toString(), failure)
+                return []
+            }
+            files
         }
 
         def variantFiles = [:]
@@ -1020,10 +1090,10 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                 mainFiles.addAll(bootJars)
                 mainFiles.addAll(chosenVariant.javaCompileProvider.get().classpath.files)
                 variantFiles['main'] = mainFiles
-            } catch (Exception ignored) {
+            } catch (Exception failure) {
                 def mainFiles = []
                 mainFiles.addAll(bootJars)
-                mainFiles.addAll(lenientConfigFiles('debugCompileClasspath'))
+                mainFiles.addAll(fallbackFiles('main', '', failure))
                 variantFiles['main'] = mainFiles
             }
             try {
@@ -1034,10 +1104,10 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                     testFiles.addAll(ut.javaCompileProvider.get().classpath.files)
                     variantFiles['test'] = testFiles
                 }
-            } catch (Exception ignored) {
+            } catch (Exception failure) {
                 def testFiles = []
                 testFiles.addAll(bootJars)
-                testFiles.addAll(lenientConfigFiles('debugUnitTestCompileClasspath'))
+                testFiles.addAll(fallbackFiles('test', 'UnitTest', failure))
                 variantFiles['test'] = testFiles
             }
             try {
@@ -1048,14 +1118,14 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                     atFiles.addAll(at.javaCompileProvider.get().classpath.files)
                     variantFiles['androidTest'] = atFiles
                 }
-            } catch (Exception ignored) {
+            } catch (Exception failure) {
                 def atFiles = []
                 atFiles.addAll(bootJars)
-                atFiles.addAll(lenientConfigFiles('debugAndroidTestCompileClasspath'))
+                atFiles.addAll(fallbackFiles('androidTest', 'AndroidTest', failure))
                 variantFiles['androidTest'] = atFiles
             }
-            def tfFiles = lenientConfigFiles('debugTestFixturesCompileClasspath')
-            if (!tfFiles.isEmpty()) {
+            def tfFiles = lenientConfigFiles('testFixtures', classpathConfiguration('TestFixtures'))
+            if (tfFiles) {
                 def allTf = []
                 allTf.addAll(bootJars)
                 allTf.addAll(tfFiles)
@@ -1073,6 +1143,7 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                 def files = []
                 files.addAll(bootJars)
                 def fromTask = false
+                def taskFailure = null
                 try {
                     def compileTask = proj.tasks.findByName(spec.task)
                     if (compileTask != null) {
@@ -1082,17 +1153,24 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                             fromTask = true
                         }
                     }
-                } catch (Exception ignored) {
+                } catch (Exception failure) {
+                    taskFailure = failure
                 }
                 if (!fromTask) {
-                    files.addAll(lenientConfigFiles(spec.cfg))
+                    def lenient = lenientConfigFiles(spec.name, spec.cfg)
+                    if (lenient != null) {
+                        files.addAll(lenient)
+                    } else if (taskFailure != null) {
+                        vlieNoteUnlessReported(proj.path, spec.name,
+                            "${spec.name} classpath".toString(), taskFailure)
+                    }
                 }
                 if (!files.isEmpty()) {
                     variantFiles[spec.name] = files
                 }
             }
-            def tfFiles = lenientConfigFiles('debugTestFixturesCompileClasspath')
-            if (!tfFiles.isEmpty()) {
+            def tfFiles = lenientConfigFiles('testFixtures', classpathConfiguration('TestFixtures'))
+            if (tfFiles) {
                 def allTf = []
                 allTf.addAll(bootJars)
                 allTf.addAll(tfFiles)
@@ -1204,17 +1282,18 @@ allprojects {
                 }
                 def taskCp = (task != null && task.hasProperty('classpath')) ?
                     task.classpath : set.compileClasspath
+                def complete = true
                 try {
                     files.addAll(taskCp.files)
                 } catch (Exception failure) {
                     // One unresolvable module, or an artifact transform that
                     // reads the project's unbuilt jar, fails the whole
                     // resolution.
-                    vlieResolvableFiles(p, set.name, taskCp, files)
+                    complete = vlieResolvableFiles(p, set.name, taskCp, files)
                     vlieNoteUnlessReported(p.path, set.name,
                         "${set.compileJavaTaskName} classpath".toString(), failure)
                 }
-                files
+                [files: files, complete: complete]
             }
             def projectDependencyPath = { dep ->
                 try {
@@ -1318,11 +1397,21 @@ allprojects {
             }
             // Kotlin plugin versions expose different model objects. One broken
             // compilation must not prevent discovery of its siblings.
-            def kotlinModel = { label, action ->
+            // `what` names what a failure loses of `sourceSet`, for the model's
+            // report: the log is hidden by Gradle's quiet mode.
+            def kotlinModel = { proj, String sourceSet, String what, action ->
                 try {
                     action()
                 } catch (Throwable failure) {
-                    logger.warn("Cannot read Kotlin $label: $failure")
+                    logger.warn("Cannot read Kotlin $what for ${proj.path}: $failure")
+                    vlieNoteResolutionError(proj.path, sourceSet, "Kotlin ${what}".toString(), failure)
+                }
+            }
+            def kotlinNameOf = { named ->
+                try {
+                    return named().toString()
+                } catch (Throwable ignored) {
+                    return 'kotlin'
                 }
             }
             def kotlinTargets = [:]
@@ -1337,7 +1426,7 @@ allprojects {
                     }
                 } catch (Exception ignored) {
                 }
-                kotlinModel("targets for ${p.path}") {
+                kotlinModel(p, 'kotlin', 'targets') {
                     def ext = p.extensions.findByName('kotlin')
                     if (ext == null) return
                     def targets
@@ -1345,11 +1434,11 @@ allprojects {
                     def sets = [:]
                     kotlinTargets[p.path] = sets
                     (targets ?: []).each { target ->
-                        kotlinModel("target for ${p.path}") {
+                        kotlinModel(p, 'kotlin', 'target') {
                             def platform = target.platformType.toString().toLowerCase()
                             def mains = []
                             target.compilations.each { comp ->
-                                kotlinModel("compilation for ${p.path}") {
+                                kotlinModel(p, kotlinNameOf { comp.defaultSourceSet.name }, 'compilation') {
                                     def name = comp.defaultSourceSet.name
                                     def config = comp.compileDependencyConfigurationName
                                     sets[name] = [platform:platform, compilation:comp, classpath:config]
@@ -1640,7 +1729,10 @@ allprojects {
                             return
                         }
                         def files = [] as Set
-                        vlieResolvableFiles(proj, ss.name, ss.compileClasspath, files)
+                        // Nothing compiles against a source-less module's
+                        // classpath, so what it lacks is no gap in the model.
+                        vlieResolvableFiles(proj, module.source_roots.isEmpty() ? null : ss.name,
+                            ss.compileClasspath, files)
                         try {
                             conf.incoming.resolutionResult.allComponents.each { component ->
                                 def cid = component.id
@@ -1745,7 +1837,7 @@ allprojects {
                             vlieNoteConfigurationFailures(proj, ss.name, conf, resolved, view)
                         }
                         try {
-                            javacClasspathOf(proj, ss).each { f ->
+                            javacClasspathOf(proj, ss).files.each { f ->
                                 if (!f.isFile() && !f.isDirectory()) {
                                     vlieNoteMissingFile(proj, ss.name, f)
                                     return
@@ -1836,8 +1928,11 @@ allprojects {
                         }
                         def modulePathFiles = vlieModulePathFiles(proj, assembledArgs)
                         def classpath = null
+                        def classpathComplete = false
                         try {
-                            classpath = javacClasspathOf(proj, ss)
+                            def read = javacClasspathOf(proj, ss)
+                            classpath = read.files
+                            classpathComplete = read.complete
                         } catch (Exception failure) {
                             vlieNoteUnlessReported(proj.path, ss.name,
                                 "${ss.compileJavaTaskName} classpath".toString(), failure)
@@ -1945,7 +2040,9 @@ allprojects {
                             }
                         } catch (Exception ignored) {
                         }
-                        if (classpath != null) {
+                        // An unset classpath takes the module's resolved
+                        // dependencies, which keep what a lost part held.
+                        if (classpathComplete) {
                             def order = []
                             classpath.each { f ->
                                 def owner = ownerOf(f)
@@ -1983,7 +2080,9 @@ allprojects {
                 def sourceConf = proj.configurations.findByName('compileClasspath')
                 if (sourceConf && sourceConf.canBeResolved) {
                     try {
-                        def artifacts = sourceConf.resolvedConfiguration.resolvedArtifacts
+                        // Lenient, so one dependency that doesn't resolve, or
+                        // ships no sources, leaves the others theirs.
+                        def artifacts = sourceConf.resolvedConfiguration.lenientConfiguration.artifacts
                         def sourceDeps = artifacts.collect { art ->
                             def mid = art.moduleVersion.id
                             "${mid.group}:${mid.name}:${mid.version}:sources"
@@ -1992,7 +2091,7 @@ allprojects {
                             *sourceDeps.collect { proj.dependencies.create(it) }
                         )
                         detached.transitive = false
-                        detached.resolvedConfiguration.resolvedArtifacts.each { art ->
+                        detached.resolvedConfiguration.lenientConfiguration.artifacts.each { art ->
                             def mid = art.moduleVersion.id
                             def gav = "${mid.group}:${mid.name}:${mid.version}"
                             def pooled = model.jar_pool.find { it.id == gav }
@@ -2016,7 +2115,7 @@ allprojects {
                         proj.sourceCompatibility.toString().replace('1.', '')
                     )
                 }
-                kotlinModel("source sets for ${proj.path}") {
+                kotlinModel(proj, 'kotlin', 'source sets') {
                 def kotlin = proj.extensions.findByName('kotlin')
                 if (kotlin != null) {
                     // KGP 2.x uses Gradle properties. KGP 1.x exposes plain values.
@@ -2030,7 +2129,8 @@ allprojects {
                             return null
                         }
                     }
-                    kotlinModel("plugin version for ${proj.path}") {
+                    // The version is a fallback that no dependency hangs on.
+                    try {
                         def version = read(kotlin,'kotlinPluginVersion')
                         if (!version) {
                             def plugin = proj.plugins.find { it.class.name.startsWith('org.jetbrains.kotlin.gradle.') }
@@ -2040,6 +2140,8 @@ allprojects {
                             }
                         }
                         if (version) module.compiler.kotlin_version = version.toString()
+                    } catch (Throwable failure) {
+                        logger.warn("Cannot read Kotlin plugin version for ${proj.path}: $failure")
                     }
                     def android = proj.extensions.findByName('android') != null
                     // AGP names compiler tasks and generated directories by variant,
@@ -2064,7 +2166,7 @@ allprojects {
                         if (!c.source_roots.contains(path)) c.source_roots << path
                     }
                     (read(kotlin,'sourceSets') ?: []).each { ss ->
-                      kotlinModel("source set for ${proj.path}") {
+                      kotlinModel(proj, kotlinNameOf { ss.name }, 'source set') {
                         def name = ss.name
                         if (android && !targets && !variantSets.containsKey(name)) return
                         def c = module.compilations.find { it.name == name }
@@ -2086,7 +2188,7 @@ allprojects {
                       }
                     }
                     bySet.each { name, c ->
-                      kotlinModel("compilation ${proj.path}:$name") {
+                      kotlinModel(proj, name, 'compilation') {
                         c.kmp_depends_on = (c.kmp_depends_on ?: []).findAll { bySet.containsKey(it) }
                         def task = tasksBySet[name]
                         def variant = taskSet(name)
@@ -2106,7 +2208,7 @@ allprojects {
                         (read(opts,'optIn') ?: []).each { args << "-opt-in=$it".toString() }
                         args.addAll((read(opts,'freeCompilerArgs') ?: []).collect { it.toString() })
                         (read(task,'pluginOptions') ?: []).each { option ->
-                            kotlinModel("plugin options for $name") {
+                            kotlinModel(proj, name, 'plugin options') {
                                 if (option.metaClass.respondsTo(option, 'allOptions')) {
                                     option.allOptions().each { id, entries ->
                                         entries.each { entry ->
@@ -2121,7 +2223,16 @@ allprojects {
                         proj.configurations.findAll { it.canBeResolved && it.name.startsWith('kotlinCompilerPluginClasspath') &&
                             (it.name == 'kotlinCompilerPluginClasspath' || it.name.toLowerCase().endsWith(variant.toLowerCase()))
                         }.each { conf ->
-                            conf.incoming.artifactView { lenient true }.files.each { args << "-Xplugin=${it.absolutePath}".toString() }
+                            def resolved = null
+                            def view = null
+                            try {
+                                resolved = conf.resolvedConfiguration.lenientConfiguration
+                                view = conf.incoming.artifactView { it.lenient = true }
+                                view.files.each { args << "-Xplugin=${it.absolutePath}".toString() }
+                            } catch (Exception failure) {
+                                vlieNoteResolutionError(proj.path, name, conf.name, failure)
+                            }
+                            vlieNoteConfigurationFailures(proj, name, conf, resolved, view)
                         }
                         if (task != null) {
                             c.kotlin_compiler_args = args
@@ -2213,7 +2324,7 @@ allprojects {
                         def compileConf = c.target_platform == 'common' ? null :
                             proj.configurations.findByName(read(sets[name]?.compilation,'compileDependencyConfigurationName') ?: '')
                         if (compileConf?.canBeResolved && !useStandardSourceSets) {
-                            kotlinModel("Kotlin variants for $name") {
+                            kotlinModel(proj, name, 'variants') {
                                 def variants = [:]
                                 compileConf.incoming.resolutionResult.allComponents.each { component ->
                                     def id = component.id

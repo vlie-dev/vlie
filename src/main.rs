@@ -819,6 +819,9 @@ fn run() -> i32 {
             };
             match vlie::fmt::run_fmt(&options, std::io::stdin().lock()) {
                 Ok(outcome) => {
+                    for warning in &outcome.warnings {
+                        eprintln!("warning: {warning}");
+                    }
                     if !outcome.stdout.is_empty() {
                         print!("{}", outcome.stdout);
                     }

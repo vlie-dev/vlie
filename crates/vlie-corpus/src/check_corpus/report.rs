@@ -721,6 +721,43 @@ mod tests {
         assert_eq!(exit_status(&rows[3..]), 0);
     }
 
+    /// A project with unresolved dependencies is partly synced, and its row
+    /// and section say which builds failed and which only left them.
+    #[test]
+    fn unresolved_and_failed_builds_are_reported_apart() {
+        let names = ["hikaricp", "cglib"];
+        let mut measured = run("aaa", &names.map(|n| (n, 0))).projects;
+        measured[0].unresolved_builds = vec![".: module :a: 1\nmodule :b: 1".to_string()];
+        measured[1].failed_builds = vec!["sub: error".to_string()];
+        measured[1].unresolved_builds = vec![".: module :c: 1".to_string()];
+        let expected: Vec<&Project> = names.into_iter().map(project).collect();
+        let rows = rows(&expected, &measured);
+        assert!(rows.iter().all(|r| r.status == Status::PartialSync));
+
+        let mut md = String::new();
+        table(&mut md, &rows.iter().collect::<Vec<_>>());
+        assert!(
+            md.contains("| 1 build(s) with unresolved dependencies |"),
+            "{md}"
+        );
+        assert!(
+            md.contains("| 1 build(s) failed, 1 with unresolved dependencies |"),
+            "{md}"
+        );
+
+        let mut md = String::new();
+        for row in &rows {
+            details(&mut md, row);
+        }
+        assert_eq!(md.matches("failed to sync").count(), 1, "{md}");
+        assert_eq!(
+            md.matches("left dependencies unresolved").count(),
+            2,
+            "{md}"
+        );
+        assert!(md.contains("- `module :b: 1`"), "{md}");
+    }
+
     /// The latest run of a project wins, and the merged run keeps the
     /// harness's concurrency and names the commit most projects share.
     #[test]

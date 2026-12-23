@@ -3,7 +3,7 @@
 
 //! What a sync is asked to do, and how it fails.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -259,8 +259,9 @@ pub struct SyncOptions {
     pub trust_policy: crate::TrustPolicy,
     /// Optional per-user configuration directory containing `trust.toml`.
     pub trust_config_dir: Option<PathBuf>,
-    /// Whether this syncs a build nested in the one the caller asked for.
-    nested: bool,
+    /// The root of the build the caller asked to sync, set on the options of
+    /// the builds nested in it.
+    pub(super) outermost_root: Option<PathBuf>,
     /// The sink each progress and warning line goes to besides `tracing`,
     /// such as stderr in `vlie sync`; `None` logs them through `tracing` only.
     progress: Option<SyncProgress>,
@@ -282,7 +283,7 @@ impl SyncOptions {
             capture: None,
             trust_policy: crate::TrustPolicy::UserList,
             trust_config_dir: None,
-            nested: false,
+            outermost_root: None,
             progress: None,
             cancel: None,
         }
@@ -320,16 +321,11 @@ impl SyncOptions {
         self
     }
 
-    /// Whether these are the options of the build the caller asked to sync,
-    /// not of a sub-build it references.
-    pub(crate) fn is_root(&self) -> bool {
-        !self.nested
-    }
-
-    /// The options of a build nested in the one the caller asked to sync.
-    pub(super) fn as_nested(&self) -> Self {
+    /// These options with `root` as the project, unless an outer build is.
+    pub(super) fn nested_under(&self, root: &Path) -> Self {
         let mut next = self.clone();
-        next.nested = true;
+        next.outermost_root
+            .get_or_insert_with(|| root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
         next
     }
 

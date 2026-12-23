@@ -662,6 +662,22 @@ fn apply_stats(
 mod tests {
     use super::*;
 
+    /// A build that failed is listed apart from one that only left
+    /// dependencies unresolved.
+    #[test]
+    fn incomplete_builds_are_split_by_kind() {
+        let model = serde_json::from_str(
+            r#"{"version": 2, "modules": [], "failed_builds": [
+              {"path": "app", "error": "boom"},
+              {"path": ".", "error": "module :a: 1", "unresolved_only": true}]}"#,
+        )
+        .unwrap();
+        let builds = IncompleteBuilds::of(Some(&model));
+        assert_eq!(builds.failed, ["app: boom"]);
+        assert_eq!(builds.unresolved, [".: module :a: 1"]);
+        assert!(IncompleteBuilds::of(None).failed.is_empty());
+    }
+
     /// REQ-3751: a corpus check answers from the model the serial
     /// preparation left, so the checks that run at once start no build.
     #[test]

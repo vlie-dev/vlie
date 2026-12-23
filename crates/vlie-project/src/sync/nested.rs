@@ -128,6 +128,25 @@ pub(super) fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<Path
     found
 }
 
+/// Warns of each build `included` by the one at `root` that lies outside the
+/// project, which no sync models. An included build elsewhere in the project,
+/// as a nested build's sibling is, is the enclosing build's to model.
+pub(super) fn warn_of_outside_builds(root: &Path, included: &[String], options: &SyncOptions) {
+    let canonical = |dir: &Path| dir.canonicalize().unwrap_or_else(|_| resolved(dir));
+    let root = canonical(root);
+    let project = options.outermost_root.as_deref().unwrap_or(&root);
+    for path in included {
+        let dir = canonical(&resolved(&absolute(&root, path)));
+        if !dir.starts_with(project) {
+            options.report_warn(&format!(
+                "Warning: the included build {} is outside the project, so its sources \
+                 aren't modeled",
+                dir.display()
+            ));
+        }
+    }
+}
+
 /// `dir` with its `.` and `..` segments resolved as written.
 fn resolved(dir: &Path) -> PathBuf {
     let mut resolved = PathBuf::new();
@@ -169,24 +188,14 @@ pub(super) fn merge_nested_builds(
     let outer_kind = outer.build_system.as_deref().unwrap_or("");
     let outer_is_maven = outer_kind == "maven";
     let outer_is_gradle = outer_kind == "gradle";
-    // A nested sync's sibling is the enclosing build's to model, so only the
-    // build the user synced says what it leaves out.
-    if options.is_root() {
-        for path in &outer.included_builds {
-            if !resolved(&absolute(root, path)).starts_with(root) {
-                options.report_warn(&format!(
-                    "Warning: the included build {path} is outside the project, so its sources \
-                     aren't modeled"
-                ));
-            }
-        }
-    }
+    warn_of_outside_builds(root, &outer.included_builds, options);
     for dir in nested_build_roots(root, outer) {
         options.check_cancelled()?;
         let Ok(rel) = dir.strip_prefix(root) else {
             continue;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
+        let nested_options = options.nested_under(root);
         let nested_tool = match build_kind(&dir) {
             Some("maven") => "Maven",
             _ => "Gradle",
@@ -199,14 +208,14 @@ pub(super) fn merge_nested_builds(
         // only for a nested build that is itself allowed to run.
         if outer_is_maven
             && build_kind(&dir) == Some("gradle")
-            && super::ensure_workspace_trusted(&dir, options, nested_tool).is_ok()
+            && super::ensure_workspace_trusted(&dir, &nested_options, nested_tool).is_ok()
         {
             let unbuilt = referenced_unpackaged_modules(root, outer, &dir);
             if !unbuilt.is_empty() {
                 super::maven::package_modules(root, &unbuilt, &rel, options)?;
             }
         }
-        match super::build_nested_model(&dir, options, flight) {
+        match super::build_nested_model(&dir, &nested_options, flight) {
             Ok(nested) => {
                 let is_nested_maven = build_kind(&dir) == Some("maven");
                 for warning in merge_build(root, outer, nested, &rel) {

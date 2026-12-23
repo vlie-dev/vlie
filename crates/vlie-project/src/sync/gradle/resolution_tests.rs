@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use vlie_common::testing::lacks;
 
-use super::super::config::ProjectConfig;
+use super::super::config::{ClasspathItem, ProjectConfig};
 use super::*;
 
 /// Writes `files` into a new temporary build and syncs it, or `None` without
@@ -417,19 +417,29 @@ fn a_compile_argument_that_throws_is_reported() {
     assert!(report.contains("compileJava resolution (main"), "{report}");
 }
 
-/// Only the build the user synced says which included builds are outside it:
-/// a nested build's sibling is the enclosing build's to model.
+/// The root build, a nested one and `buildSrc` each warn of an included build
+/// outside the project, and not of a sibling inside it.
 #[test]
-fn only_the_outer_build_warns_of_an_included_build_outside_it() {
+fn every_build_warns_of_an_included_build_outside_the_project() {
     if lacks("gradle on PATH", which::which("gradle").is_ok()) {
         return;
     }
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap().join("p");
     for (path, text) in [
-        ("settings.gradle", "includeBuild('../outside')\n"),
+        (
+            "settings.gradle",
+            "includeBuild('../outside')\nincludeBuild('tools')\n",
+        ),
         ("../outside/settings.gradle", ""),
-        ("tools/settings.gradle", "includeBuild('../lib')\n"),
+        (
+            "tools/settings.gradle",
+            "includeBuild('../lib')\nincludeBuild('../../distant')\n",
+        ),
+        ("../distant/settings.gradle", ""),
+        ("buildSrc/build.gradle", ""),
+        ("buildSrc/settings.gradle", "includeBuild('../../remote')\n"),
+        ("../remote/settings.gradle", ""),
         ("lib/settings.gradle", ""),
     ] {
         let path = root.join(path);
@@ -449,7 +459,262 @@ fn only_the_outer_build_warns_of_an_included_build_outside_it() {
         .filter(|line| line.contains("outside the project"))
         .cloned()
         .collect();
-    assert_eq!(outside.len(), 1, "{outside:?}");
-    assert!(outside[0].contains("outside"), "{outside:?}");
-    assert!(!outside[0].contains("lib"), "{outside:?}");
+    for build in ["outside", "distant", "remote"] {
+        let path = root.with_file_name(build).display().to_string();
+        assert!(outside.iter().any(|l| l.contains(&path)), "{outside:?}");
+    }
+    assert_eq!(outside.len(), 3, "{outside:?}");
+}
+
+/// The archive names of the classpath of the first module's compilation
+/// `name`, empty when it takes the module's resolved dependencies.
+fn classpath_names(config: &ProjectConfig, name: &str) -> Vec<String> {
+    let compilation = config.modules[0]
+        .compilations
+        .iter()
+        .find(|c| c.name == name)
+        .unwrap();
+    compilation
+        .classpath
+        .iter()
+        .filter_map(|item| match item {
+            ClasspathItem::Archive { index } => {
+                Path::new(&config.jar_pool[*index].path).file_name()
+            }
+            ClasspathItem::Compilation { .. } => None,
+        })
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Syncs a Java build with one unresolvable module and `classpath` as its
+/// compile classpath.
+fn sync_classpath(classpath: &str) -> Option<(tempfile::TempDir, PathBuf, ProjectConfig)> {
+    let build = format!(
+        "plugins {{ id 'java' }}\n\
+         repositories {{ maven {{ url = uri('no-repository') }} }}\n\
+         dependencies {{ implementation 'org.missing:lib:1.0'\n\
+           implementation files('libs/a.jar', 'libs/drop.jar') }}\n\
+         compileJava.classpath = {classpath}\n"
+    );
+    sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\n"),
+        ("build.gradle", &build),
+        ("libs/a.jar", ""),
+        ("libs/drop.jar", ""),
+        ("libs/x.jar", ""),
+        ("src/main/java/p/A.java", SOURCE),
+    ])
+}
+
+/// A filtered, subtracted or callable part of a compile classpath keeps what
+/// resolves under it.
+#[test]
+fn a_wrapped_classpath_part_keeps_what_resolves() {
+    for (classpath, expected) in [
+        (
+            "configurations.compileClasspath.filter { it.name != 'drop.jar' } \
+             + files('libs/x.jar')",
+            &["a.jar", "x.jar"][..],
+        ),
+        (
+            "configurations.compileClasspath.minus(files('libs/drop.jar'))",
+            &["a.jar"],
+        ),
+        (
+            "files('libs/x.jar') + configurations.compileClasspath\
+             .minus(files('libs/drop.jar')).filter { true }",
+            &["x.jar", "a.jar"],
+        ),
+        (
+            "files({ configurations.compileClasspath }, 'libs/x.jar')",
+            &["a.jar", "drop.jar", "x.jar"],
+        ),
+    ] {
+        let Some((_tmp, _root, config)) = sync_classpath(classpath) else {
+            return;
+        };
+        let report = report(&config, ".");
+        assert!(report.contains("org.missing:lib:1.0 (main"), "{report}");
+        assert!(!report.contains("unreadable"), "{report}");
+        assert_eq!(classpath_names(&config, "main"), expected, "{classpath}");
+    }
+}
+
+/// A part that can't be read is named, and the compilation takes the module's
+/// resolved dependencies in place of what is left of its classpath.
+#[test]
+fn an_unreadable_classpath_part_is_reported_and_the_resolved_jars_stay() {
+    let Some((_tmp, root, config)) =
+        sync_classpath("files({ configurations.compileClasspath.files }, 'libs/x.jar')")
+    else {
+        return;
+    };
+    let report = report(&config, ".");
+    assert!(report.contains("unreadable classpath part "), "{report}");
+    assert!(classpath_names(&config, "main").is_empty());
+    assert!(has_jar(&config, &root.join("libs/a.jar")), "{report}");
+}
+
+/// A flavored Android variant's classpath is read from its own
+/// configurations, and is reported when none of them exists.
+#[test]
+fn a_flavored_android_variant_reports_what_it_lacks() {
+    let Some((_tmp, _root, config)) = sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\n"),
+        (
+            "build.gradle",
+            "def set = { n -> new Expando(name: n,\n\
+               java: new Expando(srcDirs: [file(\"src/$n/java\")])) }\n\
+             def broken = new Expando(get: { throw new GradleException('unresolved') })\n\
+             def variant = new Expando(name: 'freeDebug', javaCompileProvider: broken,\n\
+               unitTestVariant: new Expando(javaCompileProvider: broken))\n\
+             class Android { List sourceSets; List applicationVariants; List bootClasspath = [] }\n\
+             extensions.add('android', new Android(sourceSets: [set('main'), set('test')],\n\
+               applicationVariants: [variant]))\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             configurations { freeDebugCompileClasspath }\n\
+             dependencies { freeDebugCompileClasspath 'org.missing:lib:1.0' }\n",
+        ),
+        ("src/main/java/p/A.java", SOURCE),
+        ("src/test/java/p/ATest.java", "package p; class ATest {}\n"),
+    ]) else {
+        return;
+    };
+    let report = report(&config, ".");
+    assert!(report.contains("org.missing:lib:1.0 (main"), "{report}");
+    assert!(
+        report.contains("test classpath resolution (test"),
+        "{report}"
+    );
+}
+
+/// A Kotlin compiler plugin that doesn't resolve, and a source set that can't
+/// be read, are reported.
+#[test]
+fn a_kotlin_plugin_or_source_set_failure_is_reported() {
+    let Some((_tmp, _root, config)) = sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\n"),
+        (
+            "build.gradle",
+            "configurations { kotlinCompilerPluginClasspathJvmMain }\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             dependencies { kotlinCompilerPluginClasspathJvmMain 'org.missing:plugin:1.0' }\n\
+             def main = new Expando(name: 'jvmMain', dependsOn: [],\n\
+               kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))\n\
+             class Broken { String getName() { 'jvmTest' }\n\
+               Object getKotlin() { throw new IllegalStateException('boom') } }\n\
+             extensions.add('kotlin', new Expando(kotlinPluginVersion: '1.9.25',\n\
+               sourceSets: [main, new Broken()]))\n",
+        ),
+        ("src/jvmMain/kotlin/A.kt", "class A\n"),
+    ]) else {
+        return;
+    };
+    let report = report(&config, ".");
+    assert!(
+        report.contains("org.missing:plugin:1.0 (jvmMain"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Kotlin source set resolution (jvmTest"),
+        "{report}"
+    );
+}
+
+/// Nothing compiles against a project without sources, so what its classpath
+/// lacks leaves the model complete.
+#[test]
+fn an_aggregator_without_sources_is_complete() {
+    let Some((_tmp, _root, config)) = sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\ninclude 'lib'\n"),
+        (
+            "build.gradle",
+            "plugins { id 'java' }\ndependencies { implementation 'org.missing:lib:1.0' }\n",
+        ),
+        ("lib/build.gradle", "plugins { id 'java' }\n"),
+        ("lib/src/main/java/p/A.java", SOURCE),
+    ]) else {
+        return;
+    };
+    assert!(config.is_complete(), "{:?}", config.failed_builds);
+}
+
+/// The files of the module `group:lib:version` in the repository `repo`.
+fn published(group: &str, version: &str) -> [(String, String); 2] {
+    let dir = format!("repo/{group}/lib/{version}/lib-{version}");
+    let pom = format!(
+        "<project><modelVersion>4.0.0</modelVersion><groupId>{group}</groupId>\
+         <artifactId>lib</artifactId><version>{version}</version></project>"
+    );
+    [
+        (format!("{dir}.pom"), pom),
+        (format!("{dir}.jar"), String::new()),
+    ]
+}
+
+/// An unresolved coordinate doesn't hide the failure of another one that
+/// contains it.
+#[test]
+fn a_failure_is_not_hidden_by_a_coordinate_it_contains() {
+    let [pom, jar] = published("sub", "10");
+    let Some((_tmp, _root, config)) = sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\n"),
+        (
+            "build.gradle",
+            "import org.gradle.api.artifacts.transform.*\n\
+             plugins { id 'java' }\n\
+             abstract class Boom implements TransformAction<TransformParameters.None> {\n\
+               void transform(TransformOutputs outputs) { throw new GradleException('boom') }\n\
+             }\n\
+             def type = Attribute.of('artifactType', String)\n\
+             configurations.compileClasspath.attributes.attribute(type, 'boomed')\n\
+             repositories { maven { url = uri('repo') } }\n\
+             dependencies {\n\
+               registerTransform(Boom) { from.attribute(type, 'jar'); to.attribute(type, 'boomed') }\n\
+               implementation 'sub:lib:10', 'b:lib:1'\n\
+             }\n",
+        ),
+        (&pom.0, &pom.1),
+        (&jar.0, &jar.1),
+        ("src/main/java/p/A.java", SOURCE),
+    ]) else {
+        return;
+    };
+    let report = report(&config, ".");
+    assert!(report.contains("b:lib:1 (main"), "{report}");
+    assert!(report.contains("sub:lib:10"), "{report}");
+}
+
+/// A dependency without a sources JAR, or one that doesn't resolve, leaves the
+/// other dependencies their source attachments.
+#[test]
+fn source_attachments_survive_a_dependency_without_one() {
+    let [with_pom, with_jar] = published("with", "1");
+    let [bare_pom, bare_jar] = published("bare", "1");
+    let sources = "repo/with/lib/1/lib-1-sources.jar";
+    let Some((_tmp, root, config)) = sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\n"),
+        (
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             repositories { maven { url = uri('repo') } }\n\
+             dependencies { implementation 'with:lib:1', 'bare:lib:1', 'org.missing:lib:1.0' }\n",
+        ),
+        (&with_pom.0, &with_pom.1),
+        (&with_jar.0, &with_jar.1),
+        (sources, ""),
+        (&bare_pom.0, &bare_pom.1),
+        (&bare_jar.0, &bare_jar.1),
+        ("src/main/java/p/A.java", SOURCE),
+    ]) else {
+        return;
+    };
+    let attached = config.jar_pool.iter().find(|a| a.id == "with:lib:1");
+    assert_eq!(
+        attached.and_then(|a| a.source_path.as_deref().map(Path::new)),
+        Some(root.join(sources).as_path()),
+        "{:?}",
+        config.jar_pool
+    );
 }
