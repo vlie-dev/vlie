@@ -73,8 +73,9 @@ A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp` for Jav
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [editors/zed/src/release.rs, editors/zed/tests/test_check_zed.py]
 
 The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files, provide Tree-sitter highlighting, format on save, and a sync task, and be published to the Zed extension registry.
 

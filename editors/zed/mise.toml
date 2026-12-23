@@ -1,0 +1,36 @@
+# The Zed extension's tasks, a part of the repository's mise monorepo.
+# Rust comes from the root rust-toolchain.toml; the extension builds to WASM.
+
+[tasks.target]
+description = "Install the wasm32-wasip2 target the extension compiles to"
+run = "rustup target add wasm32-wasip2"
+
+[tasks.format]
+description = "Check the crate's formatting"
+run = "cargo fmt --check"
+
+[tasks.lint]
+description = "Lint the crate for wasm32-wasip2, failing on any warning"
+depends = ["target"]
+run = "cargo clippy --target wasm32-wasip2 --all-targets -- -D warnings"
+
+[tasks.test]
+description = "Run the crate's unit tests and the parity check's tests"
+run = [
+  "cargo test",
+  "python3 -I -m unittest discover -s tests -p 'test_*.py'",
+]
+
+[tasks.parity]
+description = "Check the grammar pins and the version against the repository"
+run = "python3 -I {{config_root}}/../../tools/check-zed.py"
+
+[tasks.build]
+description = "Compile the extension to wasm32-wasip2 with no warnings"
+depends = ["target"]
+env = { RUSTFLAGS = "-D warnings" }
+run = "cargo build --release --target wasm32-wasip2"
+
+[tasks.ci]
+description = "Run every stage the Zed extension's CI job runs"
+depends = ["format", "lint", "test", "parity", "build"]

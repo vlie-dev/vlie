@@ -113,6 +113,8 @@ alias_imports = "last"
 - [Vim](editors/vim/README.md) has the `coc-vlie` extension for coc.nvim
   (`:CocInstall coc-vlie`, naming the version for a pre-release) and ALE
   linters.
+- [Zed](editors/zed/README.md) has a WebAssembly extension that starts `vlie lsp`
+  from a setting, the matching release, or `PATH`.
 - [Neovim](editors/neovim/README.md), [Emacs](editors/emacs/README.md),
   [Helix](editors/helix/README.md), and [Sublime Text](editors/sublime/README.md)
   provide source integrations that use a local `vlie` binary.

@@ -19,6 +19,7 @@ config_roots = ["grammars", "editors/*"]
 [monorepo.path_aliases]
 vscode = "editors/vscode"
 vim = "editors/vim"
+zed = "editors/zed"
 neovim = "editors/neovim"
 emacs = "editors/emacs"
 helix = "editors/helix"
@@ -288,6 +289,10 @@ depends = ["//vscode:ci"]
 [tasks."ci:vim"]
 description = "Run every stage the Vim integration's CI job runs"
 depends = ["//vim:ci"]
+
+[tasks."ci:zed"]
+description = "Run every stage the Zed extension's CI job runs"
+depends = ["//zed:ci"]
 
 [tasks."ci:clients"]
 description = "Check thin editor clients"
