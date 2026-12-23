@@ -1,0 +1,91 @@
+---
+artifact: requirements
+topic: stability
+revised: 2026-12-23
+---
+
+# Public surface stability requirements
+
+## REQ-0800
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: judgement
+- verifier: person
+
+Released diagnostic codes MUST keep their meaning: a code that has shipped in a release is never reassigned, a retired code is never reused for another condition, and a renamed code keeps the old code as an alias for at least one minor release.
+
+A user pins a code in a suppression, a baseline, or a severity override. A changed meaning silently suppresses or reports the wrong condition.
+
+## REQ-0801
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: judgement
+- verifier: person
+
+A `.vlie.toml` key MUST NOT be removed or given a different meaning in a minor release, and a deprecated key MUST produce a warning for at least one minor release before it is removed.
+
+A configuration file lives in the user's repository and outlasts the Vlie version that wrote it.
+
+## REQ-0802
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: judgement
+- verifier: person
+
+The `vlie` subcommands, flags, and exit codes MUST follow the same stability rules as `.vlie.toml` keys: no removal or change of meaning in a minor release, and a deprecation period of at least one minor release.
+
+Scripts and CI jobs call `vlie` and branch on its exit status.
+
+## REQ-0803
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: judgement
+- verifier: person
+
+The JSON, SARIF, and agent output schemas MUST follow the same stability rules as the command surface: a field is neither removed nor given a different meaning in a minor release, and a deprecated field stays for at least one minor release.
+
+Downstream consumers parse these outputs. This extends the schema stability of `REQ-8860` with a removal rule.
+
+## REQ-0804
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: judgement
+- verifier: person
+
+The Starlark extension API and any WASI extension interface MUST be SemVer-versioned, an extension MUST name the API version it needs, and Vlie MUST support the current and the previous major version of each.
+
+Extension authors need a stated window in which their extension keeps loading.
+
+## REQ-0805
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: judgement
+- verifier: person
+
+The LSP custom requests and commands MUST be versioned by the Vlie client protocol that the server declares, and a change to one MUST raise that protocol's version.
+
+A plugin negotiates the client protocol instead of comparing Vlie version numbers.
+
+## REQ-0806
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: judgement
+- verifier: person
+
+Before version 1.0, a minor release MAY break a public surface only with an entry under a `Breaking` heading in `CHANGELOG.md`; from version 1.0, a breaking change MUST ship in a major release.
+
+A reader of the changelog finds every incompatible change in one place.

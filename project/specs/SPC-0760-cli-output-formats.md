@@ -2,7 +2,7 @@
 id: SPC-0760
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states:
   [
     REQ-3212,
@@ -46,7 +46,7 @@ states:
 
 ## Scope
 
-This specification defines the diagnostic output formats emitted by `vlie check --format <FORMAT>` (`-f`), including their schemas, sorting, severity vocabulary, compilation labels, and stdout/stderr separation. Subcommands, flags, and exit codes live in `SPC-0750`; severity configuration rules live in `SPC-0230` and `SPC-0770`.
+This specification defines the diagnostic output formats emitted by `vlie check --format <FORMAT>` (`-f`), including their schemas, sorting, severity vocabulary, compilation labels, and stdout/stderr separation. Subcommands, flags, and exit codes live in `SPC-0750`; severity configuration rules live in `SPC-0230` and `SPC-0770`. Which output fields may change between releases is set by `SPC-0785`.
 
 ## Boundary
 

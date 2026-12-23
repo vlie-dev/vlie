@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-5869,
@@ -99,7 +99,7 @@ Java processor plugins (API `1.4.0`), the bundled Lombok extension, manifest val
 
 ## Scope
 
-This specification defines Vlie's Starlark extension engine for Java processor plugins (API `1.4.0`): its manifest format, discovery and activation rules, sandboxed evaluation model, Salsa query integration, live configuration watching, and plugin API, with Lombok as its bundled extension (`SPC-0331`). Built-in compiler-mirror diagnostics and the built-in `Lint` catalog stay in Rust (`REQ-1412`) because they need direct Salsa query access to resolution, inference, and CFG internals withheld from the untrusted-code sandbox, run on every `vlie check`, and running built-ins inside Starlark would invert the trust boundary for no incrementality gain. `.vlie.toml` schema parsing lives in `SPC-0770`.
+This specification defines Vlie's Starlark extension engine for Java processor plugins (API `1.4.0`): its manifest format, discovery and activation rules, sandboxed evaluation model, Salsa query integration, live configuration watching, and plugin API, with Lombok as its bundled extension (`SPC-0331`). Built-in compiler-mirror diagnostics and the built-in `Lint` catalog stay in Rust (`REQ-1412`) because they need direct Salsa query access to resolution, inference, and CFG internals withheld from the untrusted-code sandbox, run on every `vlie check`, and running built-ins inside Starlark would invert the trust boundary for no incrementality gain. `.vlie.toml` schema parsing lives in `SPC-0770`. The stability window for the API version is set by `SPC-0785`.
 
 ## Boundary
 

@@ -2,7 +2,7 @@
 id: SPC-0230
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1245,
@@ -39,7 +39,7 @@ The unified `Diagnostic` type, static descriptor table, range trimming, Java pos
 
 ## Scope
 
-This specification defines the unified `Diagnostic` representation, the static descriptor table and four severity levels, range positioning, related locations, `DiagnosticTag` metadata, message rendering, phase ownership across all analysis stages, and the gold-test format. The code naming scheme and catalog contract live in `SPC-0780`; composition, deduplication, and suppression live in `SPC-0240`; linting policy lives in `SPC-0250`; quick fixes and code actions live in `SPC-0370`; CLI output schemas live in `SPC-0760`; and LSP pull/push delivery lives in `SPC-0262`.
+This specification defines the unified `Diagnostic` representation, the static descriptor table and four severity levels, range positioning, related locations, `DiagnosticTag` metadata, message rendering, phase ownership across all analysis stages, and the gold-test format. The code naming scheme and catalog contract live in `SPC-0780`; composition, deduplication, and suppression live in `SPC-0240`; linting policy lives in `SPC-0250`; quick fixes and code actions live in `SPC-0370`; CLI output schemas live in `SPC-0760`; and LSP pull/push delivery lives in `SPC-0262`. Which of its codes may change between releases is set by `SPC-0785`.
 
 ## Boundary
 
