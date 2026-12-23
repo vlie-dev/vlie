@@ -57,26 +57,26 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Server release inputs
 
-- **Version convention:** The extension shares the server's plain `major.minor.patch` version (both root `Cargo.toml` and `editors/vscode/package.json`; `REQ-6000, REQ-6018`). During GitHub-only pre-alpha, `0.0.N` denotes a pre-release. Afterwards odd minor numbers designate pre-releases and even minor numbers designate releases.
+- **Version convention:** `tools/release_version.py` validates the release version, derives its numeric part and stage, and classifies suffixed versions as pre-releases. The release workflow checks that the tag and workspace version match and that other version tags use distinct numeric parts. The VS Code package manifest uses the numeric part in `version` and the full version in `vlieVersion`. The description, output log, and **Vlie: Show Version** command show the full version. VSIX packaging passes `--pre-release` for suffixed builds and uses the full version in archive lookups and asset names.
+
 - **Archive matrix:** The release workflow compiles eight server binaries on native hosts and produces eight server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing, each `win32` archive is opened on its own architecture and runs both commands from the extracted binary before publication (a signed one is also verified with `tools/verify-windows-release.ps1` against its checksum and the expected signer), and both macOS archives are checked again after download on an Intel and an Apple Silicon Mac before publication (`REQ-9961`). Signature and notarization checks apply to signed binaries; an unsigned one gets the checksum and version checks and is recorded as not verified.
 
 ### Release preparation
 
-`python3 tools/release-notes.py prepare` uses the highest local `vX.Y.Z` tag
-in numeric version order and requires that tag to be an ancestor of `HEAD`.
-It considers only plain versions without leading zeros. With no version tags,
-version selection starts at `0.0.0` and the draft uses the Unreleased section.
-With a version tag, the draft also incorporates the qualifying first-parent
-commits since that tag.
+`python3 tools/release-notes.py prepare` orders version tags by SemVer and
+requires the highest tag to be an ancestor of `HEAD`. With a tag the draft
+incorporates qualifying first-parent commits since that tag. Without a tag it
+uses the Unreleased section and starts version selection at `0.0.0`.
 
 `--next patch` increments the patch by default. `--next minor` and
 `--next major` increment their component and reset lower components to zero.
-`--version X.Y.Z` overrides the increment and the result must exceed the
-starting version. An optional `--channel pre-release|release` must match the
-resulting version's channel. Pre-release covers `0.0.N` and odd minors, and
-release covers all other even minors (REQ-6063, REQ-0957).
+`--version` selects an explicit version for a stage change. The numeric part
+must increase. A patch retains the stage of its minor. Patch selection after
+`0.0.1` starts the pre-alpha series. An optional
+`--channel pre-release|release` checks the channel derived from the presence
+of a suffix.
 
-The command prints the dated `## [X.Y.Z] - YYYY-MM-DD` changelog entry by
+The command prints the dated `## [<version>] - YYYY-MM-DD` changelog entry by
 default. `--apply` requires a clean working tree, inserts the entry below
 Unreleased, and updates the versions in workspace, editor, and grammar
 manifests and their release lockfiles.

@@ -144,9 +144,15 @@ Dependabot and security fixes.
 See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the list of authors.
 Report vulnerabilities privately, as the [security policy](SECURITY.md) describes.
 
+Release versions carry their stage in a SemVer suffix, such as
+`0.0.2-pre-alpha`, `0.1.0-alpha`, `0.22.0-beta`, or `0.23.0-rc`. Stable
+versions such as `1.0.0` have no suffix. VS Code uses the numeric version in
+its registry and shows the full version in its description, output log,
+and **Vlie: Show Version** command.
+
 Release maintainers can preview patch, minor, or major releases with
 `python3 tools/release-notes.py prepare` and select a specific version with
-`--version X.Y.Z`. See [the release workflow](WORKFLOW.md#releases) for channel
+`--version 0.1.0-alpha`. See [the release workflow](WORKFLOW.md#releases) for channel
 validation and applying the version updates.
 
 Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are supplied

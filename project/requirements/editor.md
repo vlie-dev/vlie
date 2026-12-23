@@ -14,9 +14,9 @@ revised: 2026-12-19
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, tools/test-release-workflow.py]
 
-Every `vlie` release and every editor plugin release MUST carry a plain `X.Y.Z` version string. During GitHub-only pre-alpha, `0.0.Z` denotes a pre-release. After pre-alpha, minor number `Y` is odd for a pre-release and even for a stable release.
+Every Vlie release and editor plugin MUST identify the same SemVer version. A pre-release MUST use exactly one of `-pre-alpha`, `-alpha`, `-beta`, or `-rc`. Stable versions are unsuffixed. Releases MUST reserve a unique numeric `X.Y.Z` across all stages.
 
-Registries such as the Visual Studio Code Marketplace reject SemVer pre-release suffixes and require pre-releases and stable releases to use distinct numeric versions, so minor-number parity encodes release stability consistently across all distribution channels.
+A registry that requires numeric versions receives `X.Y.Z` and the registry pre-release flag where applicable. The VS Code description, output log, and version command MUST show the full version.
 
 ## REQ-6064
 
@@ -26,9 +26,7 @@ Registries such as the Visual Studio Code Marketplace reject SemVer pre-release 
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, tools/test-release-workflow.py]
 
-An editor plugin MUST publish a pre-release version (odd minor number) only to a registry channel that explicitly marks it as a pre-release, and MUST publish only stable releases (even minor number) to registries that lack a dedicated pre-release channel.
-
-Registries without a pre-release channel—such as Zed, lazy.nvim, and MELPA Stable—treat every published version tag as a stable release, so publishing odd-minor builds there would ship pre-releases to stable users.
+An editor plugin MUST publish a suffixed version only to a channel that explicitly marks pre-releases. A registry without a pre-release channel MUST receive only stable releases.
 
 ## REQ-8825
 
@@ -138,9 +136,11 @@ Editor plugins download the server binaries from those GitHub release assets and
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vim/coc-vlie/test/client.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vim/coc-vlie/test/client.test.ts, editors/vscode/test/server.test.ts, editors/vim/coc-vlie/test/server.test.ts]
 
 When an editor plugin starts a `vlie` server it didn't ship, from `PATH` or a path override, and the `serverInfo.version` of `initialize` differs from the plugin's own version in its major or minor number, the plugin MUST warn the user once and keep the server running.
+
+The compatibility check MUST accept SemVer pre-release suffixes and compare the major and minor components of the parsed versions.
 
 SemVer lets a minor release add what a plugin then uses and a major one break it, so a mismatch there is where a plugin can fail, and the server still answers what it can.
 

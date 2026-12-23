@@ -14,11 +14,15 @@ const input = {
 describe("the binary check (REQ-0927)", () => {
   it("takes the first candidate whose `vlie version` prints `vlie <version>`", async () => {
     const outputs: Record<string, string> = {
-      "/ext/server/vlie": "vlie 0.2.0\n",
+      "/ext/server/vlie": "vlie 0.1.1-alpha\n",
       "/usr/bin/vlie": "vlie 0.2.0\n",
     };
     const result = await locateServer(input, (path) => Promise.resolve(outputs[path]));
-    expect(result.found).toEqual({ source: "bundled", path: "/ext/server/vlie", version: "0.2.0" });
+    expect(result.found).toEqual({
+      source: "bundled",
+      path: "/ext/server/vlie",
+      version: "0.1.1-alpha",
+    });
     expect(result.tried).toEqual([{ source: "setting", path: "/opt/vlie", reason: "doesn't run" }]);
   });
 

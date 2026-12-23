@@ -19,6 +19,9 @@ import zipfile
 from unittest import mock
 from pathlib import Path
 
+from release_version import parse_version
+
+
 TOOLS = Path(__file__).resolve().parent
 RELEASE = runpy.run_path(TOOLS / "release-notes.py")
 CONTRIBUTION = runpy.run_path(TOOLS / "check-contribution.py")
@@ -27,6 +30,26 @@ SBOM = runpy.run_path(TOOLS / "release-sbom.py")
 
 
 class Versions(unittest.TestCase):
+    def test_release_metadata(self):
+        for text, stage in (
+            ("0.0.2-pre-alpha", "pre-alpha"),
+            ("0.1.0-alpha", "alpha"),
+            ("0.1.1-alpha", "alpha"),
+            ("0.22.0-beta", "beta"),
+            ("0.23.0-rc", "rc"),
+            ("1.0.0", "stable"),
+        ):
+            with self.subTest(version=text):
+                version = parse_version(text)
+                self.assertEqual(version.full, text)
+                self.assertEqual(version.stage, stage)
+                self.assertEqual(version.numeric, text.split("-")[0])
+                self.assertEqual(version.prerelease, stage != "stable")
+                self.assertEqual(version.npm_tag, "latest" if stage == "stable" else "next")
+        self.assertLess(parse_version("1.0.0-rc").order, parse_version("1.0.0").order)
+        with self.assertRaises(ValueError):
+            parse_version("0.1.0-alpha.2")
+
     def prepare(self, tags, *options):
         with tempfile.TemporaryDirectory() as repo:
             root = Path(repo)
@@ -42,6 +65,7 @@ class Versions(unittest.TestCase):
 
             (root / "tools").mkdir()
             script = root / "tools/release-notes.py"
+            (root / "tools/release_version.py").write_bytes((TOOLS / "release_version.py").read_bytes())
             script.write_bytes((TOOLS / script.name).read_bytes())
             (root / "CHANGELOG.md").write_text("## [Unreleased]\n\n### Fixed\n\n- Manual entry.\n")
             git("commit", "--allow-empty", "-qm", "feat(cli): old entry")
@@ -55,11 +79,11 @@ class Versions(unittest.TestCase):
 
     def test_prepares_releases_from_the_highest_numeric_tag(self):
         cases = (
-            ([], (), "0.0.1"),
-            (["v0.0.1"], ("--channel", "pre-release"), "0.0.2"),
-            (["v0.0.1", "v0.0.2"], (), "0.0.3"),
-            (["v0.0.2"], ("--next", "minor", "--channel", "pre-release"), "0.1.0"),
-            (["v0.1.0", "v0.0.9"], (), "0.1.1"),
+            ([], (), "0.0.1-pre-alpha"),
+            (["v0.0.1"], ("--channel", "pre-release"), "0.0.2-pre-alpha"),
+            (["v0.0.1", "v0.0.2-pre-alpha"], (), "0.0.3-pre-alpha"),
+            (["v0.0.2-pre-alpha"], ("--version", "0.1.0-alpha", "--channel", "pre-release"), "0.1.0-alpha"),
+            (["v0.1.0-alpha", "v0.0.9"], (), "0.1.1-alpha"),
             (["v0.1.9"], ("--next", "minor", "--channel", "release"), "0.2.0"),
             (["v0.2.4"], ("--next", "major", "--channel", "release"), "1.0.0"),
             (["v0.9.9", "v0.10.3", "v2.0.0-rc.1", "v3.00.0"], (), "0.10.4"),
@@ -78,10 +102,11 @@ class Versions(unittest.TestCase):
     def test_refuses_invalid_versions_and_channel_mismatches(self):
         cases = (
             (["v0.0.1"], ("--channel", "release"), "requires the pre-release channel"),
-            (["v0.2.4"], ("--version", "0.2.4"), "greater than"),
+            (["v0.2.4"], ("--version", "0.2.4-alpha"), "reuses numeric version"),
+            (["v0.1.0-alpha"], ("--version", "0.1.1-beta"), "must retain the stage"),
             (["v0.2.4"], ("--version", "0.2.3"), "greater than"),
             (["v0.2.4"], ("--version", "0.03.0"), "Invalid release version"),
-            (["v0.2.4"], ("--next", "minor", "--channel", "release"), "pre-release"),
+            (["v0.2.4-alpha"], ("--next", "minor", "--channel", "release"), "pre-release"),
             (["v0.2.4"], ("--next", "major", "--channel", "pre-release"), "release channel"),
             (["v0.2.4"], ("--version", "0.4.0", "--channel", "pre-release"), "release channel"),
         )
@@ -515,10 +540,10 @@ esac
 
     def test_only_stable_versions_reach_latest(self):
         channels = {
-            "0.0.2": "next",
-            "0.1.0": "next",
-            "0.3.4": "next",
-            "1.1.0": "next",
+            "0.0.2-pre-alpha": "next",
+            "0.1.0-alpha": "next",
+            "0.22.0-beta": "next",
+            "1.1.0-beta": "next",
             "0.2.0": "latest",
             "1.0.0": "latest",
         }

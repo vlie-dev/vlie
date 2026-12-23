@@ -10,10 +10,10 @@
 // builds the fallback package, which finds `vlie` on PATH or through
 // vlie.server.path. It publishes nothing.
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { PLATFORMS, binaryName, type Platform } from "./release-assets.ts";
+import { PLATFORMS, binaryName, packageVersion, type Platform } from "./release-assets.ts";
 
 /** This machine's package target, as Visual Studio Code names it. */
 export function localPlatform(platform: string, arch: string, alpine: boolean): Platform {
@@ -32,7 +32,10 @@ export function localPackageName(version: string, platform: Platform | undefined
 
 /** Fails unless `vlie version` printed `vlie <version>` for the extension's own version. */
 export function checkVersion(output: string, version: string): void {
-  const printed = /^vlie (\d+\.\d+\.\d+)$/.exec(output.trim())?.[1];
+  const printed =
+    /^vlie ((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/.exec(
+      output.trim(),
+    )?.[1];
   if (!printed) {
     throw new Error(`The binary printed ${JSON.stringify(output.trim())}, not \`vlie <version>\`.`);
   }
@@ -48,16 +51,18 @@ if (import.meta.main) {
   const { values } = parseArgs({
     options: { server: { type: "string" }, out: { type: "string", default: "." } },
   });
-  const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-    version: string;
-  };
+  const { version, args: versionArgs } = packageVersion(root);
   const out = resolve(values.out);
   const serverDir = join(root, "server");
   const vsce = (args: string[]) =>
-    execFileSync("npm", ["exec", "--", "vsce", "package", "--no-dependencies", ...args], {
-      cwd: root,
-      stdio: ["ignore", "inherit", "inherit"],
-    });
+    execFileSync(
+      "npm",
+      ["exec", "--", "vsce", "package", "--no-dependencies", ...versionArgs, ...args],
+      {
+        cwd: root,
+        stdio: ["ignore", "inherit", "inherit"],
+      },
+    );
   try {
     mkdirSync(out, { recursive: true });
     if (values.server) {

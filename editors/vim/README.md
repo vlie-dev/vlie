@@ -18,9 +18,8 @@ With [coc.nvim](https://github.com/neoclide/coc.nvim) 0.0.82 or later:
 :CocInstall coc-vlie
 ```
 
-This installs the newest stable release. A pre-release (`0.0.N`, or an odd
-minor version) is published under npm's `next` tag, which coc.nvim can't
-select, so name its version: `:CocInstall coc-vlie@0.0.2`.
+This installs the newest stable release. A suffixed pre-release uses npm's `next` tag.
+Coc.nvim installs it by full version, for example `:CocInstall coc-vlie@0.0.2-pre-alpha`.
 
 Vim must set the `kotlin` filetype for `.kt` files. Recent Vim releases do.
 

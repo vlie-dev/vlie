@@ -3,9 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Publishes the tested coc-vlie tarball to npm and checks that the registry
-# serves it. A stable version (an even minor after pre-alpha) goes under
-# `latest`, which `:CocInstall coc-vlie` installs; a pre-release (0.0.N or an
-# odd minor) goes under `next` (REQ-6064, REQ-0957). npm authenticates the
+# serves it. Stable releases use `latest` and suffixed versions use `next`
+# (REQ-6064, REQ-0957). npm authenticates the
 # workflow run by OIDC trusted publishing, so no token is read (REQ-0956).
 #
 #   tools/publish-coc-vlie.sh <version> <tarball>
@@ -20,14 +19,7 @@ if [ "$#" -ne 2 ]; then
 fi
 version=$1
 tarball=$2
-if ! [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
-  echo "::error::version $version isn't a plain X.Y.Z" >&2
-  exit 1
-fi
-tag=latest
-if [[ "$version" == 0.0.* ]] || [ $((BASH_REMATCH[2] % 2)) -eq 1 ]; then
-  tag=next
-fi
+tag=$(python3 "$(dirname "$0")/release_version.py" "$version" npm_tag)
 
 scratch=$(mktemp -d)
 trap 'rm -rf "${scratch:?}"' EXIT

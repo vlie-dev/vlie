@@ -111,21 +111,37 @@ the affected file, rule, or reproduction.
 ## Releases
 
 A change that breaks a public surface listed in `SPC-0785` is classified when it
-is proposed. Before 1.0, a release (`0.0.N` or minor) needs an entry under a
+is proposed. Before 1.0, a release (`0.0.N-pre-alpha` or minor) needs an entry under a
 `### Breaking` heading in its `CHANGELOG.md` section; from 1.0 it needs a major release.
 
-Run `python3 tools/release-notes.py prepare` to preview the next patch and its
-changelog. The command starts from the highest numeric `vX.Y.Z` tag. Use
-`--next minor` or `--next major` to bump that component and reset the lower
-components. `--version X.Y.Z` overrides the computed version and must exceed
-the latest tagged version. To check the intended channel, pass
-`--channel pre-release` for `0.0.N` or an odd minor, or `--channel release` for
-a stable version with an even minor. For example, from `v0.0.2`, use
-`--next minor --channel pre-release` to prepare `0.1.0`.
+Use a SemVer stage suffix for pre-releases. Each numeric `X.Y.Z` is used once
+across all stages.
+
+| Stage             | Milestone versions                          |
+| ----------------- | ------------------------------------------- |
+| Pre-alpha         | `0.0.2-pre-alpha` through `0.0.5-pre-alpha` |
+| Alpha             | `0.1.0-alpha` through `0.21.0-alpha`        |
+| Beta              | `0.22.0-beta`                               |
+| Release candidate | `0.23.0-rc`                                 |
+| Stable            | `1.0.0`                                     |
+
+Minor releases add milestone features. Patches fix a released minor and retain
+its suffix, such as `0.1.1-alpha`. Pre-alpha fixes ship in the next pre-alpha
+release. The beta includes every planned feature and the release candidate
+contains fixes for the 1.0 criteria. Later previews also carry a suffix, such
+as `1.1.0-beta`.
+
+Run `python3 tools/release-notes.py prepare` to preview a release. The command
+starts from the highest SemVer tag. Use `--next minor` or `--next major` to
+increment that component and reset lower components. Specify a stage change
+with `--version`, for example `--version 0.1.0-alpha`. Pass
+`--channel pre-release` for a suffixed version or `--channel release` for a
+stable version to verify the channel. The milestone name matches the full
+tag, such as `v0.0.2-pre-alpha`.
 
 Rerun the same command with `--apply` on a clean release branch. Review the
 manifests, lockfiles, and changelog in the release PR. After the PR merges and
-a full manual CI run is green on that exact commit, sign and push `vX.Y.Z`.
+a full manual CI run is green on that exact commit, sign and push `v<version>`.
 During pre-alpha, GitHub Releases distributes the server and VSIX files, and
 npm carries the `coc-vlie` extension. The release workflow publishes a
 `coc-vlie` pre-release under the `next` tag and a stable version under `latest`.

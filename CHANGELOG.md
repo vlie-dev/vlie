@@ -5,7 +5,7 @@ All notable changes to Vlie will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-Before 1.0, a release (`0.0.N` or minor) may break a public surface (diagnostic codes,
+Before 1.0, a release (`0.0.N-pre-alpha` or minor) may break a public surface (diagnostic codes,
 `.vlie.toml`, the command line, output schemas, extension APIs, LSP custom
 requests) only with an entry under a **Breaking** heading in its section.
 

@@ -130,9 +130,9 @@ describe("release archives", () => {
 
 describe("locateServer", () => {
   it("prefers the user's path over everything", async () => {
-    const fx = effects({ runs: { "/mine/vlie": "vlie 9.9.9\n" }, files: release() });
+    const fx = effects({ runs: { "/mine/vlie": "vlie 1.1.0-beta\n" }, files: release() });
     const { found } = await locateServer(input({ setting: "/mine/vlie" }), fx);
-    expect(found).toEqual({ source: "setting", path: "/mine/vlie", version: "9.9.9" });
+    expect(found).toEqual({ source: "setting", path: "/mine/vlie", version: "1.1.0-beta" });
     expect(fx.downloads).toEqual([]);
   });
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -29,6 +29,7 @@ describe("the local package's platform and name (REQ-0962)", () => {
 describe("the bundled binary's version (REQ-0963)", () => {
   it("accepts a binary of the extension's version", () => {
     expect(() => checkVersion("vlie 0.0.1\n", "0.0.1")).not.toThrow();
+    expect(() => checkVersion("vlie 0.0.2-pre-alpha\n", "0.0.2-pre-alpha")).not.toThrow();
   });
 
   it("refuses a binary of another version, naming both", () => {
@@ -43,6 +44,9 @@ describe("the bundled binary's version (REQ-0963)", () => {
 });
 
 describe("npm run package:local (REQ-0962, REQ-0963)", () => {
+  const { vlieVersion } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+    vlieVersion: string;
+  };
   const run = (args: string[]) =>
     spawnSync("node", ["scripts/package-local.ts", ...args], { cwd: root, encoding: "utf8" });
 
@@ -50,7 +54,10 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
     const result = run(["--server", join(root, "test/fixtures/stub-vlie.cjs"), "--out", out]);
     expect(result.status, result.stderr).toBe(0);
-    const name = localPackageName("0.0.1", localPlatform(process.platform, process.arch, false));
+    const name = localPackageName(
+      vlieVersion,
+      localPlatform(process.platform, process.arch, false),
+    );
     const listing = execFileSync("unzip", ["-Z", join(out, name)], { encoding: "utf8" });
     expect(listing).toMatch(/-rwx.* extension\/server\/vlie\n/);
     expect(existsSync(join(root, "server"))).toBe(false);
@@ -60,9 +67,13 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
     const result = run(["--out", out]);
     expect(result.status, result.stderr).toBe(0);
-    const listing = execFileSync("unzip", ["-Z1", join(out, "vlie-0.0.1-local.vsix")], {
-      encoding: "utf8",
-    });
+    const listing = execFileSync(
+      "unzip",
+      ["-Z1", join(out, localPackageName(vlieVersion, undefined))],
+      {
+        encoding: "utf8",
+      },
+    );
     expect(listing).not.toMatch(/extension\/server\//);
   }, 120_000);
 
@@ -76,7 +87,7 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     ]);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toMatch(/0\.1\.0/);
-    expect(result.stderr).toMatch(/0\.0\.1/);
+    expect(result.stderr).toContain(vlieVersion);
     expect(existsSync(join(root, "server"))).toBe(false);
   }, 60_000);
 });

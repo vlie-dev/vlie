@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 
 interface Manifest {
   version: string;
+  vlieVersion: string;
+  description: string;
   engines: { vscode: string };
   dependencies: Record<string, string>;
   extensionKind: string[];
@@ -40,13 +42,14 @@ describe("the manifest (REQ-0901)", () => {
     expect(kotlin?.extensions).toEqual(expect.arrayContaining([".kt", ".kts"]));
   });
 
-  it("offers restart, sync, output and settings commands", () => {
+  it("offers restart, sync, output, version and settings commands", () => {
     const commands = manifest.contributes.commands.map((c) => c.command);
     expect(commands).toEqual(
       expect.arrayContaining([
         "vlie.restartServer",
         "vlie.sync",
         "vlie.showOutput",
+        "vlie.version",
         "vlie.openSettings",
       ]),
     );
@@ -66,8 +69,10 @@ describe("the extension's own commands (REQ-0904)", () => {
 });
 
 describe("the version (REQ-0903)", () => {
-  it("is a plain major.minor.patch, the form the server's release uses", () => {
+  it("uses the numeric version in the registry and shows the full server version", () => {
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(manifest.version).toBe(manifest.vlieVersion.split("-")[0]);
+    expect(manifest.description).toContain(manifest.vlieVersion);
   });
 });
 

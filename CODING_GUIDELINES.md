@@ -607,9 +607,8 @@ Prepare a release in this order:
    to match, because a plugin carries the server's version (REQ-9965). Open
    the change as a pull request, so CI runs the full test verb on it. A
    failing check blocks the release commit.
-5. Commit `chore: release vX.Y.Z`.
-6. Sign a tag named `v<version>`, a plain `X.Y.Z` whose minor is odd for a
-   pre-release and even for a release (`REQ-9969`). The one tag
+5. Commit `chore: release v<version>`.
+6. Sign a tag named `v<version>` with its full SemVer version (`REQ-9969`). The one tag
    releases the server and every plugin, and each plugin reads the grammars
    in `grammars/` at its own commit, so nothing else is tagged first.
 7. Push the tag. `.github/workflows/release.yml` builds, signs and publishes
