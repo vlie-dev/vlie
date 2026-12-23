@@ -724,3 +724,79 @@ fn maven_compiler_args_verbatim_test_target_and_empty_release_override() {
         "testTarget must override main target 1.6, got {test_args:?}"
     );
 }
+
+/// REQ-1127: a module that takes its source directories from a sibling
+/// through `..`, as pmd's `pmd-scala_2.13` does, names them without the
+/// `..`, so the model loads.
+#[cfg(unix)]
+#[test]
+fn sync_maven_resolves_a_sibling_source_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("pom.xml"),
+        "<project><modules><module>app</module></modules></project>",
+    )
+    .unwrap();
+    for source in ["main/java", "test/java", "extra/java"] {
+        std::fs::create_dir_all(root.join("common/src").join(source)).unwrap();
+    }
+    std::fs::create_dir_all(root.join("app")).unwrap();
+    let canon = root.canonicalize().unwrap();
+    std::fs::write(
+        root.join("mvnw"),
+        format!(
+            "#!/bin/sh\nmkdir -p app/.vlie; echo none > app/.vlie/dependencies.txt\n\
+             for arg in \"$@\"; do case \"$arg\" in -Doutput=*) out=\"${{arg#-Doutput=}}\";; esac; done\n\
+             case \"$*\" in *help:effective-pom*) cat > \"$out\" <<'EOF'\n\
+<projects><project><groupId>g</groupId><artifactId>app</artifactId><version>1</version><build>\n\
+<directory>{canon}/app/target</directory>\n\
+<sourceDirectory>{canon}/app/../common/src/main/java</sourceDirectory>\n\
+<testSourceDirectory>{canon}/app/../common/src/test/java</testSourceDirectory>\n\
+<plugins><plugin><artifactId>maven-compiler-plugin</artifactId><executions>\n\
+<execution><id>default-compile</id><goals><goal>compile</goal></goals></execution>\n\
+<execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution>\n\
+<execution>\n\
+<id>extra</id><goals><goal>compile</goal></goals><configuration><compileSourceRoots>\n\
+<compileSourceRoot>{canon}/app/../common/src/extra/java</compileSourceRoot>\n\
+</compileSourceRoots></configuration></execution></executions></plugin></plugins>\n\
+</build></project></projects>\n\
+EOF\n;; esac\nexit 0\n",
+            canon = canon.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    sync_maven(root, &SyncOptions::new(root.to_path_buf())).unwrap();
+    let project = crate::sync::load_project_config(root).unwrap().unwrap();
+
+    let module = &project.modules[0];
+    let mut roots: Vec<&str> = module
+        .source_roots
+        .iter()
+        .map(|r| r.path.as_str())
+        .collect();
+    roots.sort_unstable();
+    assert_eq!(
+        roots,
+        [
+            "common/src/extra/java",
+            "common/src/main/java",
+            "common/src/test/java"
+        ]
+    );
+    let extra = module
+        .compilations
+        .iter()
+        .find(|c| c.name == "extra")
+        .unwrap();
+    assert_eq!(extra.source_roots, ["common/src/extra/java"]);
+    let main = module
+        .compilations
+        .iter()
+        .find(|c| c.name == "main")
+        .unwrap();
+    assert_eq!(main.source_roots, ["common/src/main/java"]);
+}

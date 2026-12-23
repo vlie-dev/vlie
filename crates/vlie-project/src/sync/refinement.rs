@@ -59,7 +59,21 @@ impl ModelViolation {
     }
 }
 
-/// Check the model's references and graph: every path, archive index,
+/// Check the schema version a model was read with or is written with. The
+/// reader calls it on the version the file holds, before it migrates an
+/// older one.
+///
+/// # Errors
+///
+/// The [`ModelViolation`] for version 0, which no writer of the schema uses.
+pub(super) const fn validate_version(version: u32) -> Result<(), ModelViolation> {
+    if version == 0 {
+        return Err(ModelViolation::model("invalid project schema version"));
+    }
+    Ok(())
+}
+
+/// Check the model's version, references and graph: every path, archive index,
 /// module id and compilation edge the rest of the product follows without
 /// checking again.
 ///
@@ -68,6 +82,7 @@ impl ModelViolation {
 /// The [`ModelViolation`] naming the first rule the model breaks and the
 /// module it breaks it in.
 pub(super) fn validate(model: &ProjectConfig) -> Result<(), ModelViolation> {
+    validate_version(model.version)?;
     let mut modules = FxHashSet::default();
     let valid_path = |path: &str| !path.is_empty() && !path.contains('\0');
     let source_path = |path: &str| {

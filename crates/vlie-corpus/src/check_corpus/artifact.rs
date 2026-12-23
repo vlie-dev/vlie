@@ -134,7 +134,7 @@ pub(crate) struct ProjectArtifact {
     /// out-of-memory killer stopped it.
     #[serde(default)]
     pub(crate) signal: Option<i32>,
-    /// Why the sync left no model, when it failed. Without a model the check
+    /// Why the project's sync failed or its model doesn't load. The check
     /// runs with no classpath, so this is the first thing to read.
     #[serde(default)]
     pub(crate) sync_error: Option<String>,

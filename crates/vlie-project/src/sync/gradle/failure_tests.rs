@@ -370,3 +370,32 @@ fn a_gradle_resync_replaces_the_model_and_keeps_the_working_set() {
     assert_eq!(written.modules[0].id, ":app");
     assert_eq!(written.working_set, [":core"]);
 }
+
+/// REQ-1127: a sync that ends because its model breaks a rule keeps no raw
+/// model, so the next sync runs Gradle again instead of recovering the one
+/// that was rejected.
+#[cfg(unix)]
+#[test]
+fn a_rejected_model_is_not_recovered_by_the_next_sync() {
+    let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
+    let options =
+        SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    let mut flight = super::super::InFlight::starting();
+    super::super::build_model(
+        &root,
+        &options,
+        crate::BuildSystem::Gradle,
+        None,
+        None,
+        &mut flight,
+    )
+    .unwrap();
+    assert!(root.join(".vlie/sync-output.json").exists());
+
+    let rejected = crate::sync::refinement::validate_version(0).unwrap_err();
+    let _ = flight.record_failure(rejected.into());
+
+    assert!(!root.join(".vlie/sync-output.json").exists());
+    sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    assert_eq!(model_runs(&root), 2);
+}

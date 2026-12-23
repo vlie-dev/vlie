@@ -249,6 +249,20 @@ mod working_set_tests {
         assert_eq!(leftovers, ["project.json"]);
     }
 
+    /// The write refuses the schema version the loader refuses.
+    #[test]
+    fn writing_a_version_0_model_fails() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let model: ProjectConfig =
+            serde_json::from_str(r#"{"version": 0, "modules": []}"#).unwrap();
+        let result = write_project_config(dir.path(), &model);
+        let Err(SyncError::InvalidModel(violation)) = result else {
+            panic!("a version 0 model was written: {result:?}");
+        };
+        assert_eq!(violation.rule, "invalid project schema version");
+        assert!(!dir.path().join(PROJECT_CONFIG_PATH).exists());
+    }
+
     /// A model that fails the loader's check names the same rule and module
     /// through the loader's error as through the write's.
     #[test]
@@ -1190,11 +1204,7 @@ fn read_model_at(
     root: Option<&Path>,
 ) -> Result<ProjectConfig, ModelError> {
     let mut config: ProjectConfig = serde_json::from_reader(reader)?;
-    if config.version == 0 {
-        return Err(ModelError::Invalid(ModelViolation::model(
-            "invalid project schema version",
-        )));
-    }
+    super::refinement::validate_version(config.version).map_err(ModelError::Invalid)?;
     if config.version == 1 {
         // A version-1 model named the language level `java_release` whether
         // the build passed `--release` or `-source`, so the level reads as a

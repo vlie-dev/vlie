@@ -54,6 +54,26 @@ pub(super) fn java_level_number(text: &str) -> Option<u8> {
     text.strip_prefix("1.").unwrap_or(text).parse().ok()
 }
 
+/// `raw` with its `.` and `..` segments resolved lexically, as Maven reads a
+/// POM's paths, so a source directory a module takes from a sibling
+/// (`${project.basedir}/../common/src/main/java`) has one path. A `..` with
+/// nothing left to climb stays.
+pub(super) fn normalize_pom_path(raw: &str) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in Path::new(&raw.replace('\\', "/")).components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp);
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 pub(super) fn source_root_config(path: String, kind: &str) -> SourceRootConfig {
     source_root_config_impl(path, kind, false)
 }
@@ -64,7 +84,7 @@ pub(super) fn source_root_config_impl(
     generated: bool,
 ) -> SourceRootConfig {
     SourceRootConfig {
-        path,
+        path: normalize_pom_path(&path).to_string_lossy().into_owned(),
         kind: kind.to_string(),
         language: Some("java".to_string()),
         generated,
@@ -278,7 +298,9 @@ pub(super) fn parse_project_model(
                 } else {
                     module_root.join(dir)
                 };
-                let path = path.to_string_lossy().into_owned();
+                let path = normalize_pom_path(&path.to_string_lossy())
+                    .to_string_lossy()
+                    .into_owned();
                 let known = target
                     .iter()
                     .any(|r| r.path == path && r.language.as_deref() == Some("kotlin"));

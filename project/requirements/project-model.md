@@ -110,9 +110,9 @@ In an untrusted workspace, or in the language server unless `vlie.sync` is expli
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, crates/vlie-workspace/src/bootstrap/model_tests.rs]
+- tests: [crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle/failure_tests.rs, crates/vlie-project/src/sync/maven/failure_tests.rs, crates/vlie-workspace/src/bootstrap/model_tests.rs, crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 The `.vlie/project.json` schema MUST carry a `version` field and stay forward-compatible.
 
