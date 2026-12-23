@@ -10,10 +10,25 @@
 // builds the fallback package, which finds `vlie` on PATH or through
 // vlie.server.path. It publishes nothing.
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  chmodSync,
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { PLATFORMS, binaryName, packageVersion, type Platform } from "./release-assets.ts";
+import {
+  PLATFORMS,
+  SERVER_NOTICES,
+  binaryName,
+  packageVersion,
+  type Platform,
+} from "./release-assets.ts";
 
 /** This machine's package target, as Visual Studio Code names it. */
 export function localPlatform(platform: string, arch: string, alpine: boolean): Platform {
@@ -23,6 +38,19 @@ export function localPlatform(platform: string, arch: string, alpine: boolean): 
     throw new Error(`Vlie publishes no server for ${platform}-${arch}.`);
   }
   return known;
+}
+
+/** Rust target used by the native binary for this extension platform. */
+export function rustTarget(platform: Platform): string {
+  const [os, arch] = platform.split("-");
+  const cpu = arch === "x64" ? "x86_64" : "aarch64";
+  const suffix = {
+    win32: "pc-windows-msvc",
+    linux: "unknown-linux-gnu",
+    alpine: "unknown-linux-musl",
+    darwin: "apple-darwin",
+  }[os as "win32" | "linux" | "alpine" | "darwin"];
+  return `${cpu}-${suffix}`;
 }
 
 /** The local package's file name; `-local` is only in the name, never in the version. */
@@ -60,6 +88,7 @@ if (import.meta.main) {
       {
         cwd: root,
         stdio: ["ignore", "inherit", "inherit"],
+        env: { ...process.env, npm_config_offline: "true" },
       },
     );
   try {
@@ -75,9 +104,51 @@ if (import.meta.main) {
       rmSync(serverDir, { recursive: true, force: true });
       mkdirSync(serverDir);
       const target = join(serverDir, binaryName(platform));
+      const notices = join(dirname(server), SERVER_NOTICES);
+      const stagedNotices = join(serverDir, SERVER_NOTICES);
+      if (existsSync(notices)) {
+        copyFileSync(notices, stagedNotices);
+      } else {
+        const output = openSync(stagedNotices, "w");
+        try {
+          execFileSync(
+            "mise",
+            [
+              "exec",
+              "github:EmbarkStudios/cargo-about",
+              "python",
+              "--",
+              "python3",
+              "tools/server-notices.py",
+              "--offline",
+              "--target",
+              rustTarget(platform),
+            ],
+            {
+              cwd: resolve(root, "../.."),
+              env: {
+                ...process.env,
+                MISE_ACTIVATE_AGGRESSIVE: "true",
+                MISE_EXEC_AUTO_INSTALL: "false",
+                MISE_OFFLINE: "true",
+              },
+              stdio: ["ignore", output, "inherit"],
+            },
+          );
+        } finally {
+          closeSync(output);
+        }
+      }
+      if (!readFileSync(stagedNotices, "utf8").trim()) {
+        throw new Error(`${SERVER_NOTICES} is empty.`);
+      }
       copyFileSync(server, target);
       chmodSync(target, 0o755);
-      execFileSync("node", ["scripts/check-package.ts"], { cwd: root, stdio: "inherit" });
+      execFileSync("node", ["scripts/check-package.ts"], {
+        cwd: root,
+        stdio: "inherit",
+        env: { ...process.env, npm_config_offline: "true" },
+      });
       vsce(["--target", platform, "--out", join(out, localPackageName(version, platform))]);
     } else {
       rmSync(serverDir, { recursive: true, force: true });

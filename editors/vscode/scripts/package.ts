@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 import {
   PLATFORMS,
   archiveName,
-  extractBinary,
+  extractServer,
   packageVersion,
   parseChecksums,
   verifyArchive,
@@ -61,7 +61,7 @@ mkdirSync(out, { recursive: true });
 try {
   for (const platform of PLATFORMS) {
     rmSync(serverDir, { recursive: true, force: true });
-    await extractBinary(join(assets, archiveName(version, platform)), platform, serverDir);
+    await extractServer(join(assets, archiveName(version, platform)), platform, serverDir);
     vsce(["--target", platform, "--out", join(out, `vlie-${version}-${platform}.vsix`)]);
   }
 } finally {

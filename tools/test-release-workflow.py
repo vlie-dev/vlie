@@ -305,10 +305,101 @@ esac""",
         self.assertEqual(self.verify("null").returncode, 1)
 
 
+class ServerNotices(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.supplements = self.root / "supplements"
+        self.supplements.mkdir()
+        grammars = self.root / "grammars"
+        (grammars / "third-party").mkdir(parents=True)
+        (grammars / "third-party" / "LICENSE").write_text("grammar license")
+        (grammars / "NOTICE").write_text("grammar notice")
+        (self.root / "LICENSE").write_text("workspace license")
+        (self.root / "about.toml").write_text('accepted = ["MIT"]')
+        (self.root / "deny.toml").write_text('[licenses]\nallow = ["MIT"]\nexceptions = []')
+        self.generate = runpy.run_path(TOOLS / "server-notices.py")["generate"]
+        self.tools = self.generate.__globals__
+        self.tools.update(ROOT=self.root, SUPPLEMENTS=self.supplements)
+        self.crate = self.root / "upstream"
+        self.crate.mkdir()
+
+    def install_cargo_fixture(self, *, fallback=False):
+        workspace = {"id": "workspace", "name": "vlie", "version": "2.0.0"}
+        upstream = {
+            "id": "upstream", "name": "fixture", "version": "1.0.0",
+            "manifest_path": str(self.crate / "Cargo.toml"),
+        }
+        def cargo(*args):
+            if args[0] == "about":
+                return "  Crate: fixture 1.0.0\n" + (
+                    "  SPDX fallback: fixture 1.0.0 MIT\n" if fallback else ""
+                )
+            if args[0] == "metadata":
+                return json.dumps({"packages": [workspace, upstream], "workspace_members": ["workspace"]})
+            return "vlie v2.0.0\n" if "first-target" in args else "fixture v1.0.0\n"
+
+        self.tools["cargo"] = mock.Mock(side_effect=cargo)
+        return self.tools["cargo"]
+
+    def test_license_policy_mismatch_fails_before_invoking_cargo(self):
+        cargo = self.install_cargo_fixture()
+        (self.root / "about.toml").write_text('accepted = ["Apache-2.0"]')
+        with self.assertRaisesRegex(ValueError, "must match deny.toml"):
+            self.generate(["first-target"])
+        cargo.assert_not_called()
+
+    def test_offline_generation_unions_targets_and_lists_workspace_crates(self):
+        cargo = self.install_cargo_fixture()
+        text = self.generate(["first-target", "second-target"], offline=True)
+        cargo.assert_any_call(
+            "about", "generate", "--locked", "--fail", "--offline",
+            "--target", "first-target", "--target", "second-target", "tools/server-notices.hbs",
+        )
+        self.assertIn("Crate: fixture 1.0.0", text)
+        self.assertIn("Crate: vlie 2.0.0", text)
+        self.assertIn("workspace license", text)
+
+    def test_version_specific_supplement_provides_missing_original(self):
+        self.install_cargo_fixture(fallback=True)
+        (self.supplements / "fixture-0.9.0.txt").write_text("old upstream license")
+        with self.assertRaisesRegex(ValueError, "missing original license"):
+            self.generate(["second-target"])
+        (self.supplements / "fixture-1.0.0.txt").write_text("current upstream license")
+        self.assertIn("current upstream license", self.generate(["second-target"]))
+
+    def test_source_file_with_license_name_cannot_supply_license_text(self):
+        self.install_cargo_fixture(fallback=True)
+        (self.crate / "license.star").write_text("source program")
+        with self.assertRaisesRegex(ValueError, "missing original license"):
+            self.generate(["second-target"])
+        license_names = (
+            "LICENSE-MIT", "license-apache-2.0", "LICENSE.md", "LICENSE-APACHE.txt",
+            "LICENSE-Apache-2.0_WITH_LLVM-exception",
+        )
+        for name in license_names:
+            (self.crate / name).write_text(f"license contents for {name}")
+        text = self.generate(["second-target"])
+        self.assertNotIn("source program", text)
+        for name in license_names:
+            self.assertIn(f"license contents for {name}", text)
+
+    def test_missing_grammar_notices_fail_generation(self):
+        self.install_cargo_fixture()
+        (self.root / "grammars" / "third-party" / "LICENSE").unlink()
+        with self.assertRaisesRegex(ValueError, "no third-party grammar notices"):
+            self.generate(["first-target"])
+
+    def test_plain_text_template_preserves_license_name_punctuation(self):
+        template = (TOOLS / "server-notices.hbs").read_text()
+        self.assertIn("{{id}} — {{{name}}}", template)
+
+
 class ServerArchives(unittest.TestCase):
     """Drives package-server-archive.sh on a stand-in binary without the executable bit."""
 
-    def package(self, platform):
+    def package(self, platform, *, about_output="  Crate: fixture 1.0.0\ncrate license text"):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             binary = root / "downloaded"
@@ -317,13 +408,42 @@ class ServerArchives(unittest.TestCase):
             status = root / "status"
             status.write_text("signed and notarized\n")
             out = root / "dist"
+            (root / "NOTICE").write_text("upstream attribution\n")
+            metadata = {"workspace_members": [], "packages": [{
+                "id": "fixture",
+                "name": "fixture",
+                "version": "1.0.0",
+                "source": "registry+https://github.com/rust-lang/crates.io-index",
+                "manifest_path": str(root / "Cargo.toml"),
+            }]}
+            cargo = root / "cargo"
+            cargo.write_text("""#!/bin/sh
+case "$1" in
+  about)
+    test "$3 $4 $5 $6" = "--locked --fail --target fixture-target" &&
+      test -n "$ABOUT_OUTPUT" && printf '%s\n' "$ABOUT_OUTPUT"
+    ;;
+  metadata) printf '%s\n' "$CARGO_METADATA_FIXTURE" ;;
+  tree) printf '%s\n' 'fixture v1.0.0' ;;
+  *) exit 2 ;;
+esac
+""")
+            cargo.chmod(0o755)
             result = subprocess.run(
-                ["bash", TOOLS / "package-server-archive.sh", platform, "1.2.3", binary, status, out],
+                ["bash", TOOLS / "package-server-archive.sh", platform, "1.2.3", binary, status, out, "fixture-target"],
+                env={
+                    **os.environ,
+                    "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
+                    "ABOUT_OUTPUT": about_output,
+                    "CARGO_METADATA_FIXTURE": json.dumps(metadata),
+                },
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            if result.returncode:
+                self.assertFalse(out.exists(), result.stderr)
+                return result.stderr
             files = sorted(path.name for path in out.iterdir())
             record = (out / f"{platform}.signing").read_text()
             archive = out / next(name for name in files if name.startswith("vlie-"))
@@ -341,7 +461,10 @@ class ServerArchives(unittest.TestCase):
         files, record, entries, modes = self.package("darwin-arm64")
         self.assertEqual(files, ["darwin-arm64.signing", "vlie-1.2.3-darwin-arm64.tar.gz"])
         self.assertEqual(record, "signed and notarized\n")
-        self.assertEqual(sorted(entries), ["LICENSE", "vlie"])
+        self.assertEqual(sorted(entries), ["LICENSE", "THIRD-PARTY-NOTICES.txt", "vlie"])
+        self.assertIn(b"crate license text", entries["THIRD-PARTY-NOTICES.txt"])
+        self.assertIn(b"grammars/NOTICE", entries["THIRD-PARTY-NOTICES.txt"])
+        self.assertIn(b"upstream attribution", entries["THIRD-PARTY-NOTICES.txt"])
         self.assertEqual(entries["vlie"], b"binary")
         self.assertEqual(modes["vlie"], (0o755, 0, 0))
 
@@ -349,14 +472,28 @@ class ServerArchives(unittest.TestCase):
         files, record, entries, _ = self.package("win32-arm64")
         self.assertEqual(files, ["vlie-1.2.3-win32-arm64.zip", "win32-arm64.signing"])
         self.assertEqual(record, "signed and notarized\n")
-        self.assertEqual(sorted(entries), ["LICENSE", "vlie.exe"])
+        self.assertEqual(sorted(entries), ["LICENSE", "THIRD-PARTY-NOTICES.txt", "vlie.exe"])
         self.assertEqual(entries["vlie.exe"], b"binary")
+
+    def test_license_generation_failure_prevents_packaging(self):
+        error = self.package("darwin-arm64", about_output="")
+        self.assertIn("returned non-zero exit status", error)
+
+    def test_missing_linked_crate_prevents_packaging(self):
+        error = self.package("darwin-arm64", about_output="license for another crate")
+        self.assertIn("no license text generated for fixture 1.0.0", error)
+
+    def test_missing_original_license_prevents_packaging(self):
+        error = self.package(
+            "darwin-arm64", about_output="  Crate: fixture 1.0.0\n  SPDX fallback: fixture 1.0.0 MIT",
+        )
+        self.assertIn("missing original license text for fixture 1.0.0", error)
 
     def test_a_missing_binary_fails_without_an_archive(self):
         with tempfile.TemporaryDirectory() as root:
             result = subprocess.run(
                 ["bash", TOOLS / "package-server-archive.sh", "darwin-x64", "1.2.3",
-                 Path(root) / "none", Path(root) / "none", Path(root) / "dist"],
+                 Path(root) / "none", Path(root) / "none", Path(root) / "dist", "fixture-target"],
                 capture_output=True,
                 text=True,
                 check=False,

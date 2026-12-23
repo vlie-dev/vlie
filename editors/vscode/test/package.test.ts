@@ -16,7 +16,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { PLATFORMS, archiveName, binaryName, packageVersion } from "../scripts/release-assets.ts";
+import {
+  PLATFORMS,
+  SERVER_NOTICES,
+  archiveName,
+  binaryName,
+  packageVersion,
+} from "../scripts/release-assets.ts";
 
 const root = join(import.meta.dirname, "..");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
@@ -53,8 +59,10 @@ describe("VS Code package version metadata", () => {
   });
 });
 
-describe("npm run package (REQ-0950, REQ-0954)", () => {
-  it("builds one package per target, each holding that target's binary", ({ onTestFinished }) => {
+describe("npm run package (REQ-0950, REQ-0954, REQ-0965)", () => {
+  it("builds one package per target, each holding that target's binary and notices", ({
+    onTestFinished,
+  }) => {
     const version = manifest.vlieVersion.includes("-") ? manifest.vlieVersion : "0.0.2-pre-alpha";
     const numeric = version.split("-")[0]!;
     const editor = packageFixture(onTestFinished, {
@@ -85,13 +93,15 @@ describe("npm run package (REQ-0950, REQ-0954)", () => {
       onTestFinished(() => rmSync(stage, { recursive: true, force: true }));
       const exe = binaryName(platform);
       writeFileSync(join(stage, exe), `server for ${platform}\n`);
+      writeFileSync(join(stage, SERVER_NOTICES), `notices for ${platform}\n`);
+      const entries = [exe, SERVER_NOTICES];
       const name = archiveName(version, platform);
       const archive = join(assets, name);
       if (name.endsWith(".zip")) {
         // Python writes the zip, as `zip` isn't installed everywhere `unzip` is.
-        execFileSync("python3", ["-m", "zipfile", "-c", archive, exe], { cwd: stage });
+        execFileSync("python3", ["-m", "zipfile", "-c", archive, ...entries], { cwd: stage });
       } else {
-        execFileSync("tar", ["-czf", archive, "-C", stage, exe]);
+        execFileSync("tar", ["-czf", archive, "-C", stage, ...entries]);
       }
       return `${createHash("sha256").update(readFileSync(archive)).digest("hex")}  ${name}\n`;
     });
@@ -113,6 +123,7 @@ describe("npm run package (REQ-0950, REQ-0954)", () => {
       expect(manifest).toContain("Microsoft.VisualStudio.Code.PreRelease");
       expect(JSON.parse(read("extension/package.json"))).toMatchObject({ vlieVersion: version });
       expect(read(`extension/server/${binaryName(platform)}`)).toBe(`server for ${platform}\n`);
+      expect(read(`extension/server/${SERVER_NOTICES}`)).toBe(`notices for ${platform}\n`);
     }
     expect(existsSync(join(editor, "server"))).toBe(false);
   }, 600_000);

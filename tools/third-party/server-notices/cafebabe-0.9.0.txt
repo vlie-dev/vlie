@@ -1,0 +1,4 @@
+Source: https://github.com/staktrace/cafebabe/blob/9e09acd82a855fec816e8b61c3a902d20e40cb17/Cargo.toml
+
+Authors in the published Cargo manifest: Kartikaya Gupta.
+The published crate and its source revision declare the SPDX license without a separate copyright notice. The standard license text appears above.

@@ -11,6 +11,8 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
+export const SERVER_NOTICES = "THIRD-PARTY-NOTICES.txt";
+
 /** Reads the full release version and the corresponding VSCE arguments. */
 export function packageVersion(root: string): { version: string; args: string[] } {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
@@ -93,10 +95,10 @@ export async function verifyArchive(archive: string, sums: Map<string, string>):
 }
 
 /**
- * Unpacks the platform's binary, and nothing else, from an archive into
- * `serverDir`, executable everywhere but Windows, and returns its path.
+ * Unpacks the platform's binary and notices into `serverDir`. The binary is
+ * executable everywhere but Windows. Returns the binary path.
  */
-export async function extractBinary(
+export async function extractServer(
   archive: string,
   platform: Platform,
   serverDir: string,
@@ -105,13 +107,17 @@ export async function extractBinary(
   const scratch = await mkdtemp(join(tmpdir(), "vlie-extract-"));
   try {
     if (archive.endsWith(".zip")) {
-      await run("unzip", ["-o", "-q", archive, exe, "-d", scratch]);
+      await run("unzip", ["-o", "-q", archive, exe, SERVER_NOTICES, "-d", scratch]);
     } else {
-      await run("tar", ["-xzf", archive, "-C", scratch, exe]);
+      await run("tar", ["-xzf", archive, "-C", scratch, exe, SERVER_NOTICES]);
+    }
+    if (!(await readFile(join(scratch, SERVER_NOTICES), "utf8")).trim()) {
+      throw new Error(`${archive} has empty server notices.`);
     }
     await mkdir(serverDir, { recursive: true });
     const target = join(serverDir, exe);
     await copyFile(join(scratch, exe), target);
+    await copyFile(join(scratch, SERVER_NOTICES), join(serverDir, SERVER_NOTICES));
     if (!platform.startsWith("win32")) {
       await chmod(target, 0o755);
     }

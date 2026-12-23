@@ -1,0 +1,22 @@
+{{!--
+SPDX-FileCopyrightText: 2026 Vlie Development Team
+SPDX-License-Identifier: Apache-2.0
+--}}
+Vlie third-party notices
+
+{{#each licenses}}
+===============================================================================
+{{id}} — {{{name}}}
+{{#each used_by}}
+  Crate: {{crate.name}} {{crate.version}}
+{{#unless ../source_path}}
+  SPDX fallback: {{crate.name}} {{crate.version}} {{../id}}
+{{/unless}}
+{{#if crate.source}}
+    Source: https://crates.io/crates/{{crate.name}}/{{crate.version}}
+{{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

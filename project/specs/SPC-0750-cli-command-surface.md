@@ -41,6 +41,7 @@ states:
     REQ-9952,
     REQ-9954,
     REQ-9960,
+    REQ-0965,
     REQ-9961,
     REQ-9962,
     REQ-9963,
@@ -309,7 +310,7 @@ All eight targets build on runners of their own operating system (the toolchain 
 | `win32-x64`         | `x86_64-pc-windows-msvc`     | `windows-2025`     | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
 | `win32-arm64`       | `aarch64-pc-windows-msvc`    | `windows-11-arm`   | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
 
-Each asset is named `vlie-<version>-<platform>.tar.gz` (or `.zip` on Windows), accompanied by `<archive>.sha256` and one combined `SHA256SUMS` file (`REQ-9960`). The archive checksums and VSIX checksums share one `SHA256SUMS`. Versions with a stage suffix publish as GitHub pre-releases. A retry can complete a draft before it is published. `build-info.json` records the version, commit SHA, and build identifier derived from the UTC commit date. Each archive has a CycloneDX SBOM `vlie-<version>-<platform>.cdx.json`, each VSIX has `<vsix>.cdx.json`, and signed build-provenance and SBOM attestations bind every archive and VSIX to the workflow run. A manual run attests and verifies without publishing, and the publish step verifies the draft with `tools/verify-release.sh` (`REQ-0964`; see `SPC-0884`).
+Each asset is named `vlie-<version>-<platform>.tar.gz` (or `.zip` on Windows), accompanied by `<archive>.sha256` and one combined `SHA256SUMS` file (`REQ-9960`). Each archive includes `LICENSE` and `THIRD-PARTY-NOTICES.txt` at its root. The notice file contains the dependency licenses and bundled grammar notices and ships beside the same binary in the platform VSIX (`REQ-0965`). The archive checksums and VSIX checksums share one `SHA256SUMS`. Versions with a stage suffix publish as GitHub pre-releases. A retry can complete a draft before it is published. `build-info.json` records the version, commit SHA, and build identifier derived from the UTC commit date. Each archive has a CycloneDX SBOM `vlie-<version>-<platform>.cdx.json`, each VSIX has `<vsix>.cdx.json`, and signed build-provenance and SBOM attestations bind every archive and VSIX to the workflow run. A manual run attests and verifies without publishing, and the publish step verifies the draft with `tools/verify-release.sh` (`REQ-0964`; see `SPC-0884`).
 
 #### Release signing and security
 

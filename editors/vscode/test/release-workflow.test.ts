@@ -120,7 +120,7 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     expect(verify).toContain("needs: [meta, bundle]");
     expect(verify).toContain("runner: windows-11-arm");
     expect(verify).toContain("Expand-Archive");
-    expect(verify).toContain("'LICENSE,vlie.exe'");
+    expect(verify).toContain("'LICENSE,THIRD-PARTY-NOTICES.txt,vlie.exe'");
     expect(verify).toContain("foreach ($arguments in 'version', '--version')");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
     expect(job("release")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");

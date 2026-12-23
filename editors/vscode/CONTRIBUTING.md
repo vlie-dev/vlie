@@ -12,17 +12,28 @@ Nothing is published.
    cargo build --locked --profile dist -p vlie
    ```
 
-2. Build the package with that binary inside:
+2. From the server checkout, install the pinned notice tools and cache the
+   locked Cargo dependencies for offline packaging:
+
+   ```sh
+   mise install github:EmbarkStudios/cargo-about python
+   cargo fetch --locked
+   ```
+
+   An extracted release binary can use the notice file supplied alongside it.
+
+3. Build the package with that binary inside:
 
    ```sh
    npm run package:local -- --server <vlie checkout>/target/dist/vlie
    ```
 
+   This command generates missing notices offline using the installed tools.
    The command stops if the binary's `vlie version` isn't this extension's
    version. Without `--server`, it builds a package with no server, which
    finds `vlie` on `PATH` or through the `vlie.server.path` setting.
 
-3. Install the package it wrote, such as:
+4. Install the package it wrote, such as:
 
    ```sh
    code --install-extension vlie-0.0.1-darwin-arm64-local.vsix

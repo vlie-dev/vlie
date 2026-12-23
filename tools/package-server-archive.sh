@@ -4,18 +4,18 @@
 
 # Build one server release archive from a final binary on any host:
 #
-#   tools/package-server-archive.sh <platform> <version> <binary> <signing-status-file> <out-dir>
+#   tools/package-server-archive.sh <platform> <version> <binary> <signing-status-file> <out-dir> <rust-target>
 #
 # The archive is `<out-dir>/vlie-<version>-<platform>.zip` for a `win32-*`
-# platform and `.tar.gz` for the others, with the binary (`vlie.exe` or `vlie`)
-# and `LICENSE` at its root. The executable bit is set on the binary in a
+# platform and `.tar.gz` for the others, with the binary (`vlie.exe` or `vlie`),
+# `LICENSE`, and `THIRD-PARTY-NOTICES.txt` at its root. The executable bit is set on the binary in a
 # `.tar.gz`, because an artifact download drops the mode. The script also
 # copies the signing status to `<out-dir>/<platform>.signing`.
 
 set -euo pipefail
 
-if [ "$#" -ne 5 ]; then
-  echo "usage: $0 <platform> <version> <binary> <signing-status-file> <out-dir>" >&2
+if [ "$#" -ne 6 ]; then
+  echo "usage: $0 <platform> <version> <binary> <signing-status-file> <out-dir> <rust-target>" >&2
   exit 2
 fi
 platform=$1
@@ -23,6 +23,7 @@ version=$2
 binary=$3
 status_file=$4
 out=$5
+target=$6
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [ -f "$binary" ] || { echo "::error::$platform: binary $binary is missing" >&2; exit 1; }
@@ -30,24 +31,24 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
+python3 "$root/tools/server-notices.py" --target "$target" > "$stage/THIRD-PARTY-NOTICES.txt"
+cp "$root/LICENSE" "$stage/LICENSE"
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 name="vlie-$version-$platform"
 
 if [[ "$platform" == win32-* ]]; then
   cp "$binary" "$stage/vlie.exe"
-  cp "$root/LICENSE" "$stage/LICENSE"
   rm -f "$out/$name.zip"
   (cd "$stage" && python3 -I -c '
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
-    for entry in ("vlie.exe", "LICENSE"):
+    for entry in ("vlie.exe", "LICENSE", "THIRD-PARTY-NOTICES.txt"):
         archive.write(entry)
 ' "$out/$name.zip")
 else
   cp "$binary" "$stage/vlie"
-  cp "$root/LICENSE" "$stage/LICENSE"
   chmod 0755 "$stage/vlie"
-  tar --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" -C "$stage" vlie LICENSE
+  tar --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" -C "$stage" vlie LICENSE THIRD-PARTY-NOTICES.txt
 fi
 cp "$status_file" "$out/$platform.signing"
