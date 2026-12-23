@@ -16,11 +16,40 @@
 //! here, and the CLI subtracts it. See
 //! `project/specs/SPC-0830-performance-measurement-tools.md`.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// Nanoseconds spent inside stub decode paths since process start.
 static DECODE_NANOS: AtomicU64 = AtomicU64::new(0);
+
+/// Nanoseconds spent decoding on prefetch threads since process start.
+///
+/// Kept apart from [`DECODE_NANOS`]: a prefetch runs concurrently with
+/// analysis, so adding its time to the analysis-side total would let a serial
+/// `--jobs 1` run subtract thread time that never took analysis wall time.
+static BACKGROUND_NANOS: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// Whether this thread is a prefetch worker warming archives ahead of demand.
+    static BACKGROUND: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Restores the thread's previous background flag, also when `f` unwinds.
+struct BackgroundGuard(bool);
+
+impl Drop for BackgroundGuard {
+    fn drop(&mut self) {
+        BACKGROUND.with(|flag| flag.set(self.0));
+    }
+}
+
+/// Run `f` with its decode time charged to the background total instead of the
+/// analysis-side total.
+pub(crate) fn in_background<T>(f: impl FnOnce() -> T) -> T {
+    let _restore = BackgroundGuard(BACKGROUND.with(|flag| flag.replace(true)));
+    f()
+}
 
 /// Run `f`, charging its wall time to the stub-decode total.
 ///
@@ -31,7 +60,12 @@ static DECODE_NANOS: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn measure_decode<T>(f: impl FnOnce() -> T) -> T {
     let started = Instant::now();
     let out = f();
-    DECODE_NANOS.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    let counter = if BACKGROUND.with(Cell::get) {
+        &BACKGROUND_NANOS
+    } else {
+        &DECODE_NANOS
+    };
+    counter.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
     out
 }
 
@@ -47,9 +81,17 @@ pub fn stub_decode_elapsed() -> Duration {
     Duration::from_nanos(DECODE_NANOS.load(Ordering::Relaxed))
 }
 
-/// Reset the counter. For tests that assert on a single decode.
+/// Total decode time spent on prefetch threads so far in this process.
+///
+/// Concurrent with analysis, so it is never part of [`stub_decode_elapsed`].
+pub fn background_decode_elapsed() -> Duration {
+    Duration::from_nanos(BACKGROUND_NANOS.load(Ordering::Relaxed))
+}
+
+/// Reset both counters. For tests that assert on a single decode.
 pub fn reset_stub_decode_elapsed() {
     DECODE_NANOS.store(0, Ordering::Relaxed);
+    BACKGROUND_NANOS.store(0, Ordering::Relaxed);
 }
 
 #[cfg(test)]
@@ -81,5 +123,19 @@ mod tests {
 
         reset_stub_decode_elapsed();
         assert_eq!(stub_decode_elapsed(), Duration::ZERO);
+    }
+
+    #[test]
+    fn background_decode_is_not_charged_to_analysis() {
+        reset_stub_decode_elapsed();
+        in_background(|| measure_decode(|| std::thread::sleep(Duration::from_millis(5))));
+        assert_eq!(stub_decode_elapsed(), Duration::ZERO);
+        assert!(background_decode_elapsed() >= Duration::from_millis(5));
+
+        measure_decode(|| std::thread::sleep(Duration::from_millis(5)));
+        assert!(
+            stub_decode_elapsed() >= Duration::from_millis(5),
+            "decode after the background scope is analysis-side again"
+        );
     }
 }

@@ -983,6 +983,7 @@ The exit code and summary of `vlie check --fix` SHOULD distinguish the number of
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [src/lib.rs, crates/vlie-bench/src/bench/check.rs]
 
 The phase report MUST state whether the classpath prefetch was joined before analysis.
 

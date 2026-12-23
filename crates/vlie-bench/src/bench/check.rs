@@ -94,6 +94,8 @@ struct Sample {
     files: f64,
     lines: f64,
     jars: f64,
+    /// Whether the run waited for the classpath prefetch before analysis.
+    prefetch_joined: bool,
     peak_rss: Option<f64>,
     memos: Option<f64>,
     /// One per `phase` line of the report.
@@ -171,6 +173,11 @@ fn measure(
         figures.push(Figure::new("files", Unit::Count, vec![last.files]));
         figures.push(Figure::new("lines", Unit::Count, vec![last.lines]));
         figures.push(Figure::new("jars", Unit::Count, vec![last.jars]));
+        figures.push(Figure::new(
+            "prefetch_joined",
+            Unit::Count,
+            vec![f64::from(u8::from(last.prefetch_joined))],
+        ));
         for phase in &last.phases {
             let times: Vec<f64> = samples
                 .iter()
@@ -204,7 +211,7 @@ fn parse(stderr: &str) -> Option<Sample> {
         peak_rss: probe::parse_peak_rss(stderr).map(|b| b as f64),
         ..Sample::default()
     };
-    let (mut total, mut analysis) = (None, None);
+    let (mut total, mut analysis, mut joined) = (None, None, None);
     for line in stderr.lines() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("Analyzed ") {
@@ -224,6 +231,13 @@ fn parse(stderr: &str) -> Option<Sample> {
         }
         if let Some(rest) = trimmed.strip_prefix("Cold run ") {
             total = probe::parse_secs(rest).map(|d| d.as_secs_f64());
+            joined = if rest.contains("prefetch not joined") {
+                Some(false)
+            } else if rest.contains("prefetch joined") {
+                Some(true)
+            } else {
+                None
+            };
         }
         if let Some(rest) = trimmed.strip_prefix("Memos: ") {
             sample.memos = leading_number(Some(rest));
@@ -246,6 +260,7 @@ fn parse(stderr: &str) -> Option<Sample> {
         }
     }
     sample.total = total?;
+    sample.prefetch_joined = joined?;
     sample.file_analysis = analysis?;
     Some(sample)
 }
@@ -366,10 +381,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parse_reads_a_joined_prefetch() {
+        let stderr = "\
+Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s. Classpath prefetch joined before analysis. No build-system invocation.
+  analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
+";
+        assert!(parse(stderr).unwrap().prefetch_joined);
+        assert!(
+            parse(&stderr.replace(" Classpath prefetch joined before analysis.", "")).is_none(),
+            "a report that does not state the join is not a report"
+        );
+    }
+
+    #[test]
     fn parse_reads_the_check_report() {
         let stderr = "\
 Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
-Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s. No build-system invocation.
+Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s. Classpath prefetch not joined before analysis. No build-system invocation.
   analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
 Phase totals (self time; counted work):
   phase lexing 0.010000s files_lexed=3 tokens_lexed=900
@@ -380,6 +408,7 @@ Memos: 4096 bytes in 12 memo(s), inline size and metadata only.
         assert_eq!(sample.files, 3.0);
         assert_eq!(sample.lines, 120.0);
         assert_eq!(sample.jars, 4.0);
+        assert!(!sample.prefetch_joined);
         assert_eq!(sample.total, 1.5);
         assert_eq!(sample.file_analysis, 1.0);
         assert_eq!(sample.stub_decode, 0.14);

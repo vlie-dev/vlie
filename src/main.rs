@@ -708,13 +708,18 @@ fn run() -> i32 {
                 );
                 eprintln!(
                     "Cold run {:.3}s = workspace {:.3}s + classpath {:.3}s + shared warmup {:.3}s \
-                     + prefetch {:.3}s + analysis {:.3}s. {sync_note}",
+                     + prefetch {:.3}s + analysis {:.3}s. {} {sync_note}",
                     t.total().as_secs_f64(),
                     t.workspace_bootstrap.as_secs_f64(),
                     t.classpath_bootstrap.as_secs_f64(),
                     t.shared_warmup.as_secs_f64(),
                     t.classpath_prefetch.as_secs_f64(),
                     t.analysis.as_secs_f64(),
+                    if t.classpath_prefetch_joined {
+                        "Classpath prefetch joined before analysis."
+                    } else {
+                        "Classpath prefetch not joined before analysis."
+                    },
                 );
                 // Jar decoding is demand-driven, so it happens inside the analysis
                 // phase. Reporting the two together makes a classpath-bound project
@@ -900,6 +905,11 @@ fn run() -> i32 {
 /// worker, so above one worker it is thread time; compare it at `--jobs 1`
 /// (REQ-3917). The counts are the same at every worker count.
 fn report_phases(outcome: &vlie::CheckOutcome) {
+    eprintln!(
+        "Classpath prefetch: joined={} wait={:.6}s",
+        outcome.timings.classpath_prefetch_joined,
+        outcome.timings.classpath_prefetch.as_secs_f64()
+    );
     eprintln!("Phase totals (self time; counted work):");
     let times = vlie_common::phase_spans::phase_times();
     for (phase, time) in times {

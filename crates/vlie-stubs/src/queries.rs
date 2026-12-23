@@ -666,7 +666,7 @@ pub(crate) fn warm_archive_index(
     hash: [u8; 16],
     release: Option<u16>,
 ) -> Arc<JarClassIndex> {
-    cached_jar_class_index(archive, hash, release)
+    crate::timing::in_background(|| cached_jar_class_index(archive, hash, release))
 }
 
 /// The archive index's schema, hashed into its key: bump it when the index

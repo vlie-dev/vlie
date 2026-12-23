@@ -273,9 +273,14 @@ pub struct CheckTimings {
     /// [`Self::file_analysis`] split this into its two parts.
     pub analysis: std::time::Duration,
     /// Waiting for the classpath prefetch to finish, after whatever part of it
-    /// overlapped the shared warm-up. Zero when the indexes were already warm on
-    /// disk, which is the common case on a second run.
+    /// overlapped the shared warm-up. Zero when the prefetch was not joined or
+    /// the indexes were already warm on disk, which is the common case on a
+    /// second run.
     pub classpath_prefetch: std::time::Duration,
+    /// Whether the check waited for the classpath prefetch before analysis
+    /// ([`PrefetchPolicy::decide`]). When `false` the prefetch kept running
+    /// beside analysis and [`Self::classpath_prefetch`] is zero.
+    pub classpath_prefetch_joined: bool,
     /// Worker threads the analysis phase ran on. Decides whether
     /// [`Self::stub_decode`] can be subtracted from [`Self::analysis`] at all —
     /// see [`Self::file_analysis`].
@@ -477,6 +482,47 @@ struct Loaded {
     memo_budget: vlie_common::MemoBudget,
     /// The user's diet-tree cap (REQ-9897).
     diet_trees: Option<usize>,
+    /// The classpath prefetch, still running. Whoever holds it decides whether
+    /// to wait for it; dropping it cancels what it has not claimed yet.
+    prefetch: Option<vlie_stubs::Prefetch>,
+}
+
+/// How much more weight a byte of classpath archive carries than a byte of
+/// analyzed source when deciding whether to wait for the classpath prefetch.
+///
+/// Decoding costs roughly this many times more per byte than analysis, so
+/// analysis hides the decode of an archive only when the source it analyzes is
+/// at least `1 / PREFETCH_ARCHIVE_WEIGHT` of the archive bytes. The two scale
+/// with the worker count alike, so it cancels out of the comparison.
+const PREFETCH_ARCHIVE_WEIGHT: u64 = 8;
+
+/// What the check waits for before it starts analyzing.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PrefetchPolicy {
+    /// Wait for the classpath prefetch: the decode is a small share of the
+    /// run and waiting attributes it to the classpath rather than analysis.
+    Join,
+    /// Let the prefetch run beside analysis, which asks for the archives it
+    /// needs.
+    Background,
+}
+
+impl PrefetchPolicy {
+    /// Join only when the analyzed source plainly dominates the classpath.
+    ///
+    /// Archive count says nothing about decode cost (it spans 380x per jar),
+    /// so this compares bytes: `analyzed_bytes` of source against
+    /// `classpath_bytes` of archives, weighted by [`PREFETCH_ARCHIVE_WEIGHT`].
+    /// A single-file check never joins, and a check with no classpath has
+    /// nothing to wait for.
+    pub fn decide(single_file: bool, analyzed_bytes: u64, classpath_bytes: u64) -> Self {
+        let covers = analyzed_bytes.saturating_mul(PREFETCH_ARCHIVE_WEIGHT) >= classpath_bytes;
+        if single_file || !covers {
+            Self::Background
+        } else {
+            Self::Join
+        }
+    }
 }
 
 /// Size every LRU-bounded query for `budget`, with the user's diet-tree cap
@@ -494,7 +540,6 @@ struct LoadTimings {
     workspace_bootstrap: std::time::Duration,
     classpath_bootstrap: std::time::Duration,
     shared_warmup: std::time::Duration,
-    classpath_prefetch: std::time::Duration,
 }
 
 /// Bootstrap a workspace and classpath at `project_dir`, load its
@@ -558,8 +603,7 @@ fn load(
     size_memos(&mut db, memo_budget, analysis_settings.diet_trees);
 
     // Warm the classpath indexes on a small I/O pool while the rest of startup
-    // runs. A batch check will touch most of the classpath anyway, so there is
-    // nothing to lose by starting early — and the demand path is unchanged, so
+    // runs. Starting early costs nothing, and the demand path is unchanged, so
     // there is nothing to get wrong either: an archive the prefetch has not
     // reached is built on demand, and one it is midway through is waited on
     // rather than built twice.
@@ -608,19 +652,6 @@ fn load(
     warm_shared_queries(&mut db);
     let shared_warmup = started.elapsed();
 
-    // Join before analysis starts: the prefetch's decode work belongs to the
-    // classpath, and letting it overlap the timed phase would charge source
-    // analysis for it while also making the number depend on how fast the
-    // disk was that run. For a batch check this makes the prefetch an eager
-    // parallel decode rather than a background one, which is the right shape
-    // here — a check touches essentially the whole classpath, so there is
-    // nothing to defer.
-    let started = std::time::Instant::now();
-    if let Some(prefetch) = prefetch {
-        prefetch.join();
-    }
-    let classpath_prefetch = started.elapsed();
-
     Ok((
         Loaded {
             db,
@@ -635,12 +666,12 @@ fn load(
             warnings,
             memo_budget,
             diet_trees: analysis_settings.diet_trees,
+            prefetch,
         },
         LoadTimings {
             workspace_bootstrap,
             classpath_bootstrap,
             shared_warmup,
-            classpath_prefetch,
         },
     ))
 }
@@ -808,6 +839,7 @@ pub fn run_check_for_output(
         warnings,
         memo_budget,
         diet_trees,
+        prefetch,
     } = loaded;
 
     // Read the decode counter across the analysis phase rather than from
@@ -850,6 +882,23 @@ pub fn run_check_for_output(
                 .collect()
         }
     };
+    // Decide what to wait for now that the files to analyze are known. The
+    // prefetch's decode work belongs to the classpath, so waiting keeps it out
+    // of the analysis phase, but a small source tree over a fat classpath, or a
+    // single file, would only block on archives analysis never asks for. A
+    // prefetch left running is cancelled when it drops at the end of the run.
+    let stats = source_stats(&db, &analyzed);
+    let policy = PrefetchPolicy::decide(only.is_some(), stats.bytes as u64, stats.jar_bytes);
+    let mut classpath_prefetch = std::time::Duration::ZERO;
+    let joined = match (prefetch, policy) {
+        (Some(prefetch), PrefetchPolicy::Join) => {
+            let waiting = std::time::Instant::now();
+            prefetch.join();
+            classpath_prefetch = waiting.elapsed();
+            true
+        }
+        _ => false,
+    };
     let costs = store.as_ref().and_then(|store| {
         vlie_analysis::StoreCosts::new(store.clone())
             .inspect_err(|e| tracing::warn!("measured costs unavailable: {e}"))
@@ -874,7 +923,8 @@ pub fn run_check_for_output(
         jobs,
         &waves,
     );
-    let analysis = started.elapsed();
+    // The wait for the prefetch is its own phase, not part of analysis.
+    let analysis = started.elapsed().saturating_sub(classpath_prefetch);
     let stub_decode = vlie_stubs::stub_decode_elapsed().saturating_sub(decode_before);
     let declaration_indexes = [
         vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
@@ -906,12 +956,13 @@ pub fn run_check_for_output(
             analysis,
             stub_decode,
             shared_warmup: load_timings.shared_warmup,
-            classpath_prefetch: load_timings.classpath_prefetch,
+            classpath_prefetch,
+            classpath_prefetch_joined: joined,
             jobs: jobs.threads(),
         },
         jobs,
         jobs_source,
-        stats: source_stats(&db, &analyzed),
+        stats,
         file_timings,
         work,
         checks,
@@ -3485,5 +3536,74 @@ public class MyBundle {
             store.present_masks(&[key], &tables),
             [Table::TypeIndex.bit()]
         );
+    }
+
+    /// REQ-8884: the join follows the analyzed source volume against the
+    /// classpath bytes, and a single-file check never joins.
+    #[test]
+    fn prefetch_is_joined_only_when_source_dominates_the_classpath() {
+        use PrefetchPolicy::{Background, Join};
+        let mib = 1024 * 1024;
+        // A small source tree over a fat classpath (hikaricp's shape).
+        assert_eq!(PrefetchPolicy::decide(false, mib, 200 * mib), Background);
+        // Source that plainly dominates the classpath (spring's shape).
+        assert_eq!(PrefetchPolicy::decide(false, 80 * mib, 300 * mib), Join);
+        // The weight is the boundary: one byte under it waits for nothing.
+        let archive = 800;
+        assert_eq!(
+            PrefetchPolicy::decide(false, archive / PREFETCH_ARCHIVE_WEIGHT, archive),
+            Join
+        );
+        assert_eq!(
+            PrefetchPolicy::decide(false, archive / PREFETCH_ARCHIVE_WEIGHT - 1, archive),
+            Background
+        );
+        // An empty classpath leaves nothing to wait for either way.
+        assert_eq!(PrefetchPolicy::decide(false, 0, 0), Join);
+        // A single file never joins, however small the classpath.
+        assert_eq!(PrefetchPolicy::decide(true, 80 * mib, 0), Background);
+        assert_eq!(PrefetchPolicy::decide(true, u64::MAX, 1), Background);
+    }
+
+    /// REQ-8884, REQ-8885: a `--file` check never joins the prefetch and says
+    /// so; a project check reports the join the policy chose for the volumes
+    /// it printed, with the wait charged only when it joined.
+    #[test]
+    fn the_check_reports_whether_it_joined_the_prefetch() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (a, b) = (tmp.path().join("A.java"), tmp.path().join("B.java"));
+        std::fs::write(&a, "class A {}").unwrap();
+        std::fs::write(&b, "class B {}").unwrap();
+        let check = |only: Option<&Path>| {
+            run_check_scoped(
+                tmp.path(),
+                None,
+                Some(1),
+                only,
+                None,
+                Measure::default(),
+                |_| {},
+            )
+            .unwrap()
+        };
+
+        let single = check(Some(&a));
+        assert_eq!(single.stats.files, 1);
+        assert!(!single.timings.classpath_prefetch_joined);
+        assert_eq!(single.timings.classpath_prefetch, std::time::Duration::ZERO);
+
+        let project = check(None);
+        let (stats, timings) = (project.stats, project.timings);
+        assert_eq!(stats.files, 2);
+        let chosen = PrefetchPolicy::decide(false, stats.bytes as u64, stats.jar_bytes);
+        if chosen == PrefetchPolicy::Background {
+            assert!(!timings.classpath_prefetch_joined);
+            assert_eq!(timings.classpath_prefetch, std::time::Duration::ZERO);
+        }
+        // A tiny tree over any JDK image is a small share of the classpath.
+        if stats.jar_bytes > 1024 * 1024 {
+            assert_eq!(chosen, PrefetchPolicy::Background);
+            assert!(!timings.classpath_prefetch_joined);
+        }
     }
 }
