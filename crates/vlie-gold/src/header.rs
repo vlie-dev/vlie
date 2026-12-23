@@ -75,7 +75,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use vlie_common::{DiagnosticKind, JavaVersion, KotlinVersion, Verdict};
+use vlie_common::{DiagnosticKind, JavaVersion, KotlinVersion, Verdict, fixture_header_line};
 
 use crate::annotations::Expectation;
 
@@ -201,19 +201,17 @@ impl FixtureHeader {
     pub fn parse(source: &str) -> Result<Self, HeaderError> {
         let mut header = FixtureHeader::default();
         for (index, line) in source.lines().enumerate() {
-            let Some(body) = line.strip_prefix(PREFIX) else {
+            if !line.starts_with(PREFIX) {
                 break;
-            };
+            }
             header.line_count = index + 1;
             let error = |message: String| HeaderError {
                 line: index + 1,
                 message,
             };
-            let (key, value) = body
-                .split_once(':')
+            let (key, value) = fixture_header_line(line)
                 .ok_or_else(|| error(format!("expected `//! <key>: <value>`, found {line:?}")))?;
-            let value = value.trim();
-            match key.trim() {
+            match key {
                 "expect" if value == "none" => header.expect_none = true,
                 "expect" => {
                     return Err(error(
