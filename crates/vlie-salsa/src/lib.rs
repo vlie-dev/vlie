@@ -238,11 +238,17 @@ pub fn is_generated(db: &dyn Db, source: SourceFile) -> bool {
 
 #[salsa::tracked(returns(copy))]
 fn generated_source(db: &dyn Db, source: SourceFile) -> bool {
-    let path = source.path(db);
+    is_generated_path(db, source.path(db))
+}
+
+/// Whether the build generates the file at `path`, as [`is_generated`]
+/// decides it for a workspace file: `path` need not name one, so a file
+/// about to be created is judged by the same rule as one that exists.
+pub fn is_generated_path(db: &dyn Db, path: &str) -> bool {
     let Some(ma) = db.module_assignments() else {
         return vlie_common::is_generated_source_path(path);
     };
-    ma.is_declared_generated(db, source)
+    ma.is_declared_generated_path(db, path)
         || vlie_common::is_generated_source_path(ma.below_workspace_root(db, path))
 }
 

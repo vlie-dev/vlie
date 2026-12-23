@@ -2,7 +2,7 @@
 id: SPC-0220
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1225,
@@ -70,7 +70,7 @@ All modules below live in `crates/vlie-service/src/` and are re-exported from `c
 | Completion & assistance      | `access`, `completion`, `hover`, `signature`                                       | `completion`, `inline_completion`, `hover`, `symbol_documentation`, `doc_to_markdown`, `hover_linked`, `signature_help`, `Completions`, `HoverResult`, `SignatureHelp`                                                                                                        |
 | Semantic tokens & hints      | `semantic_tokens`, `inlay_hints`                                                   | `semantic_tokens`, `TOKEN_TYPES`, `TOKEN_MODIFIERS`, `inlay_hints`, `resolve_hint` (note: range slicing and delta encoding live in `vlie-lsp/src/semantic.rs`)                                                                                                                |
 | Lenses, colors & debug       | `lenses`, `colors`, `inline_values`, `moniker`                                     | `code_lenses`, `lens_targets`, `document_colors`, `color_presentation`, `inline_values`, `moniker`, `library_moniker`                                                                                                                                                         |
-| Code actions & refactoring   | `fixes`, `imports`, `rename`, `file_moves`, `transaction`                          | `code_actions`, `compute_fix`, `offered_kinds` (`AddImport`, `RemoveImport`, `OrganizeImports`, `FixAll`, `AddOverride`), `ImportBlock`, `import_transaction`, `prepare_rename`, `rename`, `moved_files`, `RefactoringTransaction`                                            |
+| Code actions & refactoring   | `fixes`, `imports`, `rename`, `file_moves`, `transaction`                          | `code_actions`, `compute_fix`, `offered_kinds` (`AddImport`, `RemoveImport`, `OrganizeImports`, `FixAll`, `AddOverride`), `ImportBlock`, `import_transaction`, `prepare_rename`, `rename`, `moved_files`, `RefactoringTransaction`, `admit`, `AdmitError`                     |
 | Formatting & indentation     | `formatting`, `on_type`                                                            | `format`, `format_range`, `formatting::format_ranges` (`FormatOptions`, `IndentStyle`, `FormatTextEdit`, `REQ-8751`), `indent_edit` (formatter-backed indentation for `textDocument/onTypeFormatting`, `REQ-9860`, `REQ-9972`)                                                |
 | Library documents & identity | `library`, `symbol`, `spelling`                                                    | `library_document`, `library_document_at`, `library_location`, `library_symbol_at`, `library_hover`, `SymbolId`, `Spellings`                                                                                                                                                  |
 | Persisted workspace indexes  | `lib`, `declarations`, `usages`, `word_filter`, `text_search`, `workspace_symbols` | `content_indexes` (5 per-file LMDB indexes: `ItemTreeIndex`, `WordFilterIndex`, `TrigramIndex`, `OutlineIndex`, `DeclarationHashIndex`), `workspace_indexes` (adds `UsageIndex`), `file_declaration_hash`, `workspace_declaration_fingerprint`, `file_usages`, `usage_counts` |
@@ -89,7 +89,7 @@ The LSP executor checks the method before taking a snapshot. Untracked service e
 ## Failure paths
 
 - **Cancellation**: Salsa signals cancellation by unwinding with `salsa::Cancelled`. Every `catch_unwind` inside `vlie-service` re-throws `salsa::Cancelled` (`fixes.rs::offered`, `inlay_hints.rs::body_hints`) so cancellation always propagates to the caller's executor (`vlie-lsp/src/executor.rs`) or analysis driver (`vlie-analysis/src/driver.rs`) and never turns into a silent partial result.
-- **Typed domain errors**: Expected refusals return typed errors rather than panics — `RenameError` (`rename.rs`), `TransactionError` (`transaction.rs`), and `TextSearchError` (`text_search.rs`).
+- **Typed domain errors**: Expected refusals return typed errors rather than panics — `RenameError` (`rename.rs`), `TransactionError` and `AdmitError` (`transaction.rs`), and `TextSearchError` (`text_search.rs`).
 - **Local panic containment in `vlie-service`**:
 - `fixes::code_actions` wraps each `FixProvider` offer call in `catch_unwind`, logs a warning on panic, and returns actions from the remaining providers.
 - `inlay_hints::body_hints` catches non-cancellation panics per function body and returns an empty hint slice for that body.

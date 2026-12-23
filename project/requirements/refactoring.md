@@ -135,6 +135,7 @@ Writing disk-computed edits over a file with unsaved editor state risks silently
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/transaction.rs]
 
 Vlie MUST refuse any Starlark script edit targeting a library, decompiled, or generated file, regardless of which operation produced the edit.
 

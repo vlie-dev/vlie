@@ -25,6 +25,10 @@ use vlie_common::{ContentHash, FileId, Language};
 use vlie_parser::{ParseMode, SyntaxNode};
 use vlie_salsa::Db;
 
+use crate::library::{
+    LibraryDocument, extracted_document_path, extracted_root, library_document_at,
+};
+
 /// One replacement of the text at `range`, in the file's text as it was
 /// when the edit was computed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +114,119 @@ impl std::fmt::Display for TransactionError {
 }
 
 impl std::error::Error for TransactionError {}
+
+/// Where a file a transaction touches comes from, when it is not written
+/// source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefusedOrigin {
+    /// A build step regenerates the file ([`vlie_salsa::is_generated_path`]).
+    Generated,
+    /// The copy of a library class's source document.
+    Library,
+    /// The copy of a stub rendered from a library class's bytecode.
+    Decompiled,
+}
+
+impl std::fmt::Display for RefusedOrigin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            RefusedOrigin::Generated => "generated",
+            RefusedOrigin::Library => "library",
+            RefusedOrigin::Decompiled => "decompiled",
+        })
+    }
+}
+
+/// Why a transaction can't be written to disk.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum AdmitError {
+    /// An edit, delete, move or create touches a file that is no written
+    /// source.
+    #[error("{path} is a {origin} file and can't be edited")]
+    NotWritten {
+        /// The file's path.
+        path: String,
+        /// Why the file is not written source.
+        origin: RefusedOrigin,
+    },
+    /// The transaction names a file the workspace doesn't have, so its
+    /// origin can't be checked.
+    #[error("a file the edit needs is gone")]
+    MissingFile(FileId),
+}
+
+/// The origin of the library document `document` names: a source document is
+/// a library file, a rendered stub a decompiled one.
+fn library_origin(document: Option<&LibraryDocument>) -> RefusedOrigin {
+    match document {
+        Some(document) if !document.from_source => RefusedOrigin::Decompiled,
+        _ => RefusedOrigin::Library,
+    }
+}
+
+/// Why `path` is no written source, or `None` when it is. A path under
+/// `library_root` is the copy of a library document; any other path is
+/// generated where [`vlie_salsa::is_generated_path`] says so.
+fn refused_origin(db: &dyn Db, library_root: &Path, path: &str) -> Option<RefusedOrigin> {
+    if let Some(document) = extracted_document_path(library_root, Path::new(path)) {
+        return Some(library_origin(
+            library_document_at(db, &document).as_deref(),
+        ));
+    }
+    vlie_salsa::is_generated_path(db, path).then_some(RefusedOrigin::Generated)
+}
+
+/// Refuse a transaction that a writer on disk must not apply: one whose edit,
+/// delete, move or create touches a library, decompiled or generated file
+/// (REQ-0651). The error names the first such file. A transaction that
+/// touches written source only is admitted.
+///
+/// Origin is a fact about the workspace, not about syntax, so [`validate`]
+/// doesn't ask it; a writer on disk calls `admit` before it writes. An LSP
+/// code action returns its edit to the client and isn't such a writer.
+///
+/// # Errors
+///
+/// [`AdmitError::NotWritten`] names the first touched file that is a
+/// generated, library or decompiled file. [`AdmitError::MissingFile`] names
+/// a file the workspace doesn't have, whose origin can't be checked.
+///
+/// [`validate`]: RefactoringTransaction::validate
+pub fn admit(db: &dyn Db, tx: &RefactoringTransaction) -> Result<(), AdmitError> {
+    admit_with_root(db, tx, &extracted_root())
+}
+
+fn admit_with_root(
+    db: &dyn Db,
+    tx: &RefactoringTransaction,
+    library_root: &Path,
+) -> Result<(), AdmitError> {
+    let files = tx
+        .file_edits
+        .iter()
+        .map(|edit| edit.file)
+        .chain(tx.deletes.iter().copied())
+        .chain(tx.moves.iter().map(|(file, _)| *file));
+    for file in files {
+        let source = db.lookup_file(file).ok_or(AdmitError::MissingFile(file))?;
+        let path = source.path(db);
+        if let Some(origin) = refused_origin(db, library_root, path) {
+            return Err(AdmitError::NotWritten {
+                path: path.to_string(),
+                origin,
+            });
+        }
+    }
+    for (path, _) in &tx.creates {
+        if let Some(origin) = refused_origin(db, library_root, path) {
+            return Err(AdmitError::NotWritten {
+                path: path.clone(),
+                origin,
+            });
+        }
+    }
+    Ok(())
+}
 
 impl RefactoringTransaction {
     /// An empty transaction titled `label`.
@@ -414,6 +531,155 @@ mod tests {
             tx.validate(db.db()),
             Err(TransactionError::InvalidTarget(_))
         ));
+    }
+
+    #[test]
+    fn admit_refuses_generated_java_and_kotlin_and_names_the_file() {
+        let mut db = TestDb::new();
+        let (_, java) = db.add_file_at(
+            "target/generated-sources/annotations/G.java",
+            "class G {}",
+            Language::Java,
+        );
+        let (_, kotlin) = db.add_file_at(
+            "build/generated/ksp/main/kotlin/K.kt",
+            "class K",
+            Language::Kotlin,
+        );
+        let (_, written) = db.add_file_at("src/W.java", "class W {}", Language::Java);
+        db.seal_workspace();
+        for (file, path) in [
+            (java, "target/generated-sources/annotations/G.java"),
+            (kotlin, "build/generated/ksp/main/kotlin/K.kt"),
+        ] {
+            let mut edit = RefactoringTransaction::new("edit");
+            edit.insert(db.db(), file, TextSize::from(0), " ").unwrap();
+            let mut delete = RefactoringTransaction::new("delete");
+            delete.deletes.push(file);
+            let mut moved = RefactoringTransaction::new("move");
+            moved.move_file(file, "Other.kt");
+            for tx in [edit, delete, moved] {
+                let Err(AdmitError::NotWritten {
+                    path: named,
+                    origin,
+                }) = admit(db.db(), &tx)
+                else {
+                    panic!("{path} was admitted");
+                };
+                assert!(named.ends_with(path), "{named}");
+                assert_eq!(origin, RefusedOrigin::Generated);
+            }
+        }
+        let mut tx = RefactoringTransaction::new("edit");
+        tx.insert(db.db(), written, TextSize::from(0), " ").unwrap();
+        assert_eq!(admit(db.db(), &tx), Ok(()));
+        tx.creates.push((
+            "target/generated-sources/N.java".into(),
+            "class N {}".into(),
+        ));
+        assert!(matches!(
+            admit(db.db(), &tx),
+            Err(AdmitError::NotWritten {
+                origin: RefusedOrigin::Generated,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn admit_judges_a_create_as_it_judges_an_existing_file() {
+        let mut db = TestDb::new();
+        db.add_file_at(
+            "/x/build/generated/proj/src/A.java",
+            "class A {}",
+            Language::Java,
+        );
+        db.seal_workspace();
+        let modules =
+            vlie_salsa::ModuleAssignments::builder(Default::default(), Default::default())
+                .generated_roots(["src/generated".into()].into())
+                .workspace_roots(["/x/build/generated/proj".into()].into())
+                .new(db.db());
+        db.db_mut().set_module_assignments(modules);
+        let create = |path: &str| {
+            let mut tx = RefactoringTransaction::new("create");
+            tx.creates.push((path.into(), "class N {}".into()));
+            admit(db.db(), &tx)
+        };
+        assert!(matches!(
+            create("src/generated/N.java"),
+            Err(AdmitError::NotWritten {
+                origin: RefusedOrigin::Generated,
+                ..
+            })
+        ));
+        assert_eq!(create("/x/build/generated/proj/src/N.java"), Ok(()));
+        assert!(create("/x/build/generated/proj/build/generated/N.java").is_err());
+    }
+
+    #[test]
+    fn admit_refuses_the_extracted_copy_of_a_library_document() {
+        let root = Path::new("/cache/vlie/library");
+        let copy = "/cache/vlie/library/00/java/util/Map.java";
+        let mut db = TestDb::new();
+        let (_, file) = db.add_file_at(copy, "interface Map {}", Language::Java);
+        let (_, written) = db.add_file_at("/w/src/A.java", "class A {}", Language::Java);
+        db.seal_workspace();
+        let mut edit = RefactoringTransaction::new("edit");
+        edit.insert(db.db(), file, TextSize::from(0), " ").unwrap();
+        let mut delete = RefactoringTransaction::new("delete");
+        delete.deletes.push(file);
+        let mut moved = RefactoringTransaction::new("move");
+        moved.move_file(file, "Other.java");
+        let mut create = RefactoringTransaction::new("create");
+        create
+            .creates
+            .push((copy.into(), "interface Map {}".into()));
+        for tx in [edit, delete, moved, create] {
+            assert_eq!(
+                admit_with_root(db.db(), &tx, root),
+                Err(AdmitError::NotWritten {
+                    path: copy.into(),
+                    origin: RefusedOrigin::Library,
+                }),
+                "{}",
+                tx.label
+            );
+        }
+        let mut tx = RefactoringTransaction::new("edit");
+        tx.insert(db.db(), written, TextSize::from(0), " ").unwrap();
+        assert_eq!(admit_with_root(db.db(), &tx, root), Ok(()));
+    }
+
+    #[test]
+    fn a_source_document_is_library_and_a_rendered_stub_is_decompiled() {
+        let document = |from_source| LibraryDocument {
+            archive: "00".into(),
+            binary_name: "p/Box".into(),
+            language: Language::Java,
+            text: "class Box {}".into(),
+            from_source,
+        };
+        assert_eq!(
+            library_origin(Some(&document(true))),
+            RefusedOrigin::Library
+        );
+        assert_eq!(
+            library_origin(Some(&document(false))),
+            RefusedOrigin::Decompiled
+        );
+        assert_eq!(library_origin(None), RefusedOrigin::Library);
+    }
+
+    #[test]
+    fn admit_refuses_a_file_the_workspace_lacks() {
+        let db = TestDb::new();
+        let mut tx = RefactoringTransaction::new("delete");
+        tx.deletes.push(FileId::new(99));
+        assert_eq!(
+            admit(db.db(), &tx),
+            Err(AdmitError::MissingFile(FileId::new(99)))
+        );
     }
 
     fn range(text: &str, needle: &str) -> TextRange {
