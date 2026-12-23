@@ -12,6 +12,7 @@ use vlie_vfs::Vfs;
 
 pub mod agent;
 pub mod fmt;
+pub mod init;
 pub mod output;
 mod watch;
 

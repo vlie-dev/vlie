@@ -85,6 +85,20 @@ enum Commands {
         #[arg(long)]
         trust: bool,
     },
+    /// Write a commented default .vlie.toml in the current directory.
+    Init {
+        /// Record the build system in the file: gradle | maven.
+        #[arg(long, value_parser = parse_init_build_system)]
+        build_system: Option<vlie::init::InitBuildSystem>,
+
+        /// Set [project] java_version to N.
+        #[arg(long, value_name = "N")]
+        java_version: Option<u8>,
+
+        /// Set [project] kotlin_version to the latest supported release.
+        #[arg(long)]
+        kotlin: bool,
+    },
     /// List or revoke trusted workspaces.
     Trust {
         /// Revoke trust for DIR (default: current directory).
@@ -529,6 +543,48 @@ fn parse_build_system(value: &str) -> Result<vlie_project::BuildSystemOverride, 
     }
 }
 
+fn parse_init_build_system(value: &str) -> Result<vlie::init::InitBuildSystem, &'static str> {
+    match value {
+        "gradle" => Ok(vlie::init::InitBuildSystem::Gradle),
+        "maven" => Ok(vlie::init::InitBuildSystem::Maven),
+        _ => Err("expected 'gradle' or 'maven'"),
+    }
+}
+
+/// Run `vlie init`: write `.vlie.toml` in the current directory, never over
+/// an existing one. Exits 2 on failure (REQ-0729).
+fn run_init(options: vlie::init::InitOptions, quiet: bool) -> i32 {
+    let dir = match std::env::current_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln_lossy(format_args!("vlie: cannot read the current directory: {e}"));
+            return 2;
+        }
+    };
+    match vlie::init::write(&dir, options) {
+        Ok(()) => {
+            if !quiet {
+                println!("Created {}", vlie_project::config::CONFIG_FILE_NAME);
+            }
+            0
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            eprintln_lossy(format_args!(
+                "vlie: {} already exists; remove it to write a new one",
+                vlie_project::config::CONFIG_FILE_NAME
+            ));
+            2
+        }
+        Err(e) => {
+            eprintln_lossy(format_args!(
+                "vlie: cannot write {}: {e}",
+                vlie_project::config::CONFIG_FILE_NAME
+            ));
+            2
+        }
+    }
+}
+
 fn run() -> i32 {
     let cli = Cli::parse();
     if let Err(err) = validate_cli(&cli) {
@@ -634,6 +690,18 @@ fn run() -> i32 {
                 Err(e) => project_cli::report_sync_failure(&e),
             }
         }
+        Some(Commands::Init {
+            build_system,
+            java_version,
+            kotlin,
+        }) => run_init(
+            vlie::init::InitOptions {
+                build_system,
+                java_version,
+                kotlin,
+            },
+            quiet,
+        ),
         Some(Commands::Trust { revoke }) => project_cli::trust(revoke),
         Some(Commands::Check {
             project_dir,

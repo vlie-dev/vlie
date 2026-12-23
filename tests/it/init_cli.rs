@@ -1,0 +1,101 @@
+//! End-to-end tests for `vlie init` (`REQ-8862`).
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+use vlie_common::{JavaVersion, KotlinVersion};
+
+fn init(dir: &Path, args: &[&str]) -> Output {
+    Command::new(crate::vlie_bin())
+        .arg("init")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+fn written(dir: &Path) -> vlie_project::config::Config {
+    vlie_project::config::load(&dir.join(".vlie.toml")).expect("the written file parses")
+}
+
+#[test]
+fn plain_init_writes_a_commented_default_file() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let out = init(dir.path(), &[]);
+
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(written(dir.path()), vlie_project::config::Config::default());
+    let text = std::fs::read_to_string(dir.path().join(".vlie.toml")).unwrap();
+    for table in [
+        "[project]",
+        "[lint]",
+        "[analysis]",
+        "[extensions]",
+        "[format]",
+    ] {
+        assert!(text.contains(&format!("# {table}")), "{table}");
+    }
+}
+
+#[test]
+fn every_flag_combination_parses_with_its_values() {
+    for build_system in [None, Some("gradle"), Some("maven")] {
+        for java in [None, Some("17")] {
+            for kotlin in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let mut args = Vec::new();
+                if let Some(b) = build_system {
+                    args.extend(["--build-system", b]);
+                }
+                if let Some(j) = java {
+                    args.extend(["--java-version", j]);
+                }
+                if kotlin {
+                    args.push("--kotlin");
+                }
+
+                let out = init(dir.path(), &args);
+
+                assert_eq!(out.status.code(), Some(0), "{args:?}");
+                let config = written(dir.path());
+                assert_eq!(config.project.java_version, java.map(|_| JavaVersion(17)));
+                assert_eq!(
+                    config.project.kotlin_version,
+                    kotlin.then_some(KotlinVersion::LATEST)
+                );
+                let text = std::fs::read_to_string(dir.path().join(".vlie.toml")).unwrap();
+                assert_eq!(
+                    build_system.is_some_and(|b| text.contains(&format!("## Build system: {b}"))),
+                    build_system.is_some(),
+                    "{args:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn existing_file_is_not_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(".vlie.toml"), "# mine\n").unwrap();
+
+    let out = init(dir.path(), &["--kotlin"]);
+
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("already exists"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".vlie.toml")).unwrap(),
+        "# mine\n"
+    );
+}
+
+#[test]
+fn invalid_build_system_is_a_usage_error() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let out = init(dir.path(), &["--build-system", "ant"]);
+
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!dir.path().join(".vlie.toml").exists());
+}

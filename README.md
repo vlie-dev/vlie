@@ -86,6 +86,10 @@ Run `vlie fmt --check` to verify formatting or `vlie check --format sarif` to ex
 diagnostics. See the [CLI specification](project/specs/SPC-0750-cli-command-surface.md)
 for options and exit codes.
 
+Run `vlie init` to write a commented default `.vlie.toml` in the current directory;
+`--build-system gradle|maven`, `--java-version <N>` and `--kotlin` set the values they
+name, and an existing file is never overwritten.
+
 `vlie fmt` and the editor format each file with the same settings. Set them in the
 `[format]` table of `.vlie.toml`, with `[format.java]` and `[format.kotlin]` for one
 language (`.kts` scripts follow Kotlin), or in `.editorconfig`; `.vlie.toml` wins. See

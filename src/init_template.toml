@@ -1,0 +1,61 @@
+## .vlie.toml: Vlie configuration for this project.
+##
+## Every setting below is commented out at its default. Remove the leading
+## "# " from a line to change it. Lines that start with "##" are notes.
+## Every key is optional, and the nearest .vlie.toml wins.
+
+## Default language targets. A version a build tool reports for a module
+## keeps precedence.
+# [project]
+# java_version = 25
+# kotlin_version = "2.4"
+
+## Diagnostic severities. A value is "error", "warning", "information" or
+## "hint"; [lint.categories] and [lint.rules] also accept "off".
+##
+## Set [lint] severity to give every configurable diagnostic one severity.
+## Map a category slug or a diagnostic code to a severity in the subtables:
+##   [lint.categories]
+##   <category-slug> = "off"
+##   [lint.rules]
+##   J50001 = "warning"
+# [lint]
+# enabled = true
+# generated = false
+
+## Analysis resources. 0 for jobs detects the worker count; 0 for diet_trees
+## keeps every tree; 0 for memory_limit turns the check off (MiB).
+# [analysis]
+# jobs = 0
+# memo_scale = 1
+# diet_trees = 1024
+# memory_limit = 4096
+
+## Extension ids (lowercase letters, digits, "-" and "_"), such as "lombok".
+## An id in disable wins over the same id in enable.
+# [extensions]
+# enable = []
+# disable = []
+
+## Formatter settings shared by Java and Kotlin. [format.java] and
+## [format.kotlin] override them for one language; .kts scripts use
+## [format.kotlin]. .vlie.toml wins over .editorconfig.
+# [format]
+# indent_style = "space"
+# indent_width = 4
+# line_width = 120
+# static_imports = "last"
+# alias_imports = "sorted"
+# use_editorconfig = true
+
+# [format.java]
+# indent_style = "space"
+# indent_width = 4
+# line_width = 120
+# static_imports = "last"
+
+# [format.kotlin]
+# indent_style = "space"
+# indent_width = 4
+# line_width = 120
+# alias_imports = "sorted"
