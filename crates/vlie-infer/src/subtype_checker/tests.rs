@@ -1772,3 +1772,53 @@ fn declared_variance_does_not_override_use_site_projection() {
         TypeArg::Contravariant(_)
     ));
 }
+
+#[test]
+fn nominal_subtyping_follows_declared_variance() {
+    // `class Producer<out T>` makes `Producer<Cat>` a `Producer<Animal>` and
+    // not the reverse; `class Consumer<in T>` makes `Consumer<Animal>` a
+    // `Consumer<Cat>` and not the reverse. An invariant Kotlin `Box<T>` and a
+    // Java `Cell<T>` relate neither way.
+    let mut db = new_db();
+    db.add_kotlin(
+        "open class Animal
+         class Cat : Animal()
+         class Producer<out T>(val value: T)
+         class Consumer<in T> { fun take(value: T) {} }
+         class Box<T>(val value: T)",
+    );
+    db.add_java("class Cell<T> {}");
+    db.seal_workspace();
+    let db = db.db();
+    let index = vlie_def::workspace_type_index(db);
+    let class = |name| {
+        index
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("the class is declared in the workspace")
+    };
+    let of = |generic, arg| {
+        applied_ty(
+            db,
+            class(generic),
+            &[TypeArg::Invariant(applied_ty(db, class(arg), &[]))],
+        )
+    };
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    assert!(chk.is_subtype(of("Producer", "Cat"), of("Producer", "Animal")));
+    assert!(!chk.is_subtype(of("Producer", "Animal"), of("Producer", "Cat")));
+    assert!(chk.is_subtype(of("Consumer", "Animal"), of("Consumer", "Cat")));
+    assert!(!chk.is_subtype(of("Consumer", "Cat"), of("Consumer", "Animal")));
+    for invariant in ["Box", "Cell"] {
+        assert!(
+            !chk.is_subtype(of(invariant, "Cat"), of(invariant, "Animal")),
+            "{invariant}"
+        );
+        assert!(
+            !chk.is_subtype(of(invariant, "Animal"), of(invariant, "Cat")),
+            "{invariant}"
+        );
+        assert!(chk.is_subtype(of(invariant, "Cat"), of(invariant, "Cat")));
+    }
+}

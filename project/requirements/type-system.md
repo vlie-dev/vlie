@@ -557,7 +557,8 @@ When no kotlin-stdlib JAR is on the classpath, Kotlin core types such as `Int`, 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-infer/src/subtype_checker/tests.rs, crates/vlie-infer/src/infer/java.rs, tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentIsClean.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentAgainstVarianceIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/DeclaredOutVarianceInfersCommonSupertypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/DeclaredInVarianceInfersCommonSubtypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceContradictionIsFlagged.kt]
 
 Nominal generic subtyping and unification MUST honor a type parameter's declaration-site variance.

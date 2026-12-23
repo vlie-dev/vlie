@@ -34,10 +34,11 @@ use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 /// variance. A `class Producer<out T>` makes every bare (invariant-written)
 /// argument behave covariantly, and `class Consumer<in T>` contravariantly, so a
 /// bare argument in such a position is lifted to the matching projection before
-/// the pairwise variance check. Arguments that already carry a use-site
+/// the pairwise variance check, and before the constraint reducer's
+/// containment under subtyping. Arguments that already carry a use-site
 /// projection, star projections, and invariant declarations are returned
 /// unchanged.
-fn promote_by_declared_variance<'db>(
+pub(crate) fn promote_by_declared_variance<'db>(
     declared: Option<Variance>,
     arg: &TypeArg<'db>,
 ) -> TypeArg<'db> {

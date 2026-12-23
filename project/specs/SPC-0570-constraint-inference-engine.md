@@ -2,7 +2,7 @@
 id: SPC-0570
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-2401,
@@ -40,6 +40,7 @@ states:
     REQ-5694,
     REQ-5695,
     REQ-8544,
+    REQ-9309,
   ]
 ---
 
@@ -127,6 +128,7 @@ flowchart LR
 - **`solve` and `CompletionMode`**: `CompletionMode::{Full, Applicability}` is passed per `solve` invocation rather than living on `InferencePolicy`, because both languages require partial (`Applicability`, JLS §18.5.1 and K2 `PARTIAL`, which governs overload resolution semantics rather than only optimization) and full (`Full`, JLS §18.5.2) completion over the same constraint system. `solve` incorporates, releases ready `Stuck` atoms, asks `policy.next_to_fix` for `(id, steps)`, and resolves `id` by escalating `StepSet` (`Eq` -> `EqLower` -> `All`). When `next_to_fix` returns `None` while `stuck` atoms remain (such as an input cycle or open `Applicability` inputs), `release_stuck(all = true)` reduces all remaining stuck atoms against what is known and continues solving. `Applicability` stops before `StepSet::All` (leaving upper-bound-only variables in `left_open`), while `Full` escalates through `All` and falls back to `policy.on_unresolved(db)` (`Type::new_error`).
 - **Postponed atoms**: In Java, `Stuck { inputs, outputs, constraints }` (`add_stuck`/`release_stuck`) models JLS §18.5.2.2 callback dependencies, while `walk/java_call.rs` drives multi-round attribution using `Solution::influence` (`InferenceSession::reach`). In Kotlin, `schedule_call` runs a two-phase plain-then-callback walk.
 - A deferred lambda result can itself be a generic invocation or diamond creation. The check phase retains variables named by its pending constraints until the input types are known. For an equality `B = List<A>`, the callback producing `B` can determine `A` by decomposition. Attribution follows this dependency in both directions before it fixes inputs from default bounds.
+- **Type-argument containment (`reduce_type_argument`, `REQ-9309`)**: Two parameterizations of one class reduce argument-wise by JLS §18.2.3 containment, with the class and index of each type parameter. Under `Rel::Subtype`, a bare argument first takes its parameter's declaration-site variance from `vlie_hir::class_type_params` through `promote_by_declared_variance`, the promotion the subtype checker's nominal comparison applies (`SPC-0510`): for `class Producer<out T>`, `Producer<Cat> <: Producer<α>` records `Cat <: α`, so `Producer<Cat>` and `Producer<Dog>` for one `Producer<α>` resolve `α` to their least upper bound `Animal`; for `class Consumer<in T>`, `Consumer<Animal> <: Consumer<α>` records `α <: Animal`. A use-site projection or star projection is kept as written. Under `Rel::Equal`, and at a `Variance::Invariant` parameter, a bare pair reduces to `Rel::Equal`, so Java, whose type parameters are all invariant, reduces as JLS §18.2.3 states. Both policies share this rule. A Kotlin class declared in source or read from bytecode carries the variance its declaration or `@kotlin.Metadata` records. For two JVM-mapped classes (`kotlin.collections.List` and `java.util.List`), the variance is read from the left-hand class, as the subtype checker's mapped-type comparison does.
 - Java ground equality checks mutual subtyping with the type parameters of both operands held rigid and distinct, including parameters nested inside invariant arguments: two type variables are one type only when they have the same owner and index. Thus neither `Cursor<X>` and `Cursor<Cursor<X>>` nor `Cursor<X>` and `Cursor<Y>` can both solve one inference variable.
 
 ### `InferencePolicy` and language policies
@@ -156,7 +158,7 @@ Scheduling is a first-class language policy (`REQ-2408`) because javac and Kotli
 - **Target contradiction retry**: For non-invocation contexts (`Retry::WithoutTarget`), if solving with `return_target` is inconsistent, `solve_joint` retries without the target so assignment mismatches report once (`J08001` or `target_contradicted`) without hiding argument-level contradictions (`REQ-2415`).
 - **Informed tracking**: A variable whose declared bound names another variable counts as informed only once that dependency is informed (`REQ-5784`); uninformed target-less calls resolve via declared bounds or `Object` (`REQ-2414`, `REQ-9764`).
 - **`KotlinPolicy` (`infer/kotlin.rs`)**:
-- Uses `reduce_with` and `resolve_with` with `Lang::Kotlin`: keeps nullability significant (`reduce_ground_kotlin`), omits Java boxing rewrites, permits primitive instantiations (`REQ-2412`), and reduces bare `(Invariant, Invariant)` type-argument pairs to `Rel::Equal` in `reduce_type_argument`.
+- Uses `reduce_with` and `resolve_with` with `Lang::Kotlin`: keeps nullability significant (`reduce_ground_kotlin`), omits Java boxing rewrites, and permits primitive instantiations (`REQ-2412`).
 - Fixes variables by a 5-level readiness order (proper equal > proper lower > non-declared proper upper > declared proper upper > none, ties by declaration order) and resolves lower bounds before taking the first upper bound (`Incorporation::PerVariable`, no `upper_bounds_imply`, no `fresh_type_variable`).
 - A static test (`no_java_only_rule_is_reachable_from_the_kotlin_policy`) enforces that no Java-only rule in `java.rs` is reachable from `KotlinPolicy` (`REQ-9766`).
 
