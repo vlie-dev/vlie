@@ -10,8 +10,8 @@
 //! class-level (member) case (`K16007`, `K16016`, `K16017`, `super::member_delegate`, which types
 //! just the delegate subexpression out of the class's constructor-init body
 //! instead of running the full body walk over every member initializer).
-//! The caller passes the `DiagnosticKind` so the two cases report under their
-//! own card.
+//! The caller passes a `DelegateContractKinds` so the two cases report under
+//! their own cards.
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind};
@@ -87,6 +87,42 @@ fn toplevel_fn_arity<'db>(
     Some((f.params.len(), is_vararg))
 }
 
+/// Whether a scope-resolved candidate can be called on a delegate of type
+/// `receiver`. A compiled top-level extension (a member of a Kotlin file
+/// facade, the receiver being its first parameter) applies only when the
+/// delegate conforms to that receiver, so the standard library's
+/// `Lazy<T>.getValue` or `Map<K, V>.getValue` don't count as a `getValue` of an
+/// unrelated delegate. Every other candidate shape counts on sight.
+fn fallback_receiver_accepts<'db>(
+    ctx: &InferenceContext<'db>,
+    cand: &ResolvedName<'db>,
+    receiver: TypeId<'db>,
+) -> bool {
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = cand
+    else {
+        return true;
+    };
+    let decl = ctx.type_decl(*owner);
+    if !decl.is_kotlin_file_facade(ctx.db) {
+        return true;
+    }
+    let params = decl.member_param_type_refs(ctx.db, *member_index);
+    let Some(first) = params.first() else {
+        return true;
+    };
+    let declared = crate::context::resolve_type_ref_impl(ctx.db, ctx.fim(), first);
+    let delegate = crate::supertypes::erased_class_type(
+        ctx.db,
+        ctx.view,
+        receiver,
+        vlie_types::Nullability::Unknown,
+    );
+    super::call::extension_receiver_matches(ctx, delegate, declared)
+}
+
 /// Resolve `name` (a delegate-operator convention) over `receiver`: direct and
 /// inherited members of the receiver's class first, falling back to scope-based
 /// resolution at `scope` (the same fallback order `infer_call_combine` uses for
@@ -144,7 +180,7 @@ pub(super) fn lookup_operator<'db>(
                 ResolvedName::Member { .. }
                     | ResolvedName::Extension { .. }
                     | ResolvedName::TopLevelFn { .. }
-            )
+            ) && fallback_receiver_accepts(ctx, cand, receiver)
         })
         .collect()
     };

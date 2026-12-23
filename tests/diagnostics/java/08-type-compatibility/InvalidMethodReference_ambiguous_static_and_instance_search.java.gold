@@ -1,7 +1,6 @@
 ## Source
-//! tests: J08010 ambiguous-static-and-instance-search
 //! tests: J08045 ambiguous-static-and-instance-search
-//! verdict: javac 25.0.5 reject h=9f72f5f4b27bc65f compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@14:43 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@16:39
+//! verdict: javac 25.0.5 reject h=9f72f5f4b27bc65f compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@13:43 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:39
 import java.util.function.Function;
 
 class AmbiguousSearches {
@@ -21,5 +20,5 @@ class AmbiguousSearches {
 
 ## Diagnostics
   (count: 2)
-J08045    MethodReferenceAmbiguous             Invalid method reference to 'toString' of 'Integer': two methods of the name take the target's parameters, and neither is more specific. Reference one method unambiguously.  14:43..14:60  "Integer::toString"
-J08045    MethodReferenceAmbiguous             Invalid method reference to 'name' of 'Both': two methods of the name take the target's parameters, and neither is more specific. Reference one method unambiguously.  16:39..16:49  "Both::name"
+J08045    MethodReferenceAmbiguous             Invalid method reference to 'toString' of 'Integer': two methods of the name take the target's parameters, and neither is more specific. Reference one method unambiguously.  13:43..13:60  "Integer::toString"
+J08045    MethodReferenceAmbiguous             Invalid method reference to 'name' of 'Both': two methods of the name take the target's parameters, and neither is more specific. Reference one method unambiguously.  15:39..15:49  "Both::name"

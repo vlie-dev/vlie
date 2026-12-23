@@ -16,6 +16,13 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Type, TypeArg, TypeKind};
 
+use crate::context::InferenceContext;
+use crate::subtype_checker::{FunctionalShape, SubtypeChecker, functional_shape};
+
+use super::call::substitute_type_params;
+use super::candidate::{Candidate, Site};
+use super::entry::object_type;
+
 /// The codes a Java method reference that doesn't fit its target is reported
 /// under; a reference reports one of them at most.
 const INVALID_METHOD_REFERENCE_KINDS: [vlie_common::DiagnosticKind; 4] = [
@@ -24,13 +31,6 @@ const INVALID_METHOD_REFERENCE_KINDS: [vlie_common::DiagnosticKind; 4] = [
     vlie_common::DiagnosticKind::BoundMethodReferenceToStatic,
     vlie_common::DiagnosticKind::MethodReferenceInaccessible,
 ];
-
-use crate::context::InferenceContext;
-use crate::subtype_checker::{FunctionalShape, SubtypeChecker, functional_shape};
-
-use super::call::substitute_type_params;
-use super::candidate::{Candidate, Site};
-use super::entry::object_type;
 
 /// The function type of a functional interface (JLS 9.9): its one abstract
 /// method's parameter, return and thrown types, with the interface's type

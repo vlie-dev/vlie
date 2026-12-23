@@ -1670,7 +1670,8 @@ diagnostics! {
     InheritedReturnTypesCollide = "J13022" => javac["incompatible.diff.ret.same.type"], "'{1}' declares two methods '{0}' that have the same signature as this type parameterizes '{1}' but different return types. Give type arguments that keep them apart.";
     /// A method has the erasure of an inherited method but not its
     /// signature, so it neither overrides nor hides it.
-    InheritedNameClash = "J13023" => javac["name.clash.same.erasure.no.override", "name.clash.same.erasure.no.hide"], "'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't {2} it, and the two clash. Rename one, or give both the same parameter types.";
+    InheritedNameClash = "J13023" => javac["name.clash.same.erasure.no.override"], "'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types.";
+    InheritedStaticNameClash = "J13030" => javac["name.clash.same.erasure.no.hide"], "Static '{0}' has the same erasure as the static '{0}' it inherits from '{1}' but not the same signature, so it doesn't hide it, and the two clash. Rename one, or give both the same parameter types.";
     /// A method overrides an inherited method whose erasure is that of
     /// another inherited method it doesn't override, so the two inherited
     /// methods clash in the class.
@@ -1704,7 +1705,7 @@ diagnostics! {
     /// A canonical record constructor declares `throws`.
     CanonicalConstructorThrows = "J14033" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor declares 'throws'. Remove the 'throws' clause.";
     /// A canonical record constructor invokes another constructor.
-    CanonicalConstructorInvokesConstructor = "J14034" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor invokes another constructor. Remove the 'this(...)' call.";
+    CanonicalConstructorInvokesConstructor = "J14034" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor invokes another constructor. Remove the explicit constructor call.";
     /// A canonical record constructor names its parameters differently from
     /// the components.
     CanonicalConstructorParameterNames = "J14035" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor's parameters are not named as the record components are. Rename each parameter to its component's name.";

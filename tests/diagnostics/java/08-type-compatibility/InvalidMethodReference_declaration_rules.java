@@ -1,10 +1,8 @@
 //! tests: J08010 inapplicable-parameter-types
-//! tests: J08010 static-method-in-bound-lookup
 //! tests: J08046 static-method-in-bound-lookup
-//! tests: J08010 inaccessible-method
 //! tests: J08047 inaccessible-method
 //! tests: J08010 array-constructor-arity
-//! verdict: javac 25.0.5 reject h=345864c42a6f9952 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@22:20 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@24:24 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@26:26 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@28:25 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@30:26
+//! verdict: javac 25.0.5 reject h=345864c42a6f9952 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@20:20 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@22:24 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@24:26 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@26:25 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@28:26
 class References {
     interface Sink {
         void take(Integer value);

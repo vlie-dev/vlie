@@ -14,4 +14,5 @@ mod crate_layering;
 mod fixpoint_queries_never_evict;
 mod projects;
 mod requirements;
+mod template_arguments;
 mod workspace_lints;

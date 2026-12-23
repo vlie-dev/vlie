@@ -13,20 +13,20 @@ states: [REQ-6351, REQ-6352, REQ-6353, REQ-6354, REQ-6355, REQ-6356, REQ-6357]
 | Metric            | Value                                                                                                                                                                |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `16` (`delegation`, compiler rule)                                                                                                                                   |
-| Implemented codes | `7` (`K16001`–`K16007`; severity: `7` errors, `0` warnings)                                                                                                          |
-| Counterparts      | `7` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                     |
-| Gold fixtures     | `29` (`K16001`: 3, `K16002`: 3, `K16003`: 7, `K16004`: 2, `K16005`: 1, `K16006`: 4, `K16007`: 9)                                                                     |
+| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                        |
+| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                    |
+| Gold fixtures     | `29` (`K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 2, `K16007`: 7, `K16008`–`K16017`: 1 each)                                          |
 | Emitting crates   | `vlie-analysis` (`semantic/kotlin/inheritance.rs`, `semantic/kotlin/delegation.rs`), `vlie-infer` (`walk/flow.rs`, `walk/member_delegate.rs` via `walk/delegate.rs`) |
 
 ## Scope
 
-Theme `16` covers Kotlin `by` delegation: class interface delegation (`class B : I by d`) and delegated properties (`val x by lazy { ... }`), including the `getValue`, `setValue`, and `provideDelegate` operator contract. It defines seven implemented error codes (`K16001` through `K16007`).
+Theme `16` covers Kotlin `by` delegation: class interface delegation (`class B : I by d`) and delegated properties (`val x by lazy { ... }`), including the `getValue`, `setValue`, and `provideDelegate` operator contract. It defines seventeen implemented error codes (`K16001` through `K16017`).
 
 ## Boundary
 
-- `K16001`, `K16002`, and `K16005` run in semantic analysis inside `KotlinSupertypeListCheck` (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs`), sharing one supertype-list traversal with `K13002`. `K16002` and `K16005` are pure CST checks; `K16001` resolves the delegated supertype. Colocating these class-delegation checks in `KotlinSupertypeListCheck` ensures a delegated class reports one delegation error rather than a duplicate final-class supertype error (`K13002`), at the trade-off of keeping theme-16 class-delegation checks in theme 13's source file.
-- `K16003` and `K16004` run in semantic analysis (`KotlinDelegatedPropertyDeclarationCheck` and `KotlinDelegateAnnotationTargetCheck` in `crates/vlie-analysis/src/semantic/kotlin/delegation.rs`) as pure CST and modifier checks covering class-level, top-level, and local delegated properties alike.
-- `K16006` and `K16007` are model by-products of `vlie-infer`, sharing `crates/vlie-infer/src/walk/delegate.rs::check_delegate_contract`: `K16006` runs during the function-body walk (`crates/vlie-infer/src/walk/flow.rs`) for local delegated properties, and `K16007` runs in `crates/vlie-infer/src/walk/member_delegate.rs` for member delegated properties of top-level classes.
+- `K16001`, `K16002`, and `K16005` run in semantic analysis inside `KotlinSupertypeListCheck` (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs`), sharing one supertype-list traversal with `K13002` and `K13013`–`K13018`. `K16002` and `K16005` are pure CST checks; `K16001` resolves the delegated supertype. Colocating these class-delegation checks in `KotlinSupertypeListCheck` ensures a delegated class reports one delegation error rather than a duplicate final-class supertype error (`K13016`), at the trade-off of keeping theme-16 class-delegation checks in theme 13's source file.
+- `K16003` and `K16008`–`K16013` (the facets of an invalid delegated-property declaration) and `K16004` run in semantic analysis (`KotlinDelegatedPropertyDeclarationCheck` and `KotlinDelegateAnnotationTargetCheck` in `crates/vlie-analysis/src/semantic/kotlin/delegation.rs`) as pure CST and modifier checks covering class-level, top-level, and local delegated properties alike.
+- `K16006`, `K16014` and `K16015` (the local operator-contract faults) and `K16007`, `K16016` and `K16017` (the member ones) are model by-products of `vlie-infer`, sharing `crates/vlie-infer/src/walk/delegate.rs::check_delegate_contract`: `K16006` runs during the function-body walk (`crates/vlie-infer/src/walk/flow.rs`) for local delegated properties, and `K16007` runs in `crates/vlie-infer/src/walk/member_delegate.rs` for member delegated properties of top-level classes.
 - **Arity-only sound-subset rationale and trade-off:** `check_delegate_contract` matches `getValue`, `setValue`, and `provideDelegate` by name and arity only because a missing-name or wrong-arity candidate is invalid regardless of parameter types, mirroring the declaration-shape subset rules `K18001`–`K18003` without requiring full overload resolution. The trade-off is under-reporting: a `getValue` or `setValue` with matching arity but incompatible parameter types—or a `getValue` with an incompatible return type—passes silently (only `setValue`'s return type is checked against `kotlin.Unit`).
 - **Extension-fallback ambiguity invariant:** `K06015` ConventionCallAmbiguity applies only over the receiver's own member closure (`members_over_type_closure`); the scope-based fallback (`resolve_name_in_body`) keeps first-applicable-wins because it does not verify extension-receiver compatibility.
 - A destructuring declaration using `by` delegation reports `K02025` InitializerRequiredForDestructuringDeclaration (theme `02`) and is skipped by `K16003` and `K16004`.
@@ -134,7 +134,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### K16006 DelegateOperatorMissing
 
-- **Trigger**: A local delegated property's delegate lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`). Model by-product of inference, scoped to function-body delegated properties; [`Self::KDelegatedPropertyMemberOperatorMissing`] is the class-level counterpart (`REQ-6356`).
+- **Trigger**: A local delegated property's delegate lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`). A compiled top-level extension of the same name counts only when its receiver accepts the delegate's type, so the standard library's `Lazy` and `Map` accessors don't hide the missing function. Model by-product of inference, scoped to function-body delegated properties; `K16007` is the class-level counterpart (`REQ-6356`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
 - **Message template**: `"The delegate of this local property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]` in `kind.rs`.
@@ -155,7 +155,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### K16007 DelegatedPropertyMemberOperatorMissing
 
-- **Trigger**: A class-level delegated property's delegate lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`): the member-property generalization of [`Self::KDelegateOperatorMissing`]. Model by-product of inference over the delegate expression scoped from the class's constructor-init body (`REQ-6357`).
+- **Trigger**: A class-level delegated property's delegate lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`): the member-property generalization of `K16006`. Model by-product of inference over the delegate expression scoped from the class's constructor-init body (`REQ-6357`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/member_delegate.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
 - **Message template**: `"The delegate of this class-level property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]` in `kind.rs`.
@@ -176,7 +176,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ## Failure paths
 
-- `K16001`: the supertype-list check continues past the invalid delegation target without emitting a duplicate `K13002` final-class error; the class declaration remains registered.
+- `K16001`: the supertype-list check continues past the invalid delegation target without emitting a duplicate `K13016` final-class error; the class declaration remains registered.
 - `K16002` and `K16005`: the `by` specifier is rejected early in `KotlinSupertypeListCheck` without running further supertype-kind checks on that specifier.
 - `K16003`: every applicable declaration-shape facet is reported independently so one violation does not mask another.
 - `K16004`: the invalid `@delegate:` target is reported on the annotation while the property declaration remains intact.

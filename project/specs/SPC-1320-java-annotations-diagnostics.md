@@ -57,24 +57,24 @@ states:
 
 ## Status
 
-- **Implemented codes**: 42 (`J15001`–`J15042`) — 39 `Error` diagnostics (`J15001`–`J15015`, `J15019`–`J15042`) and 3 `Warning` diagnostics (`J15016` lint `dep-ann`, `J15017` lint `deprecation`, `J15018` lint `varargs`).
+- **Implemented codes**: 44 (`J15001`–`J15044`) — 41 `Error` diagnostics (`J15001`–`J15015`, `J15019`–`J15044`) and 3 `Warning` diagnostics (`J15016` lint `dep-ann`, `J15017` lint `deprecation`, `J15018` lint `varargs`).
 - **Emitting crates**:
 - `vlie-analysis` (`semantic/java/annotations.rs`, `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`, `semantic/java/redeclaration.rs`): `J15001`–`J15015`, `J15017` (on `package-info.java`), `J15019`–`J15035`, `J15040`, `J15041`.
-- `vlie-parser` (`analysis/java/deprecation.rs`, `analysis/java/varargs.rs`, `analysis/java/annotation_syntax.rs`, `parser/java/declarations/01_modifiers_and_annotations.rs`): `J15016`, `J15017` (on local variables, parameters, catch parameters, and enhanced `for` variables), `J15018`, `J15036`–`J15039`, `J15042`.
+- `vlie-parser` (`analysis/java/deprecation.rs`, `analysis/java/varargs.rs`, `analysis/java/annotation_syntax.rs`, `parser/java/declarations/01_modifiers_and_annotations.rs`): `J15016`, `J15017` (on local variables, parameters, catch parameters, and enhanced `for` variables), `J15018`, `J15036`–`J15039`, `J15042`–`J15044`.
 
 ## Scope
 
-Theme `15` covers Java annotation use and `@interface` declaration across 42 implemented codes (`J15001` through `J15042`): applicability against `@Target`, required element values, value types and forms, annotation-type kind, `@Repeatable` legality and container shape, cyclic element types, element shape, package and local `@interface` placement, `@FunctionalInterface`, repeated element values and targets, element types and names, `@deprecated` doc tags without `@Deprecated`, ineffective `@Deprecated`, redundant or invalid `@SafeVarargs`, unknown elements, `@interface` `extends` clauses, default values outside annotation interfaces, annotated record patterns, type annotations, and missing element values in array initializers.
+Theme `15` covers Java annotation use and `@interface` declaration across 44 implemented codes (`J15001` through `J15044`): applicability against `@Target`, required element values, value types and forms, annotation-type kind, `@Repeatable` legality and container shape, cyclic element types, element shape, package and local `@interface` placement, `@FunctionalInterface`, repeated element values and targets, element types and names, `@deprecated` doc tags without `@Deprecated`, ineffective `@Deprecated`, redundant or invalid `@SafeVarargs`, unknown elements, `@interface` `extends` clauses, default values outside annotation interfaces, annotated record patterns, type annotations, and missing element values in array initializers.
 
 ## Boundary
 
 - **Stage split**:
 - Parser error: `J15042` (`vlie-parser`).
-- CST validator checks (`vlie-parser`): `J15016` (lint `dep-ann`), `J15017` (lint `deprecation`, for local variables, formal parameters, catch parameters, and enhanced `for` variables), `J15018` (lint `varargs`), and `J15036`–`J15039`. `J15038` carries `stage = Parser` because javac's parser reports it.
+- CST validator checks (`vlie-parser`): `J15016` (lint `dep-ann`), `J15017` (lint `deprecation`, for local variables, formal parameters, catch parameters, and enhanced `for` variables), `J15018` (lint `varargs`), and `J15036`–`J15039`, `J15043`, and `J15044`. `J15038` carries `stage = Parser` because javac's parser reports it.
 - Semantic analysis checks (`vlie-analysis`): `J15001`–`J15015`, `J15017` on `package-info.java` (`IneffectivePackageDeprecationCheck`, which checks the file name and resolves `java.lang.Deprecated`), `J15019`–`J15035`, `J15040`, and `J15041`.
 - **Severities and lint categories**:
 - `Warning`: `J15016` (`dep-ann`, on by default from Java 9 and below 9 only when `-Xlint` or `[lint.rules]` enables it), `J15017` (`deprecation`, off by default, `Unnecessary` tag), and `J15018` (`varargs`, off by default, `Unnecessary` tag).
-- `Error`: all other 39 codes (`J15001`–`J15015`, `J15019`–`J15042`).
+- `Error`: all other 41 codes (`J15001`–`J15015`, `J15019`–`J15044`).
 - **Name resolution**: Every theme-15 annotation-use check resolves an annotation's full type name, qualifier included (a _TypeName_, JLS 9.7), through one class-scope resolution path (JLS 6.5.5.1): enclosing classes' member types take precedence over the package and imports, and an annotation modifying a type declaration resolves in the enclosing scope outside that type's body (JLS 6.3). Source `@interface` lookups match the full `class_path` rather than a single segment so nested `@interface` declarations work uniformly across `J15002`–`J15004`, `J15006`, `J15040`, and `J15041`. Resolving only the leading segment of a qualified annotation name (such as `@Outer.Marker` or `@Advice.OnMethodEnter`) would bind to the enclosing class and produce false `J15005` diagnostics, while resolving through the file import map alone would hide unqualified nested `@interface` types in scope and bind them to same-named top-level types. Each annotation use performs a position-dependent class-scope walk before consulting the file import map; revisit this path if a corpus project shows `javac` resolving an annotation through an import where Vlie binds it to a same-named enclosing member type, or if profiling shows class-scope annotation resolution taking a measurable share of `vlie check` time on an annotation-heavy project.
 - **Source-only meta-annotations**: Meta-annotation and container checks (`J15002`, `J15003`, `J15006`, `J15019`–`J15027`, `J15040`, `J15041`) apply only to source-declared `@interface` types, because bytecode stubs do not carry `@Target` or `@Repeatable`.
 - **Element value resolution**: The element value checks (`J15004`, `J15028`–`J15035`) read the element's declared type from the annotation interface's source declaration and resolve names in values as far as a simple name of a field of an enclosing class or its supertypes, a local constant in a body, or a type-qualified field name. Values whose meaning cannot be settled, or whose type does not convert to the element's type (which javac reports as a type error first), are left silent.
@@ -402,21 +402,27 @@ An annotation ahead of a record pattern fires at the annotation and counts as a 
 
 ### J15039 SafeVarargsOnNonVarargs
 
-- **Trigger**: `@SafeVarargs` on a method or constructor with no varargs parameter (`REQ-6029`, `REQ-6030`).
-- **Message template**: `"'@SafeVarargs' is not allowed on a method or constructor without a varargs parameter. Remove it."`
-- **Counterpart**: `kotlinc["varargs.invalid.trustme.anno"]` in `kind.rs`.
+`@SafeVarargs` on a method or constructor with no varargs parameter (`REQ-6029`, `REQ-6030`).
+
+- Level: `Error` | Stage: CST validator (`vlie-parser`)
+- javac ref: `compiler.err.varargs.invalid.trustme.anno`
+- Message: `"'@SafeVarargs' is not allowed on a method or constructor without a varargs parameter. Remove it."`
 
 ### J15043 SafeVarargsOnOverridableMethod
 
-- **Trigger**: `@SafeVarargs` on a varargs method that can be overridden (`REQ-6029`, `REQ-6030`).
-- **Message template**: `"'@SafeVarargs' is not allowed on a varargs method that can be overridden. Make the method static, final or private, or remove the annotation."`
-- **Counterpart**: `kotlinc["varargs.invalid.trustme.anno"]` in `kind.rs`.
+`@SafeVarargs` on a varargs method that can be overridden (`REQ-6029`, `REQ-6030`).
+
+- Level: `Error` | Stage: CST validator (`vlie-parser`)
+- javac ref: `compiler.err.varargs.invalid.trustme.anno`
+- Message: `"'@SafeVarargs' is not allowed on a varargs method that can be overridden. Make the method static, final or private, or remove the annotation."`
 
 ### J15044 SafeVarargsOnRecordComponent
 
-- **Trigger**: `@SafeVarargs` on a record component (`REQ-6029`, `REQ-6030`).
-- **Message template**: `"'@SafeVarargs' is not allowed on a record component, whose accessor takes no varargs. Remove it."`
-- **Counterpart**: `kotlinc["varargs.invalid.trustme.anno"]` in `kind.rs`.
+`@SafeVarargs` on a record component (`REQ-6029`, `REQ-6030`).
+
+- Level: `Error` | Stage: CST validator (`vlie-parser`)
+- javac ref: `compiler.err.varargs.invalid.trustme.anno`
+- Message: `"'@SafeVarargs' is not allowed on a record component, whose accessor takes no varargs. Remove it."`
 
 ### J15040 TypeAnnotationNotApplicable
 

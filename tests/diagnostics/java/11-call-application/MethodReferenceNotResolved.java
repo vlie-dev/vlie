@@ -1,10 +1,8 @@
 //! tests: J11012 no-method-of-the-name
 //! tests: J11012 private-supertype-method
-//! tests: J11012 static-method-through-parameterized-type
 //! tests: J11017 static-method-through-parameterized-type
-//! tests: J11012 raw-constructor-with-type-arguments
 //! tests: J11016 raw-constructor-with-type-arguments
-//! verdict: javac 25.0.5 reject h=87729bf3cde4eb39 compiler.err.invalid.mref(compiler.misc.cant.resolve.location.args,kindname.method)@24:24 compiler.err.invalid.mref(compiler.misc.cant.resolve.args,kindname.method)@26:27 compiler.err.invalid.mref(compiler.misc.static.mref.with.targs,kindname.method)@28:44 compiler.err.invalid.mref(compiler.misc.mref.infer.and.explicit.params,kindname.constructor)@30:37
+//! verdict: javac 25.0.5 reject h=87729bf3cde4eb39 compiler.err.invalid.mref(compiler.misc.cant.resolve.location.args,kindname.method)@22:24 compiler.err.invalid.mref(compiler.misc.cant.resolve.args,kindname.method)@24:27 compiler.err.invalid.mref(compiler.misc.static.mref.with.targs,kindname.method)@26:44 compiler.err.invalid.mref(compiler.misc.mref.infer.and.explicit.params,kindname.constructor)@28:37
 import java.util.function.Supplier;
 
 class References<X> {

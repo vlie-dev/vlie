@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! J13023 `InheritedNameClash` and J13024 `InheritedMethodsNameClash`: a
+//! J13023 `InheritedNameClash`, J13024 `InheritedMethodsNameClash` and J13030
+//! `InheritedStaticNameClash`: a
 //! method a class declares whose signature, read as a member of the class,
 //! makes two methods of one erasure members that neither overrides the
 //! other (JLS 8.4.8.3).
@@ -16,7 +17,7 @@
 //! is J13023, javac's `name.clash.same.erasure.no.override`; `m1` being an
 //! inherited method is J13024, its `name.clash.same.erasure.no.override.1`.
 //! A static method is set against every static member it doesn't hide by
-//! subsignature, J13023 with javac's `name.clash.same.erasure.no.hide`.
+//! subsignature, J13030 with javac's `name.clash.same.erasure.no.hide`.
 //! Method variables are compared by position. A missing type leaves
 //! unrelated overloads and mismatches in other positions checkable.
 
@@ -30,7 +31,7 @@ use vlie_salsa::TypeId;
 use crate::semantic::common::{class_item_of, qualified_class_ref};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-/// J13023 and J13024, as the module describes them.
+/// J13023, J13024 and J13030, as the module describes them.
 pub struct InheritedNameClashCheck;
 
 impl SemanticCheck for InheritedNameClashCheck {
@@ -42,6 +43,7 @@ impl SemanticCheck for InheritedNameClashCheck {
         &[
             DiagnosticKind::InheritedNameClash,
             DiagnosticKind::InheritedMethodsNameClash,
+            DiagnosticKind::InheritedStaticNameClash,
         ]
     }
 
@@ -137,14 +139,15 @@ fn clash<'db>(
         if matches {
             overridden.push((d.owner, erased));
         } else if own == erased {
+            let kind = if is_static {
+                DiagnosticKind::InheritedStaticNameClash
+            } else {
+                DiagnosticKind::InheritedNameClash
+            };
             return Some(Diagnostic::with_args(
-                DiagnosticKind::InheritedNameClash,
+                kind,
                 at,
-                [
-                    SmolStr::new(name.as_str()),
-                    owner_name(d.owner),
-                    SmolStr::new(if is_static { "hide" } else { "override" }),
-                ],
+                [SmolStr::new(name.as_str()), owner_name(d.owner)],
             ));
         } else {
             unrelated.push((d.owner, erased));

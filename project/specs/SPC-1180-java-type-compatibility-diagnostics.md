@@ -104,29 +104,29 @@ states:
 
 ## Status
 
-Theme `08` defines **36 implemented codes** (`J08001`–`J08034`, `J08040`, `J08041`; numbers `J08035`–`J08039` are unused holes): 35 `Error`-level codes and 1 `Warning`-level code (`J08012`, in javac lint category `lossy-conversions`, off by default), matching `crates/vlie-common/src/diagnostics/kind.rs`.
+Theme `08` defines **43 implemented codes** (`J08001`–`J08034`, `J08040`–`J08048`; numbers `J08035`–`J08039` are unused holes): 42 `Error`-level codes and 1 `Warning`-level code (`J08012`, in javac lint category `lossy-conversions`, off by default), matching `crates/vlie-common/src/diagnostics/kind.rs`.
 
 The Fixtures column counts distinct files across `tests/diagnostics/` that explicitly name a condition for the code in an annotation or a `//! tests:` header (REQ-9433, REQ-9434). Each file counts once per code, even when it targets several conditions. For `J08001`, 182 files in theme `08` and five files in other themes target the rule.
 
 | Code     | Variant                                         | Level   | Lint                | Fixtures | Emitting crates               |
 | -------- | ----------------------------------------------- | ------- | ------------------- | -------- | ----------------------------- |
 | `J08001` | `TypeMismatch`                                  | Error   | —                   | 187      | `vlie-infer`, `vlie-analysis` |
-| `J08002` | `LossyConversion`                               | Error   | —                   | 13       | `vlie-infer`                  |
+| `J08002` | `LossyConversion`                               | Error   | —                   | 10       | `vlie-infer`                  |
 | `J08003` | `CannotDereference`                             | Error   | —                   | 3        | `vlie-infer`                  |
 | `J08004` | `ArrayRequired`                                 | Error   | —                   | 4        | `vlie-infer`                  |
 | `J08005` | `IncomparableTypes`                             | Error   | —                   | 8        | `vlie-infer`                  |
 | `J08006` | `UnexpectedType`                                | Error   | —                   | 8        | `vlie-infer`, `vlie-parser`   |
 | `J08007` | `InconvertibleCast`                             | Error   | —                   | 15       | `vlie-infer`                  |
 | `J08008` | `OperatorNotApplicable`                         | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08009` | `LambdaReturnNotConvertible`                    | Error   | —                   | 19       | `vlie-infer`                  |
-| `J08042` | `LambdaReturnLossyConversion`                   | Error   | —                   | 19       | `vlie-infer`                  |
-| `J08043` | `LambdaReturnsValueForVoid`                     | Error   | —                   | 19       | `vlie-infer`                  |
-| `J08044` | `LambdaMissingReturnValue`                      | Error   | —                   | 19       | `vlie-infer`                  |
-| `J08048` | `LambdaConditionalBodyForVoid`                  | Error   | —                   | 19       | `vlie-infer`                  |
-| `J08010` | `MethodReferenceNotApplicable`                  | Error   | —                   | 13       | `vlie-infer`                  |
-| `J08045` | `MethodReferenceAmbiguous`                      | Error   | —                   | 13       | `vlie-infer`                  |
-| `J08046` | `BoundMethodReferenceToStatic`                  | Error   | —                   | 13       | `vlie-infer`                  |
-| `J08047` | `MethodReferenceInaccessible`                   | Error   | —                   | 13       | `vlie-infer`                  |
+| `J08009` | `LambdaReturnNotConvertible`                    | Error   | —                   | 15       | `vlie-infer`                  |
+| `J08042` | `LambdaReturnLossyConversion`                   | Error   | —                   | 1        | `vlie-infer`                  |
+| `J08043` | `LambdaReturnsValueForVoid`                     | Error   | —                   | 2        | `vlie-infer`                  |
+| `J08044` | `LambdaMissingReturnValue`                      | Error   | —                   | 4        | `vlie-infer`                  |
+| `J08048` | `LambdaConditionalBodyForVoid`                  | Error   | —                   | 1        | `vlie-infer`                  |
+| `J08010` | `MethodReferenceNotApplicable`                  | Error   | —                   | 14       | `vlie-infer`                  |
+| `J08045` | `MethodReferenceAmbiguous`                      | Error   | —                   | 1        | `vlie-infer`                  |
+| `J08046` | `BoundMethodReferenceToStatic`                  | Error   | —                   | 1        | `vlie-infer`                  |
+| `J08047` | `MethodReferenceInaccessible`                   | Error   | —                   | 1        | `vlie-infer`                  |
 | `J08011` | `ReferenceTypeRequired`                         | Error   | —                   | 4        | `vlie-infer`, `vlie-parser`   |
 | `J08012` | `CompoundAssignmentNarrowing`                   | Warning | `lossy-conversions` | 2        | `vlie-infer`                  |
 | `J08013` | `IllegalInitializerForType`                     | Error   | —                   | 2        | `vlie-infer`                  |
@@ -158,13 +158,13 @@ The Fixtures column counts distinct files across `tests/diagnostics/` that expli
 
 ## Scope
 
-Theme `08` covers Java type-compatibility errors and narrowing warnings across 36 codes (`J08001`–`J08034`, `J08040`, `J08041`): assignment and conversion mismatches, lossy narrowing conversions, dereferencing primitives, indexing non-arrays, comparing or casting incomparable types, misplaced type names in value positions, inapplicable operators, lambda and method-reference compatibility with functional interfaces, array initializers, enhanced `for` and try-with-resources type requirements, record deconstruction patterns, reference-type requirements, lvalue requirements, array-dimension limits, and class-file constant string limits.
+Theme `08` covers Java type-compatibility errors and narrowing warnings across 43 codes (`J08001`–`J08034`, `J08040`–`J08048`): assignment and conversion mismatches, lossy narrowing conversions, dereferencing primitives, indexing non-arrays, comparing or casting incomparable types, misplaced type names in value positions, inapplicable operators, lambda and method-reference compatibility with functional interfaces, array initializers, enhanced `for` and try-with-resources type requirements, record deconstruction patterns, reference-type requirements, lvalue requirements, array-dimension limits, and class-file constant string limits.
 
 ## Boundary
 
 - Emission spans three stages:
 - `vlie-parser` emits `J08029` during parsing (`02_statement_parsers.rs`, `stage = Parser`) and emits `J08006` (primitive/array types standing as values) and `J08011` (`int::new`) during syntax analysis (`analysis/java/structure.rs`, `stage = Attribution`).
-- `vlie-infer` emits `J08001`–`J08011`, `J08012` (warning), `J08013`–`J08028`, and `J08034` during body inference, overload selection, functional-expression checking, and lint post-passes.
+- `vlie-infer` emits `J08001`–`J08011`, `J08012` (warning), `J08013`–`J08028`, `J08034`, and `J08042`–`J08048` during body inference, overload selection, functional-expression checking, and lint post-passes.
 - `vlie-analysis` emits `J08001` (`checked.rs`), `J08030`–`J08031` (`generics.rs`), `J08032`–`J08033` (`compatibility.rs`), and `J08040`–`J08041` (`string_limits.rs`).
 - Each failing expression pins to the absorbing `TypeKind::Error` sentinel where needed so one root cause yields one diagnostic and sibling typing continues.
 - For Java files, syntax errors do not suppress theme `08` attribution diagnostics during aggregation. Codes marked `stage = Flow` (`J08033`, `J08040`, `J08041`) mirror javac's class-file generation checks and are gated behind attribution errors.
@@ -781,7 +781,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J08017` | `pattern-type-written-var`                                         | `var(var x, var y)` nested in a record pattern                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `J08018` | `too-few-nested-patterns`                                          | `Point(var x)` for a record of two components                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `J08018` | `too-many-nested-patterns`                                         | `Point(var x, var y, var z)` for a record of two components                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `J08009` | `conditional-or-switch-body-for-void-target`                       | `() -> c ? a : b` and `() -> switch (i) { ... }` for a `Runnable`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `J08048` | `conditional-or-switch-body-for-void-target`                       | `() -> c ? a : b` and `() -> switch (i) { ... }` for a `Runnable`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `J08019` | `value-expression-body`                                            | `() -> 1 + 1` for a `Runnable`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `J08019` | `parenthesized-statement-expression`                               | `() -> (next())` and `() -> (count = 2)` for a `Runnable`                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `J08019` | `statement-expression-bodies`                                      | near miss: a call, an assignment, an increment and a creation for a `Runnable`, and a parenthesized call for an `IntSupplier`                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -841,15 +841,15 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J08041` | `three-byte-characters` | a constant string of 40,960 characters of three bytes each |
 | `J08041` | `at-the-limit` | near miss: a constant string of 20,480 characters of three bytes each |
 | `J08010` | `inapplicable-parameter-types` | `String` methods referenced for a function type taking an `Integer`, one of them overloaded |
-| `J08010` | `static-method-in-bound-lookup` | `new References()::shared` for a static `shared` |
-| `J08010` | `inaccessible-method` | `o::clone` on an `Object`, its protected method out of reach through that qualifier |
+| `J08046` | `static-method-in-bound-lookup` | `new References()::shared` for a static `shared` |
+| `J08047` | `inaccessible-method` | `o::clone` on an `Object`, its protected method out of reach through that qualifier |
 | `J08010` | `exact-reference-argument-parameters` | exact static, bound and unbound references to methods taking a `String`, passed where the function type passes an `Integer`, to a lone candidate and to an overload set, in javac's compact form (REQ-5684) |
 | `J08010` | `exact-reference-argument-parameters-fit` | near miss: exact references whose methods take the function type's parameters by subtyping, unboxing or as an unbound receiver, and one passed to a generic candidate whose type variable inference decides |
 | `J08010` | `array-constructor-arity` | `String[]::new` for a `Runnable` |
 | `J08010` | `checked-against-the-selected-parameter` | `plain(Probe::over)` for `plain(Consumer<Integer>)` and `over(String)`, `over(Thread)`: checked against the selected parameter the reference finds no method; near miss: `words(Probe::over)` for a `Consumer<String>` (JLS 15.13.1) |
 | `J08001` | `exact-reference-result-is-its-own` | `Integer number = make(Probe::name, 1)` for `<T> T make(Supplier<T>, T)` and `String name()`: an exact reference's result is its own, so `T` is the lub of `String` and `Integer`; near miss: the same assigned to an `Object` (JLS 18.2.1) |
 | `J08010` | `declarations-found` | near miss: widened, varargs, bound, unbound, `Object` and array constructor references that each find a method |
-| `J08010` | `ambiguous-static-and-instance-search` | `Integer::toString` for a `Function<Integer, String>` and `Both::name` for a `Function<Both, String>`: the first search finds a static method and the second an instance one, javac's `invalid.mref` with `ref.ambiguous` (JLS 15.13.1) |
+| `J08045` | `ambiguous-static-and-instance-search` | `Integer::toString` for a `Function<Integer, String>` and `Both::name` for a `Function<Both, String>`: the first search finds a static method and the second an instance one, javac's `invalid.mref` with `ref.ambiguous` (JLS 15.13.1) |
 | `J08010` | `second-search-skips-an-open-array` | `take(Foo::baz)` for `<T> void take(Function<T[], String>)` and an instance `baz()`: an array is no subtype of `Foo` while `T` is open, so the second search doesn't run (JLS 15.13.1, 4.10.3) |
 | `J08010` | `one-search-finds-the-declaration` | near miss: `Integer::toString` for an `IntFunction<String>`, whose `int` parameter is no subtype of `Integer`, so the second search doesn't run; a bound `boxed::toString` and `Object::toString`, each searched once with one result (JLS 15.13.1) |
 | `J08010` | `second-search-needs-a-bound-reaching-the-qualifier` | `h.take(Eq::name)` for `take(Function<T, String>)` and an `Eq` whose two `name` methods are instance methods, with `T` an `S`, a capture of `?`, `? extends Number` or `? super Eq`, or a `T extends Number`: no bound reaches `Eq`, so the second search doesn't run and the reference has no declaration; near miss: a capture of `? extends Eq` and `Eq` itself (JLS 15.13.1, 4.10.2, REQ-5887) |

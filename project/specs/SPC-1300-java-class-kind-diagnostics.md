@@ -46,9 +46,9 @@ states:
 
 ## Status
 
-Theme `14` defines **28** `Error` descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14013`, `J14015`–`J14029`), all mapped to `Counterpart::Javac`: **27** descriptors are emitted across **121** gold fixtures, and **1** descriptor (`J14007` `JClassNotAllowed`, `javac["class.not.allowed"]`) is defined in `kind.rs` without emitting call sites. `J14014` is an unassigned numbering gap.
+Theme `14` defines **40** `Error` descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14013`, `J14015`–`J14041`), all mapped to `Counterpart::Javac`: **39** descriptors are emitted across **116** gold fixtures, and **1** descriptor (`J14007` `JClassNotAllowed`, `javac["class.not.allowed"]`) is defined in `kind.rs` without emitting call sites. `J14014` is an unassigned numbering gap.
 
-**Emitting crates:** `vlie-parser` (`J14001`–`J14006`, `J14019`, `J14020`, `J14028`, `J14029`), `vlie-infer` (`J14008`), and `vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`).
+**Emitting crates:** `vlie-parser` (`J14001`–`J14006`, `J14019`, `J14020`, `J14028`, `J14029`), `vlie-infer` (`J14008`), and `vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`, `J14030`–`J14041`).
 
 | Code     | Variant                                    | Level | Stage      | Emitting crate  | Fixtures |
 | -------- | ------------------------------------------ | ----- | ---------- | --------------- | -------- |
@@ -60,7 +60,7 @@ Theme `14` defines **28** `Error` descriptors in `crates/vlie-common/src/diagnos
 | `J14006` | `RecordInstanceField`                      | Error | `Syntax`   | `vlie-parser`   | 8        |
 | `J14007` | `JClassNotAllowed`                         | Error | `Semantic` | Unemitted       | 0        |
 | `J14008` | `AbstractTypeInstantiation`                | Error | `Infer`    | `vlie-infer`    | 8        |
-| `J14009` | `InterfaceExpected`                        | Error | `Semantic` | `vlie-analysis` | 8        |
+| `J14009` | `InterfaceExpected`                        | Error | `Semantic` | `vlie-analysis` | 9        |
 | `J14030` | `NoInterfaceExpected`                      | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14010` | `EnumSemantics`                            | Error | `Semantic` | `vlie-analysis` | 7        |
 | `J14011` | `InvalidRecordComponent`                   | Error | `Semantic` | `vlie-analysis` | 5        |
@@ -95,12 +95,12 @@ Theme `14` defines **28** `Error` descriptors in `crates/vlie-common/src/diagnos
 
 ## Scope
 
-Theme `14` covers rules specific to each kind of Java type declaration—enums, records, interfaces, annotation interfaces, compact-source implicit classes, and sealed hierarchies (`J14001`–`J14013`, `J14015`–`J14029`): illegal supertype clauses, forbidden constructors, initializers, bodies, and modifiers, abstract/enum instantiation, record components, canonical/non-canonical constructors, and accessors, sealed-hierarchy `permits` and closure legality, generic enums, sealed local classes, and compact-source `main` methods.
+Theme `14` covers rules specific to each kind of Java type declaration—enums, records, interfaces, annotation interfaces, compact-source implicit classes, and sealed hierarchies (`J14001`–`J14013`, `J14015`–`J14041`): illegal supertype clauses, forbidden constructors, initializers, bodies, and modifiers, abstract/enum instantiation, record components, canonical/non-canonical constructors, and accessors, sealed-hierarchy `permits` and closure legality, generic enums, sealed local classes, and compact-source `main` methods.
 
 ## Boundary
 
 - Syntax-level shape rules run in `vlie-parser` (`J14001`–`J14006`, `J14019`, `J14020`, `J14028`, `J14029`), reading `context.java_enclosing_type` from the traversal-context type stack pushed for each type declaration and anonymous-class body.
-- Rules requiring a resolved type model run in `vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`).
+- Rules requiring a resolved type model run in `vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`, `J14030`–`J14041`).
 - `J14008` is emitted by `vlie-infer` during expression typing of `Expr::New` and enum constant initializations.
 - Every code in theme `14` has `Error` severity.
 - Header-positioned diagnostics (`J14016`, `J14017`, `J14018`, `J14023`, and `J14024` on local classes) record the declaration keyword past any modifiers (`class`, `interface`, etc.) as their reported position, matching `javac` and keeping them distinct from modifier-level errors such as `J27003` (`REQ-5353`).
@@ -540,6 +540,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J14013` | `static-accessor`                                | a `public static` method named like a component                                                                                                                                                                |
 | `J14013` | `generic-accessor`                               | a `public <T>` method named like a component                                                                                                                                                                   |
 | `J14015` | `permits-on-unsealed-class`                      | a class that isn't `sealed` declares `permits`                                                                                                                                                                 |
+| `J14038` | `permits-entry-listed-twice`                     | a `permits` clause that lists one subclass twice                                                                                                                                                               |
 | `J14037` | `type-variable-entry`                            | `permits T` where `T` is an enclosing class's type parameter                                                                                                                                                   |
 | `J14015` | `listed-direct-subclass`                         | near miss: `permits` lists only direct subclasses                                                                                                                                                              |
 | `J14016` | `unlisted-subclass`                              | a class extends a sealed class whose `permits` doesn't list it                                                                                                                                                 |

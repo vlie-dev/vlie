@@ -887,7 +887,10 @@ mod tests {
     /// A supertype clause naming an anonymous class of a class file is
     /// J13028, javac's `cant.inherit.from.anon`, in `extends` and
     /// `implements` alike, and a named member class of the same file isn't
-    /// (REQ-5623).
+    /// (REQ-5623). No gold fixture can hold this condition: a fixture is
+    /// source only, and an anonymous class of the JDK is package-private, so
+    /// javac rejects a reference to it from any other package as an access
+    /// error before it reaches the supertype check.
     #[test]
     fn an_anonymous_class_file_supertype_is_j13028() {
         assert_eq!(
@@ -2133,8 +2136,12 @@ mod bug_1027_conformance_tests {
     }
 
     /// A sealed type that permits a subtype patched into another named module
-    /// is J14041, javac's `class.in.module.cant.extend.sealed.in.diff.module`;
-    /// no gold fixture places a file in a module.
+    /// is J14041, javac's `class.in.module.cant.extend.sealed.in.diff.module`.
+    /// No gold fixture can hold this condition: a sealed type names a permitted
+    /// subtype in another module only when its module reads that module, and
+    /// the subtype extends the sealed type, so the module graph of the two
+    /// source modules is cyclic and javac rejects it as such; only a patched
+    /// module placement reaches the check.
     #[test]
     fn a_permitted_subtype_patched_into_another_module_is_j14041() {
         let mut db = TestDb::new();

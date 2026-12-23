@@ -2443,17 +2443,14 @@ fn value_arg_is_named_or_spread(arg: &SyntaxNode) -> bool {
             .any(|c| c.kind() == SyntaxKind::STAR)
 }
 
-/// K13012 — an invalid `super` call or constructor-delegation call.
+/// K13012 and K13019 — an invalid `super` call or constructor-delegation
+/// call, each condition under its own code:
 ///
-/// Two structurally distinct conditions share this code, mirroring
-/// [`KSupertypeListError`](DiagnosticKind::KSupertypeListError)'s one-code,
-/// many-reasons shape:
-///
-/// - **`super.member(...)` with defaulted arguments**: the call omits
+/// - **K13012, `super.member(...)` with defaulted arguments**: the call omits
 ///   trailing arguments that only have a value through a default parameter —
 ///   `super` dispatch is statically bound and cannot use the `$default`
 ///   synthetic bridge a normal call would;
-/// - **constructor delegation**: a class with a primary constructor whose
+/// - **K13019, constructor delegation**: a class with a primary constructor whose
 ///   secondary constructor either has no delegation call at all, or delegates
 ///   via `super(...)` instead of `this(...)` — only `this(...)` delegation to
 ///   the primary constructor is legal once one exists. An enum class's

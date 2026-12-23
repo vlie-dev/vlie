@@ -46,7 +46,7 @@ states:
 
 ## Status
 
-Theme `13` implements **24** diagnostic codes (`J13001`–`J13024`) and has **0** reserved codes: **20** errors and **4** warnings (`J13015` and `J13018` in `unchecked`; `J13016` and `J13017` in `overrides`, all off by default), backed by **155** gold fixtures grouped below by the primary diagnostic each fixture tests.
+Theme `13` implements **30** diagnostic codes (`J13001`–`J13030`) and has **0** reserved codes: **25** errors and **5** warnings (`J13015` and `J13018` in `unchecked`; `J13016`, `J13017` and `J13025` in `overrides`, all off by default), backed by **156** gold fixtures grouped below by the primary diagnostic each fixture tests.
 
 - **Emitting crate:** `vlie-analysis` (`semantic/java/inheritance.rs`, `semantic/java/checked.rs`, `semantic/java/name_clash.rs`, `semantic/java/redeclaration.rs`).
 
@@ -61,14 +61,14 @@ Theme `13` implements **24** diagnostic codes (`J13001`–`J13024`) and has **0*
 | `J13007` | `OverridesFinalStaticOrPrivate`     | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
 | `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 28       |
 | `J13009` | `NameClashSameErasure`              | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
-| `J13010` | `InheritsUnrelatedDefaults`         | Error   | —           | `Semantic` | `vlie-analysis` | 11       |
+| `J13010` | `InheritsUnrelatedDefaults`         | Error   | —           | `Semantic` | `vlie-analysis` | 10       |
 | `J13026` | `InheritsDefaultAndAbstract`        | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13027` | `InheritsIncompatibleReturns`       | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13011` | `CannotInheritFromFinal`            | Error   | —           | `Semantic` | `vlie-analysis` | 9        |
 | `J13028` | `CannotInheritFromAnonymous`        | Error   | —           | `Semantic` | `vlie-analysis` | 0        |
 | `J13012` | `NotAnOverride`                     | Error   | —           | `Semantic` | `vlie-analysis` | 12       |
-| `J13013` | `InstanceMethodOverridesStatic`     | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
-| `J13029` | `StaticMethodHidesInstance`         | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
+| `J13013` | `InstanceMethodOverridesStatic`     | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
+| `J13029` | `StaticMethodHidesInstance`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13014` | `StaticMethodAnnotatedOverride`     | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13015` | `UncheckedOverrideThrows`           | Warning | `unchecked` | `Semantic` | `vlie-analysis` | 2        |
 | `J13016` | `EqualsWithoutHashCode`             | Warning | `overrides` | `Semantic` | `vlie-analysis` | 6        |
@@ -79,12 +79,13 @@ Theme `13` implements **24** diagnostic codes (`J13001`–`J13024`) and has **0*
 | `J13020` | `AnonymousDiamondMethodNotOverride` | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
 | `J13021` | `ConcreteMethodsCollide`            | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13022` | `InheritedReturnTypesCollide`       | Error   | —           | `Semantic` | `vlie-analysis` | 1        |
-| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 9        |
+| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 8        |
 | `J13024` | `InheritedMethodsNameClash`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
+| `J13030` | `InheritedStaticNameClash`          | Error   | —           | `Semantic` | `vlie-analysis` | 1        |
 
 ## Scope
 
-Theme `13` covers Java inheritance- and override-legality diagnostics (`J13001`–`J13024`): cyclic inheritance, conflicting generic supertype parameterizations, repeated interfaces, incompatible return types, weaker access privileges, broadened checked exceptions, overriding `final` methods, unimplemented abstract methods, same-erasure name clashes (same-class and inherited), concrete and return-type inheritance conflicts, inheriting from `final` or anonymous classes, invalid `@Override` annotations, static/instance override mismatches, default methods overriding `Object` members, non-overriding methods in diamond anonymous classes, `equals` without `hashCode`, varargs override mismatches, and unchecked override `throws` and return conversions.
+Theme `13` covers Java inheritance- and override-legality diagnostics (`J13001`–`J13030`): cyclic inheritance, conflicting generic supertype parameterizations, repeated interfaces, incompatible return types, weaker access privileges, broadened checked exceptions, overriding `final` methods, unimplemented abstract methods, same-erasure name clashes (same-class and inherited), concrete and return-type inheritance conflicts, inheriting from `final` or anonymous classes, invalid `@Override` annotations, static/instance override mismatches, default methods overriding `Object` members, non-overriding methods in diamond anonymous classes, `equals` without `hashCode`, varargs override mismatches, and unchecked override `throws` and return conversions.
 
 ## Boundary
 
@@ -93,7 +94,7 @@ Theme `13` covers Java inheritance- and override-legality diagnostics (`J13001`�
 - Every code except `J13006` is Java-only.
 - Override pairing compares names and parameter erasures as members of the subclass. Generic subsignatures use the method variables in declaration order. Each rule reports at most once per declared method. A static mismatch ends comparison of that pair.
 - Exact duplicate methods are redeclarations handled outside `J13009` (theme `05`).
-- Every code except `J13015`–`J13018` has `Error` severity. `J13015` and `J13018` are warnings in `unchecked`, and `J13016` and `J13017` are warnings in `overrides`—all off by default without `-Xlint`.
+- Every code except `J13015`–`J13018` and `J13025` has `Error` severity. `J13015` and `J13018` are warnings in `unchecked`, and `J13016`, `J13017` and `J13025` are warnings in `overrides`—all off by default without `-Xlint`.
 
 ## Behaviour
 
@@ -369,12 +370,21 @@ A direct supertype, as parameterized by the subtype, declares two instance metho
 
 ### J13023 InheritedNameClash
 
-A declared method has the same erasure as an inherited method of the same name and kind (instance or static) from a source or class-file supertype, but its signature—read as a member of the class with supertype type arguments substituted—is not a subsignature of that inherited member (`REQ-5450`, JLS 8.4.2, 8.4.8.3). Generic declarations must agree in parameter count, bounds and parameter types after renaming. A non-generic method can also match the erased signature. An unresolved overload leaves the remaining candidates checkable. Under identical declared erasures, a resolved difference suffices even if another argument is unknown.
+A declared instance method has the same erasure as an inherited instance method of the same name from a source or class-file supertype, but its signature—read as a member of the class with supertype type arguments substituted—is not a subsignature of that inherited member (`REQ-5450`, JLS 8.4.2, 8.4.8.3). Generic declarations must agree in parameter count, bounds and parameter types after renaming. A non-generic method can also match the erased signature. An unresolved overload leaves the remaining candidates checkable. Under identical declared erasures, a resolved difference suffices even if another argument is unknown.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/name_clash.rs`)
-- **javac ref:** `compiler.err.name.clash.same.erasure.no.override`, `compiler.err.name.clash.same.erasure.no.hide`
-- **Message:** `"'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't {2} it, and the two clash. Rename one, or give both the same parameter types."`
+- **javac ref:** `compiler.err.name.clash.same.erasure.no.override`
+- **Message:** `"'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types."`
+
+### J13030 InheritedStaticNameClash
+
+A declared static method has the same erasure as an inherited static method of the same name, but its signature is not a subsignature of that inherited member, so it does not hide it (`REQ-5450`, JLS 8.4.2, 8.4.8.3). The signature comparison is the one of `J13023`.
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/name_clash.rs`)
+- **javac ref:** `compiler.err.name.clash.same.erasure.no.hide`
+- **Message:** `"Static '{0}' has the same erasure as the static '{0}' it inherits from '{1}' but not the same signature, so it doesn't hide it, and the two clash. Rename one, or give both the same parameter types."`
 
 ### J13024 InheritedMethodsNameClash
 
@@ -444,7 +454,8 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 | `J13016` | `after-failed-parse`                             | an `equals` override without `hashCode` in a file whose parse failed, which javac reports past the parse error                                                                                                                                                            |
 | `J13016` | `superclass-native-or-unnamed-class`             | with `-Xlint:overrides`, `equals(Object)` under a source superclass and under `Thread`, a `native` `equals`, an anonymous class at its body's `{` and a local class (REQ-5689)                                                                                            |
 | `J13016` | `superclass-hash-code-or-comparator`             | near miss: `hashCode` from a source superclass, an abstract one overridden and `AbstractList`'s, an anonymous `Comparator`, and an anonymous class's `equals(String)`                                                                                                     |
-| `J13017` | `varargs-dropped-or-added`                       | with `-Xlint:overrides`, `v(String[])` overriding `v(String...)` and `w(String...)` overriding `w(String[])`                                                                                                                                                              |
+| `J13017` | `varargs-dropped`                                | with `-Xlint:overrides`, `v(String[])` overriding `v(String...)`                                                                                                                                                                                                          |
+| `J13025` | `varargs-added`                                  | with `-Xlint:overrides`, `w(String...)` overriding `w(String[])`                                                                                                                                                                                                          |
 | `J13017` | `same-parameter-form`                            | near miss: overrides declaring the parameter as the overridden method does                                                                                                                                                                                                |
 | `J13018` | `raw-return-for-parameterized`                   | with `-Xlint:unchecked`, a raw `Box box` implements `Box<String> box`                                                                                                                                                                                                     |
 | `J13018` | `raw-subclass-return`                            | a raw `SubBox sub` implements `Box<Integer> sub`                                                                                                                                                                                                                          |
@@ -511,7 +522,7 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 | `J13022` | `supertype-parameterized-into-equal-signatures`  | an interface extends `Source<String>`, whose `byte read(String)` and `char read(T)` then coincide                                                                                                                                                                         |
 | `J13022` | `type-argument-keeps-signatures-apart`           | near miss: the same interface parameterized with `Integer`                                                                                                                                                                                                                |
 | `J13023` | `instance-method-same-erasure-no-override`       | `put(Box<Integer>)` in a subclass of a class with `put(Box<String>)`                                                                                                                                                                                                      |
-| `J13023` | `static-method-same-erasure-no-hide`             | the same with static methods                                                                                                                                                                                                                                              |
+| `J13030` | `static-method-same-erasure-no-hide`             | the same with static methods                                                                                                                                                                                                                                              |
 | `J13023` | `same-signature-or-erased-signature`             | near miss: the same signature, and a raw parameter type, which is the erasure and overrides                                                                                                                                                                               |
 | `J13023` | `type-variable-parameter`                        | `compareTo(Object)` under a class implementing `Comparable<Ordered>`, and `put(Object)` in a class extending `Box<String>` with `put(T)`                                                                                                                                  |
 | `J13023` | `erased-type-variable-override`                  | near miss: `getIfPresent(Object, boolean)` for `getIfPresent(K, boolean)`, `weigh(Object, Object)` for `weigh(K, V)`, `deserialize(String, Object)` for `deserialize(String, T)`, and `Iterable<?>` for `Iterable<? extends Object>`                                      |
@@ -603,7 +614,8 @@ Each failure enters or retains the member best-effort so downstream references a
 | `J13020` | Keep the declared method on the anonymous class body for internal calls.                    |
 | `J13021` | Keep the superclass parameterization and members visible for body analysis.                 |
 | `J13022` | Keep the direct supertype parameterization and members visible for body analysis.           |
-| `J13023` | Keep the declared method without treating it as overriding or hiding the clashing member.   |
+| `J13023` | Keep the declared method without treating it as overriding the clashing member.             |
+| `J13030` | Keep the declared method without treating it as hiding the clashing member.                 |
 | `J13024` | Keep the declared override and inherited methods intact without further cascade.            |
 
 ## javac 25 reachability notes

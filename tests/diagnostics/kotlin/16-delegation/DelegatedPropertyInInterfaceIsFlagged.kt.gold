@@ -4,10 +4,10 @@ class Cell
 interface Holder {
     val value: Int by Cell()
                 // ^^^^^^^^^ K16003
-                   // ^^^^^^ K16016
+                   // ^^^^^^ K16007
 }
 
 ## Diagnostics
   (count: 2)
 K16003    KDelegatedPropertyInInterface        Property 'value' is declared in an interface, which cannot hold a delegated property. Remove the 'by' clause, or declare the property in a class.  4:20..4:29    "by Cell()"
-K16016    KDelegatedPropertyMemberOperatorNoneApplicable  No 'getValue' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property.  4:23..4:29    "Cell()"
+K16007    KDelegatedPropertyMemberOperatorMissing  The delegate of this class-level property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  4:23..4:29    "Cell()"

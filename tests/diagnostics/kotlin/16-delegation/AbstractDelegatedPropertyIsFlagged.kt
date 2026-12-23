@@ -4,5 +4,5 @@ abstract class Holder {
     abstract val value: Int by Cell()
  // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ K02015
                          // ^^^^^^^^^ K16008
-                            // ^^^^^^ K16016
+                            // ^^^^^^ K16007
 }

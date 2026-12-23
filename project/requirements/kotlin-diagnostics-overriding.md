@@ -24,7 +24,7 @@ When a Kotlin class, interface, or object resolves back to itself through its su
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype.kt, tests/diagnostics/kotlin/13-overriding-and-inheritance/InterfaceInitializesSupertype.kt, tests/diagnostics/kotlin/13-overriding-and-inheritance/InvalidKindSupertype.kt]
 
-When a Kotlin supertype list holds a nullable, repeated, object, enum, annotation, final-class, or second class supertype, or an interface initializes a supertype, the semantic analysis MUST report K13002 SupertypeListError.
+When a Kotlin supertype list holds a nullable supertype, the semantic analysis MUST report K13013 KNullableSupertype; an object, K13014 KSingletonInSupertype; an enum or annotation class, K13015 KSupertypeNotAClassOrInterface; a final class, K13016 KFinalSupertype; a second class, K13017 KManyClassesInSupertypeList; a supertype listed twice, K13018 KSupertypeAppearsTwice; and when an interface initializes a supertype, K13002 KSupertypeInitializedInInterface.
 
 ## REQ-6203
 
@@ -123,4 +123,4 @@ When a parameter of a Kotlin override function declares a default value, the syn
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultParamSuperCallIsFlagged.kt, tests/diagnostics/kotlin/13-overriding-and-inheritance/EnumMissingConstructorDelegationIsFlagged.kt, tests/diagnostics/kotlin/13-overriding-and-inheritance/IllegalSuperDelegationWithPrimaryIsFlagged.kt]
 
-When a Kotlin super call omits arguments covered only by default values, or a secondary constructor in a class with a primary constructor does not delegate through this, the semantic analysis MUST report K13012 SuperCallError.
+When a Kotlin super call omits arguments covered only by default values, the semantic analysis MUST report K13012 KSuperCallWithDefaultParameters, and when a secondary constructor in a class with a primary constructor does not delegate through this, K13019 KPrimaryConstructorDelegationCallExpected.

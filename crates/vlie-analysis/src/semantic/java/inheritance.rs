@@ -1251,7 +1251,7 @@ fn conflicting_parameterizations<'db>(
     None
 }
 
-// ── J13010 ConcreteInheritanceConflict ───────────────────────────────────
+// ── J13010 InheritsUnrelatedDefaults, J13026, J13027 ───────────────────────────────────
 
 /// J13010 — a class or interface inherits methods of one signature from
 /// unrelated interfaces without overriding them, where javac reports the

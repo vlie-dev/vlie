@@ -28,15 +28,15 @@ states:
 
 ## Status
 
-- **Implemented codes:** 16 (`J31001`–`J31016`) — all `Warning` level and off by default (`J31001`–`J31015` in javac lint category `serial`; `J31016` under `-XDwarnOnAccessToMembers`).
+- **Implemented codes:** 19 (`J31001`–`J31019`) — all `Warning` level and off by default (`J31001`–`J31015` and `J31017`–`J31019` in javac lint category `serial`; `J31016` under `-XDwarnOnAccessToMembers`).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-analysis` (`SerialVersionUidCheck` for `J31001`–`J31002` and `SerialMemberCheck` for `J31003`–`J31014` in `crates/vlie-analysis/src/semantic/java/serial.rs`).
+- `vlie-analysis` (`SerialVersionUidCheck` for `J31001`–`J31002` and `SerialMemberCheck` for `J31003`–`J31014` and `J31017`–`J31019` in `crates/vlie-analysis/src/semantic/java/serial.rs`).
 - `vlie-infer` (`crates/vlie-infer/src/walk/serial_access.rs` for `J31015`–`J31016`).
 
 ## Scope
 
-Theme `31` holds the Java diagnostics (`J31001`–`J31016`) that mirror javac 25's `serial` lint warnings and `-XDwarnOnAccessToMembers` warnings for serializable types, serialization members, constructors, and member access from serializable lambdas and classes. Advisory serialization rules that javac does not enforce belong to theme `73`. The whole-catalog contract is defined in `SPC-1000`.
+Theme `31` holds the Java diagnostics (`J31001`–`J31019`) that mirror javac 25's `serial` lint warnings and `-XDwarnOnAccessToMembers` warnings for serializable types, serialization members, constructors, and member access from serializable lambdas and classes. Advisory serialization rules that javac does not enforce belong to theme `73`. The whole-catalog contract is defined in `SPC-1000`.
 
 ## Boundary
 
@@ -44,7 +44,7 @@ Theme `31` holds the Java diagnostics (`J31001`–`J31016`) that mirror javac 25
 - **Serializability:** A type serializes when it is a subtype of `java.io.Serializable`; if `java.io.Serializable` does not resolve, this theme reports nothing. An enum always serializes, a record serializes when it implements `Serializable`, and an `Externalizable` type is a subtype of `java.io.Externalizable`. Unresolved member types are skipped.
 - **Semantic checks (`vlie-analysis`):**
 - `SerialVersionUidCheck` (`J31001`–`J31002`) inspects each `CLASS_DECL`, skipping interfaces, enums, records, and anonymous classes, matching javac.
-- `SerialMemberCheck` (`J31003`–`J31014`) inspects each `CLASS_DECL`, `ENUM_DECL`, `RECORD_DECL`, and `INTERFACE_DECL`, identifying serialization members by name per the Java Object Serialization Specification (sections 2.3, 3.4, 3.6, and 3.7). In an ordinary serializable class (neither enum, record, nor `Externalizable`), each member rule runs independently, so one method can fire multiple codes; a record's `writeReplace` and `readResolve` are checked as well.
+- `SerialMemberCheck` (`J31003`–`J31014`, `J31017`–`J31019`) inspects each `CLASS_DECL`, `ENUM_DECL`, `RECORD_DECL`, and `INTERFACE_DECL`, identifying serialization members by name per the Java Object Serialization Specification (sections 2.3, 3.4, 3.6, and 3.7). In an ordinary serializable class (neither enum, record, nor `Externalizable`), each member rule runs independently, so one method can fire multiple codes; a record's `writeReplace` and `readResolve` are checked as well.
 - **Inference post-pass (`vlie-infer`):** `crates/vlie-infer/src/walk/serial_access.rs` emits `J31015` (under `-Xlint:serial`) and `J31016` (under `-XDwarnOnAccessToMembers`, which also enables `serial`).
 
 ## Behaviour
@@ -107,27 +107,35 @@ In a serializable class, a `serialPersistentFields` field that is not `private s
 
 ### J31008 IneffectiveSerialMemberInEnum
 
-- **Trigger**: A serialization member an enum class never has called (`REQ-5317`).
-- **Message template**: `"Serialization ignores '{0}' in an enum class. Remove it."`
-- **Counterpart**: `kotlinc["ineffectual.serial.method.enum", "ineffectual.serial.field.enum", "ineffectual.extern.method.enum"]` in `kind.rs`.
+A serialization member an enum class never has called (`REQ-5317`).
+
+- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic validator (`vlie-analysis`)
+- javac ref: `compiler.warn.ineffectual.serial.method.enum`, `compiler.warn.ineffectual.serial.field.enum`, `compiler.warn.ineffectual.extern.method.enum`
+- Message: `"Serialization ignores '{0}' in an enum class. Remove it."`
 
 ### J31017 IneffectiveSerialMemberInRecord
 
-- **Trigger**: A serialization member a record class never has called (`REQ-5317`).
-- **Message template**: `"Serialization ignores '{0}' in a record class. Remove it."`
-- **Counterpart**: `kotlinc["ineffectual.serial.method.record", "ineffectual.serial.field.record", "ineffectual.externalizable.method.record"]` in `kind.rs`.
+A serialization member a record class never has called (`REQ-5317`).
+
+- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic validator (`vlie-analysis`)
+- javac ref: `compiler.warn.ineffectual.serial.method.record`, `compiler.warn.ineffectual.serial.field.record`, `compiler.warn.ineffectual.externalizable.method.record`
+- Message: `"Serialization ignores '{0}' in a record class. Remove it."`
 
 ### J31018 IneffectiveSerialMemberInExternalizable
 
-- **Trigger**: A stream member an `Externalizable` class never has called (`REQ-5317`).
-- **Message template**: `"Serialization ignores '{0}' in an Externalizable class. Remove it."`
-- **Counterpart**: `kotlinc["ineffectual.serial.method.externalizable", "ineffectual.serial.field.externalizable"]` in `kind.rs`.
+A stream member an `Externalizable` class never has called (`REQ-5317`).
+
+- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic validator (`vlie-analysis`)
+- javac ref: `compiler.warn.ineffectual.serial.method.externalizable`, `compiler.warn.ineffectual.serial.field.externalizable`
+- Message: `"Serialization ignores '{0}' in an Externalizable class. Remove it."`
 
 ### J31019 IneffectiveSerialMemberInInterface
 
-- **Trigger**: A `serialPersistentFields` an interface never has read (`REQ-5317`).
-- **Message template**: `"Serialization ignores '{0}' in an interface. Remove it."`
-- **Counterpart**: `kotlinc["ineffectual.serial.field.interface"]` in `kind.rs`.
+A `serialPersistentFields` an interface never has read (`REQ-5317`).
+
+- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic validator (`vlie-analysis`)
+- javac ref: `compiler.warn.ineffectual.serial.field.interface`
+- Message: `"Serialization ignores '{0}' in an interface. Remove it."`
 
 ### J31009 NonSerializableInstanceField
 
@@ -178,9 +186,9 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J31006` | `wrong-parameters`                                | `writeObject(Object)`, `readObject`, `readObjectNoData(int)` and `writeReplace(int)`                                                                                                                                                                                          |
 | `J31007` | `ineffective-serial-persistent-fields`            | a non-private field, an `Object` field initialized to `null`, reported twice, and a `null` array                                                                                                                                                                              |
 | `J31007` | `private-static-final-array`                      | near miss: a `private static final ObjectStreamField[]`, and the name in a class that doesn't serialize                                                                                                                                                                       |
-| `J31008` | `member-ignored-by-enum-record-or-externalizable` | an enum's `serialVersionUID`, `readObject`, `writeReplace` and `serialPersistentFields`, and a record's and an `Externalizable` class's `writeObject` and `serialPersistentFields`                                                                                            |
-| `J31017` | `member-ignored-by-enum-record-or-externalizable` | an enum's `serialVersionUID`, `readObject`, `writeReplace` and `serialPersistentFields`, and a record's and an `Externalizable` class's `writeObject` and `serialPersistentFields`                                                                                            |
-| `J31018` | `member-ignored-by-enum-record-or-externalizable` | an enum's `serialVersionUID`, `readObject`, `writeReplace` and `serialPersistentFields`, and a record's and an `Externalizable` class's `writeObject` and `serialPersistentFields`                                                                                            |
+| `J31008` | `member-ignored-by-enum-record-or-externalizable` | an enum's `serialVersionUID`, `readObject`, `writeReplace` and `serialPersistentFields`                                                                                                                                                                                       |
+| `J31017` | `member-ignored-by-enum-record-or-externalizable` | a record's `writeObject` and `serialPersistentFields`                                                                                                                                                                                                                         |
+| `J31018` | `member-ignored-by-enum-record-or-externalizable` | an `Externalizable` class's `writeObject` and `serialPersistentFields`                                                                                                                                                                                                        |
 | `J31008` | `member-effective-in-record-or-externalizable`    | near miss: a record's `serialVersionUID`, `writeReplace` and `readResolve`, an `Externalizable` class's `writeReplace`, and a record that doesn't serialize                                                                                                                   |
 | `J31009` | `non-serializable-field-type`                     | with `-Xlint:serial`, `Object`, interface, class, `List<String>`, unbounded type variable and two-dimensional array fields, two names in one declaration, a subclass's field and an `Externalizable` class's field                                                            |
 | `J31009` | `serializable-skipped-or-exempt-field`            | near miss: `String`, a `Serializable` interface, `ArrayList`, a `Serializable`-bounded type variable, `int` and `int[]` fields, `transient`, `static` and suppressed fields, a class declaring `serialPersistentFields`, a record, an enum and a class that doesn't serialize |

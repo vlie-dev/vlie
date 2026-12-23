@@ -24,17 +24,17 @@ states:
 
 ## Status
 
-- **Implemented codes:** 12 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`K13001`–`K13012`), all `Error` and `Counterpart::Kotlinc`. All 12 are actively emitted and covered by 30 gold fixtures under `tests/diagnostics/kotlin/13-overriding-and-inheritance/`.
-- **Emitting crates:** `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs` for `K13001`–`K13010`, `K13012`) and `vlie-parser` (`crates/vlie-parser/src/analysis/kotlin/function.rs` for `K13011`).
+- **Implemented codes:** 19 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`K13001`–`K13019`), all `Error` and `Counterpart::Kotlinc`. All 19 are actively emitted and covered by 64 gold fixtures under `tests/diagnostics/kotlin/13-overriding-and-inheritance/`.
+- **Emitting crates:** `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs` for `K13001`–`K13010`, `K13012`–`K13019`) and `vlie-parser` (`crates/vlie-parser/src/analysis/kotlin/function.rs` for `K13011`).
 
 ## Scope
 
-Theme `13` covers Kotlin inheritance and overriding rules over the assembled supertype and member model: cyclic hierarchies, supertype-list legality, `override` validity and typing, unimplemented abstract members, inherited member conflicts, `super` calls, and secondary-constructor delegation. All 12 descriptors (`K13001`–`K13012`) are implemented.
+Theme `13` covers Kotlin inheritance and overriding rules over the assembled supertype and member model: cyclic hierarchies, supertype-list legality, `override` validity and typing, unimplemented abstract members, inherited member conflicts, `super` calls, and secondary-constructor delegation. All 19 descriptors (`K13001`–`K13019`) are implemented.
 
 ## Boundary
 
-- `K13001`–`K13010` and `K13012` run in `vlie-analysis` over the resolved item tree and CST ranges; `K13011` runs in `vlie-parser` as a syntax-analysis rule over the CST.
-- `K13001` and `K13002` depend only on supertype resolution and the resolved declaration's kind and modifiers. `K13003`–`K13010` and `K13012` inspect the member model built from resolved source declarations and stay silent whenever a supertype is opaque (unresolved or not a readable source declaration). This follows the cross-theme Kotlin sound-subset policy (`SPC-1500`), preferring under-reporting over false positives on valid Kotlin code; widen these skip conditions only once classpath member tables, module identity, constant evaluation, and full K2/HIR signature checks make the skipped cases decidable with zero false positives against `kotlinc` corpora.
+- `K13001`–`K13010` and `K13012`–`K13019` run in `vlie-analysis` over the resolved item tree and CST ranges; `K13011` runs in `vlie-parser` as a syntax-analysis rule over the CST.
+- `K13001`, `K13002` and `K13013`–`K13018` depend only on supertype resolution and the resolved declaration's kind and modifiers. `K13003`–`K13010` and `K13012` inspect the member model built from resolved source declarations and stay silent whenever a supertype is opaque (unresolved or not a readable source declaration). This follows the cross-theme Kotlin sound-subset policy (`SPC-1500`), preferring under-reporting over false positives on valid Kotlin code; widen these skip conditions only once classpath member tables, module identity, constant evaluation, and full K2/HIR signature checks make the skipped cases decidable with zero false positives against `kotlinc` corpora.
 - Hand-offs to other themes:
 - Abstract member accessed through `super`: `K07005` (`SPC-1580`).
 - `super` availability and ambiguity: `K07002` and `K07003` (`SPC-1580`).
@@ -186,10 +186,10 @@ Every descriptor in theme `13` has severity `Error`.
 ## Failure paths
 
 - `K13001`: the supertype traversal stops at `MAX_SUPERTYPE_NODES`, reports once per declaration participating in the cycle, and treats the cyclic edge as `Any`/`TypeKind::Error`.
-- `K13002`: the invalid supertype edge is treated as `Any`/`TypeKind::Error` while remaining valid supertypes stay attached.
+- `K13002` and `K13013`–`K13018`: the invalid supertype edge is treated as `Any`/`TypeKind::Error` while remaining valid supertypes stay attached.
 - `K13003`: the member remains registered as a plain declaration.
 - `K13004`, `K13007`, `K13008`, `K13009`, and `K13010`: the overriding member remains registered with its declared signature.
 - `K13005`: the class continues analysis as inheriting the abstract member signatures.
 - `K13006`: resolution selects one inherited member so downstream call sites keep typing.
 - `K13011`: the restated default expression is ignored while the function signature remains intact.
-- `K13012`: the `super` call or constructor delegation remains registered without introducing a poison type.
+- `K13012` and `K13019`: the `super` call or constructor delegation remains registered without introducing a poison type.

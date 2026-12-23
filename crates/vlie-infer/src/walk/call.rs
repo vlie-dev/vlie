@@ -555,7 +555,7 @@ fn type_closure_declares_convention<'db>(
 
 /// Whether a compiled top-level extension's receiver `recv` could apply to a
 /// value of type `target_t`.
-fn extension_receiver_matches<'db>(
+pub(super) fn extension_receiver_matches<'db>(
     ctx: &InferenceContext<'db>,
     target_t: Type<'db>,
     recv: Type<'db>,

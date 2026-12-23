@@ -22,6 +22,6 @@ record Returning() {
 ## Diagnostics
   (count: 4)
 J14032    CanonicalConstructorTypeParameters   The canonical constructor declares type parameters. Remove them.  3:9..3:14     "Typed"
-J14034    CanonicalConstructorInvokesConstructor  The canonical constructor invokes another constructor. Remove the 'this(...)' call.  7:5..7:15     "Delegating"
+J14034    CanonicalConstructorInvokesConstructor  The canonical constructor invokes another constructor. Remove the explicit constructor call.  7:5..7:15     "Delegating"
 J14035    CanonicalConstructorParameterNames   The canonical constructor's parameters are not named as the record components are. Rename each parameter to its component's name.  11:5..11:12   "Renamed"
 J14036    CompactConstructorReturns            A compact constructor cannot return. Remove the 'return' statement.  15:5..15:14   "Returning"

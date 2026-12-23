@@ -193,7 +193,7 @@ When a Java class's or interface's direct supertype, as the type parameterizes i
 - verification: behavioural
 - tests: [tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java, tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java]
 
-When a Java method and an inherited method of the same name and kind (instance or static) have equal declared parameter erasures, the semantic analysis MUST report J13023 InheritedNameClash if the declared signature is not a subsignature of the inherited member after type substitution (JLS 8.4.2, 8.4.8.3). Generic methods compare bounds and parameters after renaming method variables. A non-generic method may match the inherited signature's erasure. An unresolved argument alone cannot establish a clash.
+When a Java method and an inherited method of the same name and kind (instance or static) have equal declared parameter erasures, the semantic analysis MUST report J13023 InheritedNameClash for instance methods, and J13030 InheritedStaticNameClash for static methods, if the declared signature is not a subsignature of the inherited member after type substitution (JLS 8.4.2, 8.4.8.3). Generic methods compare bounds and parameters after renaming method variables. A non-generic method may match the inherited signature's erasure. An unresolved argument alone cannot establish a clash.
 
 ## REQ-5462
 

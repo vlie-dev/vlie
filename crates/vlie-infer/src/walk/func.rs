@@ -7,15 +7,6 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
-/// The codes a lambda body that misses its target's result is reported under.
-const LAMBDA_BODY_KINDS: [vlie_common::DiagnosticKind; 5] = [
-    vlie_common::DiagnosticKind::LambdaReturnNotConvertible,
-    vlie_common::DiagnosticKind::LambdaReturnLossyConversion,
-    vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
-    vlie_common::DiagnosticKind::LambdaMissingReturnValue,
-    vlie_common::DiagnosticKind::LambdaConditionalBodyForVoid,
-];
-
 use crate::context::{
     InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind, resolve_type_ref_impl,
     resolve_type_ref_with_type_params,
@@ -27,6 +18,15 @@ use super::drive::{PostStep, Step, push_post};
 use super::entry::object_type;
 use super::expr::infer_expr;
 use super::flow::infer_pat;
+
+/// The codes a lambda body that misses its target's result is reported under.
+const LAMBDA_BODY_KINDS: [vlie_common::DiagnosticKind; 5] = [
+    vlie_common::DiagnosticKind::LambdaReturnNotConvertible,
+    vlie_common::DiagnosticKind::LambdaReturnLossyConversion,
+    vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
+    vlie_common::DiagnosticKind::LambdaMissingReturnValue,
+    vlie_common::DiagnosticKind::LambdaConditionalBodyForVoid,
+];
 
 // ── Method references (#136 2b) ────────────────────────────────────────────
 

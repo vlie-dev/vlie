@@ -828,7 +828,7 @@ The analyzer MUST detect each lint condition in exactly one place.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-testsuite/tests/disabled_checks.rs, tests/diagnostics/java/14-class-kind-semantics/InterfaceExpectedOrNotExpected_006.java, tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedPropertyIsFlagged.kt]
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-testsuite/tests/it/template_arguments.rs, crates/vlie-testsuite/tests/disabled_checks.rs, tests/diagnostics/java/14-class-kind-semantics/InterfaceExpectedOrNotExpected_006.java, tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedPropertyIsFlagged.kt]
 
 A user MUST be able to toggle or suppress each distinct diagnostic condition without silencing a different condition.
 
