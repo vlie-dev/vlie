@@ -162,8 +162,18 @@ fn workspace_reads_source_text_through_the_vfs_only() {
         }
         let text = std::fs::read_to_string(&file).expect("a source file must be readable");
         // Tests write fixtures and read them back; the check covers code
-        // above the `#[cfg(test)]` boundary of each file.
-        let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+        // above the test module of each file. A `#[cfg(test)]` item before
+        // it, such as a test-only helper, doesn't end the scan.
+        let code = text
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or_default();
+        if file.file_name().is_some_and(|n| n == "bootstrap.rs") {
+            assert!(
+                code.contains("fn synced_model("),
+                "the scan must reach the late production code of bootstrap.rs"
+            );
+        }
         for call in ["fs::read(", "fs::read_to_string(", "File::open("] {
             assert!(
                 !code.contains(call),

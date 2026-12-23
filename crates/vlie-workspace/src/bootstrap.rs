@@ -264,7 +264,7 @@ pub struct WorkspaceScan {
     /// What reading the synced model warned of.
     model_warning: Option<String>,
     layout: SourceLayout,
-    /// The kept files a byte-identical copy was left out for (REQ-7029): a
+    /// The kept files a copy that decodes alike was left out for (REQ-7029): a
     /// change to one may bring its copy back.
     pub(crate) copy_keepers: FxHashSet<PathBuf>,
     /// The directories the walk couldn't read, for a reason other than
@@ -332,7 +332,7 @@ impl DiscoveredWorkspace {
 
     /// Every source file indexing keeps, by the path the walk found it at,
     /// in discovery order: the files under each module's roots the build
-    /// compiles, each byte-identical copy of an earlier file left out, and
+    /// compiles, each copy of an earlier file that decodes to the same text left out, and
     /// nothing a pruned resources directory or an exclusion holds.
     pub fn source_files(&self) -> impl Iterator<Item = &Path> {
         self.files.iter().map(|(path, _)| path.as_path())
@@ -1917,7 +1917,7 @@ struct CopyKeeper {
     compilation: Option<vlie_salsa::CompilationId>,
 }
 
-/// The file that kept an earlier byte-identical copy of `path`, or `None`
+/// The file that kept an earlier copy of `path` that decodes to the same text, or `None`
 /// when `path` is the first file with its content, which `compilation` now
 /// keeps.
 fn earlier_copy_owner(
@@ -3137,6 +3137,79 @@ mod tests {
         let second = db.lookup_file(file_id).expect("the file keeps its input");
         assert!(first == second, "the file keeps one input");
         assert_eq!(&*second.content(&db).to_string(), "class Foo { int x; }");
+    }
+
+    /// REQ-1008, REQ-7029: deduplication compares what the VFS reader
+    /// decodes, with the byte sequences it couldn't map: identical bytes
+    /// that two encodings decode differently are two files, so are
+    /// different undecodable bytes that leave the same text, and different
+    /// bytes that decode alike, a BOM and none, are one.
+    #[test]
+    fn deduplication_compares_decoded_text_and_undecodable_bytes() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let owner = |reader: &vlie_vfs::DiskReader, first: &Path, second: &Path| {
+            let mut seen = FxHashMap::default();
+            assert!(earlier_copy_owner(reader, first, None, &mut seen, &None).is_none());
+            earlier_copy_owner(reader, second, None, &mut seen, &None).is_some()
+        };
+
+        let latin = tmp.path().join("latin");
+        std::fs::create_dir(&latin).unwrap();
+        let mut reader = Vfs::new().disk_reader();
+        reader.set_source_encodings([(
+            latin.clone(),
+            vlie_vfs::SourceEncoding::javac(Some("ISO-8859-1")),
+        )]);
+        let bytes = b"class A { String s = \"\xe9\"; }";
+        let (plain, in_latin) = (write("A.java", bytes), latin.join("A.java"));
+        std::fs::write(&in_latin, bytes).unwrap();
+        assert!(
+            !owner(&reader, &plain, &in_latin),
+            "two encodings, two files"
+        );
+
+        let reader = Vfs::new().disk_reader();
+        let (ff, fe) = (
+            write("Ff.java", b"class A { String s = \"\xff\"; }"),
+            write("Fe.java", b"class A { String s = \"\xfe\"; }"),
+        );
+        assert!(!owner(&reader, &ff, &fe), "different undecodable bytes");
+
+        let (bare, bom) = (
+            write("Bare.java", b"class B {}"),
+            write("Bom.java", b"\xef\xbb\xbfclass B {}"),
+        );
+        assert!(owner(&reader, &bare, &bom), "a BOM decodes away");
+    }
+
+    /// REQ-1032, REQ-1033: a scan that reaches a document an editor holds
+    /// open, as the language server's install does, updates the document's
+    /// one input in place with the editor's text, at the editor's `LOW`.
+    #[test]
+    fn rescanning_an_open_document_keeps_its_input_and_text() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("Foo.java");
+        std::fs::write(&path, "class Foo {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let file_id = vfs.lookup(&path).expect("the file is interned");
+        let first = db.lookup_file(file_id).expect("the file has an input");
+        assert_eq!(db.file_durability(file_id), Some(salsa::Durability::MEDIUM));
+
+        vfs.set_overlay(file_id, "class Foo { int open; }");
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let second = db.lookup_file(file_id).expect("the file keeps its input");
+        assert!(first == second, "the document keeps one input");
+        assert_eq!(second.content(&db).to_string(), "class Foo { int open; }");
+        assert_eq!(db.file_durability(file_id), Some(salsa::Durability::LOW));
     }
 
     /// REQ-8540, issue #508: `Workspace.files` keeps the order the walk
