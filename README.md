@@ -144,5 +144,10 @@ Dependabot and security fixes.
 See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the list of authors.
 Report vulnerabilities privately, as the [security policy](SECURITY.md) describes.
 
+Release maintainers can preview patch, minor, or major releases with
+`python3 tools/release-notes.py prepare` and select a specific version with
+`--version X.Y.Z`. See [the release workflow](WORKFLOW.md#releases) for channel
+validation and applying the version updates.
+
 Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are supplied
 alongside the corresponding assets.

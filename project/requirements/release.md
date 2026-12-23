@@ -93,6 +93,7 @@ The release workflow authenticates to both the Visual Studio Marketplace and Ope
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tools/test-release-workflow.py]
 
 A release whose minor version is odd MUST be published on each extension registry's pre-release channel, and a release whose minor version is even MUST be published on each registry's release channel, each using a plain `major.minor.patch` version number.
 

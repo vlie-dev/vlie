@@ -12,7 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, tools/test-release-workflow.py]
 
 Every `vlie` release and every editor plugin release MUST carry a plain `X.Y.Z` version string. During GitHub-only pre-alpha, `0.0.Z` denotes a pre-release. After pre-alpha, minor number `Y` is odd for a pre-release and even for a stable release.
 
