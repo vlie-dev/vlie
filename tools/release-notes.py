@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = ROOT / "CHANGELOG.md"
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
-SECTIONS = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
+SECTIONS = ("Breaking", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
 COMMIT = re.compile(r"(feat|fix|perf|docs|refactor|test|build|ci|chore)\([^)]+\)(!)?: (.+)")
 
 
@@ -74,9 +74,8 @@ def draft(previous_tag, existing):
             continue
         description = re.sub(r" \(#\d+\)$", "", description)
         links = f" ({', '.join(dict.fromkeys(refs))})" if refs else ""
-        section = "Changed" if breaking or kind == "perf" else {"feat": "Added", "fix": "Fixed"}[kind]
-        prefix = "**Breaking:** " if breaking else ""
-        entries[section].append(f"- {prefix}{description[0].upper()}{description[1:]}{links}")
+        section = "Breaking" if breaking else "Changed" if kind == "perf" else {"feat": "Added", "fix": "Fixed"}[kind]
+        entries[section].append(f"- {description[0].upper()}{description[1:]}{links}")
     parts = re.split(r"^### (" + "|".join(SECTIONS) + r")\s*$", existing.strip(), flags=re.M)
     for section, text in zip(parts[1::2], parts[2::2]):
         if text.strip():

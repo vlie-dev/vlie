@@ -95,11 +95,11 @@ states:
 | Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Owning crates        | `crates/vlie-starlark` (runtime, manifest, plugin data model), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-salsa/src/inputs.rs` (`ExtensionSet`, `ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
-Java processor plugins (API `1.4.0`), the bundled Lombok extension, manifest validation, and live configuration watching operate across `vlie check` and `vlie lsp`.
+Java processor plugins (API `1.5.0`), the bundled Lombok extension, manifest validation, and live configuration watching operate across `vlie check` and `vlie lsp`.
 
 ## Scope
 
-This specification defines Vlie's Starlark extension engine for Java processor plugins (API `1.4.0`): its manifest format, discovery and activation rules, sandboxed evaluation model, Salsa query integration, live configuration watching, and plugin API, with Lombok as its bundled extension (`SPC-0331`). Built-in compiler-mirror diagnostics and the built-in `Lint` catalog stay in Rust (`REQ-1412`) because they need direct Salsa query access to resolution, inference, and CFG internals withheld from the untrusted-code sandbox, run on every `vlie check`, and running built-ins inside Starlark would invert the trust boundary for no incrementality gain. `.vlie.toml` schema parsing lives in `SPC-0770`. The stability window for the API version is set by `SPC-0785`.
+This specification defines Vlie's Starlark extension engine for Java processor plugins (API `1.5.0`): its manifest format, discovery and activation rules, sandboxed evaluation model, Salsa query integration, live configuration watching, and plugin API, with Lombok as its bundled extension (`SPC-0331`). Built-in compiler-mirror diagnostics and the built-in `Lint` catalog stay in Rust (`REQ-1412`) because they need direct Salsa query access to resolution, inference, and CFG internals withheld from the untrusted-code sandbox, run on every `vlie check`, and running built-ins inside Starlark would invert the trust boundary for no incrementality gain. `.vlie.toml` schema parsing lives in `SPC-0770`. The stability window for the API version is set by `SPC-0785`.
 
 ## Boundary
 
@@ -153,7 +153,7 @@ library_versions = ">=1.18.0, <1.19.0"
 
 - `extension.id`: 1–64 ASCII characters drawn from lowercase letters, digits, `-`, and `_`.
 - `extension.version`: valid SemVer.
-- `extension.api`: valid SemVer range that must match `vlie_starlark::API_VERSION` (`1.4.0`), or the extension is refused. Minor API versions add `cls` fields or constructors; major versions remove or rename them.
+- `extension.api`: valid SemVer range that must match `vlie_starlark::API_VERSION` (`1.5.0`), or the extension is refused. Minor API versions add `cls` fields or constructors; major versions remove or rename them.
 - `extension.kinds`: non-empty list accepting `"plugin"`.
 - `plugin.entry`: relative `.star` path inside the extension directory with no `..`, `.`, `\`, `:`, or leading `/`, reached through no symbolic link, and at most `MAX_SOURCE_BYTES` (1 MiB).
 - `plugin.config`: optional list of bare file names (1–64 chars, no separators, `:`, or `\0`), such as `["lombok.config"]`.
@@ -199,7 +199,7 @@ Every returned Starlark value crosses a strict validation boundary in `convert.r
 
 Bundled Starlark processor plugins hold unless (a) a Lombok-using corpus project analyzed with the plugin takes more than 5% longer in `vlie check` (minimum of five runs) than with `[extensions] disable = ["lombok"]`, or (b) a WebAssembly host can run bundled packs with no installation, removing the reason to keep a second runtime for processor plugins.
 
-### Processor plugin API (versions 1.0–1.4)
+### Processor plugin API (versions 1.0–1.5)
 
 #### Registration and candidate selection
 
@@ -251,7 +251,7 @@ A type struct is tagged by `kind`: `"class"` (`name`, `args`, `nullable` in `"un
 
 #### Output constructors (members, types, and facts)
 
-The prelude (`crates/vlie-starlark/src/prelude.star`) provides constructors for members, types, and facts across API versions `1.0` through `1.4`:
+The prelude (`crates/vlie-starlark/src/prelude.star`) provides constructors for members, types, and facts across API versions `1.0` through `1.5`:
 
 | Constructor                                                                                                                                                                                                 | API     | Purpose and validation                                                                                                                                                                              |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

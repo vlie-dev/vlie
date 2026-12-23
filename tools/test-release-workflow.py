@@ -39,6 +39,24 @@ class Versions(unittest.TestCase):
             RELEASE["notes"](changelog, "0.0.2")
 
 
+    def draft(self, log, existing=""):
+        with mock.patch.dict(RELEASE["draft"].__globals__, {"git": lambda *args: log}):
+            return RELEASE["draft"]("v0.0.1", existing)
+
+    def test_a_breaking_commit_goes_under_the_breaking_heading(self):
+        log = "feat(cli)!: drop the old flag\x00Refs: #5\x1efix(cli): keep going\x00\x1e"
+        drafted = self.draft(log)
+        self.assertTrue(drafted.startswith("### Breaking\n\n- Drop the old flag (#5)"))
+        self.assertIn("### Fixed\n\n- Keep going", drafted)
+        self.assertNotIn("**Breaking:**", drafted)
+
+    def test_a_hand_written_breaking_section_after_fixed_is_kept_apart(self):
+        existing = "### Fixed\n\n- Old fix.\n\n### Breaking\n\n- Old break."
+        drafted = self.draft("fix(cli): new fix\x00\x1e", existing)
+        self.assertIn("### Breaking\n\n- Old break.", drafted)
+        self.assertIn("### Fixed\n\n- Old fix.\n- New fix", drafted)
+
+
 class MacosVerification(unittest.TestCase):
     """Drives verify-macos-release.sh with stand-ins for the macOS tools."""
 

@@ -97,8 +97,8 @@ the affected file, rule, or reproduction.
 ## Releases
 
 A change that breaks a public surface listed in `SPC-0785` is classified when it
-is proposed. Before 1.0, it needs an entry under a `### Breaking` heading in
-that release's `CHANGELOG.md` section; from 1.0 it needs a major release.
+is proposed. Before 1.0, a release (`0.0.N` or minor) needs an entry under a
+`### Breaking` heading in its `CHANGELOG.md` section; from 1.0 it needs a major release.
 
 During pre-alpha, GitHub Releases is the distribution channel, and npm carries
 the `coc-vlie` extension. Run

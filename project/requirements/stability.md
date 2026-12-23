@@ -16,7 +16,7 @@ revised: 2026-12-23
 
 Released diagnostic codes MUST keep their meaning: a code that has shipped in a release is never reassigned, a retired code is never reused for another condition, and a renamed code keeps the old code as an alias for at least one minor release.
 
-A user pins a code in a suppression, a baseline, or a severity override. A changed meaning silently suppresses or reports the wrong condition.
+REQ-0800 tightens `REQ-3400`: the keep-the-meaning rule holds across major versions too. A user pins a code in a suppression, a baseline, or a severity override. A changed meaning silently suppresses or reports the wrong condition.
 
 ## REQ-0801
 
@@ -76,7 +76,7 @@ Extension authors need a stated window in which their extension keeps loading.
 
 The LSP custom requests and commands MUST be versioned by the Vlie client protocol that the server declares, and a change to one MUST raise that protocol's version.
 
-A plugin negotiates the client protocol instead of comparing Vlie version numbers.
+A plugin negotiates the client protocol in addition to the server version check that an editor plugin performs (`editor.md`).
 
 ## REQ-0806
 
@@ -86,6 +86,6 @@ A plugin negotiates the client protocol instead of comparing Vlie version number
 - verification: judgement
 - verifier: person
 
-Before version 1.0, a minor release MAY break a public surface only with an entry under a `Breaking` heading in `CHANGELOG.md`; from version 1.0, a breaking change MUST ship in a major release.
+Before version 1.0, a release (a `0.0.N` pre-alpha release or a minor release) MAY break a public surface only with an entry under a `Breaking` heading in `CHANGELOG.md`; from version 1.0, a breaking change MUST ship in a major release. This is the only exception to `REQ-0801` through `REQ-0804`, and it never permits reusing a retired diagnostic code (`REQ-0800`).
 
 A reader of the changelog finds every incompatible change in one place.
