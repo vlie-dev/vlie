@@ -162,7 +162,11 @@ Downloads and model generation run sequentially (`REQ-3751`) because they mutate
   "excluded_paths": [
     { "prefix": "test/transform/resource", "reason": "Not part of the build" }
   ],
-  "environment": { "version": 1, "machine": "<opaque id>", "toolchain": "<os>-<arch>-<jdk digest>" }
+  "environment": {
+    "version": 1,
+    "machine": "<opaque id>",
+    "toolchain": "<os>-<arch>-<jdk digest>"
+  }
 }
 ```
 
