@@ -56,7 +56,7 @@ pub fn signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option
     }
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let token = root.token_at_offset(offset).left_biased()?;
+    let token = vlie_parser::positioning::token_at_offset(&root, offset).left_biased()?;
     let arguments = token.parent_ancestors().find(|n| {
         matches!(
             n.kind(),

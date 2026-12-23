@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Push delivery runs one open batch followed by finite closed-file ticks.
+//! Each runs as a resuming job, which goes on across an internal change,
+//! such as new usage counts, on the newer revision; an edit drops it,
+//! because the edit's own debounced publish does its work again.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -13,12 +16,12 @@ use vlie_salsa::VlieDatabase;
 use vlie_service::diagnostics::DiagnosticScope;
 
 use crate::diagnostics::{FileReport, compilation_reports};
-use crate::executor::{Reruns, on_each_job, on_job, spawn_job};
+use crate::executor::{Reruns, Snapshots, on_each_job, on_job, spawn_resuming_job};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
 
-use super::{Batch, Mode, Target, log_internal_errors};
+use super::{Analyzed, Batch, Mode, Target, log_internal_errors};
 
 /// Limit the work between turns of the main loop, even for large prior sets.
 const CLOSED_BATCH: usize = 16;
@@ -74,20 +77,26 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
     targets.sort_unstable_by_key(|t| (Some(t.file) != active, t.file));
     let batch = Batch::new(state, targets);
     let generation = state.delivery.generation;
-    spawn_job(state, "publish", Reruns::AFTER_INTERNAL, move |db| {
-        Computed {
+    spawn_resuming_job(state, "publish", Reruns::AFTER_INTERNAL, move |snapshots| {
+        let (db, reports) = compute(snapshots, &batch)?;
+        Some(Computed {
             generation,
-            reports: compute(db, &batch),
-            descriptors: compilation_reports(db, batch.config, batch.rendering),
+            reports,
+            descriptors: compilation_reports(&db, batch.config, batch.rendering),
             scope: scope.clone(),
-        }
+        })
     });
 }
 
-fn compute(db: &VlieDatabase, batch: &Batch) -> Vec<ComputedReport> {
-    let plan = batch.plan(db);
-    let reports = batch.diagnostics(db, &plan, |_, _| {});
-    batch
+/// The reports of every target of `batch`, rendered on the snapshot of the
+/// round that finished clean, with that snapshot; `None` when the run's
+/// snapshots gave out first.
+fn compute(
+    snapshots: &mut Snapshots,
+    batch: &Batch,
+) -> Option<(VlieDatabase, Vec<ComputedReport>)> {
+    let Analyzed { db, plan, reports } = batch.diagnostics(snapshots, |_, _, _| {})?;
+    let computed = batch
         .targets
         .iter()
         .zip(plan.ranges)
@@ -100,10 +109,11 @@ fn compute(db: &VlieDatabase, batch: &Batch) -> Vec<ComputedReport> {
                 file: target.file,
                 uri: target.uri.clone(),
                 version: target.version,
-                report: batch.render(db, &reports[range]),
+                report: batch.render(&db, &reports[range]),
             })
         })
-        .collect()
+        .collect();
+    Some((db, computed))
 }
 
 pub(super) fn register(router: &mut Router<ServerState>) {
@@ -160,12 +170,18 @@ fn tick(state: &mut ServerState) {
     }
     let generation = state.delivery.generation;
     let batch = Batch::new(state, targets);
-    spawn_job(state, "publish-closed", Reruns::AFTER_INTERNAL, move |db| {
-        Closed {
-            generation,
-            reports: compute(db, &batch),
-        }
-    });
+    spawn_resuming_job(
+        state,
+        "publish-closed",
+        Reruns::AFTER_INTERNAL,
+        move |snapshots| {
+            let (_, reports) = compute(snapshots, &batch)?;
+            Some(Closed {
+                generation,
+                reports,
+            })
+        },
+    );
 }
 
 fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {

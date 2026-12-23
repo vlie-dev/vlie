@@ -72,6 +72,13 @@ const REVIEWED: &[(&str, &str)] = &[
          symbols the map is built from, which is sound because the map is a \
          pure function of them",
     ),
+    (
+        "BitSet",
+        "a dataflow state that counts the nodes a comparison visits, which a \
+         derive can't do and the body-scaling gate measures; compares the \
+         width and every bit of the canonical tree, skipping only a subtree \
+         both sets share by pointer, so any changed bit compares unequal",
+    ),
 ];
 
 fn workspace_crates() -> PathBuf {

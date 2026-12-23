@@ -49,6 +49,34 @@ impl SyntaxKind {
     pub fn is_kotlin_node(self) -> bool {
         KOTLIN_NODE_RANGE.contains(&(self as u16))
     }
+
+    /// Returns `true` for a node kind the parsers can give a type parameter
+    /// list child (`TYPE_PARAM_LIST` in Java, `KT_TYPE_PARAM_LIST` in
+    /// Kotlin): the generic declarations, and in Kotlin an anonymous function
+    /// and a property, whose type parameters are an error the parser keeps.
+    ///
+    /// A walk looking for the type parameters in scope at a node tests only
+    /// its ancestors of these kinds, so it costs the node's depth and never
+    /// the width of a block or a class body it passes through.
+    #[inline]
+    pub fn owns_type_param_list(self) -> bool {
+        matches!(
+            self,
+            Self::CLASS_DECL
+                | Self::INTERFACE_DECL
+                | Self::ENUM_DECL
+                | Self::RECORD_DECL
+                | Self::ANNOTATION_DECL
+                | Self::METHOD_DECL
+                | Self::CONSTRUCTOR_DECL
+                | Self::KT_CLASS_DECL
+                | Self::KT_OBJECT_DECL
+                | Self::KT_TYPEALIAS_DECL
+                | Self::KT_FUN_DECL
+                | Self::KT_ANONYMOUS_FUN_EXPR
+                | Self::KT_PROPERTY_DECL
+        )
+    }
 }
 
 /// The reserved discriminant block for Java composite nodes.

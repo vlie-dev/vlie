@@ -325,6 +325,16 @@ fn pattern_variables<'db>(
             b.into_raw(),
         )
     };
+    let report = |kind: Option<DiagnosticKind>,
+                  binding: BindingId<'db>,
+                  name: &SmolStr,
+                  out: &mut Vec<Diagnostic>| {
+        if let Some(kind) = kind
+            && let Some(at) = bwsm.source_map.binding_name_range(binding)
+        {
+            out.push(Diagnostic::with_args(kind, at, [name.clone()]));
+        }
+    };
     let mut bindings: Vec<(BindingId<'db>, ScopeIdx<'db>)> =
         declared_in.iter().map(|(&b, &s)| (b, s)).collect();
     bindings.sort_by_key(|&(b, _)| written_at(b));
@@ -354,15 +364,33 @@ fn pattern_variables<'db>(
         // and one whose other is a local, or reached through a block, a
         // lambda or a statement's introduction into the rest of a block, as
         // `already.defined`.
-        let mut through_statement = !is_pattern(binding);
-        let mut current = match written_in.get(&binding) {
+        //
+        // Only the scopes around the binding that declare its name can hold
+        // another of it, so the scope index gives those alone, nearest
+        // first, and whether a block lies between the binding and one of
+        // them is read from the nearest block around the binding.
+        let start = match written_in.get(&binding) {
             Some(&written) if written != declaring => Some(written),
-            _ => own.parent,
+            _ => own.parent(),
         };
-        while kind.is_none()
-            && let Some(data) = current.and_then(|idx| scopes.get(idx))
-        {
-            current = data.parent;
+        let Some(start) = start else {
+            report(kind, binding, name, out);
+            continue;
+        };
+        let block = scopes.block_scope(start);
+        let mut introduced = false;
+        for (idx, _) in scopes.bindings_named(start, name) {
+            if kind.is_some() {
+                break;
+            }
+            let Some(data) = scopes.get(idx) else {
+                continue;
+            };
+            // A block between the two, the scope that holds the binding's
+            // statement included, makes the other one reached through it.
+            let mut through_statement = !is_pattern(binding)
+                || introduced
+                || block.is_some_and(|block| scopes.strictly_encloses(idx, block));
             if let Some(introduction) = &data.introduced_by {
                 if !vlie_resolve::completion::introduction_in_force(
                     db,
@@ -374,6 +402,7 @@ fn pattern_variables<'db>(
                     continue;
                 }
                 if data.bindings.iter().any(|&other| named_alike(other)) {
+                    introduced = true;
                     through_statement = true;
                 }
             }
@@ -388,16 +417,8 @@ fn pattern_variables<'db>(
                     DiagnosticKind::DuplicatePatternVariable
                 });
             }
-            // The rest of a block after a declaration is no block of its own.
-            if !matches!(data.kind, ScopeKind::Pattern | ScopeKind::Declaration) {
-                through_statement = true;
-            }
         }
-        if let Some(kind) = kind
-            && let Some(at) = bwsm.source_map.binding_name_range(binding)
-        {
-            out.push(Diagnostic::with_args(kind, at, [name.clone()]));
-        }
+        report(kind, binding, name, out);
     }
     for (at, name) in &bwsm.source_map.conflicting_pattern_variables {
         out.push(Diagnostic::with_args(
@@ -763,10 +784,22 @@ fn local_variables(owner: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     let mut decls: Vec<LocalDecl> = Vec::new();
     collect_locals(owner, owner, &mut decls);
     decls.sort_by_key(|d| d.at.start());
-    for (i, later) in decls.iter().enumerate() {
-        let clashes = decls[..i]
-            .iter()
-            .any(|earlier| earlier.name == later.name && earlier.scope.contains_range(later.at));
+    // The scopes of the earlier declarations of each name, latest last. A
+    // scope that ends before a declaration ends before every later one, so
+    // it is dropped once it is the latest, and a declaration is checked
+    // against the scopes of its name still open rather than against every
+    // local of the body.
+    let mut open: FxHashMap<&str, Vec<rowan::TextRange>> = FxHashMap::default();
+    for later in &decls {
+        let scopes = open.entry(later.name.as_str()).or_default();
+        while scopes
+            .last()
+            .is_some_and(|scope| scope.end() < later.at.start())
+        {
+            scopes.pop();
+        }
+        let clashes = scopes.iter().any(|scope| scope.contains_range(later.at));
+        scopes.push(later.scope);
         if clashes {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::VariableAlreadyDefined,

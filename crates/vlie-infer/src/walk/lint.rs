@@ -37,6 +37,7 @@
 //!   category.
 
 use rowan::TextRange;
+use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_hir::{Expr, ExprId};
 use vlie_resolve::ResolvedName;
@@ -424,9 +425,10 @@ fn unsafe_varargs_parameter_uses<'db>(ctx: &InferenceContext<'db>, found: &mut V
         }
     }
     let in_lambda = lambda_results(body);
+    let value_typed = value_typed_bindings(body);
     for (id, expr) in body.exprs.iter() {
         match expr {
-            Expr::Assign { target, value } if !keeps_its_value_type(ctx, *target) => {
+            Expr::Assign { target, value } if !keeps_its_value_type(ctx, *target, &value_typed) => {
                 converted(*value, &mut sites);
             }
             Expr::Return {
@@ -520,11 +522,13 @@ fn is_var(type_ref: &vlie_def::TypeRef) -> bool {
 }
 
 /// Whether an assignment to `target` keeps the value's own type: a local
-/// declared `var` or an implicitly typed lambda parameter, whose type may be
-/// the value's.
-fn keeps_its_value_type<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bool {
-    let body = &ctx.bwsm.body;
-    let binding = match body.exprs[target] {
+/// among `value_typed`, which [`value_typed_bindings`] gives.
+fn keeps_its_value_type<'db>(
+    ctx: &InferenceContext<'db>,
+    target: ExprId<'db>,
+    value_typed: &FxHashSet<vlie_hir::BindingId<'db>>,
+) -> bool {
+    let binding = match ctx.bwsm.body.exprs[target] {
         Expr::LocalRef(b) => b,
         Expr::Path(_) => match ctx.in_progress.path_resolutions.get(target) {
             Some(ResolvedName::Local(b)) => *b,
@@ -532,16 +536,37 @@ fn keeps_its_value_type<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -
         },
         _ => return false,
     };
-    let declared_by = |pat: vlie_hir::PatId<'db>| matches!(body.pats[pat], vlie_hir::Pat::Bind { binding: b, .. } if b == binding);
-    let declared_var = body.stmts.iter().any(|(_, s)| {
-        matches!(s, vlie_hir::Stmt::Let { pat, type_ref, .. }
-            if declared_by(*pat) && type_ref.as_ref().is_none_or(is_var))
+    value_typed.contains(&binding)
+}
+
+/// The locals whose type may be the value assigned to them: those declared
+/// `var` or with no type, and the implicitly typed lambda parameters, read in
+/// one pass over the body rather than once per assignment.
+fn value_typed_bindings<'db>(body: &vlie_hir::Body<'db>) -> FxHashSet<vlie_hir::BindingId<'db>> {
+    let bound = |pat: vlie_hir::PatId<'db>| match body.pats[pat] {
+        vlie_hir::Pat::Bind { binding, .. } => Some(binding),
+        _ => None,
+    };
+    let declared = body.stmts.iter().filter_map(|(_, s)| match s {
+        vlie_hir::Stmt::Let { pat, type_ref, .. } if type_ref.as_ref().is_none_or(is_var) => {
+            bound(*pat)
+        }
+        _ => None,
     });
-    let implicit_lambda_param = body.exprs.iter().any(|(_, e)| {
-        matches!(e, Expr::Lambda { params, param_types, .. }
-            if params.iter().zip(param_types.iter()).any(|(p, t)| declared_by(*p) && t.is_none()))
+    let lambda_params = body.exprs.iter().flat_map(|(_, e)| match e {
+        Expr::Lambda {
+            params,
+            param_types,
+            ..
+        } => params
+            .iter()
+            .zip(param_types.iter())
+            .filter(|(_, t)| t.is_none())
+            .filter_map(|(p, _)| bound(*p))
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
     });
-    declared_var || implicit_lambda_param
+    declared.chain(lambda_params).collect()
 }
 
 /// The expressions whose values `value` converts as a whole (JLS 15.25.3,

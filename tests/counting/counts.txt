@@ -4,16 +4,18 @@ lexing tokens_lexed 2334
 parsing full_parses 2
 parsing diet_parses 2
 parsing parse_events 2170
+parsing position_steps 5036
 item-tree item_trees 2
 item-tree top_level_items 4
 item-tree imports 0
 item-tree bodies_lowered 20
 item-tree class_init_bodies_lowered 0
 item-tree exprs_lowered 135
-resolution scope_probes 108
+resolution scope_probes 210
+resolution scope_steps 0
 resolution nonlocal_lookups 17
 resolution import_maps 2
-resolution names_resolved 79
+resolution names_resolved 78
 resolution paths_resolved 0
 resolution scopes_enumerated 0
 inference bodies_inferred 20
@@ -26,11 +28,14 @@ inference escaped_solver_state 0
 flow flow_bodies 20
 flow cfgs_built 15
 flow basic_blocks 68
+flow flow_block_visits 230
+flow flow_state_words 746
 semantic-checks syntax_check_files 2
 semantic-checks syntax_check_visits 662
 semantic-checks semantic_files 2
 semantic-checks semantic_visits 873
 semantic-checks hir_check_bodies 7
+semantic-checks type_param_owners 374
 collection files_collected 2
 collection diagnostics_collected 8
 # Check executions per diagnostic.

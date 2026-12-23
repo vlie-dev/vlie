@@ -348,8 +348,7 @@ fn canonical_parameter<'db>(
     let root = vlie_parser::SyntaxNode::new_root(
         vlie_parser::queries::full_cst(db, source).green().clone(),
     );
-    let node = root
-        .token_at_offset(target.focus_range.start())
+    let node = vlie_parser::positioning::token_at_offset(&root, target.focus_range.start())
         .right_biased()?
         .parent_ancestors()
         .find(|n| n.kind() == vlie_common::SyntaxKind::CONSTRUCTOR_DECL)

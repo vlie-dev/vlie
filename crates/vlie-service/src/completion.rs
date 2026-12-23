@@ -751,7 +751,7 @@ fn is_word_token(token: &SyntaxToken) -> bool {
 
 /// The word characters before the cursor and their range.
 fn typed_prefix(root: &SyntaxNode, offset: TextSize) -> (String, TextRange) {
-    match root.token_at_offset(offset).left_biased() {
+    match vlie_parser::positioning::token_at_offset(root, offset).left_biased() {
         Some(token) if is_word_token(&token) && token.text_range().start() < offset => {
             let start = token.text_range().start();
             let length = usize::from(offset - start);
@@ -805,7 +805,7 @@ const BLOCK_TAGS: &[&str] = &[
 /// or a string missing its closing quote. A cursor at a token's start is
 /// before it, so the token ending there is the one asked about.
 fn cursor_token(root: &SyntaxNode, offset: TextSize, kotlin: bool) -> CursorToken {
-    for token in root.token_at_offset(offset) {
+    for token in vlie_parser::positioning::token_at_offset(root, offset) {
         let range = token.text_range();
         if range.start() >= offset || (range.end() == offset && !open_at_end(&token)) {
             continue;

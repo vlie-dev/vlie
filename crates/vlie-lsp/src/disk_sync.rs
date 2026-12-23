@@ -399,6 +399,62 @@ mod tests {
         assert!(!state.membership.waits_for(file));
     }
 
+    /// REQ-9906, REQ-6049: a new file in a root two compilations share that
+    /// an editor opens before its discovery ends is analyzed in one of them
+    /// until then. The discovery gives the open file its other view, with the
+    /// editor's text, and asks for its diagnostics again.
+    #[tokio::test]
+    async fn an_open_arrival_joins_its_other_compilation_when_the_discovery_ends() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        for dir in [".vlie", "shared", "only_one", "only_two"] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+        }
+        let source_roots = ["shared", "only_one", "only_two"]
+            .map(|path| serde_json::json!({"path": path, "kind": "source", "language": "java"}));
+        let model = serde_json::json!({"version": 2, "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": source_roots,
+            "compilations": [
+                {"name": "one", "source_roots": ["shared", "only_one"], "scopes": ["compile"]},
+                {"name": "two", "source_roots": ["shared", "only_two"], "scopes": ["compile"]}
+            ],
+            "dependencies": []
+        }]});
+        std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+        std::fs::write(root.join("only_one/OnlyOne.java"), "class OnlyOne {}").unwrap();
+        let mut state = state_over(&root);
+        state
+            .db
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+
+        let path = root.join("shared/Later.java");
+        std::fs::write(&path, "class Later extends OnlyOne {}").unwrap();
+        sync(&mut state, &path, ChangeKind::Modified);
+        let text = "class Later extends OnlyOne { int edited; }";
+        open(&mut state, &path, text);
+        let file = state.vfs.lookup(&path).unwrap();
+        let uri = crate::uri::from_path(&path);
+        let shown = |state: &ServerState| {
+            let report = crate::diagnostics::Shown::of(state, &uri).report(&state.db);
+            serde_json::to_string(&report.items).unwrap()
+        };
+        assert_eq!(state.vfs.ids_of(file).len(), 1);
+        assert_eq!(shown(&state), "[]");
+        state.refresh.settle();
+
+        reconcile_now(&mut state);
+        let views = state.vfs.ids_of(file);
+        assert_eq!(views.len(), 2);
+        for view in views {
+            assert!(members(&state).contains(&view));
+            let sf = state.db.lookup_file(view).unwrap();
+            assert_eq!(sf.content(&state.db).as_ref(), text);
+        }
+        assert!(shown(&state).contains("[only in two]"), "{}", shown(&state));
+        assert!(state.refresh.is_pending(), "the new view went unreported");
+    }
+
     /// REQ-9760, REQ-8259: an arrival placed at once that an editor opens
     /// before its discovery leaves it out waits while open, and leaves the
     /// workspace on close.

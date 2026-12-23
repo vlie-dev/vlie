@@ -856,18 +856,15 @@ fn local_function<'db>(
     binding: vlie_hir::BindingId<'db>,
 ) -> Option<ExprId<'db>> {
     let body = &ctx.bwsm.body;
-    body.stmts.iter().find_map(|(_, stmt)| match stmt {
-        vlie_hir::Stmt::Let {
-            pat,
-            initializer: Some(value),
-            ..
-        } if matches!(body.pats[*pat], vlie_hir::Pat::Bind { binding: named, .. } if named == binding)
-            && super::func::is_kotlin_local_function(ctx, *value) =>
-        {
-            Some(*value)
-        }
-        _ => None,
-    })
+    let &stmt = body.local_declarations.get(binding)?;
+    let vlie_hir::Stmt::Let {
+        initializer: Some(value),
+        ..
+    } = &body.stmts[stmt]
+    else {
+        return None;
+    };
+    super::func::is_kotlin_local_function(ctx, *value).then_some(*value)
 }
 
 /// The position of the `vararg` parameter of the local function `binding`

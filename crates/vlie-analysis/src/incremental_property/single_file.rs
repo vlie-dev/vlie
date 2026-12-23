@@ -17,6 +17,18 @@ fn body_edit() {
 }
 
 #[test]
+fn final_local_loses_its_constant() {
+    // The loop condition reads the local through the body's declarations,
+    // so the edit that makes it mutable must reach 14.22's verdict.
+    let (constant, mutable) = assert_java_edit(
+        "final local loses its constant",
+        "class A { int f() { final boolean go = true; while (go) { } return 1; } }",
+        "class A { int f() { boolean go = true; while (go) { } return 1; } }",
+    );
+    assert_ne!(constant, mutable, "the edit changes what 14.22 judges");
+}
+
+#[test]
 fn extends_clause_change() {
     assert_java_edit(
         "extends change",

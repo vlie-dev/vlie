@@ -55,16 +55,27 @@ pub struct SemanticContext<'db> {
 
 /// The local classes each block declares and the member types each
 /// anonymous class body declares, by the scope node's range and kind, each
-/// with where its declaration starts.
+/// with where its declaration starts and its kind.
 #[derive(Default)]
 struct BodyTypeScopes {
-    declared: FxHashMap<(TextRange, SyntaxKind), Vec<(SmolStr, TextSize)>>,
+    declared: FxHashMap<(TextRange, SyntaxKind), Vec<LocalType>>,
+}
+
+/// A type a block or an anonymous class body declares.
+struct LocalType {
+    name: SmolStr,
+    /// Where its declaration starts.
+    at: TextSize,
+    kind: SyntaxKind,
 }
 
 impl BodyTypeScopes {
     fn of(root: &SyntaxNode) -> Self {
         let mut scopes = Self::default();
-        for decl in root.descendants().filter(|n| is_java_type_decl(n.kind())) {
+        for decl in root
+            .descendants()
+            .filter(|n| is_java_type_decl(n.kind()) || n.kind() == SyntaxKind::ANNOTATION_DECL)
+        {
             let Some(scope) = decl.parent().filter(|p| {
                 p.kind() == SyntaxKind::BLOCK
                     || (p.kind() == SyntaxKind::CLASS_BODY
@@ -77,18 +88,43 @@ impl BodyTypeScopes {
                     .declared
                     .entry((scope.text_range(), scope.kind()))
                     .or_default()
-                    .push((name, decl.text_range().start()));
+                    .push(LocalType {
+                        name,
+                        at: decl.text_range().start(),
+                        kind: decl.kind(),
+                    });
             }
         }
         scopes
     }
 
-    /// Whether `scope` declares a type named `name` that starts no later
-    /// than `before`.
+    /// Whether `scope` declares a class, interface, enum or record named
+    /// `name` that starts no later than `before`.
     fn declares(&self, scope: &SyntaxNode, name: &str, before: TextSize) -> bool {
+        self.declared_in(scope)
+            .any(|local| local.name == name && local.at <= before && is_java_type_decl(local.kind))
+    }
+
+    /// The kind of the first type, of any kind and an annotation interface
+    /// included, that `scope` declares named `name` and that starts where
+    /// `starts` accepts.
+    fn first_named(
+        &self,
+        scope: &SyntaxNode,
+        name: &str,
+        starts: impl Fn(TextSize) -> bool,
+    ) -> Option<SyntaxKind> {
+        self.declared_in(scope)
+            .find(|local| local.name == name && starts(local.at))
+            .map(|local| local.kind)
+    }
+
+    /// The types `scope` declares.
+    fn declared_in(&self, scope: &SyntaxNode) -> impl Iterator<Item = &LocalType> + '_ {
         self.declared
             .get(&(scope.text_range(), scope.kind()))
-            .is_some_and(|types| types.iter().any(|(n, at)| n == name && *at <= before))
+            .into_iter()
+            .flatten()
     }
 }
 
@@ -113,6 +149,64 @@ impl<'db> SemanticContext<'db> {
             view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
             body_types: OnceCell::new(),
         }
+    }
+
+    /// The type names the file's blocks and anonymous class bodies declare,
+    /// read on first use.
+    fn body_types(&self) -> &BodyTypeScopes {
+        self.body_types
+            .get_or_init(|| BodyTypeScopes::of(&self.cst_root()))
+    }
+
+    /// Whether a local class, record, enum or interface named `name` is
+    /// declared before `node`, or around it, in a block enclosing it (JLS
+    /// 6.3: its scope runs from its declaration to the end of the block).
+    /// Each enclosing block is looked up in the file's index of the types
+    /// blocks declare, so the cost is the depth of `node` and never the
+    /// statements before it.
+    pub(crate) fn local_type_in_scope(&self, node: &SyntaxNode, name: &str) -> bool {
+        let scopes = self.body_types();
+        let mut child = node.clone();
+        for block in node.ancestors().skip(1) {
+            if block.kind() == SyntaxKind::BLOCK
+                && scopes.declares(&block, name, child.text_range().start())
+            {
+                return true;
+            }
+            child = block;
+        }
+        false
+    }
+
+    /// Whether the block `block` declares a class, interface, enum, record or
+    /// annotation interface named `name` in a statement before `statement`,
+    /// one of its children. Read from the file's index of the types blocks
+    /// declare, so the cost never grows with the statements before
+    /// `statement`.
+    pub(crate) fn block_declares_type_before(
+        &self,
+        block: &SyntaxNode,
+        name: &str,
+        statement: &SyntaxNode,
+    ) -> bool {
+        let start = statement.text_range().start();
+        self.body_types()
+            .first_named(block, name, |at| at < start)
+            .is_some()
+    }
+
+    /// The kind of the first class, interface, enum, record or annotation
+    /// interface named `name` that the block `block` declares in `statement`,
+    /// one of its children, or in a statement before it, read from the same
+    /// index.
+    pub(crate) fn block_type_through(
+        &self,
+        block: &SyntaxNode,
+        name: &str,
+        statement: &SyntaxNode,
+    ) -> Option<SyntaxKind> {
+        let start = statement.text_range().start();
+        self.body_types().first_named(block, name, |at| at <= start)
     }
 
     /// The Salsa database.
@@ -259,9 +353,7 @@ impl<'db> SemanticContext<'db> {
             // enclosing anonymous-class bodies for inherited/declared member
             // types) before falling back to item-tree class scope and file
             // imports (JLS 6.3, 6.5.5.1).
-            let scopes = self
-                .body_types
-                .get_or_init(|| BodyTypeScopes::of(&self.cst_root()));
+            let scopes = self.body_types();
             let mut child = node.clone();
             for anc in node.ancestors().skip(1) {
                 if anc.kind() == SyntaxKind::BLOCK {
@@ -337,17 +429,37 @@ impl<'db> SemanticContext<'db> {
     }
 }
 
+/// Each declaration enclosing `node` that can own a type parameter list,
+/// `node` itself included, nearest first, with its child that holds `node`
+/// (`None` for `node` itself). Each is counted as `type_param_owners`.
+///
+/// Only these are searched for the type parameters in scope at `node`, so a
+/// search costs the depth of `node` and never the width of a block or class
+/// body around it: scanning the children of every enclosing node made each
+/// type reference cost the length of its block, and a long body quadratic.
+pub(crate) fn type_param_owners(
+    node: &SyntaxNode,
+) -> impl Iterator<Item = (SyntaxNode, Option<SyntaxNode>)> {
+    let mut from: Option<SyntaxNode> = None;
+    node.ancestors().filter_map(move |decl| {
+        let via = from.replace(decl.clone());
+        decl.kind().owns_type_param_list().then(|| {
+            crate::counters::TYPE_PARAM_OWNERS.incr();
+            (decl, via)
+        })
+    })
+}
+
 /// Whether a declaration enclosing `node`, a class, interface, record,
 /// method or constructor, declares a type parameter `name` whose scope holds
 /// `node`: the declaration's type parameters, signature and body, and never
 /// its own modifiers, which come before its type parameters (JLS 6.3).
 pub(crate) fn type_parameter_in_scope(node: &SyntaxNode, name: &str) -> bool {
-    let mut from: Option<SyntaxNode> = None;
-    for decl in node.ancestors() {
-        let in_modifiers = from
+    type_param_owners(node).any(|(decl, via)| {
+        let in_modifiers = via
             .as_ref()
             .is_some_and(|f| f.kind() == SyntaxKind::MODIFIER_LIST);
-        if !in_modifiers
+        !in_modifiers
             && decl
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
@@ -359,12 +471,7 @@ pub(crate) fn type_parameter_in_scope(node: &SyntaxNode, name: &str) -> bool {
                         .filter_map(|e| e.into_token())
                         .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == name)
                 })
-        {
-            return true;
-        }
-        from = Some(decl);
-    }
-    false
+    })
 }
 
 /// What a simple type name denotes in the scopes of the declarations

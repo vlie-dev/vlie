@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::document_sync::{close_doc, open_doc, publish_for, write_java_kotlin_model};
-use super::{codes, initialize, initialize_with};
+use super::{TestClient, codes, initialize, initialize_with};
 
 /// A module whose compilations `one` and `two` share the root `shared`, and
 /// each compile a root of their own, `only_one` and `only_two`.
@@ -41,6 +41,37 @@ fn write_shared_model(root_path: &Path) -> (PathBuf, PathBuf, PathBuf) {
     });
     std::fs::write(root_path.join(".vlie/project.json"), model.to_string()).unwrap();
     (shared_dir, only_one_dir, only_two_dir)
+}
+
+/// The publish for the shared file at `uri` that covers both compilations,
+/// so reports the type only compilation `two` can't see. The first publish
+/// can reflect a provisional placement: a new file joins the workspace in one
+/// compilation at once, and in the other when the discovery that runs off
+/// the main loop ends (REQ-9868, REQ-6049), which publishes again when the
+/// report changes.
+async fn published_in_both(client: &mut TestClient, uri: &str, context: &str) -> Value {
+    let mut published = Value::Null;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            published = client.published_for(uri).await;
+            let covers_both =
+                published["params"]["diagnostics"]
+                    .as_array()
+                    .is_some_and(|diagnostics| {
+                        diagnostics.iter().any(|diagnostic| {
+                            diagnostic["message"]
+                                .as_str()
+                                .is_some_and(|message| message.ends_with("[only in two]"))
+                        })
+                    });
+            if covers_both {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{context} for {uri}: {published}"));
+    published
 }
 
 /// REQ-9906, REQ-8799, REQ-8800: deleting and closing a shared source file
@@ -123,11 +154,12 @@ async fn did_close_and_recreate_restores_all_compilation_views() {
     );
 
     open_doc(&mut client, &shared_uri, "java", shared_text).await;
-    let reopened = publish_for(&mut client, &shared_uri, "reopened shared publish").await;
-    assert!(
-        reopened.to_string().contains("[only in two]"),
-        "both compilation views must be restored on recreate: {reopened}"
-    );
+    published_in_both(
+        &mut client,
+        &shared_uri,
+        "both compilation views must be restored on recreate",
+    )
+    .await;
 }
 
 /// REQ-8800, REQ-9930: `workspace/didChangeWatchedFiles` applies create,
@@ -352,30 +384,8 @@ async fn a_file_created_after_indexing_in_a_shared_root_joins_every_compilation(
             )
             .await;
         open_doc(&mut client, &uri, "java", &text).await;
-        // The first push can reflect provisional placement. Discovery adds
-        // the second view and triggers another push if the report changes.
-        let mut published = Value::Null;
-        tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                published = client.published_for(&uri).await;
-                if published["params"]["diagnostics"]
-                    .as_array()
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().any(|diagnostic| {
-                            diagnostic["message"]
-                                .as_str()
-                                .is_some_and(|message| message.ends_with("[only in two]"))
-                        })
-                    })
-                {
-                    break;
-                }
-            }
-        })
-        .await
-        .unwrap_or_else(|_| {
-            panic!("{name} (change type {kind}) must be analyzed in both compilations: {published}")
-        });
+        let context = format!("{name} (change type {kind}) must be analyzed in both compilations");
+        published_in_both(&mut client, &uri, &context).await;
         close_doc(&mut client, &uri).await;
     }
 }

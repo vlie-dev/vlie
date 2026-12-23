@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: lsp-server
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # LSP Server requirements
@@ -430,7 +430,7 @@ An earlier lexer requirement names UTF-16 as the only boundary encoding, which c
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor.rs]
 
@@ -1203,9 +1203,9 @@ The record's speed and memory goals are claims about large workspaces, and today
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver.rs]
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/executor/resuming.rs]
 
 When an edit cancels work in progress in the server, the results already computed for files the edit didn't affect MUST be kept and reused.
 

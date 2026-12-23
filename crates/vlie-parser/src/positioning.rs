@@ -8,22 +8,108 @@
 //! marks significant tokens only (REQ-3419), so the diagnostic layer trims the
 //! range here and the tree keeps its trivia.
 
-use rowan::{TextRange, TextSize, TokenAtOffset};
+use rowan::{NodeOrToken, TextRange, TextSize, TokenAtOffset};
 use vlie_common::SyntaxKind;
 
-use crate::{SyntaxNode, SyntaxToken};
+use crate::{SyntaxNode, SyntaxToken, VlieLang};
+
+type SyntaxElement = rowan::SyntaxElement<VlieLang>;
+
+/// The token at `offset` in `node`, or the two tokens either side of it when
+/// `offset` is a boundary, as [`rowan::SyntaxNode::token_at_offset`] answers,
+/// and [`TokenAtOffset::None`] for an offset outside `node` or an empty node.
+///
+/// Each level of the tree is searched by binary search over the children's
+/// ranges, so a lookup costs the tree's depth times the logarithm of each
+/// level's width. rowan's own lookup tests every child of every node on the
+/// way down, so one lookup in a block of `n` statements costs `n`, and a pass
+/// that positions each of a body's call sites or diagnostics from the root
+/// costs `n²`: on a 4,000-statement method body that was most of the body's
+/// analysis time.
+pub fn token_at_offset(node: &SyntaxNode, offset: TextSize) -> TokenAtOffset<SyntaxToken> {
+    let range = node.text_range();
+    if range.is_empty() || offset < range.start() || offset > range.end() {
+        return TokenAtOffset::None;
+    }
+    let mut node = node.clone();
+    loop {
+        let (left, right) = children_touching(&node, offset);
+        let Some(left) = left else {
+            return TokenAtOffset::None;
+        };
+        if let Some(right) = right {
+            // Each side touches `offset` at its own edge, so each holds one
+            // token there.
+            return match (single_token(left, offset), single_token(right, offset)) {
+                (Some(left), Some(right)) => TokenAtOffset::Between(left, right),
+                (Some(only), None) | (None, Some(only)) => TokenAtOffset::Single(only),
+                (None, None) => TokenAtOffset::None,
+            };
+        }
+        match left {
+            NodeOrToken::Token(token) => return TokenAtOffset::Single(token),
+            NodeOrToken::Node(child) => node = child,
+        }
+    }
+}
+
+/// The non-empty children of `node` whose ranges hold `offset`, ends
+/// included, in order: one, or two that meet at `offset`. The children read
+/// besides the binary search's are counted as `position_steps`.
+fn children_touching(
+    node: &SyntaxNode,
+    offset: TextSize,
+) -> (Option<SyntaxElement>, Option<SyntaxElement>) {
+    let Some(probe) = node.child_or_token_at_range(TextRange::empty(offset)) else {
+        return (None, None);
+    };
+    let mut steps = 1;
+    // The binary search can land on an empty child at `offset`, or on the
+    // right one of two children meeting there: step back over those.
+    let mut first = probe;
+    while let Some(previous) = first.prev_sibling_or_token() {
+        steps += 1;
+        if previous.text_range().end() < offset {
+            break;
+        }
+        first = previous;
+    }
+    let touching = {
+        let mut touching = std::iter::successors(Some(first), SyntaxElement::next_sibling_or_token)
+            .inspect(|_| steps += 1)
+            .take_while(|child| child.text_range().start() <= offset)
+            .filter(|child| {
+                let range = child.text_range();
+                !range.is_empty() && range.end() >= offset
+            });
+        (touching.next(), touching.next())
+    };
+    crate::counters::POSITION_STEPS.add(steps);
+    touching
+}
+
+/// The one token `element` holds at `offset`, an edge of its range.
+fn single_token(element: SyntaxElement, offset: TextSize) -> Option<SyntaxToken> {
+    match element {
+        NodeOrToken::Token(token) => Some(token),
+        NodeOrToken::Node(node) => match token_at_offset(&node, offset) {
+            TokenAtOffset::Single(token) => Some(token),
+            TokenAtOffset::None | TokenAtOffset::Between(..) => None,
+        },
+    }
+}
 
 /// Finds the last non-trivia token ending at or before `offset` in `root`.
 ///
 /// Empty recovery nodes do not interrupt the search.
 pub fn significant_token_before(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
-    let mut token = root.token_at_offset(offset).left_biased()?;
+    let mut token = token_at_offset(root, offset).left_biased()?;
     while token.kind().is_trivia() || token.text_range().end() > offset {
         let start = token.text_range().start();
         token = token.prev_token().or_else(|| {
             // Rowan's sibling walk stops when it descends into a zero-width
             // node. Offset lookup skips empty nodes and finds the token on the left.
-            root.token_at_offset(start)
+            token_at_offset(root, start)
                 .left_biased()
                 .filter(|previous| previous.text_range().end() <= start)
         })?;
@@ -290,7 +376,7 @@ pub fn is_significant(root: &SyntaxNode, range: TextRange) -> bool {
 }
 
 fn token_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
-    match root.token_at_offset(offset) {
+    match token_at_offset(root, offset) {
         TokenAtOffset::None => None,
         TokenAtOffset::Single(t) => Some(t),
         TokenAtOffset::Between(_, right) => Some(right),
@@ -332,6 +418,65 @@ mod tests {
 
     fn root(source: &str) -> SyntaxNode {
         SyntaxNode::new_root(parse_java(source, ParseMode::Full).green().clone())
+    }
+
+    /// A binary-search lookup answers exactly as rowan's linear one, at every
+    /// offset of trees with comments, empty recovery nodes and unclosed
+    /// constructs, and at the ends.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "rowan's own lookup is the oracle the replacement is checked against"
+    )]
+    fn token_at_offset_answers_as_rowan_does() {
+        let java = [
+            "class A { /* c */ void f() { int x = 1; // end\n x += 2; } }",
+            "class A { void f( { int = ; if (x) } ",
+            "import a.; class { int[] a = {1,,2}; void g() { a.; } }",
+            "",
+            "  ",
+        ];
+        let kotlin = [
+            "fun f(x: Int) = when (x) { 1 -> \"a${x}b\" else -> { } }",
+            "class A { fun g( { val = } ",
+            "/* only a comment */",
+        ];
+        let roots = java
+            .iter()
+            .map(|src| (*src, root(src)))
+            .chain(kotlin.iter().map(|src| {
+                let parse = crate::parse_kotlin(src, ParseMode::Full);
+                (*src, SyntaxNode::new_root(parse.green().clone()))
+            }));
+        let show = |found: TokenAtOffset<SyntaxToken>| -> Vec<(SyntaxKind, TextRange)> {
+            found.map(|t| (t.kind(), t.text_range())).collect()
+        };
+        for (source, root) in roots {
+            let mut nodes: Vec<SyntaxNode> = root.descendants().collect();
+            nodes.push(root.clone());
+            for node in nodes {
+                let range = node.text_range();
+                if range.is_empty() {
+                    continue;
+                }
+                for offset in u32::from(range.start())..=u32::from(range.end()) {
+                    let offset = TextSize::from(offset);
+                    assert_eq!(
+                        show(token_at_offset(&node, offset)),
+                        show(node.token_at_offset(offset)),
+                        "{source:?} in {:?} at {offset:?}",
+                        node.kind()
+                    );
+                }
+            }
+            assert!(
+                matches!(
+                    token_at_offset(&root, root.text_range().end() + TextSize::from(1)),
+                    TokenAtOffset::None
+                ),
+                "{source:?}: an offset past the end has no token"
+            );
+        }
     }
 
     fn trimmed(source: &str, marked: &str) -> String {

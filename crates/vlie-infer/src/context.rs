@@ -551,7 +551,7 @@ pub(crate) struct InferenceContext<'db> {
     /// cannot be solved in place once minted — this out-of-band map is where
     /// the solve step (`resolve_generic_method`) reads its LUB input from.
     pub(crate) postponed_bindings: FxHashMap<InferVarId, Vec<Type<'db>>>,
-    /// Maps a lambda body's own scope to the receiver type of the
+    /// Maps a lambda's own scope (`ScopeKind::Lambda`) to the receiver type of the
     /// extension-function-type (`T.() -> R`) parameter it was passed as —
     /// e.g. the `MutableList<E>` receiver of a `buildList { add(x) }`
     /// builder lambda. Populated by `walk::func::schedule_lambda` when the
@@ -773,10 +773,13 @@ impl<'db> InferenceContext<'db> {
     /// Whether `accepts` takes a candidate. What it reads of implicit return
     /// types to decide counts as read by this body only when it does.
     pub(crate) fn reads_if(&self, accepts: impl FnOnce() -> bool) -> bool {
-        let before = self.implicit_returns_read.borrow().clone();
+        // Collected apart, so a candidate costs what it reads and never what
+        // the body has read so far.
+        let before = self.implicit_returns_read.take();
         let accepted = accepts();
-        if !accepted {
-            self.implicit_returns_read.replace(before);
+        let read = self.implicit_returns_read.replace(before);
+        if accepted {
+            self.implicit_returns_read.borrow_mut().extend(read);
         }
         accepted
     }

@@ -9,7 +9,7 @@
 //! `vlie-hir` ← `vlie-resolve`, not the other way around.
 
 use la_arena::Arena;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_salsa::TypeId;
@@ -51,6 +51,8 @@ pub struct BodyScopes<'db> {
     pub local_class_scopes: Box<[ScopeIdx<'db>]>,
     /// `scopes` indexed by binding name.
     index: ScopeIndex<'db>,
+    /// The bindings the `TryResource` scopes hold, gathered with the index.
+    try_resources: FxHashSet<BindingId<'db>>,
 }
 
 impl<'db> BodyScopes<'db> {
@@ -68,6 +70,25 @@ impl<'db> BodyScopes<'db> {
         self.index.bindings_named(scope, name)
     }
 
+    /// The lambda-body scopes that are `scope` or enclose it, nearest first,
+    /// read from the index, so the walk costs the lambdas around `scope` and
+    /// never the scopes between them.
+    pub fn lambda_scopes(&self, scope: ScopeIdx<'db>) -> impl Iterator<Item = ScopeIdx<'db>> + '_ {
+        self.index.lambda_scopes(scope)
+    }
+
+    /// The nearest scope that is `scope` or encloses it and opens a block of
+    /// its own, any kind but [`ScopeKind::Pattern`] and
+    /// [`ScopeKind::Declaration`], read from the index.
+    pub fn block_scope(&self, scope: ScopeIdx<'db>) -> Option<ScopeIdx<'db>> {
+        self.index.block_scope(scope)
+    }
+
+    /// Whether `outer` encloses `scope` and is not `scope` itself.
+    pub fn strictly_encloses(&self, outer: ScopeIdx<'db>, scope: ScopeIdx<'db>) -> bool {
+        outer != scope && self.encloses(outer, scope)
+    }
+
     /// The scope at this arena index, or `None` if it is out of bounds.
     pub fn get(&self, scope: ScopeIdx<'db>) -> Option<&ScopeData<'db>> {
         let in_arena = (u32::from(scope.into_raw()) as usize) < self.scopes.len();
@@ -81,7 +102,7 @@ impl<'db> BodyScopes<'db> {
         scope: ScopeIdx<'db>,
     ) -> impl Iterator<Item = (ScopeIdx<'db>, &ScopeData<'db>)> + '_ {
         let at = |scope| Some((scope, self.get(scope)?));
-        std::iter::successors(at(scope), move |(_, data)| at(data.parent?))
+        std::iter::successors(at(scope), move |(_, data)| at(data.parent()?))
     }
 
     /// Every scope of the tree, in arena order.
@@ -136,9 +157,7 @@ impl<'db> BodyScopes<'db> {
     /// Whether `binding` is a resource a Java try-with-resources statement
     /// declares in its header (JLS 14.20.3).
     pub fn is_try_resource(&self, binding: BindingId<'db>) -> bool {
-        self.scopes
-            .iter()
-            .any(|(_, s)| s.kind == ScopeKind::TryResource && s.bindings.contains(&binding))
+        self.try_resources.contains(&binding)
     }
 
     /// The scope tree of `scopes`, rooted at `root`, whose bindings
@@ -151,6 +170,11 @@ impl<'db> BodyScopes<'db> {
         bindings: &Arena<Binding<'db>>,
     ) -> Self {
         let index = ScopeIndex::new(&scopes, bindings);
+        let try_resources = scopes
+            .iter()
+            .filter(|(_, scope)| scope.kind == ScopeKind::TryResource)
+            .flat_map(|(_, scope)| scope.bindings.iter().copied())
+            .collect();
         Self {
             scopes,
             expr_scopes,
@@ -158,6 +182,7 @@ impl<'db> BodyScopes<'db> {
             root,
             local_class_scopes: Box::new([]),
             index,
+            try_resources,
         }
     }
 
@@ -183,8 +208,10 @@ impl<'db> BodyScopes<'db> {
 /// One scope node in the scope tree.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ScopeData<'db> {
-    /// Enclosing scope, or `None` for the root `Function` scope.
-    pub parent: Option<ScopeIdx<'db>>,
+    /// Enclosing scope, or `None` for the root `Function` scope. Read
+    /// outside this crate through [`ScopeData::parent`], which counts the
+    /// step.
+    pub(crate) parent: Option<ScopeIdx<'db>>,
     /// What kind of syntactic construct created this scope.
     pub kind: ScopeKind,
     /// Bindings introduced directly in this scope.
@@ -194,6 +221,18 @@ pub struct ScopeData<'db> {
     /// bindings into the rest of its block. `None` for a scope that is
     /// always in force.
     pub introduced_by: Option<PatternIntroduction<'db>>,
+}
+
+impl<'db> ScopeData<'db> {
+    /// The enclosing scope, or `None` for the root `Function` scope. Each
+    /// call is a step of a walk outward that the scope index doesn't answer,
+    /// counted as `scope_steps`: a walk from each of a body's statements to
+    /// its root costs the body's size squared, which the index's lookups
+    /// avoid.
+    pub fn parent(&self) -> Option<ScopeIdx<'db>> {
+        crate::counters::SCOPE_STEPS.incr();
+        self.parent
+    }
 }
 
 /// When a Java statement introduces pattern variables into the statements

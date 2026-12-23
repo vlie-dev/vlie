@@ -204,19 +204,27 @@ pub fn inner_member_function<'db>(
         DeclOrigin::Anonymous { .. } => crate::InnerClass::Anonymous(index),
         _ => return None,
     };
+    let members = local_or_anon_members(db, class)?;
+    let vlie_def::MemberItem::Method(target) = members.get(member_index as usize)? else {
+        return None;
+    };
+    // Both lists keep the declarations of one name in document order.
+    let ordinal = members[..member_index as usize]
+        .iter()
+        .filter(|member| matches!(member, vlie_def::MemberItem::Method(f) if f.name == target.name))
+        .count();
     let body = &crate::function_body(db, creator).body;
-    (0..)
-        .take_while(|&i| crate::inner_method_info(body, inner, i).is_some())
-        .map(|i| {
-            creator.child(
-                db,
-                crate::InnerStep {
-                    class: inner,
-                    member: crate::InnerMember::Method(i),
-                },
-            )
-        })
-        .find(|&method| inner_method_member(db, method) == Some((class, member_index)))
+    let (method_index, _) = (0..)
+        .map_while(|i| crate::inner_method_info(body, inner, i).map(|info| (i, info)))
+        .filter(|(_, info)| !info.is_constructor() && info.name.as_str() == target.name.as_str())
+        .nth(ordinal)?;
+    Some(creator.child(
+        db,
+        crate::InnerStep {
+            class: inner,
+            member: crate::InnerMember::Method(method_index),
+        },
+    ))
 }
 
 /// Whether the declaration of the Kotlin local class `tid` writes a primary

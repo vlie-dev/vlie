@@ -5,7 +5,7 @@ use rowan::TextSize;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir::{
     BindingId, BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass,
-    InnerMember, ScopeIdx, ScopeKind, each_child,
+    InnerMember, ScopeIdx, each_child,
 };
 use vlie_salsa::Db;
 
@@ -93,11 +93,8 @@ impl<'db> CapturedLocals<'db> {
         let Some(&declared) = self.declared_in.get(&binding) else {
             return false;
         };
-        scopes
-            .enclosing(read.scope)
-            .take_while(|&(scope, _)| scope != declared)
-            .filter(|(_, data)| data.kind == ScopeKind::Lambda)
-            .filter_map(|(scope, _)| self.lambdas.get(&scope))
+        lambdas_within(scopes, declared, read.scope)
+            .filter_map(|scope| self.lambdas.get(&scope))
             .any(|&lambda| !runs_in_place(lambda))
     }
 
@@ -263,19 +260,24 @@ impl<'db> Closures<'db> {
         scope: ScopeIdx<'db>,
     ) -> Option<TextSize> {
         let declared = *self.declared_in.get(&binding)?;
-        let mut outermost = None;
-        for (at, data) in bwsm.scopes.enclosing(scope) {
-            if at == declared {
-                return outermost;
-            }
-            if data.kind == ScopeKind::Lambda
-                && let Some(lambda) = self.lambdas.get(&at)
-            {
-                outermost = Some(lambda.entered_at);
-            }
-        }
-        None
+        lambdas_within(&bwsm.scopes, declared, scope)
+            .filter_map(|at| self.lambdas.get(&at))
+            .last()
+            .map(|lambda| lambda.entered_at)
     }
+}
+
+/// The scopes of the lambdas around `scope` that `declared`, a scope around
+/// it, strictly encloses, nearest first. They come from the scope index, so
+/// the statements between them cost nothing.
+fn lambdas_within<'a, 'db>(
+    scopes: &'a BodyScopes<'db>,
+    declared: ScopeIdx<'db>,
+    scope: ScopeIdx<'db>,
+) -> impl Iterator<Item = ScopeIdx<'db>> + 'a {
+    scopes
+        .lambda_scopes(scope)
+        .take_while(move |&lambda| scopes.strictly_encloses(declared, lambda))
 }
 
 /// For each lambda passed as a call or constructor argument, where the
@@ -423,23 +425,19 @@ fn class_declaration_start(bwsm: &BodyWithSourceMap<'_>, class: InnerClass) -> O
 
 /// Whether `scope` is inside a lambda or local function of its body.
 fn in_lambda<'db>(scopes: &BodyScopes<'db>, scope: ScopeIdx<'db>) -> bool {
-    scopes
-        .enclosing(scope)
-        .any(|(_, data)| data.kind == ScopeKind::Lambda)
+    scopes.lambda_scopes(scope).next().is_some()
 }
 
 /// The `ScopeKind::Lambda` scope that owns `lambda_body`'s bindings (its
-/// parameters and any top-level `val`/`var` in its body), found by walking up
-/// from the body's own scope — which may be a nested `Block` scope — to the
-/// first `Lambda`-kind ancestor.
+/// parameters and any top-level `val`/`var` in its body): the nearest lambda
+/// scope at or around the body's own scope, which may be a nested `Block`
+/// scope, read from the scope index.
 fn lambda_boundary_scope<'db>(
     lambda_body: ExprId<'db>,
     scopes: &BodyScopes<'db>,
 ) -> Option<ScopeIdx<'db>> {
-    scopes
-        .enclosing(*scopes.expr_scopes.get(&lambda_body)?)
-        .find(|(_, data)| data.kind == ScopeKind::Lambda)
-        .map(|(scope, _)| scope)
+    let scope = *scopes.expr_scopes.get(&lambda_body)?;
+    scopes.lambda_scopes(scope).next()
 }
 
 fn written_target<'db>(expr: &Expr<'db>) -> Option<ExprId<'db>> {

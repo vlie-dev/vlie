@@ -456,7 +456,7 @@ fn type_variable(ty: &SyntaxNode) -> Option<SyntaxNode> {
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)?;
-    ty.ancestors().find_map(|a| {
+    crate::semantic::type_param_owners(ty).find_map(|(a, _)| {
         a.children()
             .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)?
             .children()

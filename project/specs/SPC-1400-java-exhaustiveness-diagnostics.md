@@ -154,7 +154,7 @@ A `when` guard that evaluates to the compile-time constant `false` (a literal, c
 
 ### J22009 FallthroughToPattern
 
-In a colon-form switch (statement or expression), a case that has statements and starts with a pattern fires `J22009` at that pattern when the pattern or the case's guard declares a variable and the preceding case can complete normally (REQ-6848, JLS 14.11.1). A preceding case with no statements always completes normally (so `case null:` before `case String s: break;` fires). Flow analysis determines completion from the JLS 14.22 walk: `completion::BodyReachability::completing_groups` for switch statements and per-arm `reachability_from` for switch expressions. Lowering records the candidate heads and empty-predecessor flag in `BodySourceMap::binding_pattern_heads`.
+In a colon-form switch (statement or expression), a case that has statements and starts with a pattern fires `J22009` at that pattern when the pattern or the case's guard declares a variable and the preceding case can complete normally (REQ-6848, JLS 14.11.1). A preceding case with no statements always completes normally (so `case null:` before `case String s: break;` fires). Flow analysis determines completion from the JLS 14.22 walk: `completion::BodyReachability::completing_groups` for switch statements and each arm's own walk (`BodyWalks::of_root`) for switch expressions. Lowering records the candidate heads and empty-predecessor flag in `BodySourceMap::binding_pattern_heads`.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.flows.through.to.pattern`

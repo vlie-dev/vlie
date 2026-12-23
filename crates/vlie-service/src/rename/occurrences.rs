@@ -91,8 +91,7 @@ fn parameter_doc<'db>(
         return None;
     }
     let range = body.source_map.binding_name_range(binding)?;
-    let owner = root
-        .token_at_offset(range.start())
+    let owner = vlie_parser::positioning::token_at_offset(root, range.start())
         .right_biased()?
         .parent_ancestors()
         .find(|n| {

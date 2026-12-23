@@ -35,7 +35,7 @@ pub(crate) fn reported_after_construct(
         rowan::NodeOrToken::Node(node) => match node.last_token() {
             Some(token) => token.next_token(),
             None => node.ancestors().find_map(|a| {
-                a.token_at_offset(node.text_range().end())
+                crate::positioning::token_at_offset(&a, node.text_range().end())
                     .right_biased()
                     .filter(|t| t.text_range().start() >= node.text_range().end())
             }),

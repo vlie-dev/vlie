@@ -5,7 +5,7 @@
 
 use rustc_hash::FxHashMap;
 use vlie_def::{MemberItem, TypeRef, queries::item_tree};
-use vlie_hir::{BindingId, BodyWithSourceMap, Expr, ExprId, FunctionLoc, Pat, Stmt};
+use vlie_hir::{BindingId, BodyWithSourceMap, Expr, ExprId, FunctionLoc, Stmt};
 use vlie_salsa::Db;
 use vlie_types::PrimitiveType;
 use vlie_types::constant::{
@@ -87,9 +87,6 @@ pub(super) struct Evaluator<'a, 'db> {
     func: FunctionLoc<'db>,
     bwsm: &'a BodyWithSourceMap<'db>,
     fim: &'a FileImportMap<'db>,
-    /// Each `final` local with an initializer: its declared type, `None` for
-    /// an inferred `var`, and the initializer.
-    locals: FxHashMap<BindingId<'db>, (Option<TypeRef>, ExprId<'db>)>,
     /// Each visited expression. Both pending and non-constant expressions
     /// have `None` entries so cyclic dependencies evaluate as non-constant.
     memo: FxHashMap<ExprId<'db>, Option<Constant>>,
@@ -97,49 +94,18 @@ pub(super) struct Evaluator<'a, 'db> {
 }
 
 impl<'a, 'db> Evaluator<'a, 'db> {
-    /// Creates an empty evaluation memo and indexes the body's final locals.
+    /// Creates an empty evaluation memo.
     pub(super) fn new(
         db: &'db dyn Db,
         func: FunctionLoc<'db>,
         bwsm: &'a BodyWithSourceMap<'db>,
         fim: &'a FileImportMap<'db>,
     ) -> Self {
-        let body = &bwsm.body;
-        // `var` declares an inferred type from the release that restricts
-        // it (JLS 14.4.1), and names a type below it (JLS 3.9).
-        let var_is_inferred = || {
-            vlie_salsa::resolve_target_versions(db, func.file(db))
-                .java
-                .restricts_type_name("var")
-        };
-        let locals = body
-            .stmts
-            .iter()
-            .filter_map(|(_, stmt)| {
-                let Stmt::Let {
-                    pat,
-                    type_ref,
-                    initializer: Some(init),
-                    ..
-                } = stmt
-                else {
-                    return None;
-                };
-                let Pat::Bind { binding, .. } = &body.pats[*pat] else {
-                    return None;
-                };
-                let declared = type_ref
-                    .clone()
-                    .filter(|t| !(t.is_var() && var_is_inferred()));
-                (!body.bindings[*binding].is_mutable).then_some((*binding, (declared, *init)))
-            })
-            .collect();
         Self {
             db,
             func,
             bwsm,
             fim,
-            locals,
             memo: FxHashMap::default(),
             worklist: Vec::new(),
         }
@@ -151,10 +117,13 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             self.eval(expr);
         }
         let locals = self
-            .locals
+            .bwsm
+            .body
+            .local_declarations
             .iter()
-            .filter_map(|(&binding, (_, init))| {
-                Some((binding, self.assign_local(binding, self.value(*init)?)?))
+            .filter_map(|(binding, _)| {
+                let (_, init) = self.final_local(binding)?;
+                Some((binding, self.assign_local(binding, self.value(init)?)?))
             })
             .collect();
         BodyConstants {
@@ -321,13 +290,42 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         path
     }
 
+    /// The declared type and the initializer of `binding` when it is a
+    /// `final` local with one, the type `None` for an inferred `var`. Read
+    /// from [`vlie_hir::Body::local_declarations`], so evaluating one loop
+    /// condition never scans the body for its locals.
+    fn final_local(&self, binding: BindingId<'db>) -> Option<(Option<&'a TypeRef>, ExprId<'db>)> {
+        let body = &self.bwsm.body;
+        let &stmt = body.local_declarations.get(binding)?;
+        let Stmt::Let {
+            type_ref,
+            initializer: Some(init),
+            ..
+        } = &body.stmts[stmt]
+        else {
+            return None;
+        };
+        if body.bindings[binding].is_mutable {
+            return None;
+        }
+        // `var` declares an inferred type from the release that restricts
+        // it (JLS 14.4.1), and names a type below it (JLS 3.9).
+        let declared = type_ref.as_ref().filter(|t| {
+            !(t.is_var()
+                && vlie_salsa::resolve_target_versions(self.db, self.func.file(self.db))
+                    .java
+                    .restricts_type_name("var"))
+        });
+        Some((declared, *init))
+    }
+
     fn local_operand(&self, binding: BindingId<'db>) -> Option<Evaluation<'db>> {
-        let (_, init) = self.locals.get(&binding)?;
-        Some(Evaluation::Operand(*init, Fold::Local(binding)))
+        let (_, init) = self.final_local(binding)?;
+        Some(Evaluation::Operand(init, Fold::Local(binding)))
     }
 
     fn assign_local(&self, binding: BindingId<'db>, value: &Constant) -> Option<Constant> {
-        let (declared, _) = self.locals.get(&binding)?;
+        let (declared, _) = self.final_local(binding)?;
         match declared {
             None => Some(value.clone()),
             Some(ty) => assign(value.clone(), const_type(self.db, self.fim, ty)?),

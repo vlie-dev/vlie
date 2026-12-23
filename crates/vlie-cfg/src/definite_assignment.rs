@@ -98,6 +98,10 @@ impl<'db> Analysis<'db> for DefiniteAssignment {
         out
     }
 
+    fn shares(&self, a: &BitSet, b: &BitSet) -> bool {
+        a.shares(b)
+    }
+
     /// Kotlin's dead code starts from the locals the jump before it left
     /// assigned. A Java graph has no dead edge.
     fn follows_dead_edges(&self) -> bool {
@@ -331,6 +335,10 @@ impl<'db> Analysis<'db> for PossiblyAssigned {
         let mut out = a.clone();
         out.union_with(b);
         out
+    }
+
+    fn shares(&self, a: &BitSet, b: &BitSet) -> bool {
+        a.shares(b)
     }
 
     /// Kotlin's dead code starts from the locals the jump before it left

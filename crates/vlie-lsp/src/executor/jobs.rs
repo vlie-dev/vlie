@@ -9,7 +9,7 @@ use std::ops::ControlFlow;
 use vlie_salsa::VlieDatabase;
 
 use super::reruns::{Reruns, runs};
-use super::{PROPAGATED, Run, analysis_runtime, reused};
+use super::{PROPAGATED, Run, Snapshots, Work, analysis_runtime, resumed, reused};
 use crate::cancellation::is_cancellation;
 use crate::router::Router;
 use crate::server::ServerState;
@@ -58,11 +58,38 @@ where
     E: Send + 'static,
     W: Fn(&VlieDatabase) -> E + Send + Sync + 'static,
 {
+    spawn_prepared(state, kind, reruns, reused(work));
+}
+
+/// [`spawn_job`] for resuming work, which takes the newer snapshots a change
+/// makes it need from its [`Snapshots`] while `reruns` allow going on after
+/// that change, and answers `None` once they give out, which drops the job
+/// unless `reruns` run it again.
+pub(crate) fn spawn_resuming_job<E, W>(
+    state: &mut ServerState,
+    kind: &'static str,
+    reruns: Reruns,
+    work: W,
+) where
+    E: Send + 'static,
+    W: Fn(&mut Snapshots) -> Option<E> + Send + Sync + 'static,
+{
+    spawn_prepared(state, kind, reruns, resumed(work));
+}
+
+/// Run the work `prepare` gives as background job `kind`, as [`spawn_job`]
+/// describes.
+fn spawn_prepared<E, P, W>(state: &mut ServerState, kind: &'static str, reruns: Reruns, prepare: P)
+where
+    E: Send + 'static,
+    P: Fn(&ServerState) -> W + Send + Sync + 'static,
+    W: Work<Output = E>,
+{
     let generation = state.jobs.start(kind);
     // A job shares the background budget with background requests, so the
     // interactive capacity it leaves free covers jobs too (REQ-1300).
     let background = state.background.as_ref().map(crate::priority::Budget::pool);
-    let ended = runs(state, reused(work), reruns, background, None);
+    let ended = runs(state, prepare, reruns, background, None);
     let client = state.client.clone();
     tokio::spawn(async move {
         match ended.await {

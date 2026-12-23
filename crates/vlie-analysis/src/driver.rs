@@ -57,6 +57,16 @@ pub struct UnitReport {
 /// reason the batch was abandoned.
 pub type BatchResult = Result<Vec<UnitReport>, DriverError>;
 
+/// What a server-mode run produces: the last round's reports in the
+/// caller's order, with the snapshot that round ran on, so the caller reads
+/// anything else it answers with on the revision the reports describe.
+pub struct Resumed<D> {
+    /// The snapshot of the round that finished clean.
+    pub db: D,
+    /// Every unit's report from that round, in the caller's order.
+    pub reports: Vec<UnitReport>,
+}
+
 /// Why a batch produced no result.
 ///
 /// Distinct from "no diagnostics": a canceled batch has an unknown answer,
@@ -210,10 +220,11 @@ where
 ///
 /// Units are named by their index in the batch, because a `SourceFile` handle
 /// says nothing readable in a log.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum DriverEvent {
-    /// The unit at this index finished on the current revision.
-    Finished(usize),
+#[derive(Copy, Clone)]
+pub enum DriverEvent<'a> {
+    /// The unit at this index finished on the round's revision, with this
+    /// report.
+    Finished(usize, &'a UnitReport),
     /// The unit at this index was cancelled by a newer revision.
     Cancelled(usize),
     /// A round ended with this many units cancelled, and the batch runs again
@@ -229,12 +240,21 @@ pub enum DriverEvent {
 ///
 /// `snapshot` hands out a database view on the latest revision, or `None`
 /// when the request is no longer wanted, which ends the run with
-/// [`DriverError::Cancelled`]. Each round runs every unit, and a unit
-/// cancelled mid-round doesn't stop the others. When any unit was cancelled,
-/// the next round runs the whole batch again on a fresh snapshot: the units
-/// that finished come back as Salsa memo hits wherever the edit didn't touch
-/// their inputs, so their work is kept without the driver holding any result
-/// that could go stale.
+/// [`DriverError::Cancelled`]. Each round runs every unit at `level`, and a
+/// unit cancelled mid-round doesn't stop the others. `events` sees each
+/// unit's outcome on the calling thread, in schedule order, as soon as every
+/// unit scheduled before it is done, with the snapshot the round runs on, so
+/// a caller renders a report on the revision that produced it. The round's
+/// snapshot and every worker's handle drop before `snapshot` is asked for the
+/// next one, so a write waiting on the old revision is never held up by the
+/// run that waits for the new one.
+///
+/// When any unit was cancelled, the next round runs the whole batch again on
+/// a fresh snapshot: the stages that finished come back as Salsa memo hits
+/// wherever the edit didn't touch their inputs, so their work is kept without
+/// the driver holding any result that could go stale. The result is the last
+/// round's reports, in caller order, with that round's snapshot; an empty
+/// batch takes one snapshot and runs no round.
 ///
 /// # Errors
 ///
@@ -244,12 +264,15 @@ pub fn diagnostics_resuming<D>(
     units: &[SourceFile],
     schedule: &Schedule,
     jobs: Jobs,
-    events: impl FnMut(DriverEvent),
-) -> BatchResult
+    level: AvailabilityLevel,
+    events: impl FnMut(&D, DriverEvent<'_>),
+) -> Result<Resumed<D>, DriverError>
 where
     D: Db + Clone + Send,
 {
-    resume_with(snapshot, units, schedule, jobs, events, run_unit)
+    resume_with(snapshot, units, schedule, jobs, events, |db, unit| {
+        run_unit_at(db, unit, level)
+    })
 }
 
 /// [`diagnostics_resuming`] with the unit runner as a parameter, so a test can
@@ -259,46 +282,53 @@ fn resume_with<D>(
     units: &[SourceFile],
     schedule: &Schedule,
     jobs: Jobs,
-    mut events: impl FnMut(DriverEvent),
+    mut events: impl FnMut(&D, DriverEvent<'_>),
     run: impl Fn(&D, SourceFile) -> Result<UnitReport, DriverError> + Sync,
-) -> BatchResult
+) -> Result<Resumed<D>, DriverError>
 where
     D: Db + Clone + Send,
 {
     if units.is_empty() {
-        return Ok(Vec::new());
+        let db = snapshot().ok_or(DriverError::Cancelled)?;
+        return Ok(Resumed {
+            db,
+            reports: Vec::new(),
+        });
     }
     let order = schedule.order(units);
     loop {
+        // Dropped at the end of a round that requeues, before the next one
+        // asks for a snapshot of the newer revision.
         let db = snapshot().ok_or(DriverError::Cancelled)?;
+        let mut computed: Vec<Option<UnitReport>> = vec![None; units.len()];
+        let mut cancelled = 0;
         // A cancellation is a round event here, so siblings still run.
-        let mut results = Vec::with_capacity(order.len());
         fan_out(
             &db,
             jobs,
             &order,
             |db, &index| Ok(run(db, units[index])),
-            |step, result| results.push((order[step], result)),
+            |step, result| {
+                let index = order[step];
+                match result {
+                    Ok(report) => {
+                        events(&db, DriverEvent::Finished(index, &report));
+                        computed[index] = Some(report);
+                    }
+                    Err(DriverError::Cancelled) => {
+                        events(&db, DriverEvent::Cancelled(index));
+                        cancelled += 1;
+                    }
+                }
+            },
         )?;
-
-        let mut computed: Vec<Option<UnitReport>> = vec![None; units.len()];
-        let mut cancelled = 0;
-        for (index, result) in results {
-            match result {
-                Ok(report) => {
-                    events(DriverEvent::Finished(index));
-                    computed[index] = Some(report);
-                }
-                Err(DriverError::Cancelled) => {
-                    events(DriverEvent::Cancelled(index));
-                    cancelled += 1;
-                }
-            }
-        }
         if cancelled == 0 {
-            return Ok(computed.into_iter().flatten().collect());
+            return Ok(Resumed {
+                db,
+                reports: computed.into_iter().flatten().collect(),
+            });
         }
-        events(DriverEvent::Requeued { cancelled });
+        events(&db, DriverEvent::Requeued { cancelled });
     }
 }
 
@@ -511,7 +541,7 @@ mod tests {
             &units,
             &Schedule::Given,
             Jobs::Serial,
-            |event| events.push(event),
+            |_, event| events.push(Step::of(event)),
             |db, unit| {
                 if unit == flaky && round.load(Ordering::SeqCst) == 1 {
                     return Err(DriverError::Cancelled);
@@ -521,19 +551,103 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(result.len(), 3);
+        assert_eq!(result.reports.len(), 3);
         assert_eq!(
             events,
             [
-                DriverEvent::Finished(0),
-                DriverEvent::Cancelled(1),
-                DriverEvent::Finished(2),
-                DriverEvent::Requeued { cancelled: 1 },
-                DriverEvent::Finished(0),
-                DriverEvent::Finished(1),
-                DriverEvent::Finished(2),
+                Step::Finished(0),
+                Step::Cancelled(1),
+                Step::Finished(2),
+                Step::Requeued(1),
+                Step::Finished(0),
+                Step::Finished(1),
+                Step::Finished(2),
             ]
         );
+    }
+
+    /// A [`DriverEvent`] without its report, to compare.
+    #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+    enum Step {
+        Finished(usize),
+        Cancelled(usize),
+        Requeued(usize),
+    }
+
+    impl Step {
+        fn of(event: DriverEvent<'_>) -> Self {
+            match event {
+                DriverEvent::Finished(index, _) => Step::Finished(index),
+                DriverEvent::Cancelled(index) => Step::Cancelled(index),
+                DriverEvent::Requeued { cancelled } => Step::Requeued(cancelled),
+            }
+        }
+    }
+
+    /// A round reports each finished unit on the calling thread in schedule
+    /// order, with the snapshot the round ran on, and returns caller order;
+    /// each round's snapshot is gone before the next is asked for.
+    #[test]
+    fn a_round_reports_each_unit_with_its_snapshot_in_schedule_order() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (db, units) = files(&[
+            "class A {}",
+            "class B { Missing field; }",
+            "class C {}",
+            "class D {}",
+        ]);
+        let schedule = Schedule::PriorityFirst(vec![units[2], units[1]]);
+        for jobs in [Jobs::Serial, Jobs::pool(2), Jobs::pool(4)] {
+            let round = AtomicUsize::new(0);
+            let caller = std::thread::current().id();
+            let mut seen = Vec::new();
+            let reports = resume_with(
+                || {
+                    // Only the base handle is left once the round drops its own.
+                    assert_eq!(db.db().outstanding_snapshots(), 0, "{jobs:?}");
+                    round.fetch_add(1, Ordering::SeqCst);
+                    Some(db.db().clone())
+                },
+                &units,
+                &schedule,
+                jobs,
+                |snapshot, event| {
+                    assert_eq!(std::thread::current().id(), caller);
+                    if let DriverEvent::Finished(index, report) = event {
+                        assert!(report.unit == units[index]);
+                        let text = report.unit.content(snapshot);
+                        assert!(text.starts_with("class "), "{text}");
+                    }
+                    seen.push((round.load(Ordering::SeqCst), Step::of(event)));
+                },
+                |db, unit| {
+                    if unit == units[1] && round.load(Ordering::SeqCst) == 1 {
+                        return Err(DriverError::Cancelled);
+                    }
+                    run_unit(db, unit)
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                seen,
+                [
+                    (1, Step::Finished(2)),
+                    (1, Step::Cancelled(1)),
+                    (1, Step::Finished(0)),
+                    (1, Step::Finished(3)),
+                    (1, Step::Requeued(1)),
+                    (2, Step::Finished(2)),
+                    (2, Step::Finished(1)),
+                    (2, Step::Finished(0)),
+                    (2, Step::Finished(3)),
+                ],
+                "{jobs:?}"
+            );
+            let reports = reports.reports;
+            assert!(reports.iter().map(|r| r.unit).eq(units.iter().copied()));
+            assert!(!reports[1].diagnostics.is_empty(), "{jobs:?}");
+        }
     }
 
     /// REQ-9893: the same request gives the same diagnostics at every worker
@@ -727,7 +841,8 @@ mod tests {
             &units,
             &Schedule::Given,
             Jobs::Serial,
-            |_| {},
+            AvailabilityLevel::FullSemantic,
+            |_, _| {},
         );
         assert!(matches!(result, Err(DriverError::Cancelled)));
     }
@@ -760,12 +875,13 @@ mod tests {
             &units,
             &Schedule::Given,
             Jobs::Serial,
-            |_| {},
+            AvailabilityLevel::FullSemantic,
+            |_, _| {},
         )
         .unwrap();
 
-        assert_eq!(before[0].diagnostics, after[0].diagnostics);
-        assert!(!after[0].partial);
+        assert_eq!(before[0].diagnostics, after.reports[0].diagnostics);
+        assert!(!after.reports[0].partial);
         let events = logs.lock().take().unwrap();
         let executes = |stage: &str, file: SourceFile| {
             let query = format!("{stage}({:?})", file.as_id());

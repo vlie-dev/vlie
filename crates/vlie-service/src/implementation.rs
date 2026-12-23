@@ -427,7 +427,7 @@ fn anonymous_overrides<'db>(
         .and_then(|site| {
             let tree = vlie_parser::queries::full_cst(db, db.lookup_file(file)?);
             let root = SyntaxNode::new_root(tree.green().clone());
-            root.token_at_offset(site.full_range.start()).right_biased()
+            vlie_parser::positioning::token_at_offset(&root, site.full_range.start()).right_biased()
         })
         .map(|token| crate::navigation::enclosing_class_path(&token))
         .unwrap_or_default();

@@ -11,6 +11,8 @@
 //! and are no control flow. There is no `petgraph` dependency — traversal
 //! helpers ([`Cfg::rpo`], [`Cfg::po`]) operate directly on the arena.
 
+use std::sync::Arc;
+
 use la_arena::{Arena, ArenaMap};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -23,8 +25,9 @@ pub type BasicBlockId<'db> = la_arena::Idx<BasicBlock<'db>>;
 /// A control-flow graph for a single function/method body.
 ///
 /// Blocks are stored in an arena; predecessors are precomputed for efficient
-/// backward dataflow. `locals` / `local_index` map each tracked
-/// [`BindingId`] to a dense index for bit-vector dataflow states.
+/// backward dataflow. `locals` maps each tracked [`BindingId`] to a dense
+/// index for bit-vector dataflow states, the same for a body's graph and the
+/// graphs of its lambdas.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cfg<'db> {
     /// All basic blocks. `entry` and `exit` are always present.
@@ -48,17 +51,19 @@ pub struct Cfg<'db> {
     /// An expression is unreachable only when every copy is.
     pub expr_copy_blocks: FxHashMap<ExprId<'db>, SmallVec<[BasicBlockId<'db>; 1]>>,
     /// Dense list of locals (parameters and `let`/`var` bindings) tracked by
-    /// dataflow. Index into this slice is the bit position used by analyses.
-    pub locals: Box<[BindingId<'db>]>,
-    /// Reverse of `locals`: binding → bit index.
-    pub local_index: FxHashMap<BindingId<'db>, usize>,
+    /// dataflow, every binding of the body in arena order, so a binding's
+    /// bit position is its arena index ([`Cfg::local_idx`]). The body's graph
+    /// and its lambdas' graphs share the one list.
+    pub locals: Arc<[BindingId<'db>]>,
     /// Bit indices (into `locals`) of the function's parameters, which are
     /// definitely assigned on entry.
     pub params: Box<[usize]>,
     /// Locals their declaration assigns: an initializer, a catch parameter or
     /// a pattern binding. Each [`CfgOp::Declare`] of one is followed in its
-    /// block by the declaration's own [`CfgOp::Write`].
-    pub declared_with_value: FxHashSet<BindingId<'db>>,
+    /// block by the declaration's own [`CfgOp::Write`]. Whether a declaration
+    /// assigns its local doesn't depend on where it is read from, so the body's
+    /// graph and its lambdas' graphs share the one set of the whole body.
+    pub declared_with_value: Arc<FxHashSet<BindingId<'db>>>,
     /// Block-bodied arms of a switch *expression* that control leaves the
     /// switch from, each with its switch expression: an arm whose body can
     /// complete normally (JLS 14.22) fails to yield a value,
@@ -253,17 +258,19 @@ impl<'db> Terminator<'db> {
 impl<'db> Cfg<'db> {
     /// The bit index assigned to `binding`, if it is a tracked local.
     pub fn local_idx(&self, binding: BindingId<'db>) -> Option<usize> {
-        self.local_index.get(&binding).copied()
+        let index = u32::from(binding.into_raw()) as usize;
+        (self.locals.get(index) == Some(&binding)).then_some(index)
     }
 
     /// Whether the body can complete normally: a reachable block falls off
     /// its end, or ends in a `return` that is not a lambda's non-local one.
     pub fn completes_normally(&self) -> bool {
+        let nonlocal: FxHashSet<_> = self.nonlocal_returns.iter().copied().collect();
         crate::reachable_blocks(self)
             .iter()
             .any(|&b| match self.blocks[b].terminator {
                 Terminator::Goto(t) => t == self.exit,
-                Terminator::Return { .. } => !self.nonlocal_returns.contains(&b),
+                Terminator::Return { .. } => !nonlocal.contains(&b),
                 _ => false,
             })
     }

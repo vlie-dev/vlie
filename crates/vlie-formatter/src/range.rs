@@ -308,10 +308,11 @@ fn resolve_container_span(
 
 fn covering_node(root: &SyntaxNode, range: TextRange) -> Option<SyntaxNode> {
     if range.is_empty() {
-        let token = root
-            .token_at_offset(range.start())
+        let token = vlie_parser::positioning::token_at_offset(root, range.start())
             .right_biased()
-            .or_else(|| root.token_at_offset(range.start()).left_biased())?;
+            .or_else(|| {
+                vlie_parser::positioning::token_at_offset(root, range.start()).left_biased()
+            })?;
         return token.parent();
     }
     match root.covering_element(range) {
@@ -445,10 +446,9 @@ fn indent_of_line_at(text: &str, offset: usize) -> String {
 }
 
 fn inside_error_node(root: &SyntaxNode, offset: TextSize) -> bool {
-    let Some(token) = root
-        .token_at_offset(offset)
+    let Some(token) = vlie_parser::positioning::token_at_offset(root, offset)
         .right_biased()
-        .or_else(|| root.token_at_offset(offset).left_biased())
+        .or_else(|| vlie_parser::positioning::token_at_offset(root, offset).left_biased())
     else {
         return false;
     };
