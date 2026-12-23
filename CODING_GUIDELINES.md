@@ -578,12 +578,12 @@ formatting on staged files. Run the full local verification gate separately.
 
 Vlie follows SemVer 2.0.0. Bump the version by what the release holds:
 
-| Change in the release                                                                     | Bump  |
-| ----------------------------------------------------------------------------------------- | ----- |
+| Change in the release                                                                                            | Bump  |
+| ---------------------------------------------------------------------------------------------------------------- | ----- |
 | Breaking change to a public API (surfaces: `SPC-0785`), LSP capabilities, CLI flags, config format, Starlark API | MAJOR |
-| New feature, capability or extension point that breaks nothing                            | MINOR |
-| Only bug fixes, performance improvements or documentation                                 | PATCH |
-| Only `refactor`, `test`, `chore`, `build` or `ci` commits                                 | None  |
+| New feature, capability or extension point that breaks nothing                                                   | MINOR |
+| Only bug fixes, performance improvements or documentation                                                        | PATCH |
+| Only `refactor`, `test`, `chore`, `build` or `ci` commits                                                        | None  |
 
 A new required method on a trait users implement, such as a typed-AST or
 Starlark-facing trait, breaks them, and a default body avoids the break. A new

@@ -21,9 +21,9 @@ states:
 
 ## Status
 
-| Field          | Value |
-| -------------- | ----- |
-| State          | **Live** as a rule set that contributors apply to every change of a public surface. The guards named under Behaviour verify parts of it. |
+| Field          | Value                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State          | **Live** as a rule set that contributors apply to every change of a public surface. The guards named under Behaviour verify parts of it.               |
 | Owning modules | Policy only. The surfaces are owned by `SPC-0230`, `SPC-0750`, `SPC-0760`, `SPC-0770`, `SPC-0330`, `SPC-0260`, `SPC-0268`, `SPC-0880`, and `SPC-0780`. |
 
 ## Scope
@@ -40,14 +40,14 @@ The policy states obligations on changes. It adds no runtime mechanism. Each sur
 
 Each row is an obligation on whoever changes the surface. The last column states what the surface offers today.
 
-| Surface | Obligation | Requirement | Owner | Today |
-| :--- | :--- | :--- | :--- | :--- |
-| Diagnostic codes | A released code keeps its meaning and a retired code is never reused. A change that renames a code adds the old code as an alias and keeps it for at least one minor release. | `REQ-0800`, `REQ-3400` | `SPC-0230`, `SPC-0780` | Retired Java codes stay unassigned (`SPC-1000`). Splits and merges keep the old code as deprecated (`REQ-3406`). No generic alias table exists. |
-| `.vlie.toml` | A change does not remove or redefine a key in a minor release. A change that deprecates a key adds a warning and keeps the key for at least one minor release. | `REQ-0801` | `SPC-0770` | `schema_version` rejects a newer file. Unknown keys are ignored without a warning. |
-| Subcommands, flags, exit codes | Same obligation as `.vlie.toml` keys. | `REQ-0802` | `SPC-0750` | Defined in `SPC-0750`. |
-| JSON, SARIF, agent schemas | Same obligation as the command surface. | `REQ-0803`, `REQ-8860` | `SPC-0760` | Field-key snapshot tests guard the keys. |
-| Starlark API | The API stays SemVer-versioned and an extension names the version it needs. A change that adds a new major version keeps the previous major version loading. | `REQ-0804` | `SPC-0330` | One API version exists. The manifest `extension.api` range is checked against `API_VERSION`. |
-| LSP custom requests and commands | A change versions them through the Vlie client protocol. | `REQ-0805` | `SPC-0260`, `SPC-0268`, `SPC-0880` | The server lists custom requests by name under `experimental.vlie.requests` and carries no protocol version. |
+| Surface                          | Obligation                                                                                                                                                                    | Requirement            | Owner                              | Today                                                                                                                                           |
+| :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------- | :--------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Diagnostic codes                 | A released code keeps its meaning and a retired code is never reused. A change that renames a code adds the old code as an alias and keeps it for at least one minor release. | `REQ-0800`, `REQ-3400` | `SPC-0230`, `SPC-0780`             | Retired Java codes stay unassigned (`SPC-1000`). Splits and merges keep the old code as deprecated (`REQ-3406`). No generic alias table exists. |
+| `.vlie.toml`                     | A change does not remove or redefine a key in a minor release. A change that deprecates a key adds a warning and keeps the key for at least one minor release.                | `REQ-0801`             | `SPC-0770`                         | `schema_version` rejects a newer file. Unknown keys are ignored without a warning.                                                              |
+| Subcommands, flags, exit codes   | Same obligation as `.vlie.toml` keys.                                                                                                                                         | `REQ-0802`             | `SPC-0750`                         | Defined in `SPC-0750`.                                                                                                                          |
+| JSON, SARIF, agent schemas       | Same obligation as the command surface.                                                                                                                                       | `REQ-0803`, `REQ-8860` | `SPC-0760`                         | Field-key snapshot tests guard the keys.                                                                                                        |
+| Starlark API                     | The API stays SemVer-versioned and an extension names the version it needs. A change that adds a new major version keeps the previous major version loading.                  | `REQ-0804`             | `SPC-0330`                         | One API version exists. The manifest `extension.api` range is checked against `API_VERSION`.                                                    |
+| LSP custom requests and commands | A change versions them through the Vlie client protocol.                                                                                                                      | `REQ-0805`             | `SPC-0260`, `SPC-0268`, `SPC-0880` | The server lists custom requests by name under `experimental.vlie.requests` and carries no protocol version.                                    |
 
 ### Release classification
 
