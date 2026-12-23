@@ -25,7 +25,7 @@ inference subtype_checks 2
 inference escaped_solver_state 0
 flow flow_bodies 20
 flow cfgs_built 15
-flow basic_blocks 62
+flow basic_blocks 67
 semantic-checks syntax_check_files 2
 semantic-checks syntax_check_visits 664
 semantic-checks semantic_files 2

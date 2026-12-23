@@ -11,10 +11,12 @@
 //! a plain graph walk.
 //!
 //! Every block is analyzed, dead code included, so a finding after a
-//! diverging statement still surfaces. Java dead regions start from the
-//! lattice's [`Analysis::bottom`], the vacuous state of JLS 16. Kotlin carries
-//! assignment facts from a preceding jump into the dead region. A live block
-//! meets only its live predecessors, so dead code never changes a live join.
+//! diverging statement still surfaces. A dead region starts from the
+//! lattice's [`Analysis::bottom`], the vacuous state of JLS 16, unless the
+//! analysis [follows dead edges](Analysis::follows_dead_edges): then the dead
+//! code after a jump in a Kotlin graph starts from the state that jump
+//! leaves. A live block meets only its live predecessors, so dead code never
+//! changes a live join.
 
 use la_arena::ArenaMap;
 
@@ -47,6 +49,16 @@ pub trait Analysis<'db> {
 
     /// Combine two incoming states.
     fn merge(&self, a: &Self::State, b: &Self::State) -> Self::State;
+
+    /// Whether a forward analysis meets, at a block a
+    /// [dead edge](crate::BasicBlock::dead_successor) ends at, the end
+    /// states of its dead predecessors: the state each jump before the dead
+    /// code leaves. Kotlin's assignment analyses do, as kotlinc does. Any
+    /// other analysis starts dead code from [`Analysis::bottom`], and a
+    /// backward analysis never reads a dead edge.
+    fn follows_dead_edges(&self) -> bool {
+        false
+    }
 
     /// Apply `block`'s effect to `state` in place. For backward analyses the
     /// implementation should process the block's operations in reverse.
@@ -95,6 +107,7 @@ pub fn solve<'db, A: Analysis<'db>>(
     let bottom = analysis.bottom(cfg);
     let boundary = analysis.initial_state(cfg);
     let traversal = cfg.traversal();
+    let follow_dead = A::DIRECTION == Direction::Forward && analysis.follows_dead_edges();
 
     let mut entry: ArenaMap<BasicBlockId<'db>, A::State> = ArenaMap::default();
     let mut exit: ArenaMap<BasicBlockId<'db>, A::State> = ArenaMap::default();
@@ -120,27 +133,25 @@ pub fn solve<'db, A: Analysis<'db>>(
                 Direction::Forward => {
                     let live = traversal.is_reachable(block);
                     // in = merge of the predecessors' out, or the boundary at
-                    // entry. A live block meets its live predecessors alone,
-                    // and a dead one its predecessors, all dead, or the
-                    // vacuous bottom where a dead region starts.
+                    // entry. A live block meets its live predecessors alone.
+                    // A dead one meets its predecessors, all dead, and, when
+                    // the analysis follows them, its dead predecessors, the
+                    // blocks whose jump it follows; with neither, it starts
+                    // a dead region from the vacuous bottom.
                     let mut in_state = if block == cfg.entry {
                         boundary.clone()
                     } else {
-                        let mut acc: Option<A::State> = None;
-                        // Kotlin checks the statements after a jump with
-                        // the facts at that jump (AssignmentAcrossReturn.kt).
-                        // These inputs never contribute to a reachable join.
-                        let sources = if live {
-                            cfg.predecessors(block)
+                        let preds = cfg
+                            .predecessors(block)
+                            .iter()
+                            .filter(|&&p| !live || traversal.is_reachable(p));
+                        let dead_preds = if follow_dead && !live {
+                            cfg.dead_predecessors(block)
                         } else {
-                            cfg.recovery_sources
-                                .get(&block)
-                                .map_or_else(|| cfg.predecessors(block), Box::as_ref)
+                            &[]
                         };
-                        for &p in sources {
-                            if live && !traversal.is_reachable(p) {
-                                continue;
-                            }
+                        let mut acc: Option<A::State> = None;
+                        for &p in preds.chain(dead_preds) {
                             acc = Some(match acc {
                                 None => exit[p].clone(),
                                 Some(a) => analysis.merge(&a, &exit[p]),

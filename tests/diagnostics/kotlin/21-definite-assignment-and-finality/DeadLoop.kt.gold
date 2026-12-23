@@ -1,0 +1,37 @@
+## Source
+// A loop in dead code is checked like a live one: what a pass over its body
+// assigns, a later pass and the code after the loop may see.
+fun use(value: Int) {}
+
+fun assignedInTheBody(c: Boolean): Int {
+    val x: Int
+    return 1
+    while (c) {
+ // ^ K20003
+        x = 1
+     // ^ K21002
+    }
+    use(x)
+ //     ^ K21001
+}
+
+fun branchesInDeadCode(c: Boolean): Int {
+    val x: Int
+    return 1
+    if (c) {
+ // ^ K20003
+        return 2
+    } else {
+        x = 1
+    }
+    use(x)
+ //     ^ K21001
+}
+
+## Diagnostics
+  (count: 5)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  8:5..12:6     "while (c) {\n // ^ K20003\n        x = 1\n     // ^ K21002\n    }"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  10:9..10:14   "x = 1"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  13:9..13:10   "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  20:5..25:6    "if (c) {\n // ^ K20003\n        return 2\n    } else {\n        x = 1\n    }"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  26:9..26:10   "x"

@@ -403,9 +403,10 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             if clean_parse {
                 crate::unused_locals::collect(db, func, &bwsm, &cfg, &mut out);
 
-                // K20003: code the CFG proves unreachable (statements after a
-                // `return`/`throw`/`break`/`continue`). The builder wires dead
-                // successors as `Unreachable`, so `unreachable_code` is sound — it
+                // K20003: code the CFG proves unreachable (the statements after
+                // a `return`/`throw`/`break`/`continue` and the rest of the
+                // expression that holds it). No control-flow edge enters the
+                // block such a jump continues in, so `unreachable_code` is sound — it
                 // never reports live code — while conservatively under-reporting
                 // regions made dead only by a `Nothing`-returning call (which the
                 // CFG still models as a normal return). Reported once, at the

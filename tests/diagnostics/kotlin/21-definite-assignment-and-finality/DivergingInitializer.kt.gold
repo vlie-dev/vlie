@@ -1,0 +1,42 @@
+## Source
+// A declaration or an assignment whose value never completes still assigns its
+// local in the dead code after it, so a read there is clean and a second write
+// to a `val` isn't.
+fun use(value: Int) {}
+
+fun initializer(failure: Throwable): Int {
+    val x: Int = throw failure
+    use(x)
+ // ^ K20003
+}
+
+fun assignment(failure: Throwable): Int {
+    val x: Int
+    x = throw failure
+    use(x)
+ // ^ K20003
+}
+
+fun whenInitializer(a: Int): Int {
+    val x: Int = when (a) {
+        1 -> return 1
+        else -> throw Exception()
+    }
+    use(x)
+ // ^ K20003
+}
+
+fun reassigned(): Int {
+    val x: Int = return 1
+    x = 2
+ // ^ K20003
+ // ^ K21002
+}
+
+## Diagnostics
+  (count: 5)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  8:5..8:11     "use(x)"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  15:5..15:11   "use(x)"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  24:5..24:11   "use(x)"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  30:5..30:10   "x = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  30:5..30:10   "x = 2"

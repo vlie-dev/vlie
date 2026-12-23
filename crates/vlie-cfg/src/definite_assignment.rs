@@ -89,6 +89,12 @@ impl<'db> Analysis<'db> for DefiniteAssignment {
         out
     }
 
+    /// Kotlin's dead code starts from the locals the jump before it left
+    /// assigned. A Java graph has no dead edge.
+    fn follows_dead_edges(&self) -> bool {
+        true
+    }
+
     fn transfer(
         &self,
         block: &BasicBlock<'db>,
@@ -117,8 +123,9 @@ pub struct DefiniteAssignmentResult<'db> {
 
 /// Collect use-before-assignment errors, including reads in dead regions.
 /// Java starts those regions with earlier locals vacuously assigned (JLS 16).
-/// Kotlin carries facts from the preceding jump. To check nested bodies too,
-/// use [`definite_assignment_with_lambdas`].
+/// A Kotlin graph starts the code after a jump from the locals the jump
+/// leaves assigned, along its dead edges. To check nested bodies too, use
+/// [`definite_assignment_with_lambdas`].
 pub fn definite_assignment<'db>(cfg: &Cfg<'db>) -> DefiniteAssignmentResult<'db> {
     let mut errors = Vec::new();
     collect_reads(cfg, &DefiniteAssignment::new(cfg), false, &mut errors);
@@ -309,6 +316,13 @@ impl<'db> Analysis<'db> for PossiblyAssigned {
         out
     }
 
+    /// Kotlin's dead code starts from the locals the jump before it left
+    /// possibly assigned, so a `val` assigned before it can't be assigned
+    /// again. A Java graph has no dead edge.
+    fn follows_dead_edges(&self) -> bool {
+        true
+    }
+
     fn transfer(
         &self,
         block: &BasicBlock<'db>,
@@ -349,8 +363,10 @@ fn possibly_assigned_step<'db>(op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<'d
 /// assigned here is possibly assigned before the loop's back edge is taken,
 /// which javac reports as `var.might.already.be.assigned`; one possibly
 /// assigned only with back edges is `var.might.be.assigned.in.loop`. Dead
-/// code is visited as [`solve`] visits it: from the vacuous empty state, and
-/// never into a live block.
+/// code is visited as [`solve`] visits it: from the vacuous empty state, or
+/// in a Kotlin graph from the state its jumps leave, and never into a live
+/// block. The traversal orders blocks along dead edges too, and one runs from
+/// a jump to the code after it, so it is never a back edge.
 fn possibly_assigned_first_pass<'db>(
     cfg: &Cfg<'db>,
     traversal: &crate::Traversal<'db>,
@@ -369,12 +385,18 @@ fn possibly_assigned_first_pass<'db>(
         } else {
             BitSet::new_empty(cfg.num_locals())
         };
-        for &pred in cfg.predecessors(block) {
-            if live && !traversal.is_reachable(pred) {
-                continue;
-            }
-            if order.get(&pred).is_some_and(|&p| p < i)
-                && let Some(s) = exit.get(pred)
+        let preds = cfg
+            .predecessors(block)
+            .iter()
+            .filter(|&&p| !live || traversal.is_reachable(p));
+        let dead_preds = if live {
+            &[]
+        } else {
+            cfg.dead_predecessors(block)
+        };
+        for pred in preds.chain(dead_preds) {
+            if order.get(pred).is_some_and(|&p| p < i)
+                && let Some(s) = exit.get(*pred)
             {
                 state.union_with(s);
             }
@@ -425,7 +447,8 @@ struct Reassignment<'db> {
 }
 
 /// Every write other than a declaration's own assignment, including writes
-/// in dead code. The full solution includes Kotlin jump facts.
+/// in dead code, which in a Kotlin graph start from the state the jump
+/// before them leaves.
 fn reassignments<'db>(cfg: &Cfg<'db>) -> Vec<Reassignment<'db>> {
     let full = solve(&PossiblyAssigned::new(cfg), cfg);
     let first = possibly_assigned_first_pass(cfg, &full.traversal);

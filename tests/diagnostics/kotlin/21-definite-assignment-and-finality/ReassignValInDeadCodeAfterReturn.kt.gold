@@ -1,0 +1,15 @@
+## Source
+// The dead assignment after the `return` starts from the state the `return`
+// left, where `once` already holds its value.
+fun reassignInDeadCode(): Int {
+    val once: Int = 1
+    return once
+    once = 2
+ // ^ K20003
+ // ^ K21002
+}
+
+## Diagnostics
+  (count: 2)
+K21002    KValReassignment                     'once' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  6:5..6:13     "once = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  6:5..6:13     "once = 2"

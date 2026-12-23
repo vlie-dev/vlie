@@ -1,0 +1,55 @@
+## Source
+// The code after a loop that never ends starts from the state the loop's
+// constant condition leaves, which an assignment in the body of a `while`
+// doesn't precede and one in the body of a `do`-`while` does.
+fun use(value: Int) {}
+
+fun afterWhile(): Int {
+    val missing: Int
+    while (true) {
+        missing = 1
+        return missing
+    }
+    use(missing)
+ // ^ K20003
+ //     ^ K21001
+}
+
+fun reassignedAfterWhile() {
+    val x: Int
+    x = 1
+    while (true) {
+    }
+    x = 2
+ // ^ K20003
+ // ^ K21002
+}
+
+fun afterDoWhile(): Int {
+    val x: Int
+    do {
+        x = 1
+        return x
+    } while (true)
+ //          ^ K20003
+    use(x)
+}
+
+fun breakKeepsItLive(c: Boolean) {
+    val x: Int
+    while (true) {
+        if (c) {
+            x = 1
+            break
+        }
+    }
+    use(x)
+}
+
+## Diagnostics
+  (count: 5)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  12:5..12:17   "use(missing)"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  12:9..12:16   "missing"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  22:5..22:10   "x = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  22:5..22:10   "x = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  32:14..32:18  "true"

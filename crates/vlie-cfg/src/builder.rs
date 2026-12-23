@@ -8,7 +8,8 @@
 //! control falls through, or `None` when the construct diverges
 //! (`return`/`throw`/`break`/`continue`/infinite loop). Code after a divergence
 //! is still lowered into fresh predecessor-less blocks so reachability can flag
-//! it as dead.
+//! it as dead. In a Kotlin graph a jump's continuation is its dead successor,
+//! one such block, so what follows the jump is lowered there.
 //!
 //! ## Exception modeling
 //!
@@ -29,8 +30,8 @@ use vlie_hir::{
 };
 
 use crate::cfg::{
-    BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_predecessors,
-    empty_block,
+    BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_dead_predecessors,
+    compute_predecessors, empty_block,
 };
 
 /// Build a control-flow graph for `body`.
@@ -59,8 +60,13 @@ pub fn cfg<'db>(
     ))
 }
 
-/// Kotlin retains assignment facts at a jump when checking dead statements
-/// after it. Java instead uses the vacuous state from JLS 16.
+/// The graph of a Kotlin body: [`cfg`]'s lowering, with a dead edge
+/// ([`BasicBlock::dead_successor`](crate::BasicBlock::dead_successor)) from
+/// each block a jump ends to a dead block, where lowering continues with
+/// whatever follows the jump: the rest of its expression, then the next
+/// statement. The assignment analyses check that code from the state the
+/// jump leaves, as kotlinc does. A Java graph has no dead edge: a jump has no
+/// continuation, and dead code starts from the vacuous state of JLS 16.
 pub(crate) fn kotlin_cfg<'db>(
     body: &Body<'db>,
     scopes: &BodyScopes<'db>,
@@ -71,7 +77,7 @@ pub(crate) fn kotlin_cfg<'db>(
     let mut builder = CfgBuilder::new(body, scopes, &constants, &exhaustive);
     builder.kotlin = Some(KotlinFlow {
         compound_assign_rebinds,
-        jumps: Vec::new(),
+        finallys: Vec::new(),
     });
     build_body(builder)
 }
@@ -179,17 +185,26 @@ struct CfgBuilder<'a, 'db> {
     /// See [`Cfg::lambda_body`].
     lambda_body: bool,
     kotlin: Option<KotlinFlow<'a, 'db>>,
-    recovery_sources: FxHashMap<BasicBlockId<'db>, Box<[BasicBlockId<'db>]>>,
 }
 
 struct KotlinFlow<'a, 'db> {
-    /// Exit blocks of a diverging Kotlin statement, including both branches
-    /// of an `if` when neither one falls through.
-    jumps: Vec<BasicBlockId<'db>>,
+    /// Every `try` with a `finally`, for
+    /// [`CfgBuilder::cut_uncompleted_finallys`].
+    finallys: Vec<NormalFinally<'db>>,
     /// Whether the compound assignment, `binding op= value`, writes a new
     /// value to `binding`, rather than mutating the value it holds through
     /// an assignment operator such as `plusAssign`.
     compound_assign_rebinds: &'a dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
+}
+
+/// The copy of a `finally` that runs when its `try` completes normally.
+struct NormalFinally<'db> {
+    /// The block the `try` starts in.
+    try_entry: BasicBlockId<'db>,
+    /// The copy's first block, which the body and each `catch` complete into.
+    entry: BasicBlockId<'db>,
+    /// The copy's last block, which continues to the code after the `try`.
+    end: BasicBlockId<'db>,
 }
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
@@ -227,7 +242,6 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             nested: Vec::new(),
             lambda_body: false,
             kotlin: None,
-            recovery_sources: FxHashMap::default(),
         }
     }
 
@@ -244,8 +258,37 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    fn finish(self) -> Cfg<'db> {
+    /// Cut the code after a Kotlin `try`-`finally` that control reaches but
+    /// never completes, such as `try { return 1 } finally { … }`, from the
+    /// `finally`. kotlinc runs one copy of the `finally` for every path, and
+    /// no path leaves it for that code, so it starts there from no facts:
+    /// the vacuous state.
+    fn cut_uncompleted_finallys(&mut self) {
+        let Some(flow) = &mut self.kotlin else {
+            return;
+        };
+        let finallys = std::mem::take(&mut flow.finallys);
+        if finallys.is_empty() {
+            return;
+        }
+        let mut reached = FxHashSet::default();
+        let mut pending = vec![self.entry];
+        while let Some(block) = pending.pop() {
+            if reached.insert(block) {
+                pending.extend(self.blocks[block].successors());
+            }
+        }
+        for f in finallys {
+            if reached.contains(&f.try_entry) && !reached.contains(&f.entry) {
+                self.set_terminator(f.end, Terminator::Unreachable);
+            }
+        }
+    }
+
+    fn finish(mut self) -> Cfg<'db> {
+        self.cut_uncompleted_finallys();
         let predecessors = compute_predecessors(&self.blocks);
+        let dead_predecessors = compute_dead_predecessors(&self.blocks);
 
         // All arena bindings are tracked locals (parameters, `let`/`var`,
         // pattern, and catch bindings). The dense index is arena order.
@@ -272,7 +315,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             entry: self.entry,
             exit: self.exit,
             predecessors,
-            recovery_sources: self.recovery_sources,
+            dead_predecessors,
             expr_block_map: self.expr_block_map,
             expr_copy_blocks: self.expr_copy_blocks,
             locals: locals.into_boxed_slice(),
@@ -318,7 +361,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     }
 
     /// Set `block`'s terminator. Only the builder calls this, and only on a
-    /// block whose terminator is still the default `Unreachable`.
+    /// block whose terminator is still the default `Unreachable`, or to cut
+    /// one ([`Self::cut_uncompleted_finallys`]).
     fn set_terminator(&mut self, block: BasicBlockId<'db>, term: Terminator<'db>) {
         self.blocks[block].terminator = term;
     }
@@ -474,7 +518,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     // ---- lowering ------------------------------------------------------
 
     /// Lower `expr` starting in `current`. Returns the continuation block, or
-    /// `None` if control does not fall through.
+    /// `None` if control does not fall through. A Kotlin jump continues in its
+    /// dead successor ([`Self::after_jump`]), so in a Kotlin graph there
+    /// always is a continuation, dead when control doesn't fall through.
     fn lower_expr(
         &mut self,
         expr: ExprId<'db>,
@@ -666,7 +712,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 inner.params = params;
                 inner.lambda_body = true;
                 inner.kotlin = self.kotlin.as_ref().map(|flow| KotlinFlow {
-                    jumps: Vec::new(),
+                    finallys: Vec::new(),
                     compound_assign_rebinds: flow.compound_assign_rebinds,
                 });
                 // A local declared outside keeps how its declaration assigned
@@ -811,20 +857,18 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     None => current,
                 };
                 let exit = self.exit;
-                self.record_jump(cur);
                 // A `return` leaves every enclosing `try`, so run all pending
                 // `finally` blocks (innermost first) before reaching the exit.
                 if let Some(after) = self.route_through_finally(cur, 0) {
                     self.set_terminator(after, Terminator::Return { exit });
                 }
-                None
+                self.after_jump(cur)
             }
             Expr::Throw(operand) => {
                 let cur = self.lower_expr(operand, current)?;
                 let target = self.handler_stack.last().copied().unwrap_or(self.exit);
-                self.record_jump(cur);
                 self.set_terminator(cur, Terminator::Throw { target });
-                None
+                self.after_jump(cur)
             }
             Expr::Break { label, value } => {
                 let cur = match value {
@@ -832,15 +876,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     None => current,
                 };
                 let (target, depth) = self.break_frame(label).unwrap_or((self.exit, 0));
-                self.record_jump(cur);
                 // Run the `finally` blocks between this `break` and its loop.
                 if let Some(after) = self.route_through_finally(cur, depth) {
                     self.set_goto(after, target);
                 }
-                None
+                self.after_jump(cur)
             }
             Expr::Continue { label } => {
-                self.record_jump(current);
                 let (target, depth) = self
                     .loop_frame(label)
                     .map(|f| (f.continue_target, f.finally_depth))
@@ -848,7 +890,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 if let Some(after) = self.route_through_finally(current, depth) {
                     self.set_goto(after, target);
                 }
-                None
+                self.after_jump(current)
             }
         }
     }
@@ -908,19 +950,14 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         Some(break_target)
     }
 
-    fn record_jump(&mut self, block: BasicBlockId<'db>) {
-        if let Some(flow) = &mut self.kotlin {
-            flow.jumps.push(block);
-        }
-    }
-
-    fn dead_block(&mut self, start: usize) -> BasicBlockId<'db> {
-        let block = self.new_block();
-        if let Some(flow) = &mut self.kotlin {
-            self.recovery_sources
-                .insert(block, flow.jumps.drain(start..).collect());
-        }
-        block
+    /// The continuation of the jump that ends `jump`: in a Kotlin graph its
+    /// dead successor, a fresh block nothing else reaches; in a Java graph
+    /// none.
+    fn after_jump(&mut self, jump: BasicBlockId<'db>) -> Option<BasicBlockId<'db>> {
+        self.kotlin.as_ref()?;
+        let dead = self.new_block();
+        self.blocks[jump].dead_successor = Some(dead);
+        Some(dead)
     }
 
     fn lower_block(
@@ -929,25 +966,18 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         tail: Option<ExprId<'db>>,
         current: BasicBlockId<'db>,
     ) -> Option<BasicBlockId<'db>> {
-        // `cur == None` means control has diverged. The next statement (if any)
-        // is dead code; it is lowered into a fresh predecessor-less block —
-        // allocated lazily so a divergence with nothing after it leaves no
-        // orphan block — so reachability can still flag it.
+        // `cur == None` means control has diverged in a Java body. The next
+        // statement (if any) is dead code; it is lowered into a fresh
+        // predecessor-less block, allocated lazily so a divergence with
+        // nothing after it leaves no orphan block, so reachability can still
+        // flag it.
         let mut cur = Some(current);
-        let start = self.kotlin.as_ref().map_or(0, |flow| flow.jumps.len());
         for &stmt in stmts {
-            let block = cur.unwrap_or_else(|| self.dead_block(start));
+            let block = cur.unwrap_or_else(|| self.new_block());
             cur = self.lower_stmt(stmt, block);
-            // A statement with a normal continuation already carries its
-            // assignment state. Its abrupt branches cannot seed later code.
-            if cur.is_some()
-                && let Some(flow) = &mut self.kotlin
-            {
-                flow.jumps.truncate(start);
-            }
         }
         if let Some(t) = tail {
-            let block = cur.unwrap_or_else(|| self.dead_block(start));
+            let block = cur.unwrap_or_else(|| self.new_block());
             cur = self.lower_expr(t, block);
         }
         cur
@@ -1067,7 +1097,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         // conditional-compilation exception.
         if fold && let Some(value) = constant {
             if let Some(cur) = self.lower_expr(cond, current) {
-                self.set_goto(cur, if value { t } else { f });
+                let (taken, untaken) = if value { (t, f) } else { (f, t) };
+                self.set_goto(cur, taken);
+                // The code after a Kotlin `while (true)` starts from the
+                // state its condition leaves, as after a jump.
+                if self.kotlin.is_some() {
+                    self.blocks[cur].dead_successor = Some(untaken);
+                }
             }
             return;
         }
@@ -1467,8 +1503,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Some(target)
         } else {
             // A Kotlin `when` completes normally only through an arm that
-            // does. When every arm jumps, the code after it is dead, and it
-            // starts from the facts at those jumps.
+            // does. When every arm jumps, the join is dead, and it meets the
+            // states those jumps leave.
             self.join(&conts)
         }
     }
@@ -1591,6 +1627,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         if let Some(fin_entry) = finally_normal {
             let f = finally.expect("invariant: finally_normal is Some only when finally is Some");
             let cont = self.lower_expr(f, fin_entry);
+            if let (Some(flow), Some(end)) = (&mut self.kotlin, cont) {
+                flow.finallys.push(NormalFinally {
+                    try_entry,
+                    entry: fin_entry,
+                    end,
+                });
+            }
             conts.push(cont);
         }
         if let Some(fin_entry) = finally_exc {
