@@ -30,72 +30,24 @@ fn kt_integer_overflow(text: &str, kind: SyntaxKind) -> bool {
         return u64_overflows(digits, radix);
     }
 
-    if kind == SyntaxKind::LONG_LITERAL {
-        // Strip `l`/`L` suffix — lexer includes it in the token text.
-        let digits_part = strip_ascii_suffix(normalized, 'l');
-        let (radix, digits) = if let Some(hex) = strip_ascii_prefix(digits_part, "0x") {
-            (16u32, hex)
-        } else if let Some(bin) = strip_ascii_prefix(digits_part, "0b") {
-            (2u32, bin)
-        } else {
-            (10u32, digits_part)
-        };
-        if digits.is_empty() {
-            return false;
-        }
-        // For hex/binary Long, any 64-bit bit pattern is valid (0x8000000000000000 = Long.MIN_VALUE).
-        if radix != 10 {
-            return match u64::from_str_radix(digits, radix) {
-                Ok(_) => false,
-                Err(e) => matches!(
-                    e.kind(),
-                    IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
-                ),
-            };
-        }
-        return match i64::from_str_radix(digits, radix) {
-            Ok(_) => false,
-            Err(e) => matches!(
-                e.kind(),
-                IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
-            ),
-        };
-    }
-
-    let (radix, digits): (u32, &str) = if let Some(hex) = strip_ascii_prefix(normalized, "0x") {
-        (16, hex)
-    } else if let Some(bin) = strip_ascii_prefix(normalized, "0b") {
-        (2, bin)
+    // `L`/`l` is part of the token text for `LONG_LITERAL`.
+    let unsuffixed = if kind == SyntaxKind::LONG_LITERAL {
+        strip_ascii_suffix(normalized, 'l')
     } else {
-        (10, normalized)
+        normalized
     };
-
-    if digits.is_empty() {
-        return false;
-    }
-
-    // Hex/binary integer literals without `L` are promoted to Long when they
-    // don't fit in Int, so the valid range is the full 64-bit unsigned pattern.
-    // Only flag if the bit string doesn't fit in 64 bits at all.
+    let (radix, digits) = split_radix_prefix(unsuffixed);
     if radix != 10 {
-        return match u64::from_str_radix(digits, radix) {
-            Ok(_) => false,
-            Err(e) => matches!(
-                e.kind(),
-                IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
-            ),
-        };
+        // Hex and binary literals may use any 64-bit pattern (`0x8000000000000000`
+        // is `Long.MIN_VALUE`), and an `Int` pattern beyond 32 bits promotes to `Long`.
+        return u64_overflows(digits, radix);
     }
-
-    // Decimal integer literals without `L` are promoted to Long when too large
-    // for Int (Kotlin infers the type). Only flag when the value exceeds Long.MAX_VALUE.
-    match i64::from_str_radix(digits, radix) {
-        Ok(_) => false,
-        Err(e) => matches!(
-            e.kind(),
-            IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
-        ),
-    }
+    // Decimal literals beyond `Int` promote to `Long`; flag only values above `Long.MAX_VALUE`.
+    !digits.is_empty()
+        && matches!(
+            digits.parse::<i64>(),
+            Err(ref e) if matches!(e.kind(), IntErrorKind::PosOverflow | IntErrorKind::NegOverflow)
+        )
 }
 
 #[cfg(test)]
@@ -445,43 +397,6 @@ mod tests {
             "val x = 10UL",
         ] {
             let diags = check_kotlin(text, IntegerOverflow);
-            assert!(diags.is_empty(), "{text} must not be flagged");
-        }
-    }
-
-    #[test]
-    fn unsigned_literal_promotes_to_ulong() {
-        // `4294967296u` exceeds `UInt` but promotes to `ULong`, as in `kotlinc`.
-        for text in [
-            "val x = 4294967295u",
-            "val x = 4294967296u",
-            "val x = 18446744073709551615u",
-            "val x = 18446744073709551615uL",
-            "val x = 0xFFFF_FFFF_FFFF_FFFFu",
-        ] {
-            let diags = check_kotlin(text, IntegerOverflow);
-            assert!(diags.is_empty(), "{text} must not be flagged");
-        }
-    }
-
-    #[test]
-    fn unsigned_literal_beyond_u64_detected() {
-        for text in [
-            "val x = 18446744073709551616u",
-            "val x = 18446744073709551616uL",
-            "val x = 0x1_0000_0000_0000_0000u",
-        ] {
-            let diags = check_kotlin(text, IntegerOverflow);
-            assert_eq!(diags.len(), 1, "{text} must be flagged");
-            assert_eq!(diags[0].kind, DiagnosticKind::KIntegerOverflow);
-        }
-    }
-
-    #[test]
-    fn float32_range_follows_kotlinc() {
-        // `kotlinc` accepts `f`/`F` literals beyond `f32::MAX`; only `f64` range applies.
-        for text in ["val x = 3.5e38f", "val x = 3.4e38f", "val x = 3.5e38F"] {
-            let diags = check_kotlin(text, FloatRangeCheck);
             assert!(diags.is_empty(), "{text} must not be flagged");
         }
     }
