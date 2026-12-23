@@ -146,20 +146,20 @@ In `queries::parse_with` (`crates/vlie-parser/src/queries.rs`), `Language::Kotli
 
 Core operations:
 
-| Method                                                          | Behavior                                                                                                                     |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `current`                                                       | Kind of current token (or `pending_split`); decrements fuel and returns `EOF` at zero fuel                                   |
-| `nth(n)`                                                        | Kind `n` meaningful tokens ahead without consuming fuel                                                                      |
-| `at(kind)`, `at_ident(text)`, `nth_is_ident(n, text)`, `at_end` | Lookahead predicates (`at_ident` / `nth_is_ident` match contextual/soft keywords by text)                                    |
-| `current_text`, `nth_text(n)`                                   | Source text of the current or `n`th token                                                                                    |
-| `bump` / `bump_any`                                             | Consume token, emit `Event::Token`, advance lexer-fault frontier, reset fuel to 256                                          |
-| `bump_remap(kind)`                                              | Consume current token under a remapped `SyntaxKind`                                                                          |
-| `bump_split(consumed, remainder)`                               | Split Java `>>` / `>>>` by emitting `n_raw_tokens: 0` for `consumed` and storing `remainder` in `pending_split`              |
-| `eat(kind)`                                                     | Consume and return `true` if `at(kind)`                                                                                      |
-| `checkpoint` / `rollback(cp)`                                   | Snapshot and restore `pos`, `events.len`, `pending_split`, error counters/offsets, and `ErrorFrontier` state for speculation |
-| `refuel`                                                        | Reset fuel to 256 after detecting exhaustion                                                                                 |
+| Method                                                          | Behavior                                                                                                                      |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `current`                                                       | Kind of current token (or `pending_split`); decrements fuel and returns `EOF` at zero fuel                                    |
+| `nth(n)`                                                        | Kind `n` meaningful tokens ahead without consuming fuel                                                                       |
+| `at(kind)`, `at_ident(text)`, `nth_is_ident(n, text)`, `at_end` | Lookahead predicates (`at_ident` / `nth_is_ident` match contextual/soft keywords by text)                                     |
+| `current_text`, `nth_text(n)`                                   | Source text of the current or `n`th token                                                                                     |
+| `bump` / `bump_any`                                             | Consume token, emit `Event::Token`, advance lexer-fault frontier, reset fuel to 256                                           |
+| `bump_remap(kind)`                                              | Consume current token under a remapped `SyntaxKind`                                                                           |
+| `bump_split(consumed, remainder)`                               | Split Java `>>` / `>>>` by emitting `n_raw_tokens: 0` for `consumed` and storing `remainder` in `pending_split`               |
+| `eat(kind)`                                                     | Consume and return `true` if `at(kind)`                                                                                       |
+| `checkpoint` / `rollback(cp)`                                   | Snapshot and restore `pos`, `events.len`, `pending_split`, error counters/offsets, and `ErrorFrontier` state for speculation  |
+| `refuel`                                                        | Reset fuel to 256 after detecting exhaustion                                                                                  |
 | `skip_to_recovery_point(pred)`                                  | Skip at most `MAX_RECOVERY_TOKENS` tokens up to a token where `pred` holds, wrapping them in one `ERROR` node, reporting none |
-| `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`               |
+| `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`                |
 
 Java and Kotlin share one parser infrastructure (`Parser`, `Marker`, `Event`, `TokenSource`, `TreeSink`) rather than per-language machinery because both require identical lossless green-tree construction; sharing avoids duplicating structural machinery and keeps invariant fixes (fuel, error budget, checkpoint rollback, trivia attachment, losslessness) in one place. As an accepted trade-off, `Parser` carries language-specific hooks used by only one language (`bump_split` for Java `>>`/`>>>`, `newline_depth`/`context_error_code`/`no_trailing_lambda` for Kotlin, `ErrorFrontier`/`no_inferred_lambda` for Java), and any change to shared invariants (`Parser` fuel, error budget, rollback, or `TreeSink`) must pass both Java and Kotlin parser suites. Splitting the shared infrastructure is warranted only if Kotlin's newline significance or another language's grammar forces changes to `Parser` or `TreeSink` that break or measurably slow the Java parser, or if the two parsers diverge until most of the shared API becomes language-specific.
 
