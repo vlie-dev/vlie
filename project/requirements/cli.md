@@ -288,6 +288,7 @@ Editing a declaration signature can break untouched callers, subtypes, or inferr
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/smoke.rs, tests/it/trust_cli.rs, src/terminal.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When its standard input or output is not a terminal, a command MUST NOT wait for an answer from the user.
@@ -300,6 +301,7 @@ An agent runs commands through a shell with no one to answer, so a prompt hangs 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/smoke.rs, tests/it/trust_cli.rs, src/terminal.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When standard output is not a terminal and the caller has not explicitly requested color (such as via `--color always`), a CLI command MUST NOT emit ANSI color codes, progress bars, or box-drawing characters.

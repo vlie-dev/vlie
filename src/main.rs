@@ -12,10 +12,9 @@
 
 mod bench;
 
-use std::io::IsTerminal;
 use std::path::PathBuf;
 
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use vlie::output::OutputFormat;
 
 mod project_cli;
@@ -35,6 +34,10 @@ struct Cli {
     /// Explicit .vlie.toml path (default: search upward from project root).
     #[arg(long, value_name = "PATH", global = true)]
     config: Option<PathBuf>,
+
+    /// Color output; a non-empty NO_COLOR turns auto off.
+    #[arg(long, value_enum, default_value = "auto", global = true)]
+    color: vlie::terminal::ColorChoice,
 
     /// Suppress non-error status output on stderr.
     #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
@@ -629,8 +632,25 @@ fn process_args() -> Vec<String> {
         .collect()
 }
 
+/// The command line with clap's own styling pinned to the color decision, so
+/// help follows it rather than clap's environment sniffing.
+fn command(color: bool) -> clap::Command {
+    Cli::command().color(if color {
+        clap::ColorChoice::Always
+    } else {
+        clap::ColorChoice::Never
+    })
+}
+
 fn run() -> i32 {
-    let cli = match Cli::try_parse() {
+    // The one color decision (REQ-0736), taken before clap renders anything.
+    let terminal = vlie::terminal::TerminalState::detect();
+    let color_choice = vlie::terminal::ColorChoice::from_args(std::env::args_os());
+    let color = terminal.color(color_choice);
+    let parsed = command(color)
+        .try_get_matches()
+        .and_then(|matches| Cli::from_arg_matches(&matches));
+    let cli = match parsed {
         Ok(cli) => match validate_cli(&cli) {
             Ok(()) => cli,
             Err(message) => return report_usage_error(&usage_error(message)),
@@ -699,7 +719,7 @@ fn run() -> i32 {
                 .resync_if(resync)
                 .capture_mode(capture.into())
                 .with_build_system(build_system)
-                .with_progress(|line| eprintln!("{line}"));
+                .with_progress(|line| eprintln!("{}", project_cli::plain(line)));
             options.build = build;
 
             if !quiet && vlie_project::is_workspace_trusted(&project_dir) {
@@ -742,7 +762,7 @@ fn run() -> i32 {
                     if let Some(report) = vlie_project::sync::capture::load_captured(&project_dir)
                         .and_then(|captured| captured.report())
                     {
-                        eprintln!("Warning: {report}");
+                        eprintln!("Warning: {}", project_cli::plain(&report));
                     }
                     0
                 }
@@ -802,7 +822,8 @@ fn run() -> i32 {
             } else {
                 project_dir
             };
-            let color = output.is_none() && std::io::stdout().is_terminal();
+            let color =
+                color && (output.is_none() || color_choice == vlie::terminal::ColorChoice::Always);
             let sync_outcome = match project_cli::ensure_model_current(&project_dir, no_sync, quiet)
             {
                 Ok(outcome) => outcome,

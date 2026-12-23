@@ -15,6 +15,7 @@ pub mod cst_dump;
 pub mod fmt;
 pub mod init;
 pub mod output;
+pub mod terminal;
 mod watch;
 
 pub use watch::{WatchError, run_check_watch};

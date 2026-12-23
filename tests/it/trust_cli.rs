@@ -64,7 +64,7 @@ fn write_fake_gradle_workspace(root: &Path, delay_secs: Option<&str>) {
          {sleep_cmd}\
          echo run >> sync-count.log\n\
          if grep -q 'BROKEN_BUILD' build.gradle.kts; then\n\
-           echo 'BUILD FAILED: broken script' >&2\n\
+           printf '\\033[31mBUILD FAILED: broken script\\033[0m\\n' >&2\n\
            exit 1\n\
          fi\n\
          mkdir -p .vlie\n\
@@ -73,6 +73,31 @@ fn write_fake_gradle_workspace(root: &Path, delay_secs: Option<&str>) {
     let wrapper = root.join("gradlew");
     fs::write(&wrapper, script).unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// REQ-0736: a piped `vlie sync` writes no escape sequence, including the
+/// ones a build tool puts into its own failure text.
+#[cfg(unix)]
+#[test]
+fn piped_sync_strips_escape_sequences_from_build_failure_text() {
+    let xdg = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    write_fake_gradle_workspace(ws.path(), None);
+    fs::write(ws.path().join("build.gradle.kts"), "BROKEN_BUILD\n").unwrap();
+    let out = vlie_with_config(xdg.path())
+        .args([
+            "sync",
+            "--trust",
+            "--project-dir",
+            ws.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("broken script"), "{stderr}");
+    assert!(!out.stderr.contains(&0x1b), "{stderr:?}");
+    assert!(!out.stdout.contains(&0x1b));
 }
 
 /// REQ-0721: top-level `vlie --help` stays within 1,200 characters.

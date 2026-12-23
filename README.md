@@ -93,6 +93,8 @@ Run `vlie init` to write a commented default `.vlie.toml` in the current directo
 `--java-version <N>` and `--kotlin` set those values, `--build-system gradle|maven`
 records the build system in a note, and an existing file is never overwritten.
 
+Output is plain when piped. Pass `--color always|never|auto` to override, or set `NO_COLOR` to turn `auto` off; no command prompts when it has no terminal.
+
 `vlie fmt` and the editor format each file with the same settings. Set them in the
 `[format]` table of `.vlie.toml`, with `[format.java]` and `[format.kotlin]` for one
 language (`.kts` scripts follow Kotlin), or in `.editorconfig`; `.vlie.toml` wins. See

@@ -1318,6 +1318,160 @@ fn top_level_help_fits_within_1200_characters() {
     );
 }
 
+/// Runs `vlie` with a closed stdin and piped output, so a prompt would fail
+/// the run rather than wait.
+fn run_piped(args: &[&str], envs: &[(&str, &str)]) -> std::process::Output {
+    let mut cmd = Command::new(crate::vlie_bin());
+    cmd.args(args)
+        .env("VLIE_STORE", "0")
+        .stdin(std::process::Stdio::null());
+    for (key, value) in envs {
+        cmd.env(key, value);
+    }
+    cmd.output().expect("failed to run vlie binary")
+}
+
+/// REQ-0736: piped `check`, `fmt`, `trust`, help, and usage errors carry no
+/// escape sequence on either stream, even when the environment asks clap for
+/// color. A relayed `sync` failure is covered in `trust_cli`.
+#[test]
+fn piped_commands_write_no_escape_sequences() {
+    let tmp = tempfile::tempdir().unwrap();
+    let xdg = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+    let dir = tmp.path().to_str().unwrap();
+    let xdg = xdg.path().to_str().unwrap();
+    let envs = [("XDG_CONFIG_HOME", xdg), ("CLICOLOR_FORCE", "1")];
+    for args in [
+        vec!["check", dir],
+        vec!["fmt", "--check", dir],
+        vec!["trust"],
+        vec!["--help"],
+        vec!["check", "--help"],
+        vec!["check", "--bogus"],
+    ] {
+        let output = run_piped(&args, &envs);
+        for stream in [&output.stdout, &output.stderr] {
+            assert!(
+                !stream.contains(&0x1b),
+                "{args:?} wrote an escape sequence: {}",
+                String::from_utf8_lossy(stream)
+            );
+        }
+    }
+}
+
+/// REQ-0736: `--color always` forces color on piped output, including help,
+/// while usage errors stay plain text, and an unset or `never` choice keeps it off.
+#[test]
+fn color_flag_and_no_color_control_piped_check_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+    let dir = tmp.path().to_str().unwrap();
+    let escapes =
+        |args: &[&str], envs: &[(&str, &str)]| run_piped(args, envs).stdout.contains(&0x1b);
+    assert!(escapes(&["check", "--color", "always", dir], &[]));
+    assert!(escapes(
+        &["check", dir, "--color=always"],
+        &[("NO_COLOR", "1")]
+    ));
+    assert!(!escapes(&["check", "--color", "never", dir], &[]));
+    assert!(!escapes(&["check", dir], &[]));
+
+    let help = |args: &[&str], envs: &[(&str, &str)]| {
+        let out = run_piped(args, envs);
+        out.stdout.contains(&0x1b) || out.stderr.contains(&0x1b)
+    };
+    assert!(help(&["--color", "always", "--help"], &[]));
+    assert!(!help(&["check", "--color=always", "--bogus"], &[]));
+    assert!(!help(
+        &["--color", "never", "--help"],
+        &[("CLICOLOR_FORCE", "1")]
+    ));
+    assert!(!help(
+        &["check", "--color=never", "--bogus"],
+        &[("CLICOLOR_FORCE", "1")]
+    ));
+}
+
+/// REQ-0736: `--output` stays plain under `auto` and carries color only when
+/// `--color always` asks for it.
+#[test]
+fn check_output_file_is_colored_only_on_request() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+    let dir = tmp.path().to_str().unwrap();
+    let out = tmp.path().join("report.txt");
+    let report = |extra: &[&str]| {
+        let mut args = vec!["check", dir, "--output", out.to_str().unwrap()];
+        args.extend_from_slice(extra);
+        run_piped(&args, &[]);
+        std::fs::read(&out).expect("report written")
+    };
+    assert!(!report(&[]).contains(&0x1b));
+    assert!(report(&["--color", "always"]).contains(&0x1b));
+}
+
+/// Runs `vlie` with an open stdin that never receives a byte, and fails
+/// the test when the command is still running after the deadline, so a
+/// command that waits for an answer cannot pass.
+fn run_with_silent_stdin(args: &[&str], xdg: &std::path::Path) -> std::process::Output {
+    use std::time::{Duration, Instant};
+    let mut child = Command::new(crate::vlie_bin())
+        .args(args)
+        .env("VLIE_STORE", "0")
+        .env("XDG_CONFIG_HOME", xdg)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("failed to run vlie binary");
+    let stdin = child.stdin.take();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while child.try_wait().expect("poll vlie").is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("{args:?} waited on stdin");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(stdin);
+    child.wait_with_output().expect("collect vlie output")
+}
+
+/// REQ-0735: no command waits on stdin off a terminal; the one question a
+/// command could ask, trusting a workspace, is a refusal with exit 2 that
+/// names the answering option.
+#[test]
+fn commands_do_not_wait_on_stdin_off_a_terminal() {
+    let xdg = tempfile::tempdir().unwrap();
+    let clean = tempfile::tempdir().unwrap();
+    std::fs::write(clean.path().join("Good.java"), "class Good {}\n").unwrap();
+    let dir = clean.path().to_str().unwrap();
+    for (args, code) in [
+        (vec!["check", dir], 0),
+        (vec!["trust"], 0),
+        (vec!["fmt", "--check", dir], 0),
+    ] {
+        let output = run_with_silent_stdin(&args, xdg.path());
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+    }
+
+    let untrusted = clean.path().join("untrusted");
+    std::fs::create_dir_all(&untrusted).unwrap();
+    std::fs::write(untrusted.join("pom.xml"), "<project/>").unwrap();
+    let output = run_with_silent_stdin(
+        &["sync", "--project-dir", untrusted.to_str().unwrap()],
+        xdg.path(),
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("--trust"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// REQ-3216: two runs over one project produce byte-identical output in every
 /// format.
 #[test]
