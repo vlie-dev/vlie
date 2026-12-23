@@ -650,6 +650,22 @@ fn check_halts_with_exit_2_on_malformed_vlie_toml() {
 }
 
 #[test]
+fn check_halts_with_exit_2_on_a_newer_schema_version() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
+    std::fs::write(tmp.path().join(".vlie.toml"), "schema_version = 2\n").unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("schema_version 2"), "stderr: {stderr}");
+}
+
+#[test]
 fn check_config_flag_reports_exit_2_for_a_missing_file() {
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();

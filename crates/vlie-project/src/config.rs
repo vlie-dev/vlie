@@ -22,11 +22,18 @@ use crate::format::{FormatConfigError, FormatSection, parse_section};
 /// The config file name searched for upward from a starting directory.
 pub const CONFIG_FILE_NAME: &str = ".vlie.toml";
 
+/// The newest `.vlie.toml` schema version this build reads, and the version a
+/// file without `schema_version` has.
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 1;
+
 /// A fully parsed and validated `.vlie.toml`. Every field is optional at the
 /// TOML level — a missing key means "no override," not a default value baked
 /// in here; callers decide what a missing value falls back to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Config {
+    /// The declared top-level `schema_version`; `None` when the file omits it,
+    /// which means [`SUPPORTED_SCHEMA_VERSION`].
+    pub schema_version: Option<u32>,
     pub project: ProjectSection,
     pub lint: LintSection,
     pub analysis: AnalysisSection,
@@ -112,6 +119,10 @@ pub enum ConfigError {
         #[source]
         source: Box<toml::de::Error>,
     },
+    #[error(
+        "unsupported schema_version {found}: this Vlie reads schema version {supported} and older; upgrade Vlie to use this file"
+    )]
+    UnsupportedSchemaVersion { found: u32, supported: u32 },
     #[error("invalid [project].kotlin_version {raw:?}: {source}")]
     InvalidKotlinVersion {
         raw: String,
@@ -142,6 +153,7 @@ pub enum ConfigError {
 
 #[derive(Debug, Deserialize, Default)]
 struct RawConfig {
+    schema_version: Option<u32>,
     #[serde(default)]
     project: RawProjectSection,
     #[serde(default)]
@@ -216,6 +228,15 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
         source: Box::new(source),
     })?;
 
+    if let Some(found) = raw.schema_version
+        && found > SUPPORTED_SCHEMA_VERSION
+    {
+        return Err(ConfigError::UnsupportedSchemaVersion {
+            found,
+            supported: SUPPORTED_SCHEMA_VERSION,
+        });
+    }
+
     let kotlin_version = raw
         .project
         .kotlin_version
@@ -265,6 +286,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
     let format = parse_section(raw.format.as_ref())?;
 
     Ok(Config {
+        schema_version: raw.schema_version,
         format,
         extensions: ExtensionsSection {
             enable: raw.extensions.enable,
@@ -329,6 +351,35 @@ mod tests {
 
     fn parse_str(content: &str) -> Result<Config, ConfigError> {
         parse(content, Path::new(".vlie.toml"))
+    }
+
+    #[test]
+    fn schema_version_defaults_to_the_supported_version() {
+        assert_eq!(parse_str("").unwrap().schema_version, None);
+        assert_eq!(
+            parse_str("schema_version = 1\n").unwrap().schema_version,
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn newer_schema_version_is_rejected() {
+        let err = parse_str("schema_version = 2\n[project]\njava_version = 21\n").unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::UnsupportedSchemaVersion {
+                found: 2,
+                supported: 1
+            }
+        ));
+    }
+
+    #[test]
+    fn schema_version_must_be_an_unsigned_integer() {
+        assert!(matches!(
+            parse_str("schema_version = \"1\"\n").unwrap_err(),
+            ConfigError::Toml { .. }
+        ));
     }
 
     #[test]

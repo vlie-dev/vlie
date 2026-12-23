@@ -19,6 +19,7 @@ states:
     REQ-3312,
     REQ-3313,
     REQ-3314,
+    REQ-3315,
     REQ-7423,
     REQ-8853,
     REQ-8872,
@@ -73,6 +74,12 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 ### Tables and keys
 
 All keys use snake\_case (`serde` field names). The deserialization structs in `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`, `RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`, `RawFormatTable`) intentionally omit `#[serde(deny_unknown_fields)]`, relying on serde's default ignore behavior so unrecognized tables and keys (including hyphenated spellings such as `memo-scale`) load without error (`REQ-3303`).
+
+#### Top level
+
+| Key              | Type  | Default (when unset) | Behavior                                                                                                                                                                  |
+| ---------------- | ----- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema_version` | `u32` | `1`                  | The schema version the file is written for. A value above `1` is a configuration error naming the found and supported versions (`REQ-3315`); unknown keys stay ignored within version `1` (`REQ-3303`). |
 
 #### `[project]`
 
@@ -180,4 +187,4 @@ A diagnostic resolved to `None` is dropped before formatting (`REQ-3312`), and e
 - Invalid extension ID in `[extensions].enable` or `[extensions].disable` (`ConfigError::InvalidExtensionId`).
 - Invalid `[format]`, `[format.java]`, or `[format.kotlin]` value (an `indent_style` other than `"space"` or `"tab"`, or an integer outside its range, `FormatConfigError::InvalidValue`) and `use_editorconfig` inside a language table (`FormatConfigError::SharedOnlyKey`), each naming the table and key.
 
-Invalid values on known keys fail loading because running with a partially understood configuration is worse than halting (`vlie check` exits `2`; `vlie lsp` warns once and falls back to `Config::default`). Unknown top-level tables and unknown keys inside known tables are silently ignored (`REQ-3303`) rather than warned on, avoiding JSON-Schema-grade validation or a two-pass `toml::Value` check. A typo in a table or key name (such as `[formt]` or `memo-scale`) is therefore silently ignored too. `.vlie.toml` carries no schema-version field.
+Invalid values on known keys fail loading because running with a partially understood configuration is worse than halting (`vlie check` exits `2`; `vlie lsp` warns once and falls back to `Config::default`). Unknown top-level tables and unknown keys inside known tables are silently ignored (`REQ-3303`) rather than warned on, avoiding JSON-Schema-grade validation or a two-pass `toml::Value` check. A typo in a table or key name (such as `[formt]` or `memo-scale`) is therefore silently ignored too. An optional top-level `schema_version` (`u32`) is the one exception: a value above the supported version `1` fails loading with `ConfigError::UnsupportedSchemaVersion`, so an older Vlie reports a newer file instead of misreading it.
