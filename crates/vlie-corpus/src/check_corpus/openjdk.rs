@@ -196,10 +196,13 @@ fn java_files(root: &Path) -> Vec<String> {
 /// unit is a module of its own with no edge to another, because the build
 /// compiles each against the JDK's image of the others.
 fn model(units: &[Unit], feature: u8, jdk: &Path) -> Result<vlie_project::ProjectConfig> {
-    // JDK 8 keeps `com.sun.tools.*` and JCE/JSSE classes outside `rt.jar`.
+    // JDK 8 ships tool, generated, and extension classes outside `rt.jar`.
     let jdk8_jars: Vec<serde_json::Value> = if feature < 9 {
         [
             "lib/tools.jar",
+            "lib/jconsole.jar",
+            "lib/dt.jar",
+            "lib/sa-jdi.jar",
             "jre/lib/jce.jar",
             "jre/lib/jsse.jar",
             "jre/lib/charsets.jar",
@@ -579,14 +582,19 @@ mod tests {
                 .path()
                 .join("jdk/src/share/classes/java/lang/Object.java"),
         );
+        write(&tree.path().join("langtools/src/share/classes/A.java"));
         let jdk8 = tree.path().join("jdk-8");
         std::fs::create_dir_all(jdk8.join("lib")).unwrap();
         std::fs::create_dir_all(jdk8.join("jre/lib")).unwrap();
-        std::fs::write(jdk8.join("lib/tools.jar"), b"").unwrap();
+        let generated_class_jars = ["lib/jconsole.jar", "lib/dt.jar", "lib/sa-jdi.jar"];
+        for jar in ["lib/tools.jar"].into_iter().chain(generated_class_jars) {
+            std::fs::write(jdk8.join(jar), b"").unwrap();
+        }
         std::fs::write(jdk8.join("jre/lib/jce.jar"), b"").unwrap();
 
         let units8 = units(tree.path(), 8, Os::Linux, &[]);
         let config8 = model(&units8, 8, &jdk8).unwrap();
+        assert_eq!(config8.modules.len(), 2);
         let jdk_mod = &config8.modules[0];
         assert!(
             jdk_mod.source_roots[0]
@@ -604,6 +612,22 @@ mod tests {
             "JDK 8 model must include lib/tools.jar when present: {:?}",
             config8.jar_pool
         );
+        for jar in generated_class_jars {
+            let index = config8
+                .jar_pool
+                .iter()
+                .position(|entry| entry.path.ends_with(jar))
+                .unwrap_or_else(|| panic!("{jar} is missing from the JDK 8 jar pool"));
+            for module in &config8.modules {
+                assert!(
+                    module.compilations[0]
+                        .classpath
+                        .contains(&vlie_project::ClasspathItem::Archive { index }),
+                    "{jar} is missing from the {} classpath",
+                    module.id
+                );
+            }
+        }
 
         let tree11 = tempfile::tempdir().unwrap();
         write(&tree11.path().join(

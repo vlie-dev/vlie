@@ -622,7 +622,7 @@ The JDK's sources are modern, generic-heavy and module-aware code written by the
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/main.rs, crates/vlie-corpus/src/check_corpus/openjdk.rs]
 
 The model of an OpenJDK corpus tree MUST compile each source file that the JDK build compiles for the host's operating system, once and on an installed JDK of the tree's own feature version, and no other file from the directories it compiles.
 
