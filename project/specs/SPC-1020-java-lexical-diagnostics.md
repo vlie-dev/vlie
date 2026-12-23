@@ -49,7 +49,7 @@ states:
 
 | Field                         | Value                                                                                                                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **30** descriptors (**28** `Error`, **2** `Warning`): 29 emitted (`J00001`–`J00019`, `J00021`–`J00022`, `J00024`, `J00027`–`J00033`) and 1 defined-but-unemitted (`J00020`)           |
+| Implemented codes (`kind.rs`) | **29** descriptors (**27** `Error`, **2** `Warning`), all emitted (`J00001`–`J00019`, `J00021`–`J00022`, `J00024`, `J00027`–`J00033`)           |
 | Unassigned sequence holes     | `J00023`, `J00025`, `J00026` (inputs accepted by JLS §3.10)                                                                                                                           |
 | Emitting crates               | `vlie-parser` (`lexer/java/mod.rs`, `lexer/java/number.rs`, `lexer/java/string.rs`, `lexer/java_cursor.rs`, `queries.rs`, `analysis/java/literals.rs`, `analysis/java/text_block.rs`) |
 
@@ -57,7 +57,7 @@ All 29 emitted codes in theme `00` have active descriptors in `crates/vlie-commo
 
 ## Scope
 
-Theme `00` covers Java lexical and literal-token diagnostics: characters that cannot begin a token, malformed or out-of-range numeric literals, invalid escapes, unterminated literals or comments, text-block whitespace warnings, and undecodable input bytes. The theme defines 30 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (29 emitted codes `J00001`–`J00033`, excluding the unemitted `J00020` and permanently unassigned `J00023`, `J00025`, and `J00026`). The whole-catalog contract lives in `SPC-1000`.
+Theme `00` covers Java lexical and literal-token diagnostics: characters that cannot begin a token, malformed or out-of-range numeric literals, invalid escapes, unterminated literals or comments, text-block whitespace warnings, and undecodable input bytes. The theme defines 29 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J00001`–`J00033`, excluding the permanently unassigned `J00020`, `J00023`, `J00025`, and `J00026`). The whole-catalog contract lives in `SPC-1000`.
 
 ## Boundary
 
@@ -298,4 +298,4 @@ Every lexical code recovers by emitting a token and continuing, so the stream st
 
 The parser reads each lexer fault through its error frontier (`SPC-1040`'s one error per fault): the fault counts as an error at its position once the parser reaches its token. A fault in a numeric literal or a Unicode escape (`J00003`, `J00007`, `J00011` to `J00017`, `J00021`, `J00027`) leaves the literal a usable operand, so a token missing after it is reported (matching javac reporting `expected ';'` after `0x`); any other fault loses the token, so the parser reports nothing missing right after it (matching javac reporting nothing more after an unclosed string).
 
-Under JLS §3.10.6, the first unescaped `"""` closes a text block, so `lex_text_block` surfaces a premature `"""` as a short `TEXT_BLOCK` followed by re-lexed trailing tokens. `crates/vlie-common/src/diagnostics/kind.rs` defines `JUnescapedTripleQuoteInTextBlock` as `J00020` (`Counterpart::Javac(&["illegal.text.block.open", "unclosed.str.lit"])`) with no emitting stage, and `crates/vlie-testsuite/tests/it/requirements.rs` excludes it in `NEVER_EMITTED`.
+Under JLS §3.10.6, the first unescaped `"""` closes a text block, so `lex_text_block` surfaces a premature `"""` as a short `TEXT_BLOCK` followed by re-lexed trailing tokens. `J00020` is therefore unassigned; `illegal.text.block.open` and `unclosed.str.lit` are owned by `J00019` and `J00004`.

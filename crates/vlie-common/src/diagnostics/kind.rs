@@ -233,7 +233,6 @@ diagnostics! {
     JMalformedFpLit = "J00017" => javac["malformed.fp.lit"], "This floating-point literal is malformed. Use a single fractional part and at most one exponent.";
     JUnterminatedTextBlock = "J00018" => javac["unclosed.text.block"], "This text block is not closed. Add \"\"\" on its own line to terminate it.";
     JIllegalTextBlockOpen = "J00019" => javac["illegal.text.block.open"], "A text-block opener \"\"\" must be followed only by optional whitespace and then a line break (JLS §3.10.6). Move the content to the next line.";
-    JUnescapedTripleQuoteInTextBlock = "J00020" => javac["illegal.text.block.open", "unclosed.str.lit"], "Text-block content cannot contain three consecutive unescaped double quotes — they close the block. Escape at least one: \\\"\"\".";
     JHexFloatWithoutExponent = "J00021" => javac["malformed.fp.lit"], "A hexadecimal floating-point literal needs a binary exponent marked with p or P, e.g. 0x1.5p0.";
     JIllegalLineContinuation = "J00022" => javac["illegal.esc.char", "unclosed.str.lit"], "Line continuations (\\ at end of line) are allowed only in text blocks. Use \\n for a newline, or convert this to a text block.";
     JUnsupportedHexEscape = "J00024" => javac["illegal.esc.char"], "Java has no \\x escape. Use \\uXXXX for Unicode code points, e.g. \\u0041 for 'A'.";
@@ -882,7 +881,6 @@ diagnostics! {
     GenericEnum = "J14028" => javac["enum.cant.be.generic"], "An enum cannot be generic. Remove the type parameters.", stage = Parser;
     /// A local class is declared `sealed` or `non-sealed`.
     SealedLocalClass = "J14029" => javac["sealed.or.non.sealed.local.classes.not.allowed"], "A local class cannot be 'sealed' or 'non-sealed'. Remove the modifier, or declare the class as a member.", stage = Parser;
-    JClassNotAllowed = "J14007" => javac["class.not.allowed"], "class declaration not allowed here";
     JDuplicateLabel = "J05004" => javac["label.already.in.use"], "This label name is already used by an enclosing statement. Rename one of the labels.";
     /// A labeled `break` or `continue` names a label that is not in scope.
     JUndefinedLabel = "J06002" => javac["undef.label"], "Undefined label. Use a label attached to an enclosing statement, or remove it.";

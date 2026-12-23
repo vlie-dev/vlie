@@ -21,10 +21,6 @@ use std::collections::BTreeSet;
 use vlie_common::{Counterpart, DiagnosticKind, Severity};
 use vlie_gold::layer::workspace_root;
 
-/// The Java error codes the descriptor table defines and no stage emits, which
-/// the Java catalog (SPC-1000) lists as such and which state no rule.
-const NEVER_EMITTED: [&str; 2] = ["J00020", "J14007"];
-
 /// Every code each requirement in force names in its body.
 ///
 /// Requirements live in grouped topic files under `project/requirements/<topic>.md`
@@ -126,7 +122,6 @@ fn every_java_error_code_has_a_requirement() {
         // Vlie's own failures, such as an internal error, state no Java rule.
         .filter(|kind| kind.counterpart() != Counterpart::VlieOnly)
         .map(|kind| kind.code())
-        .filter(|code| !NEVER_EMITTED.contains(code))
         .filter(|code| !stated.contains(*code))
         .collect();
     assert!(

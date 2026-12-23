@@ -180,7 +180,7 @@ Both lexers emit typed `DiagnosticKind` variants in one pass (`REQ-1505`) with a
 | `J00033` | `IllegalCharForEncoding`     | Unmappable byte sequence from VFS decode (`queries::lexer_diagnostics`) |
 | `J01102` | `JIllegalDot`                | Two consecutive dots `..` (`stage = Lexer`)                             |
 
-`J00020` (`JUnescapedTripleQuoteInTextBlock`) exists in `kind.rs` but is never emitted because the first unescaped `"""` closes a text block.
+`J00020` is an unassigned numbering gap: the first unescaped `"""` closes a text block, so no distinct diagnostic exists for it.
 
 #### Kotlin lexer diagnostics
 
