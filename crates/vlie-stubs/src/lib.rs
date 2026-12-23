@@ -24,6 +24,7 @@ mod kotlin_module;
 mod kotlin_project_structure;
 mod kotlin_proto;
 mod kotlin_stdlib;
+mod library_symbols;
 mod nullability;
 mod prefetch;
 mod proprietary;
@@ -91,10 +92,14 @@ pub use jimage::JImageError;
 pub use kotlin_stdlib::detect_kotlin_stdlib;
 
 /// Salsa tracked queries for bytecode stubs.
+pub use library_symbols::{
+    LibraryClassName, LibrarySymbolEntry, LibrarySymbolIndex, LibrarySymbolKind, library_class_name,
+};
 pub use queries::{
-    ClassLocation, MergedClassIndex, StubDb, archive_service_providers, classpath_class_index,
-    classpath_jar_indexes, jar_class_index, jar_module, jar_module_name, jar_services,
-    lookup_class_stub, service_providers, set_memo_capacity,
+    ClassLocation, IndexBuilds, MergedClassIndex, StubDb, archive_service_providers,
+    classpath_class_index, classpath_jar_indexes, index_builds, jar_class_index, jar_module,
+    jar_module_name, jar_services, jar_symbol_index, lookup_class_stub, service_providers,
+    set_memo_capacity,
 };
 
 /// Disk cache for parsed stubs.

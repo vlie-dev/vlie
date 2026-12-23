@@ -195,8 +195,13 @@ fn a_warm_start_answers_from_the_stored_indexes() {
     assert!(elapsed < WARM_START, "a warm start took {elapsed:?}");
 }
 
+/// How many classes the restart test's class directory holds.
+const LIBRARY_CLASSES: usize = 20_000;
+
 /// Fresh processes cannot reuse the in-memory archive memo. Give both the
-/// same isolated cache and require the second to find the stored index.
+/// same isolated cache and require the first to build the archive's class
+/// index and symbol index, and the second to build neither and read both
+/// from the store (REQ-7432, REQ-1322).
 #[test]
 fn library_index_survives_a_restart() {
     const PHASE: &str = "VLIE_TEST_LIBRARY_PHASE";
@@ -204,6 +209,7 @@ fn library_index_survives_a_restart() {
         let start = Instant::now();
         let cache = vlie_stubs::default_cache_dir(None);
         assert_eq!(cache.exists(), phase == "warm");
+        vlie_stubs::open_stub_cache();
         let mut db = TestDb::new();
         db.seal_workspace();
         let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -211,7 +217,12 @@ fn library_index_survives_a_restart() {
         let bytes = std::fs::read(&archive).unwrap();
         let fingerprint = vlie_common::ContentHash::of_bytes(&bytes);
         let jar = vlie_salsa::JarEntry::new(archive, *fingerprint.as_bytes());
-        let input = vlie_salsa::ClasspathInput::new(db.db(), vec![jar].into());
+        // A class directory of `LIBRARY_CLASSES` classes stands for the rest
+        // of a large classpath.
+        let classes = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join("classes");
+        let classes_hash = vlie_common::ContentHash::of_classpath_entry(&classes).unwrap();
+        let directory = vlie_salsa::JarEntry::new(classes, *classes_hash.as_bytes());
+        let input = vlie_salsa::ClasspathInput::new(db.db(), vec![jar, directory].into());
         db.db_mut().set_classpath(input);
         let matches = workspace_symbols(db.db(), "Gauge", &SearchScope::WorkspaceAndDeps);
         assert!(
@@ -219,6 +230,28 @@ fn library_index_survives_a_restart() {
                 .iter()
                 .any(|m| matches!(m, FoundSymbol::Library(_) if m.name() == "Gauge"))
         );
+        let bulk = workspace_symbols(db.db(), "Library19999", &SearchScope::WorkspaceAndDeps);
+        assert!(
+            bulk.iter()
+                .any(|m| matches!(m, FoundSymbol::Library(s) if s.fqn == "lib99.Library19999"))
+        );
+        // A member of the archive's classes is found as well as the class.
+        assert!(
+            workspace_symbols(db.db(), "builder", &SearchScope::WorkspaceAndDeps)
+                .iter()
+                .any(
+                    |m| matches!(m, FoundSymbol::Library(s) if s.fqn == "com.example.Gauge.builder")
+                )
+        );
+        let builds = vlie_stubs::index_builds();
+        if phase == "cold" {
+            assert!(
+                builds.class_indexes > 0 && builds.symbol_indexes > 0,
+                "{builds:?}"
+            );
+        } else {
+            assert_eq!(builds, vlie_stubs::IndexBuilds::default());
+        }
         vlie_stubs::flush_stub_cache();
         assert!(cache.exists());
         if phase == "warm" {
@@ -231,6 +264,11 @@ fn library_index_survives_a_restart() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
+    for n in 0..LIBRARY_CLASSES {
+        let package = dir.path().join(format!("classes/lib{}", n % 100));
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join(format!("Library{n}.class")), []).unwrap();
+    }
     for phase in ["cold", "warm"] {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "library_index_survives_a_restart"])

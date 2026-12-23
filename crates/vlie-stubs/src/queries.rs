@@ -10,6 +10,7 @@
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
@@ -23,6 +24,7 @@ use crate::class_stub::ClassStub;
 use crate::disk_cache::{self, default_cache_dir};
 use crate::jar::{JarClassIndex, JarReadError, JarReader};
 use crate::jdk::{JdkSource, list_jdk_entries, read_jdk_class};
+use crate::library_symbols::{LibraryClassName, LibrarySymbolIndex, library_class_name};
 
 /// Salsa tracked query that returns a `ClassStub` for a given class in a JAR or JDK source.
 ///
@@ -624,6 +626,7 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     // Miss: build from the archive, then persist for other processes. The
     // entry is opened first, which costs no `stat`; only a path that fails
     // to open is asked whether it is a class directory, whatever its name.
+    CLASS_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
     let index = match build_file_index(archive, release) {
         Ok(index) => index,
         Err(_) if archive.is_dir() => build_directory_index(archive),
@@ -667,6 +670,140 @@ pub(crate) fn warm_archive_index(
     release: Option<u16>,
 ) -> Arc<JarClassIndex> {
     cached_jar_class_index(archive, hash, release)
+}
+
+/// The archive indexes this process built from archives, which one read from
+/// the shared library cache does not count.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct IndexBuilds {
+    /// Archive class indexes.
+    pub class_indexes: usize,
+    /// Archive symbol indexes.
+    pub symbol_indexes: usize,
+}
+
+static CLASS_INDEX_BUILDS: AtomicUsize = AtomicUsize::new(0);
+static SYMBOL_INDEX_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+/// How many archive indexes this process has built so far, so a restart over
+/// an unchanged classpath is seen to build none (REQ-7432).
+pub fn index_builds() -> IndexBuilds {
+    IndexBuilds {
+        class_indexes: CLASS_INDEX_BUILDS.load(Ordering::Relaxed),
+        symbol_indexes: SYMBOL_INDEX_BUILDS.load(Ordering::Relaxed),
+    }
+}
+
+/// Salsa tracked query that returns the declarations an archive offers
+/// `workspace/symbol`: its types and their members, as a persisted FST
+/// (SPC-0270).
+///
+/// It reads the archive's class index, so a changed archive builds a new
+/// one, and the shared library cache serves the rest: a process that
+/// indexed the same content before leaves its index there.
+#[salsa::tracked(returns(clone))]
+pub fn jar_symbol_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<LibrarySymbolIndex> {
+    let classes = jar_class_index(db, jar);
+    cached_jar_symbol_index(
+        Path::new(jar.path(db).as_str()),
+        jar.hash(db),
+        jar.release(db),
+        jar.source_set(db).as_ref(),
+        &classes,
+    )
+}
+
+/// An archive's symbol index and whether the bytes it was built from still
+/// carry the content hash it was asked for.
+#[derive(Clone)]
+struct BuiltSymbols {
+    index: Arc<LibrarySymbolIndex>,
+    current: bool,
+}
+
+/// Build (or load) one archive's symbol index, memoizing across databases
+/// with the single-flight memo the class index uses.
+fn cached_jar_symbol_index(
+    archive: &Path,
+    hash: [u8; 16],
+    release: Option<u16>,
+    source_set: Option<&SmolStr>,
+    classes: &JarClassIndex,
+) -> Arc<LibrarySymbolIndex> {
+    let fingerprint = (
+        hash,
+        release,
+        source_set.cloned(),
+        (hash == [0; 16]).then(|| archive_fingerprint(archive, release)),
+    );
+    type Slots = FxHashMap<
+        ([u8; 16], Option<u16>, Option<SmolStr>, Option<u64>),
+        Arc<OnceLock<BuiltSymbols>>,
+    >;
+    static MEMO: Mutex<Slots> = Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
+    let (built, slot) = single_flight(&MEMO, fingerprint.clone(), || {
+        build_archive_symbols(archive, hash, release, source_set, classes)
+    });
+    if !built.current {
+        let mut memo = MEMO.lock();
+        if memo
+            .get(&fingerprint)
+            .is_some_and(|s| Arc::ptr_eq(s, &slot))
+        {
+            memo.remove(&fingerprint);
+        }
+    }
+    built.index
+}
+
+/// Read one archive's symbol index from the shared cache, or build it from
+/// the archive's classes and queue it for the cache.
+fn build_archive_symbols(
+    archive: &Path,
+    hash: [u8; 16],
+    release: Option<u16>,
+    source_set: Option<&SmolStr>,
+    classes: &JarClassIndex,
+) -> BuiltSymbols {
+    if hash != [0; 16]
+        && let Some(index) =
+            disk_cache::read_archive_symbols(&hash, release, source_set.map(SmolStr::as_str))
+    {
+        return BuiltSymbols {
+            index: Arc::new(index),
+            current: true,
+        };
+    }
+    SYMBOL_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
+    let archive_path = archive.to_string_lossy();
+    let stubs: Vec<(LibraryClassName, Option<Arc<ClassStub>>)> = classes
+        .iter()
+        .filter_map(|(binary, entry)| {
+            let name = library_class_name(binary)?;
+            let stub = match entry
+                .path()
+                .strip_prefix(crate::jar::BUILTINS_SENTINEL_PREFIX)
+            {
+                Some(fqn) => classes.builtin_stub(fqn).cloned().map(Arc::new),
+                None => load_class_stub_cached(&archive_path, hash, entry.path()),
+            };
+            Some((name, stub))
+        })
+        .collect();
+    let index = Arc::new(LibrarySymbolIndex::build(
+        stubs
+            .iter()
+            .map(|(name, stub)| (name.clone(), stub.as_deref())),
+    ));
+    // As for the class index, bytes replaced after the scan hashed them must
+    // not be filed under the earlier digest (REQ-3108).
+    let current = hash == [0; 16]
+        || vlie_common::ContentHash::of_classpath_entry(archive)
+            .is_ok_and(|now| *now.as_bytes() == hash);
+    if current && hash != [0; 16] && !index.is_empty() {
+        crate::cache_writer::queue_symbols(hash, release, source_set.cloned(), index.clone());
+    }
+    BuiltSymbols { index, current }
 }
 
 /// The archive index's schema, hashed into its key: bump it when the index

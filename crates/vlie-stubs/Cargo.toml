@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 rkyv.workspace = true
+fst = { version = "0.4.7" }
 xxhash-rust.workspace = true
 vlie-common = { path = "../vlie-common", features = ["serde"] }
 vlie-salsa = { path = "../vlie-salsa" }

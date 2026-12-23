@@ -53,42 +53,14 @@ pub(crate) fn classpath_types(db: &dyn Db) -> Arc<[ClasspathType]> {
         return Arc::from([]);
     };
     let index = vlie_stubs::classpath_class_index(db, classpath);
-    let internal = [
-        "sun.",
-        "com.sun.",
-        "jdk.",
-        "java.lang.invoke.",
-        "javax.annotation.processing.",
-    ];
     let mut out: Vec<ClasspathType> = index
         .classes()
-        .filter(|binary| !internal.iter().any(|p| binary.starts_with(p)))
-        .filter_map(|binary| {
-            let (package, classes) = binary.rsplit_once('.').unwrap_or(("", binary));
-            let segments: Vec<&str> = classes.split('$').collect();
-            // An anonymous or local class's binary name goes on with a digit
-            // after `$`, and a synthetic one has an empty segment.
-            let member_types_only = segments[1..]
-                .iter()
-                .all(|s| s.starts_with(|c: char| !c.is_ascii_digit()));
-            let top = segments.first()?;
-            let simple = segments.last()?;
-            let facade = top.ends_with("Kt") && top.len() > 2;
-            let real = !top.is_empty() && *top != "package-info" && *top != "module-info";
-            if !(real && member_types_only) || facade {
-                return None;
-            }
-            let dotted = segments.join(".");
-            let fqn = if package.is_empty() {
-                dotted
-            } else {
-                format!("{package}.{dotted}")
-            };
-            Some(ClasspathType {
-                simple: SmolStr::new(simple),
-                fqn: fqn.into(),
-                package: SmolStr::new(package),
-            })
+        .filter_map(vlie_stubs::library_class_name)
+        .filter(|name| !name.facade)
+        .map(|name| ClasspathType {
+            simple: name.simple,
+            fqn: name.fqn,
+            package: name.package,
         })
         .collect();
     out.sort_unstable_by(|a, b| (&a.simple, &a.fqn).cmp(&(&b.simple, &b.fqn)));
