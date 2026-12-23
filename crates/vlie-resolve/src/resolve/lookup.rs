@@ -65,8 +65,13 @@ pub(super) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget
     }
 }
 
-// SAFETY: Foreign arena indices are owned integers. The map contains only
-// these indices and owned names, with structural equality for backdating.
+// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
+// retention check for this query's output. The blockers are the `ScopeIdx` key
+// of `Uses`, a `la_arena::Idx<T>`, and the `SmolStr` names in its values,
+// foreign types Salsa does not implement the trait for, which the orphan rule
+// keeps this crate from doing. An `Idx<T>` is a `u32` plus a
+// `PhantomData<fn() -> T>` with no borrow, and a `SmolStr` is `'static` and
+// owns its bytes. Backdating runs on the map's structural `PartialEq`.
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 fn body_uses<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Uses<'db>> {
     let body = vlie_hir::function_body(db, func);
@@ -94,9 +99,17 @@ fn body_uses<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Uses<'db>> {
     Arc::new(uses)
 }
 
-// SAFETY: Scope and binding indices are owned integers from the body
-// addressed by func. Answers retain only these, interned handles and owned
-// names. Neither conditional pattern evaluation nor inference enters here.
+// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
+// retention check for this query's interned `scope` argument and its output.
+// The blockers are foreign types Salsa does not implement the trait for, which
+// the orphan rule keeps this crate from doing: `la_arena::Idx<T>`, which the
+// `ScopeIdx` argument is, as is the `BindingId` of an `Answer::Local` or of a
+// `ResolvedName::Local` among an answer's names, and the `SmolStr` that keys
+// `Answers`. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>` with no
+// borrow, a `SmolStr` is `'static` and owns its bytes, and every other part of
+// an answer is a flag, owned data or an interned handle (`TypeId`,
+// `FunctionLoc`). Neither conditional pattern evaluation nor inference enters
+// here.
 #[salsa::tracked(lru = 1024, returns(clone), unsafe(non_salsa_values))]
 fn scope_answers<'db>(
     db: &'db dyn Db,

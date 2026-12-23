@@ -6,3 +6,4 @@
 
 mod availability_levels;
 mod partial_eq_guard;
+mod salsa_value_guard;

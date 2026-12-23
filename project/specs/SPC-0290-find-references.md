@@ -2,7 +2,7 @@
 id: SPC-0290
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1334,
@@ -49,7 +49,7 @@ pub struct Reference { pub file: FileId, pub range: TextRange, pub kind: Referen
 #[salsa::tracked(returns(clone))]
 pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter>;
 
-#[salsa::tracked(returns(clone), unsafe(non_salsa_values))]
+#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub fn file_references<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileReferences<'db>>;
 
 #[salsa::tracked(returns(clone))]

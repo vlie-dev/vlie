@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-5723,
@@ -188,11 +188,12 @@ Defined in `crates/vlie-resolve/src/types.rs` (`REQ-2501`). Public name-resoluti
 
 ### Layer 1: `FileImportMap` and import resolution
 
-`file_import_map(db, file) -> Arc<FileImportMap<'db>>` (`crates/vlie-resolve/src/import_map.rs`) is a `#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]` query. `FileImportMap` and its element types (`ImportTarget`, `StarImport`, `StarImportSource`) use derived structural `PartialEq` rather than a count or length proxy (`REQ-9105`, `REQ-1037`), enforced statically by `crates/vlie-salsa/tests/it/partial_eq_guard.rs`, because Salsa backdates directly on `PartialEq` and a count proxy would suppress invalidation when an import transitions between `Unresolved` and `Type` or `Member`. `unsafe(non_salsa_values)` is required because `SmolStr` (orphan rule) and `Diagnostic` (`vlie-common` has no `salsa` dependency) cannot derive `SalsaValue`; every field is owned data or an interned `TypeId<'db>` handle, so no storage-borrowed reference crosses revisions. `resolution_diagnostics(db, file) -> Arc<[Diagnostic]>` (`#[salsa::tracked(lru = 128, returns(clone))]`) exposes `FileImportMap.diagnostics` as a separate diagnostic stream. An import diagnostic's span and reported offset come from `vlie_def::queries::import_spans` (`SPC-0710`), which `build_file_import_map` reads through `LazyImportSpans` only when it emits a diagnostic. When all imports resolve without diagnostics, the map can use a persisted `ItemTree` without parsing the file.
+`file_import_map(db, file) -> Arc<FileImportMap<'db>>` (`crates/vlie-resolve/src/import_map.rs`) is a `#[salsa::tracked(lru = 128, returns(clone))]` query. `FileImportMap` and its element types (`ImportTarget`, `StarImport`, `StarImportSource`) use derived structural `PartialEq` rather than a count or length proxy (`REQ-9105`, `REQ-1037`), enforced statically by `crates/vlie-salsa/tests/it/partial_eq_guard.rs`, because Salsa backdates directly on `PartialEq` and a count proxy would suppress invalidation when an import transitions between `Unresolved` and `Type` or `Member`. `FileImportMap` and its element types derive `SalsaValue`: `Diagnostic`, `PackageName`, `Language` and `FileId` are `'static` owned data, and the interned `TypeId<'db>` handles in import targets and star imports are compiler-checked. The `SmolStr` keys of `explicit` are a foreign type that does not implement `SalsaValue`, so that field carries `#[salsa_value(unsafe(prove(SmallVec<[ImportTarget<'db>; 1]>: salsa::SalsaValue)))]`, which keeps its values checked; no storage-borrowed reference crosses revisions. `resolution_diagnostics(db, file) -> Arc<[Diagnostic]>` (`#[salsa::tracked(lru = 128, returns(clone))]`) exposes `FileImportMap.diagnostics` as a separate diagnostic stream. An import diagnostic's span and reported offset come from `vlie_def::queries::import_spans` (`SPC-0710`), which `build_file_import_map` reads through `LazyImportSpans` only when it emits a diagnostic. When all imports resolve without diagnostics, the map can use a persisted `ItemTree` without parsing the file.
 
 ```rust
-#[derive(PartialEq)]
+#[derive(PartialEq, salsa::SalsaValue)]
 pub struct FileImportMap<'db> {
+ #[salsa_value(unsafe(prove(SmallVec<[ImportTarget<'db>; 1]>: salsa::SalsaValue)))]
  pub explicit: FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>>,
  pub on_demand: Vec<StarImport<'db>>,
  pub module_on_demand: Vec<StarImport<'db>>,

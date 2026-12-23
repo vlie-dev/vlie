@@ -33,10 +33,22 @@ use crate::types::{ImportTarget, StarImport, StarImportSource};
 /// `PartialEq` directly, so that proxy would have become live. A real derived
 /// comparison both fixes it and restores backdating, which the always-changed
 /// impl gave up.
-#[derive(PartialEq)]
+///
+/// `SalsaValue` marks the map safe to retain across revisions: its
+/// database-lifetime data is the interned `TypeId<'db>` its import targets
+/// and star imports hold, and every other field is `'static` owned data.
+#[derive(PartialEq, salsa::SalsaValue)]
 pub struct FileImportMap<'db> {
     /// Explicit imports keyed by simple name (or alias). Multiple targets are
     /// possible when both a type and a static member share the same alias.
+    // SAFETY: the derive's structural check cannot clear this map because its
+    // key `SmolStr` is a foreign type Salsa does not implement `SalsaValue`
+    // for, which the orphan rule keeps this crate from doing. A `SmolStr` is
+    // `'static` and owns its bytes inline or behind its own refcount, so a key
+    // from an older revision stays valid, `PartialEq::eq` included, in a newer
+    // one. The proof below makes the compiler check the map's values, the only
+    // database-lifetime data in it.
+    #[salsa_value(unsafe(prove(SmallVec<[ImportTarget<'db>; 1]>: salsa::SalsaValue)))]
     pub explicit: FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>>,
     /// Star imports (on-demand), in resolution order.  Implicit imports are
     /// appended last (see `append_implicit_imports`).
@@ -61,17 +73,7 @@ pub struct FileImportMap<'db> {
 ///
 /// Reads the file's `item_tree` for the import list and `workspace_type_index`
 /// for explicit import resolution. Invalidated only by `item_tree` changes.
-// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
-// retention check for this query's output. `FileImportMap` cannot satisfy it
-// without either implementing the trait for foreign types (`SmolStr`, forbidden
-// by the orphan rule) or adding a salsa dependency to `vlie-common` so
-// `Diagnostic` could derive it — a layering violation that would pull salsa
-// into the base crate. The requirement itself holds: every field is owned data
-// (`SmolStr`, `PackageName`, `Diagnostic`, `Language`) or a `TypeId<'db>`
-// interned handle, so nothing here borrows from storage a later revision could
-// replace. Backdating is unaffected — that runs on `PartialEq`, which is now a
-// real derived comparison.
-#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
+#[salsa::tracked(lru = 128, returns(clone))]
 pub fn file_import_map<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileImportMap<'db>> {
     use vlie_common::counters::AnalysisPhase;
     vlie_common::phase_spans::phase_span(AnalysisPhase::Resolution, || {

@@ -77,7 +77,7 @@ pub enum PathResolution<'db> {
 }
 
 /// The outcome of resolving a single explicit import to a declaration.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, salsa::SalsaValue)]
 pub enum ImportTarget<'db> {
     /// Resolved to a type (class, interface, enum, …).
     Type(TypeId<'db>),
@@ -103,14 +103,14 @@ impl<'db> std::fmt::Debug for ImportTarget<'db> {
 }
 
 /// A star import (`import foo.bar.*` or `import static foo.bar.Baz.*`).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, salsa::SalsaValue)]
 pub struct StarImport<'db> {
     /// The source to scan when resolving a name against this star import.
     pub source: StarImportSource<'db>,
 }
 
 /// Discriminates the two kinds of star import sources.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, salsa::SalsaValue)]
 pub enum StarImportSource<'db> {
     /// `import foo.bar.*` — scan all types in the named package.
     Package(PackageName),

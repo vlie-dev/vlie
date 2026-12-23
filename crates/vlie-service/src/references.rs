@@ -116,12 +116,17 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 
 /// Every reference in `file`, indexed by the symbol it names. An edit
 /// recomputes only the edited file's index.
-// SAFETY: `unsafe(non_salsa_values)` lets the memo hold `DefKind<'db>` and
-// `TypeId<'db>` values, interned ids whose `'db` ties them to the database
-// revision that produced them. Salsa hands the memo out only through a
-// `&'db dyn Db` of that revision and drops or revalidates it before any
-// later revision reads it, so no id outlives the interning it names, and
-// the map holds no `rowan` node, token or other value tied to a tree.
+// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
+// retention check for this query's output. The blockers are foreign types
+// Salsa does not implement the trait for, which the orphan rule keeps this
+// crate from doing: the `BindingId` of a `DefKind::Local` key of
+// `FileReferences::refs`, a `la_arena::Idx<T>`, so `DefKind` cannot derive the
+// trait, and the `text_size::TextRange` the maps of `FileReferences` hold
+// beside `'db` data. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
+// with no borrow and a `TextRange` is two `u32` offsets; every other key part
+// is an interned handle (`TypeId`, `FunctionLoc`, `Name`) or an index, every
+// other value a `ReferenceKind` or a `UsageContext` of interned `TypeId`s, and
+// the index holds no `rowan` node, token or other value tied to a tree.
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub fn file_references<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileReferences<'db>> {
     let parse = vlie_parser::queries::full_cst(db, file);
