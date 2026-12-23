@@ -12,6 +12,7 @@
 //! K27009 — NestedTypeAliasBelowMinVersion
 //! K27010 — TrailingCommaBelowMinVersion
 //! K27011 — MultiDollarInterpolationBelowMinVersion
+//! K27012 — JvmAnnotationInInterfaceCompanionBelowMinVersion
 //!
 //! Checks that a language feature requiring a newer Kotlin version than the
 //! project's target does not appear in the source. A compilation whose
@@ -80,6 +81,14 @@
 //! Kotlin 2.2, kotlinlang.org/docs/whatsnew22.html) lexes to a leading
 //! `INTERPOLATION_PREFIX` token under `KT_STRING_TEMPLATE_EXPR`, which
 //! [`MultiDollarInterpolationVersionCheck`] reports once per string.
+//!
+//! `@JvmStatic` and `@JvmField` on a member of an interface's companion object
+//! (stable since Kotlin 1.3, kotlinlang.org/docs/whatsnew13.html) parse into a
+//! `KT_ANNOTATION` inside the member's `KT_MODIFIER_LIST`; the member's parent
+//! is the companion's `KT_CLASS_BODY`, whose `KT_OBJECT_DECL` carries the
+//! `companion` modifier and sits in an interface's `KT_CLASS_BODY`.
+//! [`JvmAnnotationInInterfaceCompanionVersionCheck`] walks that chain from the
+//! annotation.
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, KotlinVersion, Language, SyntaxKind};
 
@@ -729,6 +738,112 @@ impl SyntaxCheck for MultiDollarInterpolationVersionCheck {
     }
 }
 
+/// The simple name of an annotation entry's type: its last `KT_NAME_REF`, so
+/// `@JvmStatic` and `@kotlin.jvm.JvmStatic` both yield `JvmStatic`.
+fn annotation_simple_name(entry: &SyntaxNode) -> Option<String> {
+    entry
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_NAME_REF)
+        .last()
+        .map(|n| n.text().to_string().trim().to_owned())
+}
+
+/// Returns true if `member` is a direct member of a companion object that is
+/// itself declared in an interface body.
+fn is_interface_companion_member(member: &SyntaxNode) -> bool {
+    let Some(body) = member
+        .parent()
+        .filter(|p| p.kind() == SyntaxKind::KT_CLASS_BODY)
+    else {
+        return false;
+    };
+    let Some(companion) = body
+        .parent()
+        .filter(|p| p.kind() == SyntaxKind::KT_OBJECT_DECL && has_modifier(p, "companion"))
+    else {
+        return false;
+    };
+    companion
+        .parent()
+        .and_then(|outer_body| outer_body.parent())
+        .is_some_and(|owner| owner.kind() == SyntaxKind::KT_CLASS_DECL && is_interface(&owner))
+}
+
+/// `@JvmStatic` or `@JvmField` on a member of an interface's companion
+/// object, reported once per annotation and anchored on the annotation entry.
+pub(super) struct JvmAnnotationInInterfaceCompanionVersionCheck;
+
+impl SyntaxCheck for JvmAnnotationInInterfaceCompanionVersionCheck {
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::KJvmAnnotationInInterfaceCompanionBelowMinVersion]
+    }
+
+    fn name(&self) -> &'static str {
+        "KJvmAnnotationInInterfaceCompanionVersionCheck"
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Kotlin]
+    }
+
+    fn visit(
+        &self,
+        node: &SyntaxNode,
+        parent_map: &ParentMap,
+        file: FileId,
+        language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        self.visit_with_context(
+            node,
+            parent_map,
+            &SyntaxContext::new(Default::default()),
+            file,
+            language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        context: &SyntaxContext,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        if node.kind() != SyntaxKind::KT_ANNOTATION
+            || context.target_versions().kotlin >= KotlinVersion::V1_3
+        {
+            return;
+        }
+        let Some(entry) = node
+            .children()
+            .find(|c| c.kind() == SyntaxKind::KT_ANNOTATION_ENTRY)
+        else {
+            return;
+        };
+        if !matches!(
+            annotation_simple_name(&entry).as_deref(),
+            Some("JvmStatic" | "JvmField")
+        ) {
+            return;
+        }
+        let on_companion_member = node
+            .parent()
+            .filter(|p| p.kind() == SyntaxKind::KT_MODIFIER_LIST)
+            .and_then(|list| list.parent())
+            .is_some_and(|member| is_interface_companion_member(&member));
+        if on_companion_member {
+            out.push(Diagnostic::new(
+                DiagnosticKind::KJvmAnnotationInInterfaceCompanionBelowMinVersion,
+                entry.text_range(),
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1163,6 +1278,59 @@ mod tests {
             "val s = \"\\$\"",
         ] {
             assert!(multi_dollar(source, kotlin(2, 1)).is_empty(), "{source}");
+        }
+    }
+
+    fn jvm_annotation_diags(source: &str, major: u8, minor: u8) -> Vec<Diagnostic> {
+        check_kotlin_with_version(
+            source,
+            JvmAnnotationInInterfaceCompanionVersionCheck,
+            kotlin(major, minor),
+        )
+    }
+
+    const INTERFACE_COMPANION: &str =
+        "interface I { companion object {\n  @JvmStatic fun f() {}\n  @JvmField val x = 1\n} }";
+
+    #[test]
+    fn jvm_annotations_in_interface_companion_fire_below_1_3() {
+        let diags = jvm_annotation_diags(INTERFACE_COMPANION, 1, 2);
+        assert_eq!(diags.len(), 2);
+        assert!(diags.iter().all(|d| {
+            d.kind == DiagnosticKind::KJvmAnnotationInInterfaceCompanionBelowMinVersion
+        }));
+    }
+
+    #[test]
+    fn jvm_annotations_in_interface_companion_ok_at_1_3() {
+        assert!(jvm_annotation_diags(INTERFACE_COMPANION, 1, 3).is_empty());
+    }
+
+    #[test]
+    fn jvm_annotations_fire_for_qualified_and_use_site_forms() {
+        let source = "interface I { companion object {\n  @kotlin.jvm.JvmStatic fun f() {}\n  @field:JvmField val x = 1\n} }";
+        assert_eq!(jvm_annotation_diags(source, 1, 2).len(), 2);
+    }
+
+    #[test]
+    fn jvm_annotations_ok_in_class_companion_and_named_object() {
+        for source in [
+            "class C { companion object { @JvmStatic fun f() {}\n @JvmField val x = 1 } }",
+            "object O { @JvmStatic fun f() {} }",
+            "interface I { object Named { @JvmStatic fun f() {} } }",
+        ] {
+            assert!(jvm_annotation_diags(source, 1, 2).is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    fn other_annotations_and_non_members_do_not_fire() {
+        for source in [
+            "interface I { companion object { @Deprecated(\"x\") fun f() {} } }",
+            "interface I { @JvmStatic fun f() {} companion object {} }",
+            "interface I { companion object { class N { @JvmField val x = 1 } } }",
+        ] {
+            assert!(jvm_annotation_diags(source, 1, 2).is_empty(), "{source}");
         }
     }
 }

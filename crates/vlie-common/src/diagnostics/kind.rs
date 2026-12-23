@@ -1214,6 +1214,9 @@ diagnostics! {
     /// minimum target version (2.2, where multi-dollar interpolation became
     /// stable) without `-Xmulti-dollar-interpolation`.
     KMultiDollarInterpolationBelowMinVersion = "K27011" => kotlinc["UNSUPPORTED_FEATURE"], "Multi-dollar string interpolation requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or use a single-dollar string template.";
+    /// `@JvmStatic` or `@JvmField` on a member of an interface's companion
+    /// object appears below its minimum target version (1.3).
+    KJvmAnnotationInInterfaceCompanionBelowMinVersion = "K27012" => kotlinc["UNSUPPORTED_FEATURE"], "'@JvmStatic' and '@JvmField' on a member of an interface companion object require Kotlin 1.3+. Set 'languageVersion' to 1.3 or higher, or remove the annotation.";
 
     // Kotlin Exceptions — inference by-product
     /// A `throw` operand whose type is not a subtype of `Throwable`.

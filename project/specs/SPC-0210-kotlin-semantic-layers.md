@@ -54,7 +54,7 @@ Kotlin type inference computes smart casts during the forward HIR walk (`SPC-056
 - `K19009 ReturnNotAllowed` uses a `Frame::LocalFunction` boundary in `crates/vlie-cfg/src/flow_diagnostics.rs`.
 - `K24005 InstanceAccessBeforeSuperCall` runs as a structural check in `crates/vlie-analysis/src/semantic/kotlin/construction.rs`.
 - **Module boundaries**: `vlie_salsa::ModuleAssignments` backs `K14036 SealedInheritorInDifferentModule`; when either compared file has an unknown module, the check emits nothing (`REQ-1112`). See `SPC-0150` for the `ModuleAssignments` dual-populator contract (`bootstrap_workspace` from `.vlie/project.json`/convention roots and gold `// MODULE: <id>` markers, `REQ-7904`, `REQ-1111`).
-- **Version gates**: `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` implements `K27001` through `K27011` (`SealedInterface`, `ValueClass`, `FunInterface`, `DataObject`, `WhenGuard`, `ContextReceiver`, `DefinitelyNonNullType`, `RangeUntilOperator`, `NestedTypeAlias`, `TrailingComma`, and `MultiDollarInterpolation`).
+- **Version gates**: `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` implements `K27001` through `K27012` (`SealedInterface`, `ValueClass`, `FunInterface`, `DataObject`, `WhenGuard`, `ContextReceiver`, `DefinitelyNonNullType`, `RangeUntilOperator`, `NestedTypeAlias`, `TrailingComma`, `MultiDollarInterpolation`, and `JvmAnnotationInInterfaceCompanion`).
 
 ### Soundness shipping rule
 

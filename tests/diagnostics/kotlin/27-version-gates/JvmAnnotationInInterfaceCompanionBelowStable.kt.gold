@@ -1,0 +1,19 @@
+## Source
+//! language-version: 1.2
+interface Api {
+    companion object {
+        @JvmStatic fun create(): Int = 1 //~ K27012 jvm-annotation-in-interface-companion-below-1-3
+        @JvmField val LIMIT = 10 //~ K27012 jvm-annotation-in-interface-companion-below-1-3
+    }
+}
+class Plain {
+    companion object {
+        @JvmStatic fun create(): Int = 1
+        @JvmField val LIMIT = 10
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K27012    KJvmAnnotationInInterfaceCompanionBelowMinVersion  '@JvmStatic' and '@JvmField' on a member of an interface companion object require Kotlin 1.3+. Set 'languageVersion' to 1.3 or higher, or remove the annotation.  4:10..4:19    "JvmStatic"
+K27012    KJvmAnnotationInInterfaceCompanionBelowMinVersion  '@JvmStatic' and '@JvmField' on a member of an interface companion object require Kotlin 1.3+. Set 'languageVersion' to 1.3 or higher, or remove the annotation.  5:10..5:18    "JvmField"
