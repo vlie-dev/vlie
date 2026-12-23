@@ -211,6 +211,10 @@ description = "Download Kotlin source corpus"
 run = "rm -rf target/fixtures-jar && javac --release 17 -d target/fixtures-jar $(find tools/test-fixtures/java-lib/src -name '*.java') && jar --create --file crates/vlie-stubs/tests/fixtures/java-fixtures.jar -C target/fixtures-jar ."
 description = "Rebuild the committed Java test library jar from tools/test-fixtures/java-lib"
 
+[tasks.corpus-dump]
+run = "cargo xtask corpus dump"
+description = "Regenerate the offline javac parse-only manifest (tests/corpus-javac-manifest.json) from the downloaded Java corpus; needs a JDK"
+
 [tasks.corpus-check]
 run = "cargo run --release -p vlie-corpus -- corpus check"
 description = "Run lexer, parser, syntax validator, roundtrip, structural, and HIR checks on all corpora"

@@ -647,8 +647,9 @@ When a parser pull request regresses a parser benchmark by more than 5% against 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: evaluation
+- tests: [crates/vlie-corpus/tests/cli.rs, crates/vlie-corpus/src/corpus/check/javac.rs]
 
 The Java parser MUST report no parse error on any file of the OpenJDK corpus that `javac` accepts in parse-only mode.
 
@@ -666,8 +667,9 @@ The lossless invariant MUST hold for every file of the OpenJDK and Kotlin compil
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/corpus/check/javac.rs, crates/vlie-corpus/src/corpus/check/mod.rs, crates/vlie-corpus/src/corpus/dump.rs]
 
 The Java parser conformance check MUST report false positives, false negatives, and error-position mismatches greater than 50 bytes against the `javac` parse-only manifest.
 
@@ -1004,8 +1006,9 @@ The source corpus download MUST pin the Kotlin compiler test data to a tag or co
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: evaluation
+- tests: [crates/vlie-parser/tests/it/corpus_regressions.rs, crates/vlie-corpus/src/corpus/check/unit.rs]
 
 Every valid Kotlin corpus file MUST parse without `ERROR` nodes unless it carries a documented known limitation.
 
@@ -1380,8 +1383,9 @@ When the target Kotlin version predates a syntax feature, the validator SHOULD r
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: evaluation
+- tests: [crates/vlie-parser/tests/it/parser_properties.rs, crates/vlie-corpus/src/corpus/check/mod.rs]
 
 The Java and Kotlin parsers MUST NOT panic on any file of the OpenJDK or Kotlin compiler corpora.
 

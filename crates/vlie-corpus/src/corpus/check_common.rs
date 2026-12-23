@@ -27,6 +27,22 @@ pub(crate) struct CorpusProject {
     pub(crate) skipped_reason: Option<String>,
 }
 
+impl CorpusProject {
+    /// The unit holding the whole text of a standalone `.java` file, which is
+    /// the text `javac` parses, or `None` for a bundle that was split into
+    /// sections.
+    pub(crate) fn whole_java_file(&self) -> Option<&SourceUnit> {
+        let [unit] = self.units.as_slice() else {
+            return None;
+        };
+        let file_name = self.path.rsplit('/').next();
+        (self.language == Language::Java
+            && unit.language == Language::Java
+            && file_name == Some(unit.name.as_str()))
+        .then_some(unit)
+    }
+}
+
 /// One parse unit within a corpus project.
 #[derive(Debug)]
 pub(crate) struct SourceUnit {
@@ -46,7 +62,7 @@ fn strip_cur_dir(path: &Path) -> &Path {
     current
 }
 
-fn cache_relative_project_path(path: &Path, cache_base: &Path) -> String {
+pub(crate) fn cache_relative_project_path(path: &Path, cache_base: &Path) -> String {
     if let Ok(rel) = path.strip_prefix(cache_base)
         && !rel.is_absolute()
     {

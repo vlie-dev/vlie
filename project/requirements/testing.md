@@ -206,8 +206,9 @@ Every lexer SHOULD have a fuzz target that asserts the lossless invariant, runs 
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-corpus/tests/cli.rs]
 
 One `cargo xtask corpus` command MUST drive every conformance check, with one manifest format across languages, shared corpus download and cache management, and a uniform `mise run corpus-check-path`.
 
@@ -242,8 +243,9 @@ A fixture whose bytes carry meaning, such as a bare carriage return, MUST be mar
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/corpus/check/unit.rs, crates/vlie-corpus/src/corpus/check_common.rs]
 
 The Kotlin corpus diagnostics sweep MUST skip, or parse only the first Kotlin section of, a multi-file test file with `// FILE:` sections in Java or JavaScript, so its counts reflect genuine parser issues only.
 

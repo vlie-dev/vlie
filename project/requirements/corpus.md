@@ -23,17 +23,17 @@ Every check-corpus baseline's `known_false_positives` list MUST stay empty.
 - verification: behavioural
 - tests: [crates/vlie-corpus/tests/corpus_check.rs, crates/vlie-corpus/src/corpus/check_common.rs, crates/vlie-corpus/src/corpus/check/unit.rs, crates/vlie-corpus/src/corpus/check/mod.rs]
 
-`corpus check` MUST fail when any unit panics, cannot be read, fails round-trip, violates a structural invariant, panics in HIR lowering, or produces an unexpected HIR `Missing`. The check MUST scan the requested file or directory and fail on directory traversal errors.
+`corpus check` MUST fail when any unit panics, cannot be read, fails round-trip, violates a structural invariant, panics in HIR lowering, produces an unexpected HIR `Missing`, or holds an `ERROR` node in a unit with no lexer or parser error and no blanket allowlist entry. The check MUST scan the requested file or directory and fail on directory traversal errors.
 
 ## REQ-3701
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/corpus/check/mod.rs, crates/vlie-corpus/src/corpus/check/unit.rs, crates/vlie-corpus/src/corpus/check/report.rs]
 
-Lexer, parser, and syntax-analysis diagnostics found by `corpus check` MUST NOT fail the command; they are counted and reported.
+Lexer, parser, and syntax-analysis diagnostics found by `corpus check` MUST NOT fail the command; they are counted and reported. The one exception is a lexer or parser error on a Java file that `javac` accepts in parse-only mode and that the allowlist does not list, which fails the command (`REQ-8078`).
 
 ## REQ-3702
 

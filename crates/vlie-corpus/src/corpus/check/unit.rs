@@ -27,6 +27,9 @@ pub(super) fn check_unit(
             language: language_label(unit.language),
             diagnostics: Vec::new(),
             diagnostics_suppressed: 0,
+            first_parse_error: None,
+            parse_errors_allowlisted: false,
+            error_nodes: 0,
             roundtrip_failure: None,
             structural_failures: Vec::new(),
             skipped_reason: Some(format!("unsupported language: {:?}", unit.language)),
@@ -38,20 +41,55 @@ pub(super) fn check_unit(
         diagnostics.extend(hir_diags.iter().cloned());
     }
     let before = diagnostics.len();
-    diagnostics.retain(|d| {
-        !allowlist.suppresses_diagnostics(&project.path, Some(&unit.name), Some(&d.code))
-    });
+    let suppressed = |d: &DiagnosticRecord| {
+        allowlist.suppresses_diagnostics(&project.path, Some(&unit.name), Some(&d.code))
+    };
+    let parse_errors: Vec<&DiagnosticRecord> = diagnostics
+        .iter()
+        .filter(|d| {
+            d.is_error && matches!(d.stage, DiagnosticStage::Lexer | DiagnosticStage::Parser)
+        })
+        .collect();
+    let first_parse_error = parse_errors.iter().map(|d| d.start).min();
+    let parse_errors_allowlisted =
+        !parse_errors.is_empty() && parse_errors.iter().all(|d| suppressed(d));
+    diagnostics.retain(|d| !suppressed(d));
     let diagnostics_suppressed = before - diagnostics.len();
+
+    let mut structural_failures = parsed.structural_failures;
+    let listed = allowlist.suppresses_diagnostics(&project.path, Some(&unit.name), None);
+    structural_failures.extend(silent_error_nodes(
+        parsed.error_nodes,
+        first_parse_error,
+        listed,
+    ));
 
     UnitReport {
         name: unit.name.clone(),
         language: language_label(unit.language),
         diagnostics,
         diagnostics_suppressed,
+        first_parse_error,
+        parse_errors_allowlisted,
+        error_nodes: parsed.error_nodes,
         roundtrip_failure: parsed.roundtrip_failure,
-        structural_failures: parsed.structural_failures,
+        structural_failures,
         skipped_reason: None,
     }
+}
+
+/// The failure for `error_nodes` `ERROR` nodes that no lexer or parser error
+/// explains: a valid file the parser mangled (`REQ-8122`).
+///
+/// `listed` is a blanket `diagnostics` allowlist entry, which marks a file as
+/// intentionally invalid and so allowed to hold `ERROR` nodes.
+fn silent_error_nodes(
+    error_nodes: usize,
+    first_parse_error: Option<u32>,
+    listed: bool,
+) -> Option<String> {
+    (error_nodes > 0 && first_parse_error.is_none() && !listed)
+        .then(|| format!("{error_nodes} ERROR node(s) in a unit without a lexer or parser error"))
 }
 
 /// The lexer's diagnostics for `unit`, empty for a language without a lexer.
@@ -67,6 +105,8 @@ fn lexer_diagnostics(unit: &SourceUnit) -> Vec<vlie_common::Diagnostic> {
 struct ParsedUnit {
     /// Lexer, parser, and syntax-analysis diagnostics, before any allowlist suppression.
     diagnostics: Vec<DiagnosticRecord>,
+    /// `ERROR` nodes in the tree.
+    error_nodes: usize,
     roundtrip_failure: Option<String>,
     structural_failures: Vec<String>,
 }
@@ -128,8 +168,14 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
     check_monotonicity(&root, &mut structural_failures);
     check_hierarchy(&root, &mut structural_failures);
 
+    let error_nodes = root
+        .descendants()
+        .filter(|node| node.kind() == vlie_common::SyntaxKind::ERROR)
+        .count();
+
     ParsedUnit {
         diagnostics,
+        error_nodes,
         roundtrip_failure,
         structural_failures,
     }
@@ -186,7 +232,11 @@ pub(super) mod tests {
         )
         .unwrap();
         let project = crate::corpus::check_common::extract_project(&file, dir.path());
-        let report = super::super::check_project(project, &Allowlist::default());
+        let report = super::super::check_project(
+            project,
+            &Allowlist::default(),
+            &super::super::javac::JavacVerdicts::default(),
+        );
         assert_eq!(report.units.len(), 2);
         assert!(
             report.units[0]
@@ -245,5 +295,56 @@ pub(super) mod tests {
         assert!(suppressed.diagnostics.is_empty());
         assert_eq!(suppressed.diagnostics_suppressed, open.diagnostics.len());
         assert!(suppressed.diagnostics_suppressed > 0);
+    }
+
+    #[test]
+    fn the_first_parse_error_survives_allowlist_suppression() {
+        let (project, unit) = project_and_unit(Language::Java, JAVA_WITH_ERRORS);
+        let open = run(&project, &unit, &Allowlist::default());
+        let first = open.first_parse_error.expect("the source has parse errors");
+        assert!(!open.parse_errors_allowlisted);
+
+        let listed = run(
+            &project,
+            &unit,
+            &allowlist(
+                r#"{"schema_version": 1, "entries": [
+                    {"match": "java/a.java", "suppress": ["diagnostics"], "reason": "invalid on purpose"}
+                ]}"#,
+            ),
+        );
+        assert!(listed.diagnostics.is_empty());
+        assert_eq!(listed.first_parse_error, Some(first));
+        assert!(listed.parse_errors_allowlisted);
+    }
+
+    #[test]
+    fn a_clean_unit_has_no_parse_error() {
+        let (project, unit) = project_and_unit(Language::Java, "class A {}");
+        let report = run(&project, &unit, &Allowlist::default());
+        assert_eq!(report.first_parse_error, None);
+        assert!(!report.parse_errors_allowlisted);
+    }
+
+    #[test]
+    fn an_error_node_without_a_parse_error_is_a_failure_unless_listed() {
+        assert!(silent_error_nodes(1, None, false).is_some());
+        assert!(silent_error_nodes(1, None, true).is_none());
+        assert!(silent_error_nodes(1, Some(4), false).is_none());
+        assert!(silent_error_nodes(0, None, false).is_none());
+    }
+
+    #[test]
+    fn a_unit_with_a_parse_error_counts_its_error_nodes() {
+        let (project, unit) = project_and_unit(Language::Java, JAVA_WITH_ERRORS);
+        let report = run(&project, &unit, &Allowlist::default());
+        assert!(report.first_parse_error.is_some());
+        assert!(report.structural_failures.is_empty());
+        let clean = run(
+            &project,
+            &project_and_unit(Language::Java, "class A {}").1,
+            &Allowlist::default(),
+        );
+        assert_eq!(clean.error_nodes, 0);
     }
 }

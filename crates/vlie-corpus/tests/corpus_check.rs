@@ -16,6 +16,7 @@ fn absolute_directory_checks_only_the_requested_sources() {
     fs::write(sources.join("sub/B.kt"), "fun b() {}").unwrap();
     fs::write(sources.join("ignored.txt"), "").unwrap();
     fs::create_dir(root.join("tests")).unwrap();
+    support::copy_javac_manifest(&root);
     fs::write(
         root.join("tests/corpus-allowlist.json"),
         r#"{"schema_version":1,"entries":[]}"#,

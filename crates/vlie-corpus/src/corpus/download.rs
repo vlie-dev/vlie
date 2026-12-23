@@ -130,6 +130,6 @@ pub(crate) fn download(lang: &str) -> Result<()> {
 
 /// The file in a language's cache directory naming the ref `source` was
 /// extracted at.
-fn revision_record(source: &UpstreamSource) -> String {
+pub(crate) fn revision_record(source: &UpstreamSource) -> String {
     format!(".vlie-corpus-ref-{}", source.repo.replace('/', "-"))
 }

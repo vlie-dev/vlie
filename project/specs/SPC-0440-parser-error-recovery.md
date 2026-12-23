@@ -2,7 +2,7 @@
 id: SPC-0440
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states:
   [
     REQ-0402,
@@ -97,9 +97,9 @@ After `parse_compilation_unit` or `parse_module_file` finishes, `parse_java` and
 
 ### Corpus recovery gate
 
-`cargo xtask corpus check` (`mise run corpus-check`) fails whenever any corpus file panics, a check unit fails, a file cannot be read, or HIR lowering panics, breaks an arena invariant, or produces an unexpected `Expr::Missing` not mapped to a CST `ERROR` node (`crates/vlie-corpus/src/corpus/check/mod.rs:151-170`, `REQ-8392`).
+`cargo xtask corpus check` (`mise run corpus-check`) fails whenever any corpus file panics, a check unit fails (including a unit whose CST holds an `ERROR` node with no lexer or parser error to explain it and no blanket allowlist entry), a file cannot be read, a Java file `javac` accepts in parse-only mode carries a lexer or parser error that the allowlist does not list, or HIR lowering panics, breaks an arena invariant, or produces an unexpected `Expr::Missing` not mapped to a CST `ERROR` node (`crates/vlie-corpus/src/corpus/check/mod.rs:163-187`, `REQ-8392`, `REQ-8078`, `REQ-8122`).
 
-Upstream repositories fetched by `cargo xtask corpus download` (`crates/vlie-corpus/src/corpus/mod.rs:85-138`):
+Upstream repositories fetched by `cargo xtask corpus download` (`crates/vlie-corpus/src/corpus/mod.rs:96-155`):
 
 | Language | Repository                  | Pinned ref                                 | Paths                                                                                                                |
 | -------- | --------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |

@@ -152,28 +152,28 @@ fn skip_to_type_list_recovery(p: &mut Parser) {
 /// Also stops at a newline boundary — Kotlin's virtual-semicolon rule means a newline after
 /// the last constraint signals end of the `where` clause (e.g. before a following declaration).
 fn skip_to_constraint_recovery(p: &mut Parser) {
-    if p.at(SyntaxKind::COMMA)
+    if at_constraint_list_end(p) {
+        return;
+    }
+    let rec = p.start();
+    while !at_constraint_list_end(p) {
+        p.bump_any();
+    }
+    rec.complete(p, SyntaxKind::ERROR);
+}
+
+/// Whether the constraint list cannot continue: a `,`, a body or initializer,
+/// a newline, or an accessor (`get`/`set`) that follows the list on its line
+/// (`val <T> T.p: String where T : A get() = ...`).
+fn at_constraint_list_end(p: &Parser) -> bool {
+    p.at(SyntaxKind::COMMA)
         || p.at(SyntaxKind::L_BRACE)
         || p.at(SyntaxKind::R_BRACE)
         || p.at(SyntaxKind::EQ)
         || p.at(SyntaxKind::SEMICOLON)
         || p.at_newline_boundary()
         || p.at_end()
-    {
-        return;
-    }
-    let rec = p.start();
-    while !p.at(SyntaxKind::COMMA)
-        && !p.at(SyntaxKind::L_BRACE)
-        && !p.at(SyntaxKind::R_BRACE)
-        && !p.at(SyntaxKind::EQ)
-        && !p.at(SyntaxKind::SEMICOLON)
-        && !p.at_newline_boundary()
-        && !p.at_end()
-    {
-        p.bump_any();
-    }
-    rec.complete(p, SyntaxKind::ERROR);
+        || (p.at(SyntaxKind::IDENT) && matches!(p.current_text(), "get" | "set"))
 }
 
 /// Parse type constraint list: `where T : A, T : B`

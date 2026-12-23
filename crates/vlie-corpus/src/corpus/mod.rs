@@ -19,6 +19,7 @@ pub(crate) mod check;
 pub(crate) mod check_common;
 pub(crate) mod compare;
 pub(crate) mod download;
+pub(crate) mod dump;
 pub(crate) mod toolchains;
 
 /// Arguments for the corpus command.
@@ -45,6 +46,16 @@ pub enum CorpusAction {
         /// Detailed JSON report path.
         #[arg(long, default_value = "tests/.cache/corpus-report.json")]
         json_out: PathBuf,
+    },
+    /// Write the offline `javac` parse-only manifest for the cached Java corpus.
+    ///
+    /// Runs `tools/javac-parse-manifest/JavacParseManifest.java` on the `java`
+    /// on `PATH`, so it needs a JDK. `corpus check` reads the result and never
+    /// starts a JVM. Regenerate it whenever a pinned Java source moves.
+    Dump {
+        /// Manifest path.
+        #[arg(long, default_value = check::JAVAC_MANIFEST_PATH)]
+        out: PathBuf,
     },
     /// Compare two `corpus-report.json` files.
     ///
@@ -153,6 +164,7 @@ pub fn run(args: CorpusArgs) -> Result<()> {
                 download(&lang)
             }
         }
+        CorpusAction::Dump { out } => dump::dump(&out),
         CorpusAction::Check { path, json_out } => check::check(path.as_deref(), &json_out),
         CorpusAction::Compare {
             baseline,

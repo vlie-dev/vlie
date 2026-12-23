@@ -320,22 +320,151 @@
       "reason": "parser recovery tests"
     },
     {
-      "match": {
-        "prefix": "java/test/langtools/tools/javac/lambda/"
-      },
+      "match": "java/test/langtools/tools/javac/lambda/8131742/T8131742.java",
       "suppress": [
         "diagnostics"
       ],
-      "reason": "lambda negative/stress tests"
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.this.as.identifier)"
     },
     {
-      "match": {
-        "prefix": "java/test/langtools/tools/javac/switchexpr/"
-      },
+      "match": "java/test/langtools/tools/javac/lambda/BadBreakContinue.java",
       "suppress": [
         "diagnostics"
       ],
-      "reason": "switch expression negative tests"
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J06002, J19001, J19003 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/BadLambdaPos.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J10005 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/BadStatementInLambda.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.not.stmt)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/IdentifierTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.use.of.underscore.not.allowed.non.variable)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/LambdaTestStrictFP.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J02017 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/LambdaTestStrictFPMethod.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J02017 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/UnderscoreAsIdent.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.use.of.underscore.not.allowed.non.variable)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/VoidLambdaParameter.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J01072 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/deduplication/Deduplication.java",
+      "suppress": [
+        "diagnostics:J27011"
+      ],
+      "reason": "valid source whose jtreg test enables preview features: J27011 is the version gate, not a parse error"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/funcInterfaces/LambdaTest1_neg1.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.not.stmt)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/lambdaExpression/InvalidExpression1.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.not.stmt)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/lambdaExpression/InvalidExpression6.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J19001, J19003 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/methodReference/MethodRefIntColonColonNewTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J08011 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/lambda/methodReference/MethodRefStuck8249261.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J10005, J10006 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/switchexpr/EmptySwitch.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J22016 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/switchexpr/ExpressionSwitchBreaks2.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac parses it and rejects it later; Vlie reports J06002, J19002, J19004, J19005, J19008 (javac negative test)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/switchexpr/ParserRecovery.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.expected2)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/switchexpr/WarnWrongYieldTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.restricted.type.not.allowed)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/switchexpr/WrongBreakTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.illegal.start.of.expr)"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/switchexpr/WrongYieldTest.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "intentionally invalid: javac rejects it while parsing (compiler.err.restricted.type.not.allowed)"
     },
     {
       "match": {
@@ -773,6 +902,20 @@
         "diagnostics"
       ],
       "reason": "@compile/fail override-erasure regression with intentional concrete bodyless method"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/annotations/neg/Z3.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javac parses it and rejects `default` on a method outside an annotation interface during attribution; Vlie reports it while parsing"
+    },
+    {
+      "match": "java/test/langtools/tools/javac/diags/examples/MissingMethodBody.java",
+      "suppress": [
+        "diagnostics"
+      ],
+      "reason": "javac parses it and reports compiler.err.missing.meth.body.or.decl.abstract during attribution; Vlie reports the bodyless method while parsing"
     },
     {
       "match": "kotlin/compiler/testData/codegen/box/safeCall/parenthesizedSafeCallsAndOperators.kt",
