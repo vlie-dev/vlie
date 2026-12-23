@@ -200,6 +200,10 @@ pub fn check_enabled(db: &dyn Db, file: FileId, kind: vlie_common::DiagnosticKin
             if kind.kotlinc_extra_warning() {
                 return kotlinc_options_of(db, file).is_some_and(|options| options.extra_warnings);
             }
+            if kind.kotlinc_experimental_checker() {
+                return kotlinc_options_of(db, file)
+                    .is_some_and(|options| options.experimental_checkers);
+            }
             if kind.javac_lint().is_none() {
                 return kind.enabled_by_default();
             }

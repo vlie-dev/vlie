@@ -1,0 +1,64 @@
+## Source
+//! options: -Xuse-fir-experimental-checkers
+fun use(value: Any?) {}
+
+fun forward(n: Int) {
+    use(10..0) //~ K32002 range-runs-backward
+    use(n in 10..1) //~ K32002 range-runs-backward
+    use(' ' in 'b'..'a') //~ K32002 range-runs-backward
+    use(0.0F in 0.02F..0.01F) //~ K32002 range-runs-backward
+    use(0.0 in 0.02..0.01) //~ K32002 range-runs-backward
+    use(5L..-1) //~ K32002 range-runs-backward
+    use(1L..0) //~ K32002 range-runs-backward
+    use(1.rangeTo(0)) //~ K32002 range-runs-backward
+    use(10u..1u) //~ K32002 range-runs-backward
+    use(10..+1) //~ K32002 range-runs-backward
+    use(2..1 step 2) //~ K32002 range-runs-backward
+    with(n) { use(1.rangeTo(0)) } //~ K32002 range-runs-backward
+}
+
+fun backward(n: Int) {
+    use(1 downTo 2) //~ K32002 down-to-runs-upward
+    use(-3 downTo 4) //~ K32002 down-to-runs-upward
+    use(' ' in 'a' downTo 'b') //~ K32002 down-to-runs-upward
+}
+
+fun until(n: Int) {
+    use(1 until 1) //~ K32002 until-has-no-elements
+    use(4 until 3) //~ K32002 until-has-no-elements
+    use(' ' in '7' until '7') //~ K32002 until-has-no-elements
+    use(1u until 1u) //~ K32002 until-has-no-elements
+}
+
+fun rangeUntil() {
+    use(0..<-1) //~ K32002 range-until-has-no-elements
+    use(2..<2) //~ K32002 range-until-has-no-elements
+    use(1..<1) //~ K32002 range-until-has-no-elements
+    use(0.0 in 0.0 ..< 0.0) //~ K32002 range-until-has-no-elements
+}
+
+## Diagnostics
+  (count: 23)
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  5:9..5:14     "10..0"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  6:14..6:19    "10..1"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  7:16..7:24    "'b'..'a'"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  8:17..8:29    "0.02F..0.01F"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  9:16..9:26    "0.02..0.01"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  10:9..10:15   "5L..-1"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  11:9..11:14   "1L..0"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  12:9..12:21   "1.rangeTo(0)"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  13:9..13:16   "10u..1u"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  14:9..14:15   "10..+1"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  15:9..15:13   "2..1"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  16:19..16:31  "1.rangeTo(0)"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  20:9..20:19   "1 downTo 2"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  21:9..21:20   "-3 downTo 4"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  22:16..22:30  "'a' downTo 'b'"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  26:9..26:18   "1 until 1"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  27:9..27:18   "4 until 3"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  28:16..28:29  "'7' until '7'"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  29:9..29:20   "1u until 1u"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  33:9..33:15   "0..<-1"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  34:9..34:14   "2..<2"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  35:9..35:14   "1..<1"
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  36:16..36:27  "0.0 ..< 0.0"

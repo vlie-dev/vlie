@@ -22,8 +22,9 @@
 //! - `language-version:` sets the Kotlin language version, such as `1.9`.
 //! - `options:` accepts Kotlin `-XXLanguage:+Feature` and `-XXLanguage:-Feature`
 //!   switches for features in [`vlie_common::KOTLIN_FEATURES`], their opt-in
-//!   flags, and `-Wextra`, which turns on the Kotlin warnings kotlinc reports
-//!   only under it.
+//!   flags, `-Wextra`, which turns on the Kotlin warnings kotlinc reports
+//!   only under it, and `-Xuse-fir-experimental-checkers`, which turns on the
+//!   warnings only kotlinc's experimental checkers report.
 //! - `preview: true` compiles the fixture's Java with `--enable-preview`.
 //! - `verdict:` holds the reference compiler's recorded verdict, written by
 //!   `cargo xtask verdict` in the grammar of [`vlie_common::Verdict`].
@@ -395,9 +396,12 @@ fn parse_options(
             continue;
         }
         // A kotlinc opt-in flag, as `-Xwhen-guards`, turns its feature on,
-        // and `-Wextra` turns on the warnings kotlinc reports only under it.
+        // `-Wextra` turns on the warnings kotlinc reports only under it, and
+        // `-Xuse-fir-experimental-checkers` those only its experimental
+        // checkers report.
         if let Some(features) = language_features.as_deref_mut()
-            && (vlie_common::KotlinFeatures::opt_in(word).is_some() || *word == "-Wextra")
+            && (vlie_common::KotlinFeatures::opt_in(word).is_some()
+                || matches!(*word, "-Wextra" | "-Xuse-fir-experimental-checkers"))
         {
             features.push(word.to_string());
             continue;

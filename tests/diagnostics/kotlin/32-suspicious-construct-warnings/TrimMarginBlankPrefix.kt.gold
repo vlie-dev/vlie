@@ -1,0 +1,26 @@
+## Source
+fun use(value: Any?) {}
+
+fun blank(text: String, maybe: String?) {
+    use("".trimMargin(" ")) //~ K32003 blank-literal-prefix
+    use(text.trimMargin("")) //~ K32003 blank-literal-prefix
+    use("".trimMargin("\t\n")) //~ K32003 blank-literal-prefix
+    use("".trimMargin("\u001C")) //~ K32003 blank-literal-prefix
+    use("".trimMargin("\u00A0")) //~ K32003 blank-literal-prefix
+    use(maybe?.trimMargin(" ")) //~ K32003 safe-call
+    with(text) { use(trimMargin(" ")) } //~ K32003 implicit-receiver-call
+    use("".trimMargin("""
+
+    """)) //~^^ K32003 blank-literal-prefix
+}
+
+## Diagnostics
+  (count: 8)
+K32003    KTrimMarginBlankPrefix               The prefix of trimMargin must not be blank. Pass a non-blank prefix.  4:9..4:27     """.trimMargin(" ")"
+K32003    KTrimMarginBlankPrefix               The prefix of trimMargin must not be blank. Pass a non-blank prefix.  5:9..5:28     "text.trimMargin("")"
+K32003    KTrimMarginBlankPrefix               The prefix of trimMargin must not be blank. Pass a non-blank prefix.  6:9..6:30     """.trimMargin("\t\n")"
+K32003    KTrimMarginBlankPrefix               The prefix of trimMargin must not be blank. Pass a non-blank prefix.  7:9..7:32     """.trimMargin("\u001C")"
+K32003    KTrimMarginBlankPrefix               The prefix of trimMargin must not be blank. Pass a non-blank prefix.  8:9..8:32     """.trimMargin("\u00A0")"
+K32003    KTrimMarginBlankPrefix               The prefix of trimMargin must not be blank. Pass a non-blank prefix.  9:9..9:31     "maybe?.trimMargin(" ")"
+K32003    KTrimMarginBlankPrefix               The prefix of trimMargin must not be blank. Pass a non-blank prefix.  10:22..10:37  "trimMargin(" ")"
+K32003    KTrimMarginBlankPrefix               The prefix of trimMargin must not be blank. Pass a non-blank prefix.  11:9..13:9    """.trimMargin("""\n\n    """)"

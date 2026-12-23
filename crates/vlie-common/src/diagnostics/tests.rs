@@ -83,6 +83,47 @@ fn liveness_warnings_preserve_the_compiler_keys_and_require_opt_in() {
 }
 
 #[test]
+fn kotlin_literal_warnings_keep_their_compiler_keys_and_defaults() {
+    use DiagnosticKind::*;
+
+    for (kind, code, counterpart, on_by_default) in [
+        (
+            KDivisionByZero,
+            "K32001",
+            Counterpart::Kotlinc(&["DIVISION_BY_ZERO"]),
+            true,
+        ),
+        (
+            KEmptyRange,
+            "K32002",
+            Counterpart::Kotlinc(&["EMPTY_RANGE"]),
+            false,
+        ),
+        (
+            KTrimMarginBlankPrefix,
+            "K32003",
+            Counterpart::Kotlinc(&["TRIM_MARGIN_BLANK_PREFIX"]),
+            true,
+        ),
+    ] {
+        assert_eq!(kind.code(), code);
+        assert_eq!(kind.counterpart(), counterpart, "{code}");
+        assert_eq!(kind.default_severity(), Severity::Warning, "{code}");
+        assert_eq!(kind.category(), Category::SuspiciousConstructWarnings);
+        assert!(kind.configurable(), "{code}");
+        assert_eq!(kind.enabled_by_default(), on_by_default, "{code}");
+        // `-Wextra` turns on none of them, and the flag kotlinc's experimental
+        // checkers need turns on the row they alone report.
+        assert!(!kind.kotlinc_extra_warning(), "{code}");
+        assert_eq!(
+            kind.kotlinc_experimental_checker(),
+            !on_by_default,
+            "{code}"
+        );
+    }
+}
+
+#[test]
 fn kotlin_warnings_keep_their_language_and_sequence() {
     assert_eq!(DiagnosticKind::KNullableTypeMultiple.code(), "K12012");
     assert_eq!(

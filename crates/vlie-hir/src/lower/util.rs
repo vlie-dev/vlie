@@ -141,18 +141,18 @@ pub(crate) fn parse_java_int_literal(text: &str) -> i64 {
     }
 }
 
-/// The value of a signed Kotlin integer literal, or `0` past `Long`'s range,
-/// which Kotlin rejects (K00016).
+/// The value of a signed Kotlin integer literal. One past `Long`'s range,
+/// which Kotlin rejects (K00016), saturates, so no check reads it as zero.
 pub(crate) fn parse_kotlin_int_literal(text: &str) -> i64 {
     kotlin_integer_value(text)
         .and_then(|value| i64::try_from(value).ok())
-        .unwrap_or(0)
+        .unwrap_or(i64::MAX)
 }
 
-/// The value of an unsigned Kotlin integer literal, or `0` past 64 bits,
-/// which Kotlin rejects (K00016).
+/// The value of an unsigned Kotlin integer literal. One past 64 bits, which
+/// Kotlin rejects (K00016), saturates.
 pub(crate) fn parse_kotlin_unsigned_literal(text: &str) -> u64 {
-    kotlin_integer_value(text).unwrap_or(0)
+    kotlin_integer_value(text).unwrap_or(u64::MAX)
 }
 
 pub(crate) fn ptr_of(node: &SyntaxNode) -> CstPtr {
@@ -177,7 +177,12 @@ mod tests {
     #[test]
     fn kotlin_int_literals_keep_their_magnitude() {
         assert_eq!(parse_kotlin_int_literal("0xFFFFFFFF"), 4_294_967_295);
-        assert_eq!(parse_kotlin_int_literal("0xFFFF_FFFF_FFFF_FFFF"), 0);
+        assert_eq!(parse_kotlin_int_literal("0xFFFF_FFFF_FFFF_FFFF"), i64::MAX);
+        assert_eq!(parse_kotlin_int_literal("99999999999999999999"), i64::MAX);
+        assert_eq!(
+            parse_kotlin_unsigned_literal("99999999999999999999u"),
+            u64::MAX
+        );
         assert_eq!(parse_kotlin_int_literal("0b1010_1010"), 0xaa);
         assert_eq!(parse_kotlin_int_literal("1_000L"), 1000);
         assert_eq!(

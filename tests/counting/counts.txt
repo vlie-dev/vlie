@@ -30,7 +30,7 @@ semantic-checks syntax_check_files 2
 semantic-checks syntax_check_visits 665
 semantic-checks semantic_files 2
 semantic-checks semantic_visits 873
-semantic-checks hir_check_bodies 0
+semantic-checks hir_check_bodies 7
 collection files_collected 2
 collection diagnostics_collected 8
 # Check executions per diagnostic.
@@ -500,6 +500,8 @@ check K21001 7
 check K21002 7
 check K21003 8
 check K20003 4
+check K32001 7
+check K32003 7
 check K27001 3
 check K27002 3
 check K27003 3
