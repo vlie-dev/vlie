@@ -30,11 +30,11 @@ When a parenthesized construct (an `if`, `while`, `for`, or `switch` header, a p
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedRBracket.java, tests/diagnostics/java/01-syntax/ExpectedRBracket_002.java, tests/diagnostics/java/01-syntax/ExpectedRBracket_003.java]
+- tests: [tests/diagnostics/java/01-syntax/ExpectedRBracket.java, tests/diagnostics/java/01-syntax/ExpectedRBracket_002.java, tests/diagnostics/java/01-syntax/ExpectedRBracket_003.java, tests/diagnostics/java/01-syntax/ParameterizedTypeWithoutMethodReference.java]
 
-When an array dimension or index expression is not closed by `]`, the parser MUST report J01003 ExpectedRBracket.
+When an array dimension or index expression is not closed by `]`, the parser MUST report J01003 ExpectedRBracket. The parser MUST also report it after a parameterized method-reference array type's opening bracket when a dimension is nonempty.
 
 ## REQ-4104
 
@@ -270,11 +270,11 @@ When a statement position holds a token that matches no statement form, the pars
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ArrayCreationWithDiamond_syntax_error_in_dimension.java, tests/diagnostics/java/01-syntax/GuardNotAllowed_syntax_error_in_guard.java, tests/diagnostics/java/01-syntax/UnexpectedInExpression.java]
+- tests: [tests/diagnostics/java/01-syntax/ArrayCreationWithDiamond_syntax_error_in_dimension.java, tests/diagnostics/java/01-syntax/GuardNotAllowed_syntax_error_in_guard.java, tests/diagnostics/java/01-syntax/UnexpectedInExpression.java, tests/diagnostics/java/01-syntax/ParameterizedTypeWithoutMethodReference.java]
 
-When the primary-expression dispatch finds a token that starts no expression, the parser MUST report J01029 UnexpectedInExpression.
+When the primary-expression dispatch finds a token that starts no expression, the parser MUST report J01029 UnexpectedInExpression. The parser MUST also report it when a complete parameterized type in expression position lacks the method-reference suffix.
 
 ## REQ-4130
 

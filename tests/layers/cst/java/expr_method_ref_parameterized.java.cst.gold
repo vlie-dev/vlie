@@ -111,16 +111,17 @@ SOURCE_FILE
               EQ "="
               METHOD_REF_EXPR
                 NAME_EXPR
-                  NAME_REF
-                    WHITESPACE " "
-                    IDENT "Foo"
-                TYPE_ARG_LIST
-                  LT "<"
-                  TYPE_ARG
-                    CLASS_TYPE
-                      NAME_REF
-                        IDENT "String"
-                  GT ">"
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Foo"
+                    TYPE_ARG_LIST
+                      LT "<"
+                      TYPE_ARG
+                        CLASS_TYPE
+                          NAME_REF
+                            IDENT "String"
+                      GT ">"
                 COLON_COLON "::"
                 NEW_KW "new"
             SEMICOLON ";"
@@ -138,15 +139,16 @@ SOURCE_FILE
               EQ "="
               METHOD_REF_EXPR
                 NAME_EXPR
-                  NAME_REF
-                    WHITESPACE " "
-                    IDENT "Foo"
-                TYPE_ARG_LIST
-                  LT "<"
-                  TYPE_ARG
-                    WILDCARD_TYPE
-                      QUESTION "?"
-                  GT ">"
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Foo"
+                    TYPE_ARG_LIST
+                      LT "<"
+                      TYPE_ARG
+                        WILDCARD_TYPE
+                          QUESTION "?"
+                      GT ">"
                 COLON_COLON "::"
                 NEW_KW "new"
             SEMICOLON ";"
@@ -164,17 +166,20 @@ SOURCE_FILE
               EQ "="
               METHOD_REF_EXPR
                 NAME_EXPR
-                  NAME_REF
-                    WHITESPACE " "
-                    IDENT "Foo"
-                TYPE_ARG_LIST
-                  LT "<"
-                  TYPE_ARG
-                    WILDCARD_TYPE
-                      QUESTION "?"
-                  GT ">"
-                L_BRACKET "["
-                R_BRACKET "]"
+                  ARRAY_TYPE
+                    CLASS_TYPE
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "Foo"
+                      TYPE_ARG_LIST
+                        LT "<"
+                        TYPE_ARG
+                          WILDCARD_TYPE
+                            QUESTION "?"
+                        GT ">"
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
                 COLON_COLON "::"
                 NEW_KW "new"
             SEMICOLON ";"
@@ -192,23 +197,26 @@ SOURCE_FILE
               EQ "="
               METHOD_REF_EXPR
                 NAME_EXPR
-                  NAME_REF
-                    WHITESPACE " "
-                    IDENT "Foo"
-                TYPE_ARG_LIST
-                  LT "<"
-                  TYPE_ARG
-                    WILDCARD_TYPE
-                      QUESTION "?"
-                      WHITESPACE " "
-                      EXTENDS_KW "extends"
-                      CLASS_TYPE
-                        NAME_REF
-                          WHITESPACE " "
-                          IDENT "String"
-                  GT ">"
-                L_BRACKET "["
-                R_BRACKET "]"
+                  ARRAY_TYPE
+                    CLASS_TYPE
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "Foo"
+                      TYPE_ARG_LIST
+                        LT "<"
+                        TYPE_ARG
+                          WILDCARD_TYPE
+                            QUESTION "?"
+                            WHITESPACE " "
+                            EXTENDS_KW "extends"
+                            CLASS_TYPE
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "String"
+                        GT ">"
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
                 COLON_COLON "::"
                 NEW_KW "new"
             SEMICOLON ";"
@@ -226,16 +234,17 @@ SOURCE_FILE
               EQ "="
               METHOD_REF_EXPR
                 NAME_EXPR
-                  NAME_REF
-                    WHITESPACE " "
-                    IDENT "Foo"
-                TYPE_ARG_LIST
-                  LT "<"
-                  TYPE_ARG
-                    CLASS_TYPE
-                      NAME_REF
-                        IDENT "Integer"
-                  GT ">"
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Foo"
+                    TYPE_ARG_LIST
+                      LT "<"
+                      TYPE_ARG
+                        CLASS_TYPE
+                          NAME_REF
+                            IDENT "Integer"
+                      GT ">"
                 COLON_COLON "::"
                 NAME_REF
                   IDENT "valueOf"

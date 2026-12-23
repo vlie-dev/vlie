@@ -1,0 +1,17 @@
+## Source
+//! tests: J06007 erroneous-type-operand
+//! verdict: javac 25.0.5 reject h=57d9c6948e0fe37f compiler.err.illegal.start.of.expr@5:40 compiler.err.expected@9:25
+class ParameterizedTypeWithoutMethodReference {
+    Object missingReference() {
+        return java.util.List<String>[]; //~ J01029 parameterized-type-without-reference
+    }
+
+    Object indexedType(int a, int b) {
+        return a < b > [0]; //~ J01003 nonempty-parameterized-type-dimension
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01029    JUnexpectedInExpression              This token cannot appear in an expression here. Remove it or fix the expression syntax.  5:40..5:41    ";"
+J01003    JExpectedRBracket                    A closing bracket ']' is required to close the array dimension. Add ']' after the index expression.  9:25..9:25    ""

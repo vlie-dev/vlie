@@ -39,7 +39,7 @@ pub(crate) fn parse_method_result(p: &mut Parser) -> Option<CompletedMarker> {
 
 /// Wrap `base` in an array type when array dimensions follow: `[]` or
 /// `@Anno []`.
-fn parse_dims_after(p: &mut Parser, base: CompletedMarker) -> CompletedMarker {
+pub(crate) fn parse_dims_after(p: &mut Parser, base: CompletedMarker) -> CompletedMarker {
     if (p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET)
         || (p.at(SyntaxKind::AT) && is_array_annotation_prefix(p))
     {

@@ -298,40 +298,6 @@ pub(crate) fn parse_postfix_or_infix(
         _ => {}
     }
 
-    // Type args followed by `::` — method reference on parameterized type: `Foo<T>::new`
-    // Also handles `Foo<T>[]::new` (array type method reference)
-    if p.at(SyntaxKind::LT) && types::try_type_arguments(p) {
-        // Check if followed by `::` or `[]::` (array type method ref)
-        if types::try_type_arguments_followed_by(p, SyntaxKind::COLON_COLON)
-            || types::try_type_arguments_followed_by(p, SyntaxKind::L_BRACKET)
-        {
-            let m = lhs.precede(p);
-            types::parse_type_arg_list(p);
-            // Optional array dimensions
-            while p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-                p.bump(); // [
-                p.bump(); // ]
-            }
-            if p.at(SyntaxKind::COLON_COLON) {
-                p.bump(); // ::
-                if p.at(SyntaxKind::LT) && types::try_type_arguments(p) {
-                    types::parse_type_arg_list(p);
-                }
-                if p.at(SyntaxKind::NEW_KW) {
-                    p.bump();
-                } else {
-                    crate::parser::java::declarations::parse_name_ref(
-                        p,
-                        DiagnosticKind::JExpectedIdent,
-                    );
-                }
-                return PostfixResult::Continue(m.complete(p, SyntaxKind::METHOD_REF_EXPR));
-            }
-            // Shouldn't happen if try_type_arguments_followed_by was correct
-            m.abandon(p);
-        }
-    }
-
     // Infix operators
     let Some((l_bp, r_bp)) = infix_binding_power(p.current()) else {
         return PostfixResult::Done(lhs);

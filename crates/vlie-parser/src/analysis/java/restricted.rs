@@ -172,7 +172,7 @@ fn single_ident(node: &SyntaxNode) -> Option<(smol_str::SmolStr, rowan::TextRang
 fn unchecked_type_position(node: &SyntaxNode) -> bool {
     node.ancestors()
         .skip(1)
-        .find(|a| a.kind() != SyntaxKind::ARRAY_TYPE)
+        .find(|a| !matches!(a.kind(), SyntaxKind::ARRAY_TYPE | SyntaxKind::NAME_EXPR))
         .is_some_and(|a| {
             matches!(
                 a.kind(),

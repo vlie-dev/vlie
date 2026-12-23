@@ -70,12 +70,10 @@ pub(crate) fn parse_prefix(p: &mut Parser) -> Option<CompletedMarker> {
         }
         // Identifier (name expression)
         SyntaxKind::IDENT => {
-            // Array type operand (`String[].class`, `a.b.C[]::new`,
-            // `Map.Entry[][]::new`): parse as an array type so `[]` are array
-            // dimensions and qualified segments stay canonical `CLASS_TYPE`
-            // nodes rather than `FIELD_ACCESS_EXPR` nodes.
-            // (Scalar `Foo.class` keeps the NAME_EXPR path — it already round-trips.)
-            if name_starts_array_type_operand(p) {
+            let suffix = after_qualified_name(p);
+            if p.nth(suffix) == SyntaxKind::LT && types::parameterized_type_operand_at(p, suffix) {
+                Some(parse_parameterized_type_operand(p))
+            } else if starts_array_type_operand(p, suffix) {
                 types::parse_type(p)
             } else if p.nth(1) == SyntaxKind::ARROW && !p.no_inferred_lambda() {
                 let m = p.start();
@@ -195,21 +193,18 @@ pub(crate) fn primitive_starts_type_operand(p: &Parser) -> bool {
         || (dims > 0 && p.nth(i) == SyntaxKind::COLON_COLON)
 }
 
-/// Return whether an `IDENT` at the cursor begins an *array* type operand:
-/// an optionally-qualified name (`Foo`, `Foo.Bar`) followed by one or more
-/// `[@Anno] []` dimensions and then `. class` (`String[].class`,
-/// `Map.Entry[][].class`, `Foo @A [].class`) or `::` (`a.b.Outer.Enum[]::new`,
-/// `String[]::clone`, JLS 15.13).
-///
-/// At least one `[]` is required: scalar `Foo.class` stays on the NAME_EXPR path
-/// (it already cross-validates), and a real array *access* `a[i]` never matches
-/// because its brackets enclose an index rather than being an empty `[]` pair.
-fn name_starts_array_type_operand(p: &Parser) -> bool {
-    let mut i = 1; // skip the leading IDENT
-    // Qualified segments: `.Ident`
-    while p.nth(i) == SyntaxKind::DOT && p.nth(i + 1) == SyntaxKind::IDENT {
-        i += 2;
+/// Offset of the first token after an optionally qualified name.
+fn after_qualified_name(p: &Parser) -> usize {
+    let mut offset = 1;
+    while p.nth(offset) == SyntaxKind::DOT && p.nth(offset + 1) == SyntaxKind::IDENT {
+        offset += 2;
     }
+    offset
+}
+
+/// Whether a name ends in array dimensions and then a class literal or
+/// method reference delimiter. Empty brackets distinguish a type from indexing.
+fn starts_array_type_operand(p: &Parser, mut i: usize) -> bool {
     // Require at least one `[@Anno] []` dimension.
     let mut dims = 0usize;
     loop {
@@ -228,4 +223,27 @@ fn name_starts_array_type_operand(p: &Parser) -> bool {
     }
     (p.nth(i) == SyntaxKind::DOT && p.nth(i + 1) == SyntaxKind::CLASS_KW)
         || p.nth(i) == SyntaxKind::COLON_COLON
+}
+
+/// Parse the receiver of a parameterized method reference or recover a
+/// parameterized type that javac reads as a receiver with a missing suffix.
+fn parse_parameterized_type_operand(p: &mut Parser) -> CompletedMarker {
+    // JLS 15.13 permits a class type or array type here. A qualifier named
+    // `var` also uses that grammar in a release where the name is allowed.
+    let class = types::parse_class_type(p);
+    let mut qualifier = types::parse_dims_after(p, class);
+    if !p.at(SyntaxKind::COLON_COLON) {
+        let error = qualifier.precede(p);
+        if p.eat(SyntaxKind::L_BRACKET) {
+            // A nonempty dimension on the type makes javac expect `]` here.
+            p.missing_token_diagnostic(DiagnosticKind::JExpectedRBracket);
+            parse_expr(p);
+            p.eat(SyntaxKind::R_BRACKET);
+        } else {
+            p.error_diagnostic(DiagnosticKind::JUnexpectedInExpression);
+        }
+        qualifier = error.complete(p, SyntaxKind::ERROR);
+    }
+    let receiver = qualifier.precede(p);
+    receiver.complete(p, SyntaxKind::NAME_EXPR)
 }

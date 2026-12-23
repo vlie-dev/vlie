@@ -288,27 +288,31 @@ fn creation(root: &SyntaxNode, node: &SyntaxNode) -> CreationSite {
 /// The method reference written as `node`, which is a method reference
 /// expression or lies in one.
 fn method_ref(root: &SyntaxNode, node: &SyntaxNode) -> MethodRefSite {
-    let class_type_qualifier = node
-        .ancestors()
-        .find(|n| n.kind() == SyntaxKind::METHOD_REF_EXPR)
-        .and_then(|n| n.children().find(|c| c.kind() != SyntaxKind::ANNOTATION))
-        .is_some_and(|q| {
-            q.kind() == SyntaxKind::CLASS_TYPE
-                || q.children().any(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+    let qualifier = node.children().find(|c| c.kind() != SyntaxKind::ANNOTATION);
+    let class_type = qualifier
+        .and_then(|q| {
+            if q.kind() == SyntaxKind::NAME_EXPR {
+                q.children()
+                    .find(|c| matches!(c.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE))
+            } else {
+                Some(q)
+            }
+        })
+        .and_then(|ty| match ty.kind() {
+            SyntaxKind::CLASS_TYPE => Some(ty),
+            SyntaxKind::ARRAY_TYPE => ty.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE),
+            _ => None,
         });
-    let mut after = false;
-    let (mut qualifier_type_args, mut method_type_args) = (false, false);
-    for element in node.children_with_tokens() {
-        match element.kind() {
-            SyntaxKind::COLON_COLON => after = true,
-            SyntaxKind::TYPE_ARG_LIST if after => method_type_args = true,
-            SyntaxKind::TYPE_ARG_LIST => qualifier_type_args = true,
-            _ => {}
-        }
-    }
+    let qualifier_type_args = class_type
+        .as_ref()
+        .is_some_and(|ty| ty.children().any(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST));
+    let method_type_args = node
+        .children_with_tokens()
+        .skip_while(|element| element.kind() != SyntaxKind::COLON_COLON)
+        .any(|element| element.kind() == SyntaxKind::TYPE_ARG_LIST);
     MethodRefSite {
         qualifier: node.children().next().map(|q| javac_site(root, &q)),
-        class_type_qualifier,
+        class_type_qualifier: class_type.is_some(),
         qualifier_type_args,
         method_type_args,
     }
