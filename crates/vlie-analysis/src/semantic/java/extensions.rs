@@ -257,3 +257,69 @@ fn report_uses(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    use vlie_salsa::{ExtensionOrigin, ExtensionSet, ExtensionSource, TestDb};
+
+    use super::*;
+    use crate::semantic::semantic_diagnostics;
+
+    fn manifest(id: &str) -> String {
+        format!(
+            "[extension]\nid = \"{id}\"\nversion = \"0.1.0\"\napi = \">=1.0, <2.0\"\nkinds = [\"plugin\"]\n\n[plugin]\nentry = \"{id}.star\"\n\n[enable]\nalways = true\n"
+        )
+    }
+
+    fn source(id: &str, annotation: &str, body: &str) -> ExtensionSource {
+        ExtensionSource {
+            origin: ExtensionOrigin::Bundled,
+            manifest: Arc::from(manifest(id)),
+            entry: Arc::from(format!(
+                "def _members(cls):\n{body}\n\nPLUGIN = plugin(annotations = [\"{annotation}\"], members = _members)\n"
+            )),
+        }
+    }
+
+    /// REQ-8814: a plugin that fails on a class reports J33058 at that
+    /// class's name, and neither the file's other classes, another file, nor
+    /// another extension lose their results.
+    #[test]
+    fn a_failing_extension_reports_at_its_class_and_nothing_else_changes() {
+        let mut db = TestDb::new();
+        let text = "@q.Gen class C {}\n@q.Ok class D {}\n";
+        let (first, _) = db.add_java(text);
+        let (second, _) = db.add_java("@q.Ok class E {}\n");
+        let sources: Arc<[ExtensionSource]> = Arc::from(vec![
+            source("broken", "q.Gen", "    fail(\"boom\")"),
+            source(
+                "good",
+                "q.Ok",
+                "    return [report(\"fine\", error = False)]",
+            ),
+        ]);
+        let set = ExtensionSet::new(db.db(), sources, BTreeSet::new(), BTreeSet::new());
+        db.db_mut().set_extension_set(set);
+        db.seal_workspace();
+
+        let of = |file, kind: DiagnosticKind| -> Vec<Diagnostic> {
+            semantic_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == kind)
+                .cloned()
+                .collect()
+        };
+        let failed = of(first, DiagnosticKind::ExtensionFailed);
+        let [failure] = &failed[..] else {
+            panic!("one J33058 in the first file: {failed:?}");
+        };
+        let at = usize::from(failure.range.start())..usize::from(failure.range.end());
+        assert_eq!(text[at].trim(), "C", "reported at the failing class's name");
+        assert_eq!(of(first, DiagnosticKind::ExtensionWarning).len(), 1);
+        assert!(of(second, DiagnosticKind::ExtensionFailed).is_empty());
+        assert_eq!(of(second, DiagnosticKind::ExtensionWarning).len(), 1);
+    }
+}

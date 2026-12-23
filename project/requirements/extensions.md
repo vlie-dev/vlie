@@ -1400,11 +1400,11 @@ Detection, which produces a `Diagnostic`, MUST stay separate from remediation, w
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs]
+- tests: [crates/vlie-starlark/src/tests.rs, crates/vlie-workspace/src/extensions.rs]
 
-Code that an extension kind runs MUST read only the declaration and semantic views the host passes it and the configuration files its manifest names, and MUST NOT reach the file system, network, clock, random-number source, environment, or processes, whatever its kind (Starlark rule, Starlark script, Starlark processor plugin, WASI pack, or package).
+Code that an extension kind runs MUST read only the declaration and semantic views the host passes it and the configuration files the host reads for it, and MUST NOT reach the file system, network, clock, random-number source, environment, or processes itself, whatever its kind (Starlark rule, Starlark script, Starlark processor plugin, WASI pack, or package). The configuration files the host reads for a plugin are those its manifest names plus those their `config_import` lines name (`REQ-1498`); the host reads each at most 64 KiB, refuses one whose content is not the length it reports, and the plugin can pass the text on only through a report message.
 
-A plugin that can reach a resource outside its inputs can exfiltrate a developer's files and credentials from a repository the developer only opened, so the host grants nothing the analysis does not itself pass in.
+A plugin that can reach a resource outside its inputs on its own can exfiltrate a developer's files and credentials from a repository the developer only opened, so the host grants nothing the analysis does not itself pass in.
 
 ## REQ-8811
 
@@ -1434,9 +1434,9 @@ Extension code MUST NOT load a second source file, module, or component at run t
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs, crates/vlie-starlark/src/manifest.rs]
+- tests: [crates/vlie-starlark/src/tests.rs]
 
-Every extension call MUST run under limits on statements or fuel, heap or linear memory, call depth, entry-source size, and output size, with each limit counted deterministically, so a hostile or faulty extension cannot starve the analysis of other files.
+Every extension call MUST run under limits on statements or fuel (including loop iterations inside expressions), heap or linear memory, call depth, entry-source size and expression depth, and output size, with each limit counted deterministically, so a hostile or faulty extension cannot starve the analysis of other files.
 
 ## REQ-8814
 
@@ -1444,9 +1444,9 @@ Every extension call MUST run under limits on statements or fuel, heap or linear
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/33-compilation, crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-starlark/src/tests.rs]
+- tests: [crates/vlie-analysis/src/semantic/java/extensions.rs, crates/vlie-def/src/extensions/tests.rs, crates/vlie-workspace/src/extensions.rs, crates/vlie-starlark/src/tests.rs]
 
-When extension code breaks a rule in REQ-8810 to REQ-8813, the host MUST fail that call, discard its whole output, and report the failure as a diagnostic on the extension's own subject, while analysis of every other file and the output of every other extension continue unchanged.
+When extension code breaks a rule in REQ-8810 to REQ-8813, the host MUST fail that call, discard its whole output, and report the failure to the user as a diagnostic on the extension's own subject (a class for a failed call, the extension itself for a failure while it loads), while analysis of every other file and the output of every other extension continue unchanged.
 
 ## REQ-8815
 
