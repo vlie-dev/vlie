@@ -1095,6 +1095,115 @@ fn check_watch_exits_2_when_output_path_is_unwritable() {
     );
 }
 
+/// Runs `vlie check --watch <args>` over `root` until it announces readiness
+/// on stderr, stops it, and returns the diagnostics it printed for the
+/// initial pass as one JSON value per line.
+fn watch_initial_report(root: &std::path::Path, args: &[&str]) -> Vec<serde_json::Value> {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::Stdio;
+
+    let mut child = Command::new(crate::vlie_bin())
+        .args(["check", "--watch", "--format", "json"])
+        .args(args)
+        .arg(root)
+        .env("VLIE_STORE", "0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn vlie check --watch");
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stdout.read_to_string(&mut text);
+        text
+    });
+    let stderr = child.stderr.take().expect("piped stderr");
+    let ready = BufReader::new(stderr)
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line.contains("Watching for changes"));
+    // The initial report is written before readiness is announced.
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(ready, "vlie check --watch never announced readiness");
+    reader
+        .join()
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+
+fn file_name_of(diagnostic: &serde_json::Value) -> String {
+    diagnostic["file"]
+        .as_str()
+        .unwrap_or_default()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// REQ-3211: `--min-severity error` keeps a watch's report to errors.
+#[test]
+fn check_watch_honors_min_severity() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("A.java"), "class A { boolean bad = 1; }\n").unwrap();
+    std::fs::write(
+        tmp.path().join("W.kt"),
+        "class Consumer<in T>\nclass S\nfun f(): Consumer<in S>? = null\n",
+    )
+    .unwrap();
+    let all = watch_initial_report(tmp.path(), &[]);
+    let errors = watch_initial_report(tmp.path(), &["--min-severity", "error"]);
+    assert!(!errors.is_empty(), "the project has an error: {all:?}");
+    assert!(
+        all.iter().any(|d| d["severity"] != "error"),
+        "the project must report a lesser diagnostic: {all:?}"
+    );
+    assert!(
+        errors.iter().all(|d| d["severity"] == "error"),
+        "{errors:?}"
+    );
+}
+
+/// REQ-3210: `--file` limits a watch's report to that file.
+#[test]
+fn check_watch_honors_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("A.java"), "class A { boolean x = 1; }\n").unwrap();
+    std::fs::write(tmp.path().join("B.java"), "class B { boolean y = 1; }\n").unwrap();
+    let only_a = tmp.path().join("A.java");
+    let report = watch_initial_report(tmp.path(), &["--file", only_a.to_str().unwrap()]);
+    assert!(!report.is_empty());
+    assert!(
+        report.iter().all(|d| file_name_of(d) == "A.java"),
+        "{report:?}"
+    );
+}
+
+/// REQ-3205: `--jobs` is accepted by a watch and the watch still reports.
+#[test]
+fn check_watch_accepts_jobs() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("A.java"), "class A { boolean x = 1; }\n").unwrap();
+    assert!(!watch_initial_report(tmp.path(), &["--jobs", "2"]).is_empty());
+}
+
+/// `--fail-on` has no meaning in a watch, so clap rejects the combination.
+#[test]
+fn check_watch_rejects_fail_on() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--watch", "--fail-on", "warning"])
+        .arg(tmp.path())
+        .output()
+        .expect("failed to run vlie binary");
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--fail-on"), "{stderr}");
+}
+
 /// `vlie version --json` and `vlie --format json version` emit valid JSON with
 /// `name` and `version`, while bare `vlie version` stays one line (`REQ-9962`).
 #[test]

@@ -41,6 +41,9 @@ pub(super) struct WatchSession {
     /// walks again when files arrive or leave.
     pub(super) project_dir: PathBuf,
     project_root: PathBuf,
+    /// The one file every check is limited to (`--file`), canonicalized;
+    /// `None` checks the whole working set.
+    only: Option<PathBuf>,
     config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
     /// Each working-set file's reported diagnostics from its last analysis,
@@ -56,7 +59,11 @@ pub(super) struct WatchSession {
 }
 
 impl WatchSession {
-    pub(super) fn new(loaded: Loaded, project_dir: &Path) -> (Self, PipelineSenders) {
+    pub(super) fn new(
+        loaded: Loaded,
+        project_dir: &Path,
+        only: Option<&Path>,
+    ) -> (Self, PipelineSenders) {
         let Loaded {
             db,
             vfs,
@@ -81,6 +88,7 @@ impl WatchSession {
             pipeline,
             project_dir: project_dir.to_path_buf(),
             project_root,
+            only: only.map(|path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf())),
             config,
             jobs,
             findings: BTreeMap::new(),
@@ -88,6 +96,25 @@ impl WatchSession {
             _prefetch: prefetch,
         };
         (session, senders)
+    }
+
+    /// The files of `files` a check covers: the named `--file` when there is
+    /// one, whatever the working set as an open file is in the server, and
+    /// otherwise the working set's files.
+    pub(super) fn scope(&self, files: &[FileId]) -> Vec<FileId> {
+        let Some(only) = &self.only else {
+            return in_working_set(&self.db, &self.project_dir, files);
+        };
+        let vfs = self.pipeline.vfs();
+        files
+            .iter()
+            .copied()
+            .filter(|&id| {
+                vfs.file_path(id)
+                    .canonicalize()
+                    .is_ok_and(|path| path == *only)
+            })
+            .collect()
     }
 
     /// Analyze `files` in waves, keep what each reports, and return their
@@ -208,14 +235,14 @@ impl WatchSession {
                 != Some(hash)
         });
         let affected = if !summary.changed_membership() && !declarations_changed {
-            in_working_set(&self.db, &self.project_dir, &summary.modified)
+            self.scope(&summary.modified)
         } else {
             let workspace_files = self
                 .db
                 .workspace()
                 .map(|w| w.files(&self.db).to_vec())
                 .unwrap_or_default();
-            in_working_set(&self.db, &self.project_dir, &workspace_files)
+            self.scope(&workspace_files)
         };
         Batch {
             affected,
@@ -237,7 +264,7 @@ mod tests {
     fn start(root: &Path) -> (WatchSession, PipelineSenders, Vec<FileId>) {
         let (loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();
         let files = in_working_set(&loaded.db, root, &loaded.files_indexed);
-        let (session, senders) = WatchSession::new(loaded, root);
+        let (session, senders) = WatchSession::new(loaded, root, None);
         (session, senders, files)
     }
 
@@ -313,7 +340,7 @@ mod tests {
         prefetch.replace(archives.to_vec(), 1);
         loaded.prefetch = Some(prefetch);
 
-        let (_session, _senders) = WatchSession::new(loaded, tmp.path());
+        let (_session, _senders) = WatchSession::new(loaded, tmp.path(), None);
         drop(release);
         for archive in 0..3 {
             finished

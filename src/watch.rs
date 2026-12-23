@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use vlie_vfs::{BackgroundScanner, DiskReader, DiskSender, NativeWatcher, ScannerHandle};
 
 use self::session::WatchSession;
-use crate::{WatchOptions, emit_watch_output, in_working_set, load, version};
+use crate::{WatchOptions, emit_watch_output, load, version};
 
 /// Why `vlie check --watch` stopped.
 #[derive(Debug, thiserror::Error)]
@@ -84,8 +84,8 @@ pub fn run_check_watch(
     let loaded = load(
         project_dir,
         options.config_path,
-        None,
-        None,
+        options.jobs,
+        options.min_severity,
         &mut |warning| {
             if output_error.is_none()
                 && let Err(error) = writeln!(stderr, "warning: {warning}")
@@ -103,9 +103,9 @@ pub fn run_check_watch(
     }
     let source_roots = loaded.source_roots.clone();
     let files_indexed = loaded.files_indexed.clone();
-    let (mut session, senders) = WatchSession::new(loaded, project_dir);
+    let (mut session, senders) = WatchSession::new(loaded, project_dir, options.only);
 
-    let initial_files = in_working_set(&session.db, project_dir, &files_indexed);
+    let initial_files = session.scope(&files_indexed);
     let Some(initial) = session.check(&initial_files, &interrupted) else {
         return Ok(());
     };
