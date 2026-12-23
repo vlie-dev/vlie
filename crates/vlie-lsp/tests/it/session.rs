@@ -2188,10 +2188,10 @@ async fn a_file_move_before_full_semantics_waits_for_its_edit() {
     assert!(imports.contains("import r.K"), "{}", edits[1]);
 }
 
-/// REQ-1383, REQ-9857: each rise of the availability level asks a client
-/// that declares the refreshes to request semantic tokens and pulled
-/// diagnostics again, and the tokens it then gets hold what the level
-/// added, in Java and Kotlin.
+/// REQ-1012, REQ-1383, REQ-9857: folding and formatting requests succeed
+/// at `Lexical` and return folds and edits once the documents are open.
+/// Semantic tokens register at `OpenFilesParsed` and refresh alongside
+/// pulled diagnostics as each stage adds detail in Java and Kotlin.
 ///
 /// The client holds back its answer to the progress token, so the server
 /// stays at `OpenFilesParsed` until the test answers, and the held
@@ -2205,12 +2205,12 @@ async fn each_availability_level_refreshes_tokens_and_pulled_diagnostics() {
         (
             "java/Box.java",
             "java",
-            "class Box {\n    int value;\n    int f() { return value; }\n}\n",
+            "class Box{\n    int value;\n    int f() { return value; }\n}\n",
         ),
         (
             "kotlin/Crate.kt",
             "kotlin",
-            "class Crate {\n    val value = 1\n    fun f() = value\n}\n",
+            "class Crate{\n    val value = 1\n    fun f() = value\n}\n",
         ),
     ]
     .map(|(relative, language, text)| {
@@ -2225,7 +2225,7 @@ async fn each_availability_level_refreshes_tokens_and_pulled_diagnostics() {
         .withheld
         .push("window/workDoneProgress/create".to_owned());
     // An explicit trace keeps the client from waiting for the index.
-    client
+    let initialized = client
         .request(
             1,
             "initialize",
@@ -2233,7 +2233,16 @@ async fn each_availability_level_refreshes_tokens_and_pulled_diagnostics() {
                 "processId": null, "rootUri": root.0, "trace": "messages",
                 "capabilities": {
                     "window": {"workDoneProgress": true},
-                    "textDocument": {"diagnostic": {}},
+                    "textDocument": {
+                        "diagnostic": {},
+                        "semanticTokens": {
+                            "dynamicRegistration": true,
+                            "requests": {"full": {"delta": true}, "range": true},
+                            "tokenTypes": vlie_service::TOKEN_TYPES,
+                            "tokenModifiers": vlie_service::TOKEN_MODIFIERS,
+                            "formats": ["relative"]
+                        }
+                    },
                     "workspace": {
                         "diagnostics": {"refreshSupport": true},
                         "semanticTokens": {"refreshSupport": true}
@@ -2242,10 +2251,40 @@ async fn each_availability_level_refreshes_tokens_and_pulled_diagnostics() {
             }),
         )
         .await;
+    let caps = initialized["result"]["capabilities"]
+        .as_object()
+        .unwrap_or_else(|| panic!("{initialized}"));
+    assert!(
+        !caps.contains_key("semanticTokensProvider"),
+        "{initialized}"
+    );
+    assert_eq!(caps["foldingRangeProvider"], true, "{initialized}");
+    assert_eq!(caps["documentFormattingProvider"], true, "{initialized}");
     client.notify("initialized", json!({})).await;
     let token = client
         .server_request("window/workDoneProgress/create")
         .await;
+    let mut id = 2;
+    let metrics = client.request(id, "vlie/metrics", Value::Null).await;
+    assert_eq!(metrics["result"]["availability"], "Lexical", "{metrics}");
+    let early_requests = |uri: &str| {
+        [
+            (
+                "textDocument/foldingRange",
+                json!({"textDocument": {"uri": uri}}),
+            ),
+            (
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": uri}, "options": {"tabSize": 4, "insertSpaces": true}}),
+            ),
+        ]
+    };
+    let uri = &documents[0].0;
+    for (method, params) in early_requests(uri) {
+        id += 1;
+        let response = client.request(id, method, params).await;
+        assert!(response.get("result").is_some(), "{method}: {response}");
+    }
     for (uri, language, text) in &documents {
         client
             .notify(
@@ -2254,8 +2293,26 @@ async fn each_availability_level_refreshes_tokens_and_pulled_diagnostics() {
             )
             .await;
     }
+    for (uri, language, _) in &documents {
+        for (method, params) in early_requests(uri) {
+            id += 1;
+            let response = client.request(id, method, params).await;
+            assert!(
+                response["result"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty()),
+                "{language} {method}: {response}"
+            );
+        }
+    }
+    let registration = client.server_request("client/registerCapability").await;
+    let registrations = registration["params"]["registrations"].as_array().unwrap();
+    assert_eq!(registrations.len(), 1, "{registration}");
+    assert_eq!(registrations[0]["method"], "textDocument/semanticTokens");
+    let options = &registrations[0]["registerOptions"];
+    assert_eq!(options["full"]["delta"], true, "{options}");
+    assert_eq!(options["range"], true, "{options}");
     let mut held = Some(held);
-    let mut id = 1;
     // Each document's token count at each level.
     let mut counts = [Vec::new(), Vec::new()];
     for level in ["OpenFilesParsed", "FullyParsed", "FullSemantic"] {
@@ -2295,7 +2352,7 @@ async fn each_availability_level_refreshes_tokens_and_pulled_diagnostics() {
             .drain(..)
             .filter(|m| m.get("id").is_some())
             .filter_map(|m| m["method"].as_str().map(str::to_owned))
-            .filter(|method| method.ends_with("/refresh"))
+            .filter(|method| method.ends_with("/refresh") || method == "client/registerCapability")
             .collect();
         assert!(stray.is_empty(), "{level}: {stray:?}");
     }

@@ -168,17 +168,17 @@ A scan of no root installs no source and loads no `.vlie.toml`, so the defaults 
 
 Capability registration follows `crates/vlie-lsp/src/registration.rs`. Each `Feature` states its options once (`options: fn -> Value`), deriving both `advertised` (for `initialize`) and `register_options` (for `client/registerCapability`). Clients declaring dynamic registration for a feature receive `Lexical` capabilities at `initialize` and higher-level capabilities via `client/registerCapability` when `registration::level_reached` runs (`REQ-1303`); static clients receive all implemented capabilities in `initialize` (`REQ-8807`).
 
-| Level             | Capabilities declared in `registration::features`                                                                                                                                                                                               |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lexical`         | `foldingRange`, `selectionRange`, `documentLink`, `onTypeFormatting` (triggers `\n`, `}`), `linkedEditingRange`                                                                                                                                 |
-| `OpenFilesParsed` | `hover`, `signatureHelp`                                                                                                                                                                                                                        |
-| `FullyParsed`     | `documentSymbol`, `workspace/symbol`, `definition`, `declaration`, `implementation`, `typeHierarchy`, `moniker`                                                                                                                                 |
-| `FullSemantic`    | `documentHighlight`, `references`, `semanticTokens` (`full.delta`, `range`), `inlayHint`, `codeLens`, `documentColor`, `inlineValue`, `inlineCompletion`, `completion`, `rename`, `typeDefinition`, `callHierarchy`, `codeAction`, `diagnostic` |
+| Level             | Capabilities declared in `registration::features`                                                                                                                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lexical`         | `foldingRange`, `selectionRange`, `documentLink`, `onTypeFormatting` (triggers `\n`, `}`), `linkedEditingRange`, `formatting`, `rangeFormatting`                                                      |
+| `OpenFilesParsed` | `hover`, `signatureHelp`, `semanticTokens` (`full.delta`, `range`)                                                                                                                                    |
+| `FullyParsed`     | `documentSymbol`, `workspace/symbol`, `definition`, `declaration`, `implementation`, `typeHierarchy`, `moniker`                                                                                       |
+| `FullSemantic`    | `documentHighlight`, `references`, `inlayHint`, `codeLens`, `documentColor`, `inlineValue`, `inlineCompletion`, `completion`, `rename`, `typeDefinition`, `callHierarchy`, `codeAction`, `diagnostic` |
 
 The synchronous executor checks `registration::minimum_execution_level` before cloning a snapshot or dispatching work. Early read requests return the handler's empty success value. The registration table also gives execution levels with the following exceptions and additions.
 
 - Syntax tree, metrics and content requests run at `Lexical`. The item tree requires `FullyParsed`.
-- Completion, inline completion, semantic tokens and document or workspace diagnostic pulls can return partial results from `OpenFilesParsed`. Hover and signature help also gain content at each subsequent level.
+- Completion, inline completion and document or workspace diagnostic pulls can return partial results from `OpenFilesParsed`. Hover, signature help and semantic tokens gain content at each subsequent level.
 - Type hierarchy requests use `FullyParsed`. Call hierarchy, semantic resolve requests, action execution and `workspace/willRenameFiles` require `FullSemantic`.
 
 Notebook sync (`notebookDocumentSync`) is not advertised; `notebooks.rs` accepts notebook sync notifications as no-ops. Formatting (`textDocument/formatting`, `textDocument/rangeFormatting`, `textDocument/rangesFormatting`, `textDocument/onTypeFormatting`, and `textDocument/willSaveWaitUntil` gated by `vlie.formatOnSave`) delegates to `vlie-service` and `vlie-formatter` (`SPC-0340`).
