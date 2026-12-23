@@ -203,7 +203,7 @@ fn write_report(dir: &std::path::Path, name: &str, failing: &[&str]) -> std::pat
     std::fs::write(
         &path,
         format!(
-            r#"{{"schema_version":3,"totals":{{"read_errors":0,"panics":0,"failed_units":{},"hir_unexpected_missing":0,"hir_arena_violations":0}},"projects":[{{"path":"java/P.java","units":[{}],"unit_panics":[],"hir_panics":[],"hir_unexpected_missing":0,"hir_arena_violations":0,"skipped_reason":null}}]}}"#,
+            r#"{{"schema_version":4,"totals":{{"read_errors":0,"panics":0,"failed_units":{},"hir_unexpected_missing":0,"hir_arena_violations":0}},"projects":[{{"path":"java/P.java","units":[{}],"unit_panics":[],"hir_panics":[],"hir_unexpected_missing":0,"hir_arena_violations":0,"skipped_reason":null}}]}}"#,
             failing.len(),
             units.join(",")
         ),

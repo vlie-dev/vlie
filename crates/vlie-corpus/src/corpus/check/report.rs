@@ -318,6 +318,10 @@ pub(crate) struct ReportTotals {
     pub(crate) diagnostic_files: usize,
     /// Files (projects) holding at least one unsuppressed error-level diagnostic.
     pub(crate) diagnostic_error_files: usize,
+    /// Unsuppressed diagnostics that a default compiler run does not report.
+    pub(crate) opt_in_diagnostics: usize,
+    /// Files (projects) holding at least one unsuppressed opt-in diagnostic.
+    pub(crate) opt_in_diagnostic_files: usize,
     pub(crate) hir_functions: usize,
     pub(crate) hir_panics: usize,
     pub(crate) hir_unexpected_missing: usize,
@@ -343,6 +347,9 @@ pub(crate) struct DiagnosticRecord {
     pub(crate) end: u32,
     #[serde(skip)]
     pub(crate) is_error: bool,
+    /// Whether a default compiler run reports this diagnostic.
+    #[serde(skip)]
+    pub(crate) enabled_by_default: bool,
 }
 
 #[derive(Copy, Clone, Debug, Serialize)]
@@ -384,6 +391,7 @@ impl DiagnosticRecord {
             start: diagnostic.range.start().into(),
             end: diagnostic.range.end().into(),
             is_error: diagnostic.kind.default_severity() == Severity::Error,
+            enabled_by_default: diagnostic.kind.enabled_by_default(),
         }
     }
 }
@@ -424,6 +432,12 @@ pub(crate) fn print_report(report: &CorpusReport) {
     println!("Diagnostic files:        {}", t.diagnostic_files);
     if t.diagnostic_error_files > 0 {
         println!("Diagnostic error files:  {}", t.diagnostic_error_files);
+    }
+    if t.opt_in_diagnostics > 0 {
+        println!(
+            "Opt-in diagnostics:      {} in {} files",
+            t.opt_in_diagnostics, t.opt_in_diagnostic_files
+        );
     }
     if t.diagnostics_suppressed > 0 {
         println!("Diagnostics suppressed:  {}", t.diagnostics_suppressed);
