@@ -628,24 +628,35 @@ exit {status}""")
         (raw / "a.profraw").unlink()
         self.assertEqual(self.pgo("merge", raw, out, LLVM_PROFDATA=profdata).returncode, 1)
 
-    def bolt_tools(self, optimized_status=0):
+    def bolt_tools(self, optimized_status=0, static=False):
         # Instrumenting writes a binary that records a profile on a run;
-        # optimizing writes a binary that exits with `optimized_status`.
+        # optimizing writes a binary that exits with `optimized_status`. A
+        # static binary dumps to the file named, a dynamic one to `<file>.<pid>`.
         bolt = self.script("llvm-bolt", f"""
 echo "$@" >> "{self.dir}/bolt-args"
 shift
 while [ "$#" -gt 0 ]; do
-  case "$1" in -o) out=$2; shift ;; -instrument) instrument=1 ;; -instrumentation-file=*) fdata=${{1#*=}} ;; esac
+  case "$1" in -o) out=$2; shift ;; -instrument) instrument=1 ;;
+    -instrumentation-file=*) fdata=${{1#*=}} ;;
+    -instrumentation-sleep-time=*) sleep=1 ;; -instrumentation-file-append-pid) pid=1 ;; esac
   shift
 done
 if [ -n "$instrument" ]; then
-  printf '#!/bin/sh\\necho trained > "%s.1"\\nexit 1\\n' "$fdata" > "$out"
+  if [ -n "{'1' if static else ''}" ] && [ -z "$sleep" ]; then echo "needs sleep time" >&2; exit 1; fi
+  if [ -z "{'1' if static else ''}" ] && [ -z "$pid" ]; then echo "needs append-pid" >&2; exit 1; fi
+  target="$fdata"; [ -n "$pid" ] && target="$fdata.1"
+  printf '#!/bin/sh\\necho trained > "%s"\\nexit 1\\n' "$target" > "$out"
 else
   printf '#!/bin/sh\\nexit {optimized_status}\\n' > "$out"
 fi
 chmod +x "$out" """)
         merge = self.script("merge-fdata", 'cat "$@"')
-        return {"LLVM_BOLT": bolt, "MERGE_FDATA": merge}
+        stubs = self.dir / "stubs"
+        stubs.mkdir(exist_ok=True)
+        readelf = stubs / "readelf"
+        readelf.write_text("#!/bin/sh\n" + ("" if static else "echo '  INTERP 0x1'\n"))
+        readelf.chmod(0o755)
+        return {"LLVM_BOLT": bolt, "MERGE_FDATA": merge, "PATH": f"{stubs}:{os.environ['PATH']}"}
 
     def test_bolt_rewrites_an_elf_binary_in_place_from_an_instrumented_run(self):
         binary = self.dir / "vlie-elf"
@@ -656,7 +667,19 @@ chmod +x "$out" """)
         self.assertEqual(binary.read_text(), "#!/bin/sh\nexit 0\n")
         args = (self.dir / "bolt-args").read_text()
         self.assertIn("-instrument", args)
+        self.assertIn("-instrumentation-file-append-pid", args)
         self.assertIn("-reorder-blocks=ext-tsp", args)
+
+    def test_bolt_dumps_a_static_binary_profile_on_a_timer_one_file_per_project(self):
+        binary = self.dir / "vlie-static"
+        binary.write_bytes(self.ELF + b"\0original")
+        binary.chmod(0o755)
+        result = self.pgo("bolt", binary, **self.bolt_tools(static=True))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        args = (self.dir / "bolt-args").read_text()
+        self.assertIn("-instrumentation-sleep-time=1", args)
+        self.assertNotIn("append-pid", args)
+        self.assertEqual(binary.read_text(), "#!/bin/sh\nexit 0\n")
 
     def test_bolt_keeps_the_binary_when_the_optimized_one_cannot_start(self):
         binary = self.dir / "vlie-elf"

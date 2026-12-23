@@ -62,7 +62,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Release job hosts
 
-Each step runs on the host it requires; a step that needs no particular host runs on `ubuntu-24.04`. Every server binary compiles on a runner of its own operating system, and none is cross-compiled. Each binary is built with the Rust channel that `rust-toolchain.toml` pins, installed by `rustup toolchain install` with `rustup target add <target>`, using `cargo build --locked --profile dist -p vlie --target <target>`.
+Each step runs on the host it requires; a step that needs no particular host runs on `ubuntu-24.04`. Every server binary compiles on a runner of its own operating system, and none is cross-compiled. Each binary is built with the Rust channel that `rust-toolchain.toml` pins, installed by `rustup toolchain install` with `rustup target add <target>`, using `cargo build --locked --profile dist -p vlie --target <target>` twice: once instrumented to collect a profile on the training projects, and once with that profile applied. The four Linux binaries then pass through BOLT. `SPC-0830` defines the passes. The training needs the toolchain's `llvm-tools` component (`rustup component add llvm-tools`), `mise` with the Java, Maven, and Gradle versions `mise.toml` pins to prepare the training projects, and, on the Linux legs, `bolt-20` and `libbolt-20-dev` from `apt.llvm.org`.
 
 | Platform            | Rust target                  | Build runner       | C and link toolchain                                                                         |
 | ------------------- | ---------------------------- | ------------------ | -------------------------------------------------------------------------------------------- |

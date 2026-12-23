@@ -193,7 +193,6 @@ jobs:
         run: |
           exe=vlie
           if [ "$RUNNER_OS" = "Windows" ]; then exe=vlie.exe; fi
-          echo "EXE=$exe" >> "$GITHUB_ENV"
           echo "BIN=target/$TARGET/dist/$exe" >> "$GITHUB_ENV"
 
       # Every binary is built with profile-guided optimization from a profile
@@ -203,7 +202,10 @@ jobs:
       # `vavr`, and `jackson-databind`: the tail, heavy generics, and a typical
       # classpath-backed project, which exercise the Salsa query and allocation
       # paths that dominate real use. A model names absolute jar paths, so each
-      # leg prepares the projects itself.
+      # leg prepares the projects itself. The projects are pinned commits and
+      # their Maven builds run in the job that compiles the binary, the same
+      # trust that every crate's build script already has here; the Apple
+      # signing secrets are read by the signing step alone.
       - name: Install the profile tools
         run: rustup component add llvm-tools
 
@@ -231,7 +233,7 @@ jobs:
       - name: Collect and merge the profile
         run: |
           set -euo pipefail
-          tools/pgo.sh train "target/pgo-instrumented/$TARGET/dist/$EXE" "$RUNNER_TEMP/pgo-raw"
+          tools/pgo.sh train "target/pgo-instrumented/$TARGET/dist/$(basename "$BIN")" "$RUNNER_TEMP/pgo-raw"
           tools/pgo.sh merge "$RUNNER_TEMP/pgo-raw" "$RUNNER_TEMP/vlie.profdata"
           rm -rf target/pgo-instrumented
 
@@ -275,7 +277,7 @@ jobs:
           cargo build --locked --profile dist -p vlie --target "$TARGET" --target-dir target/baseline
           {
             echo "### PGO and BOLT against plain dist ($PLATFORM)"
-            tools/pgo.sh compare "target/baseline/$TARGET/dist/$EXE" "$BIN" 5
+            tools/pgo.sh compare "target/baseline/$TARGET/dist/$(basename "$BIN")" "$BIN" 5
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify static Linux linkage and execution
@@ -401,8 +403,8 @@ jobs:
           done
 
       # Native legs hand the final binary to the Linux `package` job, which
-      # builds the archive, so a native leg compiles, signs, and runs the binary
-      # and nothing else. A retry of one leg rebuilds only that target.
+      # builds the archive, so a native leg trains, compiles, signs, and runs the
+      # binary and nothing else. A retry of one leg rebuilds only that target.
       - name: Keep the final binary
         if: runner.os != 'Windows'
         run: |

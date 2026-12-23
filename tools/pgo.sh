@@ -34,17 +34,21 @@ fail() {
   exit 1
 }
 
-# Runs `<binary> check` once over each training project. Exit status 1 means
-# the project has diagnostics, which every corpus project does; anything else
-# is a crash or a failed start and must not feed a profile.
+# Runs `<binary> check` once over each training project, then the optional
+# `after` function with the project's name. Exit status 1 means the project
+# has diagnostics, which every corpus project does; anything else is a crash
+# or a failed start and must not feed a profile.
 run_workload() {
-  local binary=$1 project status
+  local binary=$1 after=${2:-} project status
   for project in "${PROJECTS[@]}"; do
     [ -d "$corpus/$project" ] || fail "training project $project is missing from $corpus"
     status=0
     "$binary" check --no-sync "$corpus/$project" > /dev/null || status=$?
     if [ "$status" -gt 1 ]; then
       fail "$binary check exited $status on $project"
+    fi
+    if [ -n "$after" ]; then
+      "$after" "$project"
     fi
   done
 }
@@ -102,13 +106,45 @@ merge() {
   [ -s "$out" ] || fail "llvm-profdata wrote no profile to $out"
 }
 
+# True for an ELF executable with no program interpreter: a static binary.
+# BOLT cannot hook the finalization of a static non-PIE binary, which has no
+# dynamic segment, so its instrumented copy never writes a profile on exit.
+is_static() {
+  ! readelf -lW "$1" | grep -qw INTERP
+}
+
+# Moves the profile a static instrumented run left behind to a per-project
+# name. The runtime writes one fixed path, so the next project would overwrite
+# it. A dump cut off by the process exit leaves a file `merge-fdata` rejects;
+# the project then runs again, up to three times.
+collect_static_profile() {
+  local binary=$1 work=$2 project=$3 attempt
+  for attempt in 1 2 3; do
+    if [ -s "$work/profile.fdata" ] \
+      && "$merge_fdata" "$work/profile.fdata" > /dev/null 2>&1; then
+      mv "$work/profile.fdata" "$work/profile.fdata.$project"
+      return
+    fi
+    rm -f "$work/profile.fdata"
+    [ "$attempt" -lt 3 ] || break
+    "$binary" check --no-sync "$corpus/$project" > /dev/null || [ "$?" -le 1 ] \
+      || fail "$binary check crashed on $project"
+  done
+  fail "the BOLT training run wrote no usable profile for $project"
+}
+
 # BOLT rewrites the PGO-optimized binary in place. The binary must have been
 # linked with `--emit-relocs`. The profile comes from an instrumented copy run
 # on the training workload, because hosted runners expose no branch records
-# for sampling.
+# for sampling. A static binary (the musl targets) is instrumented to dump its
+# profile every second instead, because `aarch64-unknown-linux-musl` links
+# non-PIE and has no finalization hook; the dump lags the exit by at most that
+# second.
 bolt() {
   [ "$#" -eq 1 ] || fail "usage: pgo.sh bolt <binary>"
-  local binary=$1 tool merge_fdata work status
+  local binary=$1 tool work status
+  # `merge_fdata` is read by collect_static_profile.
+  local merge_fdata
   [ -x "$binary" ] || fail "$binary is not an executable"
   [ "$(head -c 4 "$binary" | od -An -c | tr -d ' ')" = '177ELF' ] \
     || fail "$binary is not an ELF binary: BOLT applies to ELF targets only"
@@ -118,12 +154,22 @@ bolt() {
   [ -n "$merge_fdata" ] || fail "merge-fdata not found"
   work=$(mktemp -d)
   trap 'rm -rf "$work"' RETURN
-  "$tool" "$binary" -o "$work/vlie.instrumented" \
-    -instrument \
-    -instrumentation-file="$work/profile.fdata" \
-    -instrumentation-file-append-pid
-  chmod +x "$work/vlie.instrumented"
-  run_workload "$work/vlie.instrumented"
+  if is_static "$binary"; then
+    "$tool" "$binary" -o "$work/vlie.instrumented" \
+      -instrument \
+      -instrumentation-file="$work/profile.fdata" \
+      -instrumentation-sleep-time=1
+    chmod +x "$work/vlie.instrumented"
+    collect() { collect_static_profile "$work/vlie.instrumented" "$work" "$1"; }
+    run_workload "$work/vlie.instrumented" collect
+  else
+    "$tool" "$binary" -o "$work/vlie.instrumented" \
+      -instrument \
+      -instrumentation-file="$work/profile.fdata" \
+      -instrumentation-file-append-pid
+    chmod +x "$work/vlie.instrumented"
+    run_workload "$work/vlie.instrumented"
+  fi
   compgen -G "$work/profile.fdata*" > /dev/null || fail "the BOLT training run wrote no profile"
   "$merge_fdata" "$work"/profile.fdata* > "$work/merged.fdata"
   "$tool" "$binary" -o "$work/vlie.bolted" \
