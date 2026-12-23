@@ -2761,7 +2761,13 @@ mod tests {
         let found = completion(db.db(), file, end_of(user, "Hel"));
         let helper = found.items.iter().find(|i| i.label == "Helper").unwrap();
         assert_eq!(helper.import.as_deref(), Some("p.util.Helper"));
-        let fix = crate::import_transaction(db.db(), file, "p.util.Helper").unwrap();
+        let fix = crate::import_transaction(
+            db.db(),
+            file,
+            "p.util.Helper",
+            &crate::formatting::FormatOptions::default(),
+        )
+        .unwrap();
         let edit = &fix.file_edits[0].edits[0];
         assert_eq!(edit.range.start(), end_of(user, "import java.io.File;"));
         assert_eq!(edit.new_text, "\nimport p.util.Helper;");
@@ -2817,7 +2823,13 @@ mod tests {
         let mut db = TestDb::new();
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
-        let fix = crate::import_transaction(db.db(), file, "b.Second").unwrap();
+        let fix = crate::import_transaction(
+            db.db(),
+            file,
+            "b.Second",
+            &crate::formatting::FormatOptions::default(),
+        )
+        .unwrap();
         let edit = &fix.file_edits[0].edits[0];
         assert_eq!(
             edit.range.start(),

@@ -266,4 +266,24 @@ mod tests {
         assert_eq!(edit_range, range);
         assert_eq!(text, "import java.util.Map\nimport java.util.List");
     }
+
+    /// A generated edit takes the indentation of the settings it is given.
+    #[test]
+    fn normalizes_generated_edit_with_the_given_indentation() {
+        let source = "class A {\n}\n";
+        let at = TextSize::of("class A {\n");
+        let range = TextRange::empty(at);
+        let generated = "void run() {\nint x = 1;\n}\n".to_owned();
+        let two = FormatOptions::new(vlie_common::IndentStyle::Spaces, 2, 100);
+        let (_, text) =
+            normalize_generated_edit(source, range, generated.clone(), Language::Java, &two);
+        let (_, default) = normalize_generated_edit(
+            source,
+            range,
+            generated,
+            Language::Java,
+            &FormatOptions::default(),
+        );
+        assert_ne!(text, default);
+    }
 }

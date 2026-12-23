@@ -29,10 +29,12 @@ use serde_json::{Value, json};
 use vlie_common::Diagnostic;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::fixes::{ActionAnchor, ActionKind, FixData};
+use vlie_service::formatting::FormatOptions;
 
 use crate::diagnostics::{FileReport, Shown};
 use crate::edits::EditContext;
 use crate::executor::{available, on_document};
+use crate::formatting::FormatRequest;
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
@@ -241,6 +243,7 @@ fn resolve_edit<R: Request>(
     let uri = data.document();
     let cx = EditContext::of(state);
     let shown = Shown::of(state, &uri);
+    let format = FormatRequest::new(state, &uri, None);
     let computed = on_document::<R, _, _>(state, &uri, None, move |db, document, _| {
         let file = document.workspace()?;
         let Some(fix) = current_fix(db, file, &shown, &data) else {
@@ -249,18 +252,20 @@ fn resolve_edit<R: Request>(
                 "the document no longer offers this action",
             )));
         };
-        Some(workspace_edit(db, file, &fix, &cx).and_then(|edit| {
-            let edit = serde_json::from_value(edit).map_err(|error| {
-                ResponseError::new(
-                    ErrorCode::INTERNAL_ERROR,
-                    format!("an unsendable edit: {error}"),
-                )
-            })?;
-            Ok(ActionEdit {
-                edit,
-                refactoring: fix.kind().is_refactoring(),
-            })
-        }))
+        Some(
+            workspace_edit(db, file, &fix, &format.options(), &cx).and_then(|edit| {
+                let edit = serde_json::from_value(edit).map_err(|error| {
+                    ResponseError::new(
+                        ErrorCode::INTERNAL_ERROR,
+                        format!("an unsendable edit: {error}"),
+                    )
+                })?;
+                Ok(ActionEdit {
+                    edit,
+                    refactoring: fix.kind().is_refactoring(),
+                })
+            }),
+        )
     });
     Some(async move {
         computed.await?.ok_or_else(|| {
@@ -270,22 +275,25 @@ fn resolve_edit<R: Request>(
 }
 
 /// The edit that applies `fix` to `file`: its validated transaction
-/// (ADR-0454) as the client's `WorkspaceEdit`.
+/// (ADR-0454), its text laid out by `options`, as the client's
+/// `WorkspaceEdit`.
 fn workspace_edit(
     db: &VlieDatabase,
     file: SourceFile,
     fix: &FixData,
+    options: &FormatOptions,
     cx: &EditContext,
 ) -> Result<Value, ResponseError> {
-    let transaction = vlie_service::fixes::compute_fix(db, file, fix).map_err(|error| {
-        let code = match error {
-            vlie_service::transaction::TransactionError::StaleContent(_) => {
-                ErrorCode::CONTENT_MODIFIED
-            }
-            _ => ErrorCode::REQUEST_FAILED,
-        };
-        ResponseError::new(code, error)
-    })?;
+    let transaction =
+        vlie_service::fixes::compute_fix(db, file, fix, options).map_err(|error| {
+            let code = match error {
+                vlie_service::transaction::TransactionError::StaleContent(_) => {
+                    ErrorCode::CONTENT_MODIFIED
+                }
+                _ => ErrorCode::REQUEST_FAILED,
+            };
+            ResponseError::new(code, error)
+        })?;
     let edit = crate::edits::to_workspace_edit(db, &transaction, cx)?;
     serde_json::to_value(edit).map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e))
 }
@@ -367,6 +375,7 @@ pub fn register(router: &mut Router<ServerState>) {
             params.context.trigger_kind == Some(CodeActionTriggerKind::Automatic) && only.is_none();
         let cx = EditContext::of(state);
         let shown = Shown::of(state, &uri);
+        let format = FormatRequest::new(state, &uri, None);
         on_document::<CodeActionRequest, _, _>(
             state,
             &params.text_document.uri,
@@ -387,6 +396,8 @@ pub fn register(router: &mut Router<ServerState>) {
                     wanted(only.as_deref(), kind)
                         && !(automatic && wanted(Some(&["source".to_owned()]), kind))
                 };
+                // Only an eager edit needs the file's format settings.
+                let options = std::cell::LazyCell::new(|| format.options());
                 let actions = vlie_service::fixes::code_actions(
                     db,
                     file,
@@ -434,7 +445,8 @@ pub fn register(router: &mut Router<ServerState>) {
                         // An action whose edit can't be made isn't
                         // offered.
                         Delivery::Eager => {
-                            let edit = workspace_edit(db, file, &action.data, &cx).ok()?;
+                            let edit =
+                                workspace_edit(db, file, &action.data, &options, &cx).ok()?;
                             value["edit"] = serde_json::to_value(edit).ok()?;
                         }
                     }

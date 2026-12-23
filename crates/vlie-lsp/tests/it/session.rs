@@ -4087,6 +4087,44 @@ async fn an_action_without_resolve_runs_as_a_command_that_applies_its_edit() {
     }
 }
 
+/// REQ-3313: an import quick fix resolves in a project whose `[format]`
+/// settings set two-space indentation, in Java and Kotlin, and its edit is
+/// the text the formatter lays out under those settings.
+#[tokio::test]
+async fn a_quick_fix_resolves_in_a_two_space_project() {
+    let cases = [
+        (
+            "java",
+            "p/Single.java",
+            "package p;\npublic class Single {}\n",
+            ("A.java", "class A { Single s; }\n"),
+            "import p.Single;\n\n",
+        ),
+        (
+            "kotlin",
+            "p/Single.kt",
+            "package p\n\nclass Single\n",
+            ("A.kt", "class A(val s: Single)\n"),
+            "import p.Single\n\n",
+        ),
+    ];
+    for (language, path, helper, user, import) in cases {
+        let files = [
+            (path, helper),
+            (".vlie.toml", "[format]\nindent_width = 2\n"),
+        ];
+        let caps = serde_json::from_str::<Value>(RESOLVING).unwrap();
+        let mut session = ActionSession::open(language, &files, user, caps).await;
+        let listed = session.list(2, position(user.1, "Single"), None).await;
+        let action = action_titled(&listed, "Import 'p.Single'");
+        let resolved = session
+            .client
+            .request(3, "codeAction/resolve", action.clone())
+            .await;
+        assert_eq!(first_new_text(&resolved), import, "{language}: {resolved}");
+    }
+}
+
 /// REQ-9933: a lone import candidate is `isPreferred` and one of two isn't,
 /// and a client without `isPreferredSupport` gets no flag, in Java and
 /// Kotlin.

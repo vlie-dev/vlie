@@ -124,6 +124,7 @@ pub fn compute_fix(
  db: &dyn Db,
  file: SourceFile,
  data: &FixData,
+ options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError>;
 ```
 
@@ -139,7 +140,7 @@ Collection in `code_actions`:
 3. **Refactorings** (`ActionKind::is_refactoring`): when `range` is `Some`, invokes `offer_range(db, file, range)` for each matching provider.
 
 - Wraps every provider's `offer`, `offer_file`, and `offer_range` call in `std::panic::catch_unwind` (`REQ-1460`): a `salsa::Cancelled` unwind propagates to cancel the request, while any other panic is logged via `tracing::warn!` and skipped so remaining providers still answer.
-- `compute_fix` dispatches `data` to the first provider whose `compute` returns `Some(...)`, returning `Err(TransactionError::StaleContent)` if no provider matches or no edit applies.
+- `compute_fix` dispatches `data` to the first provider whose `compute` returns `Some(...)`, returning `Err(TransactionError::StaleContent)` if no provider matches or no edit applies. The caller resolves the target file's `FormatOptions` and `compute_fix`, `imports::import_transaction`, and the Fix all batch normalize every generated edit with them, so the service reads no configuration.
 
 ### Built-in providers
 
@@ -175,7 +176,7 @@ Resolve looks up the method's `SymbolId` in the current document and repeats the
 
 - **Ordering and idempotency**: `ImportBlock` delegates import comparison, section grouping, and statement rendering to `vlie_formatter::imports::ImportLayout` (`SPC-0340`). By default, Java places `ImportGroup::Module` first, followed by `ImportGroup::Type` (single-type and on-demand) and `ImportGroup::Static`, sorted by path within each group and separated by a blank line; Kotlin sorts all imports in path order (`ImportGroup::Type`, preserving `as` aliases). Every added import is inserted at its exact sorted position (`REQ-9934`) so organizing a block immediately after an add is a no-op.
 - For Kotlin imports with the same path, an unaliased import sorts before aliased imports. Insertion and organization use the same comparison and section rules.
-- **Edit normalization (`crates/vlie-service/src/formatting.rs`)** applies `format_range` to a temporary Java, Kotlin, or Kotlin script document containing the replacement from `fixes::transaction_of` or `imports::import_transaction`. The service incorporates the result only when the entire formatted range lies within the replacement. Deletions and all bytes outside the replacement stay untouched.
+- **Edit normalization (`crates/vlie-service/src/formatting.rs`)** applies `format_range`, with the `FormatOptions` of the file the transaction edits, to a temporary Java, Kotlin, or Kotlin script document containing the replacement from `fixes::transaction_of` or `imports::import_transaction`. The service incorporates the result only when the entire formatted range lies within the replacement. Deletions and all bytes outside the replacement stay untouched.
 - **Minimal edits (`edit`, `edit_repathing`)**: Removes, repaths, and inserts imports as one non-overlapping spliced `(TextRange, String)` edit while preserving untouched lines and comments. When a file has no package declaration, inserts after `header_end` (shebang, Kotlin `@file:` annotations, and leading comments separated by a blank line). When deleting the last remaining import empties the block, removes the trailing blank line.
 - **Organize (`organize`)**: Rewrites from the first import declaration to the last (or deletes the full lines when empty), returning `None` if no change is needed or if a comment lies between two imports, because the block cannot attribute an intervening comment to a specific import declaration and moving or dropping it would lose or misplace user text.
 
@@ -208,7 +209,7 @@ flowchart LR
 - **Startup (`REQ-8807`, `REQ-1227`)**. Before `FullSemantic`, `codeAction/resolve` returns the incoming action unchanged and a valid `vlie.applyCodeAction` command returns `null` without sending `workspace/applyEdit`.
 - **Resolve and staleness (`codeAction/resolve`)**:
 - Unknown or incompatible `ResolveData` returns the action unchanged.
-- If the document's `ContentHash` still matches `ResolveData`, computes `compute_fix` directly.
+- If the document's `ContentHash` still matches `ResolveData`, computes `compute_fix` directly, with the file's settings resolved on the request worker from the nearest `.vlie.toml` and `.editorconfig` as formatting does (`SPC-0340`, `REQ-3313`). `Delivery::Eager` resolves them once per request and only when an action's edit is computed.
 - For a quick fix, `ActionAnchor { code: SmolStr, args: Vec<SmolStr>, ordinal: u32, count: u32 }` records the zero-based occurrence and total count among **all** shown diagnostics with that code and arguments. On changed text, both resolve and command delivery require the same count and re-offer quick fixes for that occurrence alone. The title must still match (`REQ-9921`).
 - Source actions use the current whole-file report and match kind and title. A rewrite revalidates the method symbol. Neither carries a diagnostic anchor.
 

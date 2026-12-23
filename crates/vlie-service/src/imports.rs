@@ -402,11 +402,13 @@ impl ImportBlock {
 
 /// The transaction that imports `fqn` into `file` at its place in the
 /// block's order, validated against its current text (ADR-0454), as
-/// completion and the add-import fix send it.
+/// completion and the add-import fix send it, with the text laid out by
+/// `options`.
 pub fn import_transaction(
     db: &dyn Db,
     file: SourceFile,
     fqn: &str,
+    options: &crate::formatting::FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     let block = ImportBlock::of(db, file);
     let mut transaction = RefactoringTransaction::new(format!("Import '{fqn}'"));
@@ -416,7 +418,7 @@ pub fn import_transaction(
             range,
             text,
             file.language(db),
-            &crate::formatting::FormatOptions::default(),
+            options,
         );
         transaction.edit(db, file.file_id(db), range, text)?;
     }

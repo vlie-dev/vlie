@@ -222,6 +222,7 @@ Completion boosts symbols frequently used in the workspace without collecting ex
 - Otherwise, `import` holds the FQN and `import_transaction` inserts it through `ImportBlock`: Java places single-type imports in path order after module imports and before static imports (or after the package declaration / file header, `REQ-9934`); Kotlin inserts alphabetically in the import block (`REQ-1351`).
 - **Lazy vs. eager `additionalTextEdits`**:
 - When the client advertises `completionItem.resolveSupport.properties` containing `"additionalTextEdits"`, `textDocument/completion` omits `additionalTextEdits` and attaches `ResolveData.import`, letting `completionItem/resolve` compute the `ImportBlock` edit on demand.
+- `import_transaction` takes the file's resolved `FormatOptions`, which `vlie-lsp` resolves on the request worker for `textDocument/completion` and `completionItem/resolve` (`REQ-3313`).
 - For clients without that capability, `textDocument/completion` computes `import_transaction` eagerly and drops any candidate whose transaction fails.
 - Deferring `additionalTextEdits` to `completionItem/resolve` avoids computing `import_transaction` eagerly for thousands of unimported candidates, which would dominate the 50 ms completion budget.
 - **Snippets and documentation**:

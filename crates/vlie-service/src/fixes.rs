@@ -15,6 +15,7 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{Db, SourceFile};
 
+use crate::formatting::FormatOptions;
 use crate::importable;
 use crate::imports::{ImportBlock, declares_top_level};
 use crate::symbol::SymbolId;
@@ -216,6 +217,7 @@ pub trait FixProvider: Sync {
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
+        options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>>;
 }
 
@@ -388,6 +390,7 @@ fn transaction_of(
     file: SourceFile,
     label: &str,
     edit: Option<(TextRange, String)>,
+    options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     let id = file.file_id(db);
     let (range, text) = edit.ok_or(TransactionError::StaleContent(id))?;
@@ -396,7 +399,7 @@ fn transaction_of(
         range,
         text,
         file.language(db),
-        &crate::formatting::FormatOptions::default(),
+        options,
     );
     let mut transaction = RefactoringTransaction::new(label);
     transaction.edit(db, id, range, text)?;
@@ -404,15 +407,17 @@ fn transaction_of(
 }
 
 /// The transaction that applies the fix `data` to `file`, validated
-/// against its current text (ADR-0454).
+/// against its current text (ADR-0454). Generated text follows `options`,
+/// the settings resolved for `file`.
 pub fn compute_fix(
     db: &dyn Db,
     file: SourceFile,
     data: &FixData,
+    options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     PROVIDERS
         .iter()
-        .find_map(|provider| provider.compute(db, file, data))
+        .find_map(|provider| provider.compute(db, file, data, options))
         .unwrap_or(Err(TransactionError::StaleContent(file.file_id(db))))
 }
 
@@ -474,9 +479,10 @@ impl FixProvider for AddImport {
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
+        options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         match data {
-            FixData::AddImport { fqn } => Some(crate::import_transaction(db, file, fqn)),
+            FixData::AddImport { fqn } => Some(crate::import_transaction(db, file, fqn, options)),
             FixData::QualifyName { fqn, start, end } => {
                 let edit = fqn.rsplit_once('.').and_then(|(_, name)| {
                     let site = file.content(db).get(*start as usize..*end as usize)?;
@@ -487,7 +493,7 @@ impl FixProvider for AddImport {
                         )
                     })
                 });
-                Some(transaction_of(db, file, "Qualify name", edit))
+                Some(transaction_of(db, file, "Qualify name", edit, options))
             }
             _ => None,
         }
@@ -523,6 +529,7 @@ impl FixProvider for RemoveImport {
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
+        options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let FixData::RemoveImport { start, end } = data else {
             return None;
@@ -532,7 +539,13 @@ impl FixProvider for RemoveImport {
             .then(|| TextRange::new((*start).into(), (*end).into()))
             .and_then(|range| block.at(range))
             .and_then(|i| block.edit(file.content(db), &[i], &[]));
-        Some(transaction_of(db, file, "Remove unused import", edit))
+        Some(transaction_of(
+            db,
+            file,
+            "Remove unused import",
+            edit,
+            options,
+        ))
     }
 }
 
@@ -573,13 +586,14 @@ impl FixProvider for OrganizeImports {
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
+        options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let FixData::OrganizeImports { remove } = data else {
             return None;
         };
         let block = ImportBlock::of(db, file);
         let edit = block.organize(file.content(db), &indices(&block, remove));
-        Some(transaction_of(db, file, "Organize imports", edit))
+        Some(transaction_of(db, file, "Organize imports", edit, options))
     }
 }
 
@@ -613,11 +627,12 @@ impl FixProvider for FixAll {
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
+        options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let FixData::FixAll { fixes } = data else {
             return None;
         };
-        Some(batch(db, file, fixes))
+        Some(batch(db, file, fixes, options))
     }
 }
 
@@ -625,6 +640,7 @@ fn batch(
     db: &dyn Db,
     file: SourceFile,
     fixes: &[FixData],
+    options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     let id = file.file_id(db);
     let mut transaction = RefactoringTransaction::new("Fix all");
@@ -645,11 +661,18 @@ fn batch(
     if !add.is_empty() || !remove.is_empty() {
         let block = ImportBlock::of(db, file);
         if let Some((range, text)) = block.edit(file.content(db), &indices(&block, &remove), &add) {
+            let (range, text) = crate::formatting::normalize_generated_edit(
+                file.content(db),
+                range,
+                text,
+                file.language(db),
+                options,
+            );
             transaction.edit(db, id, range, text)?;
         }
     }
     for site in sites {
-        let mut candidate = compute_fix(db, file, site)?;
+        let mut candidate = compute_fix(db, file, site, options)?;
         let [change] = candidate.file_edits.as_mut_slice() else {
             return Err(TransactionError::StaleContent(id));
         };

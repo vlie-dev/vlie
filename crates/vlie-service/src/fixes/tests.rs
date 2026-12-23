@@ -33,7 +33,7 @@ fn conflicting_names_qualify_only_the_use_in_java_and_kotlin() {
         assert_eq!(actions.len(), 1, "{text}");
         assert_eq!(actions[0].title, "Qualify as 'b.Helper'", "{text}");
         assert!(actions[0].preferred);
-        let tx = compute_fix(db.db(), file, &actions[0].data).unwrap();
+        let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
         let at = text.rfind("Helper").unwrap();
         let mut expected = text.to_owned();
         expected.insert_str(at, "b.");
@@ -75,13 +75,18 @@ fn fix_all_keeps_the_first_overlapping_qualification_and_rejects_stale_ranges() 
     let batch = FixData::FixAll {
         fixes: vec![qualify("b.Helper"), qualify("c.Helper")],
     };
-    let tx = compute_fix(db.db(), file, &batch).unwrap();
+    let tx = compute_fix(db.db(), file, &batch, &FormatOptions::default()).unwrap();
     assert_eq!(
         crate::transaction::apply(text, &tx.file_edits[0].edits),
         "class A { b.Helper h; }"
     );
     assert_eq!(
-        compute_fix(db.db(), file, &qualify("b.Other")),
+        compute_fix(
+            db.db(),
+            file,
+            &qualify("b.Other"),
+            &FormatOptions::default()
+        ),
         Err(TransactionError::StaleContent(file.file_id(db.db())))
     );
 }
@@ -129,7 +134,7 @@ fn source_action(
     let actions = super::code_actions(db.db(), file, None, &[], shown, &|k| k == kind);
     let action = actions.first()?;
     assert_eq!(action.kind, kind);
-    let fix = compute_fix(db.db(), file, &action.data).unwrap();
+    let fix = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
     Some(crate::transaction::apply(
         file.content(db.db()),
         &fix.file_edits[0].edits,
@@ -314,7 +319,7 @@ fn an_unresolved_type_offers_its_imports() {
     let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(titles, ["Import 'p.one.Helper'", "Import 'p.two.Helper'"]);
     assert!(actions.iter().all(|a| a.diagnostic == Some(0)));
-    let fix = compute_fix(db.db(), file, &actions[0].data).unwrap();
+    let fix = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     assert_eq!(
         fix.file_edits[0].edits[0].new_text,
         "\nimport p.one.Helper;"
@@ -480,6 +485,7 @@ impl FixProvider for Panicking {
         _: &dyn Db,
         _: SourceFile,
         _: &FixData,
+        _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         None
     }
@@ -509,6 +515,7 @@ impl FixProvider for Refactoring {
         _: &dyn Db,
         _: SourceFile,
         _: &FixData,
+        _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         None
     }
@@ -614,7 +621,7 @@ fn an_unused_import_is_removed_with_its_line() {
     );
     let actions = code_actions(db.db(), file, &[diagnostic]);
     assert_eq!(actions[0].title, "Remove unused import 'java.util.List'");
-    let fix = compute_fix(db.db(), file, &actions[0].data).unwrap();
+    let fix = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     let after = crate::transaction::apply(text, &fix.file_edits[0].edits);
     assert_eq!(
         after,
