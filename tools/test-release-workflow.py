@@ -561,10 +561,25 @@ class DependabotPolicy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match the reviewed head"):
             self.validate()
 
-    def test_rejects_a_source_change_or_fork(self):
-        self.file["filename"] = ".github/workflows/ci.yml"
+    def test_prepares_text_for_a_verified_workflow_update(self):
+        for path in (".github/workflows/ci.yml", ".github/workflows/other.yaml"):
+            with self.subTest(path=path):
+                self.file["filename"] = path
+                message = CONTRIBUTION["bot_message"](241, self.validate())
+                self.assertEqual(message["title"], "build(deps): update GitHub Actions dependencies")
+                self.assertEqual(CONTRIBUTION["check_message"](message["title"], message["body"], 241), [])
+
+    def test_rejects_a_new_workflow(self):
+        self.file = {"filename": ".github/workflows/new.yml", "status": "added"}
         with self.assertRaisesRegex(ValueError, "outside the supported dependency"):
             self.validate()
+
+    def test_rejects_other_paths_or_forks(self):
+        for path in (".github/dependabot.yml", ".github/workflows/nested/ci.yml", "src/main.rs"):
+            with self.subTest(path=path):
+                self.file["filename"] = path
+                with self.assertRaisesRegex(ValueError, "outside the supported dependency"):
+                    self.validate()
         self.file["filename"] = "editors/vscode/package-lock.json"
         self.pr["head"]["repo"] = {"full_name": "someone/vlie"}
         with self.assertRaisesRegex(ValueError, "from this repository"):

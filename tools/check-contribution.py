@@ -20,6 +20,7 @@ REFS = re.compile(r"Refs: (#\d+(?:, #\d+)*)")
 CLOSES = re.compile(r"Closes (#\d+)")
 SIGNOFF = re.compile(r"Signed-off-by: .+ <([^<>]+)>", re.IGNORECASE)
 DEPENDABOT = "dependabot[bot]"
+WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
 DEPENDENCY_FILE = re.compile(
     r"(?:Cargo\.(?:toml|lock)|fuzz/Cargo\.(?:toml|lock)|crates/[^/]+/Cargo\.toml|"
     r"(?:editors/(?:vscode|sublime|vim/coc-vlie)|grammars)/package(?:-lock)?\.json)"
@@ -134,8 +135,10 @@ def bot_scope(pr, repository, commits, files):
     paths = []
     for item in files:
         path = item["filename"]
-        if item["status"] != "modified" or not DEPENDENCY_FILE.fullmatch(path):
-            raise ValueError(f"{path} is outside the supported dependency manifest and lockfile changes.")
+        if item["status"] != "modified" or not (
+            DEPENDENCY_FILE.fullmatch(path) or WORKFLOW_FILE.fullmatch(path)
+        ):
+            raise ValueError(f"{path} is outside the supported dependency and workflow changes.")
         paths.append(path)
     return paths
 
@@ -151,9 +154,11 @@ def read_dependabot(endpoint, repository, expected_head=None):
 
 def bot_message(number, paths):
     component = "VS Code " if all(path.startswith("editors/vscode/") for path in paths) else ""
+    if all(WORKFLOW_FILE.fullmatch(path) for path in paths):
+        component = "GitHub Actions "
     return {
         "title": f"build(deps): update {component}dependencies",
-        "body": f"Apply the verified Dependabot update to the dependency manifests and lockfiles.\n\nRefs: #{number}",
+        "body": f"Apply the verified Dependabot update to keep repository dependencies current.\n\nRefs: #{number}",
     }
 
 
