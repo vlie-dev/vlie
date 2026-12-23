@@ -12,6 +12,12 @@ use std::path::{Path, PathBuf};
 /// internal error (REQ-0729).
 const FAILED_RUN: i32 = 2;
 
+/// `text` without terminal escape sequences. Build-tool text the sync relays
+/// is the tool's own decoration, so a piped run never carries it (REQ-0736).
+pub(crate) fn plain(text: &str) -> String {
+    anstream::adapter::strip_str(text).to_string()
+}
+
 /// The directory a command names: the current one for `.`.
 pub(crate) fn resolve_dir(dir: PathBuf) -> PathBuf {
     if dir.as_os_str() == "." {
@@ -81,13 +87,15 @@ pub(crate) fn ensure_model_current(
         }
         ModelSyncOutcome::SyncFailed { error } => {
             eprintln!(
-                "Warning: automatic sync failed ({error}); answering from the last synced model."
+                "Warning: automatic sync failed ({}); answering from the last synced model.",
+                plain(error)
             );
         }
         ModelSyncOutcome::FailedSyncCached { error } => {
             eprintln!(
-                "Warning: previous sync failed for the current build files ({error}); \
-                 answering from the last synced model."
+                "Warning: previous sync failed for the current build files ({}); \
+                 answering from the last synced model.",
+                plain(error)
             );
         }
     }
@@ -97,7 +105,7 @@ pub(crate) fn ensure_model_current(
 /// State on standard error what keeps `config` from being complete.
 pub(crate) fn report_incomplete(config: &vlie_project::ProjectConfig) {
     if let Some(report) = config.incomplete_report() {
-        eprintln!("{report}");
+        eprintln!("{}", plain(&report));
     }
 }
 
@@ -135,13 +143,13 @@ pub(crate) fn format_error_chain(err: &dyn std::error::Error) -> String {
 
 /// Report a failed command and return its exit status.
 pub(crate) fn report_failure(message: impl std::fmt::Display) -> i32 {
-    eprintln!("Error: {message}");
+    eprintln!("Error: {}", plain(&message.to_string()));
     FAILED_RUN
 }
 
 pub(crate) fn report_sync_failure(error: &vlie_project::SyncError) -> i32 {
     if let Some(refusal) = error.refusal_message() {
-        eprintln!("{refusal}");
+        eprintln!("{}", plain(&refusal));
         FAILED_RUN
     } else {
         report_failure(format_error_chain(error))

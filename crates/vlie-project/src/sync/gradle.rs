@@ -562,6 +562,8 @@ fn model_task_options(release: Option<GradleRelease>) -> Vec<PathBuf> {
         "-Dorg.gradle.isolated-projects=false".into(),
         // Keep the build JVM and Kotlin compiler scoped to this invocation.
         "--no-daemon".into(),
+        // Failure text reaches the user, who never asked for color in it.
+        "--console=plain".into(),
         "-Pkotlin.compiler.execution.strategy=in-process".into(),
     ];
     // Gradle before 6.6 has no configuration cache and fails the task on the

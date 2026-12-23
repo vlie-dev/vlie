@@ -143,6 +143,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+anstream = "1"
 clap = { version = "4", features = ["derive"] }
 globset = "0.4"
 mimalloc = { workspace = true }
