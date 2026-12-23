@@ -13,7 +13,7 @@ use vlie_common::FileId;
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::{
     ChangePipeline, FileDurability, PipelineSenders, SourceRootId, SourceRootRegistry,
-    ValidatedChange,
+    ValidatedChange, Vfs,
 };
 
 use crate::{
@@ -41,7 +41,8 @@ pub(super) struct WatchSession {
     /// walks again when files arrive or leave.
     pub(super) project_dir: PathBuf,
     project_root: PathBuf,
-    /// The one file every check is limited to (`--file`), canonicalized;
+    /// The one file every check is limited to (`--file`), in the VFS's
+    /// canonical form even when it doesn't exist yet;
     /// `None` checks the whole working set.
     only: Option<PathBuf>,
     config: DiagnosticsConfig,
@@ -56,6 +57,14 @@ pub(super) struct WatchSession {
     /// The classpath prefetch, held so the initial analysis and later batches
     /// run beside it; dropping it would cancel the queue.
     _prefetch: Option<vlie_stubs::Prefetch>,
+}
+
+/// `path` as the VFS keys the file: absolute, with its longest existing
+/// ancestor canonicalized, so a target that is created after the watch starts,
+/// or named relative to the current directory, still matches.
+fn canonical_target(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    Vfs::canonical_path(&absolute)
 }
 
 impl WatchSession {
@@ -88,7 +97,7 @@ impl WatchSession {
             pipeline,
             project_dir: project_dir.to_path_buf(),
             project_root,
-            only: only.map(|path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf())),
+            only: only.map(canonical_target),
             config,
             jobs,
             findings: BTreeMap::new(),
@@ -109,11 +118,7 @@ impl WatchSession {
         files
             .iter()
             .copied()
-            .filter(|&id| {
-                vfs.file_path(id)
-                    .canonicalize()
-                    .is_ok_and(|path| path == *only)
-            })
+            .filter(|&id| vfs.file_path(id) == *only)
             .collect()
     }
 
@@ -262,9 +267,17 @@ mod tests {
     use crate::load;
 
     fn start(root: &Path) -> (WatchSession, PipelineSenders, Vec<FileId>) {
+        start_scoped(root, None)
+    }
+
+    fn start_scoped(
+        root: &Path,
+        only: Option<&Path>,
+    ) -> (WatchSession, PipelineSenders, Vec<FileId>) {
         let (loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();
-        let files = in_working_set(&loaded.db, root, &loaded.files_indexed);
-        let (session, senders) = WatchSession::new(loaded, root, None);
+        let indexed = loaded.files_indexed.clone();
+        let (session, senders) = WatchSession::new(loaded, root, only);
+        let files = session.scope(&indexed);
         (session, senders, files)
     }
 
@@ -567,6 +580,100 @@ mod tests {
             kinds_in(&diagnostics, "Use.java"),
             [(DiagnosticKind::TypeMismatch, Severity::Error)]
         );
+    }
+
+    /// `--file`: the initial scope and each batch cover the named file alone.
+    /// A body edit of another file affects nothing, and a declaration edit of
+    /// a dependency affects only the named file.
+    #[test]
+    fn a_named_file_limits_the_initial_check_and_each_batch() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let dep = write(
+            root,
+            "Dep.java",
+            "class Dep { static int value() { return 1; } }\n",
+        );
+        let used = write(root, "Use.java", "class Use { int x = Dep.value(); }\n");
+        write(root, "Other.java", "class Other {}\n");
+        let (mut session, _senders, files) = start_scoped(root, Some(&used));
+        assert_eq!(files, vec![id_of(&session, &used)]);
+        check(&mut session, &files);
+
+        let batch = edit(
+            &mut session,
+            &dep,
+            "class Dep { static int value() { return 2; } }\n",
+        );
+        assert!(batch.affected.is_empty(), "{:?}", batch.affected);
+
+        let batch = edit(
+            &mut session,
+            &dep,
+            "class Dep { static boolean value() { return true; } }\n",
+        );
+        assert_eq!(batch.affected, files);
+        let diagnostics = check(&mut session, &batch.affected);
+        assert_eq!(
+            kinds_in(&diagnostics, "Use.java"),
+            [(DiagnosticKind::TypeMismatch, Severity::Error)]
+        );
+    }
+
+    /// `--file` names a file whatever the working set, as an open file is in
+    /// the server.
+    #[test]
+    fn a_named_file_outside_the_working_set_is_checked() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        write(root, "app/p/App.java", "package p; class App {}\n");
+        let lib = write(root, "lib/q/Lib.java", "package q; class Lib {}\n");
+        let module = |id: &str, dir: &str| {
+            format!(
+                r#"{{"id": "{id}", "path": ".", "dependencies": [],
+                    "source_roots": [{{"path": "{dir}", "kind": "source", "language": "java"}}]}}"#
+            )
+        };
+        let model = format!(
+            r#"{{"version": 2, "working_set": [":app"], "modules": [{}, {}]}}"#,
+            module(":app", "app"),
+            module(":lib", "lib"),
+        );
+        write(root, ".vlie/project.json", &model);
+        let (session, _senders, files) = start_scoped(root, Some(&lib));
+        assert_eq!(files, vec![id_of(&session, &lib)]);
+    }
+
+    /// A `--file` target that doesn't exist when the watch starts, named
+    /// relative or through a symlinked directory, matches once it is created.
+    #[test]
+    fn a_named_file_created_after_the_start_is_checked() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        write(root, "Other.java", "class Other {}\n");
+        let late = root.join("Late.java");
+        let (mut session, _senders, files) = start_scoped(root, Some(&late));
+        assert!(files.is_empty());
+
+        let created = write(root, "Late.java", "class Late { int x = true; }\n");
+        submit(&session, &created, ChangeKind::Created);
+        let changes = session.pipeline.drain();
+        let batch = session.apply(changes);
+        assert_eq!(batch.affected, vec![id_of(&session, &created)]);
+    }
+
+    /// A bare relative name resolves against the current directory, and a
+    /// missing file's longest existing ancestor is canonicalized.
+    #[test]
+    fn a_named_target_is_made_absolute_and_canonical() {
+        let cwd = Vfs::canonical_path(&std::env::current_dir().unwrap());
+        assert_eq!(
+            canonical_target(Path::new("Late.java")),
+            cwd.join("Late.java")
+        );
+        let tmp = tempfile::TempDir::new().unwrap();
+        let missing = tmp.path().join("gone/Late.java");
+        assert_eq!(canonical_target(&missing), Vfs::canonical_path(&missing));
     }
 
     /// REQ-8265: adding a Javadoc `@deprecated` tag to a method another file
