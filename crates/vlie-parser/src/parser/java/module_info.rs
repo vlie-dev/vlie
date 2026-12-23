@@ -47,14 +47,12 @@ pub(crate) fn parse_module_file(p: &mut Parser) {
     }
 
     // What follows the declarations is one fault: javac expects the end of
-    // the input where the last declaration ends, and reads nothing more.
+    // the input where the last declaration ends, and reads nothing more. The
+    // skip is bounded, as every recovery skip is.
     if !p.at_end() {
         let m = p.start();
         p.error_after_previous(DiagnosticKind::JUnexpectedInModule);
-        while !p.at_end() {
-            p.bump_any();
-        }
-        m.complete(p, SyntaxKind::ERROR);
+        p.skip_into_error(m, |_| false);
     }
 }
 

@@ -187,12 +187,17 @@ pub(crate) fn parse_package_decl(p: &mut Parser) {
     );
     // Qualified name — each segment wrapped in NAME_REF. A missing/invalid name
     // here is distinct from a missing `package` keyword.
-    parse_name_ref(p, DiagnosticKind::JExpectedQualifiedName);
-    while p.at(SyntaxKind::DOT) {
-        p.bump();
-        if !parse_name_ref(p, DiagnosticKind::JExpectedDot) {
-            break;
+    if parse_name_ref(p, DiagnosticKind::JExpectedQualifiedName) {
+        while p.at(SyntaxKind::DOT) {
+            p.bump();
+            if !parse_name_ref(p, DiagnosticKind::JExpectedDot) {
+                break;
+            }
         }
+    } else {
+        // No name: the tokens up to the `;` are one fault, wrapped in one
+        // `ERROR` node, reported once, and bounded as every skip is.
+        p.skip_to_recovery_point(|p| p.at(SyntaxKind::SEMICOLON));
     }
     p.expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
     m.complete(p, SyntaxKind::PACKAGE_DECL);
