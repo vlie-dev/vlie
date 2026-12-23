@@ -1,0 +1,27 @@
+//! expect: none
+// Names bound by destructuring lambdas, in both the paren and the bracket
+// form, resolve to their component types: typed and untyped components,
+// nested lambdas, and captures from an enclosing destructuring `for`.
+fun consume(block: (Pair<Int, Int>) -> Unit) {}
+
+fun parenForms(pairs: List<Pair<Int, Int>>) {
+    consume { (a, b) -> println(a + b) }
+    consume { (a: Int, b: Int) -> println(a + b) }
+    for ((left, right) in pairs) {
+        consume { (x, y) -> println(x + y + left + right) }
+    }
+}
+
+fun bracketForms(pairs: List<Pair<Int, Int>>) {
+    consume { [a, b] -> println(a + b) }
+    consume { [a: Int, b: Int] -> println(a + b) }
+    for ([left, right] in pairs) {
+        consume { [x, y] -> println(x + y + left + right) }
+    }
+}
+
+fun nestedForms() {
+    consume { [a, b] ->
+        consume { (c, d) -> println(a + b + c + d) }
+    }
+}

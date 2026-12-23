@@ -1227,6 +1227,7 @@ A name in a class-level property delegate lambda, such as a constructor paramete
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/pipeline/kotlin/03-declarations/decl_bracket_destructuring_forms.kt, tests/diagnostics/kotlin/10-type-inference/DestructuringLambdaComponentsAreTypedIsClean.kt]
 
 Every name bound by a Kotlin `[x, y] ->` bracket destructuring lambda MUST resolve to its component type, never to a platform-type fallback or the error type.
 
