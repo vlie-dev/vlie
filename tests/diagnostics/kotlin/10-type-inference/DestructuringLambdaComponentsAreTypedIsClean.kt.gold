@@ -3,6 +3,9 @@
 // Names bound by destructuring lambdas, in both the paren and the bracket
 // form, resolve to their component types: typed and untyped components,
 // nested lambdas, and captures from an enclosing destructuring `for`.
+// kotlinc 2.4.20 accepts this file under -Xname-based-destructuring=only-syntax
+// with no diagnostics. At its default level it reports UNSUPPORTED_FEATURE on
+// the bracket forms; Vlie leaves bracket destructuring ungated.
 fun consume(block: (Pair<Int, Int>) -> Unit) {}
 
 fun parenForms(pairs: List<Pair<Int, Int>>) {
