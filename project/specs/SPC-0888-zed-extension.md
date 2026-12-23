@@ -12,7 +12,7 @@ states: [REQ-8829]
 
 | Field                | Value                                                                                                                                                                                                                            |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** — the extension starts `vlie lsp` for Java and Kotlin, resolves the binary, forwards settings, and builds to WebAssembly in CI. It ships no Tree-sitter queries, no task, and no registry publication. |
+| Implementation state | **Partially implemented** — the extension starts `vlie lsp` for Java and Kotlin, resolves the binary, forwards settings, and builds to WebAssembly in CI. It contributes the sync task and documents format on save. It ships no Tree-sitter queries and no registry publication. |
 | Owning paths         | `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/`, `languages/`, `tests/`, `mise.toml`), `tools/check-zed.py`, and `.github/workflows/zed.yml`.                                                                             |
 
 ## Scope
@@ -52,6 +52,12 @@ The download needs the user's `download_file` capability (`granted_extension_cap
 
 - `lsp.vlie.settings` is returned from `language_server_workspace_configuration` as is. Zed answers the server's `workspace/configuration` requests from it, so `{ "vlie": { "sync": "automatic" } }` sets `vlie.sync` (`SPC-0880`).
 - `lsp.vlie.initialization_options` is returned from `language_server_initialization_options` as is, so the user sets `telemetry` and `trusted` (`REQ-0756`) there. Without it the server decides trust from the user's trust list (`SPC-0160`).
+
+## Format on save, sync and library documents
+
+- **Format on save**: the extension adds no formatter. Zed formats through the language server when a language sets `"formatter": "language_server"`, and `editors/zed/README.md` recommends that with `"format_on_save": "on"` for `Java` and `Kotlin`. `vlie.formatOnSave` (`SPC-0880`) is documented there as the server's own switch.
+- **Sync task**: `languages/java/tasks.json` and `languages/kotlin/tasks.json` each define the task `Vlie: sync project`, which runs `vlie sync` with `$ZED_WORKTREE_ROOT` as its working directory. A Zed task cannot read the binary the extension resolved, so it runs `vlie` from `PATH`. `vlie sync` refuses an untrusted folder (`REQ-0756`, `SPC-0160`).
+- **Library documents**: the extension handles no URIs. The server serves `vlie-lib:` documents to a client that declares `workspace.textDocumentContent` and read-only `file:` copies to any other (`SPC-0880`), so go-to-definition into a JDK or Maven class opens a read-only document under either path.
 
 ## CI
 

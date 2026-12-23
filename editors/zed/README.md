@@ -45,6 +45,48 @@ version, and the extension does not warn when it differs from its own.
 `initialization_options` goes to the server in `initialize`, where it takes
 `telemetry` and `trusted`.
 
+## Format on save
+
+The server formats through `textDocument/formatting` and, when `vlie.formatOnSave`
+is `true`, through `textDocument/willSaveWaitUntil`. Zed formats on save through
+the language server with this configuration:
+
+```json
+{
+  "languages": {
+    "Java": { "format_on_save": "on", "formatter": "language_server" },
+    "Kotlin": { "format_on_save": "on", "formatter": "language_server" }
+  }
+}
+```
+
+`vlie.formatOnSave` (default `false`) is the server's own switch, set under
+`lsp.vlie.settings.vlie`. Zed's `format_on_save` already requests formatting
+on save, so the two are independent.
+
+## Sync
+
+The extension contributes the task **Vlie: sync project** to Java and Kotlin
+files. Run it with `task: spawn`. It runs `vlie sync` in the worktree root and
+shows the output in the terminal panel. Zed tasks cannot read the extension's
+resolved binary, so the task runs `vlie` from `PATH`: when you set
+`lsp.vlie.binary.path`, put that binary's directory on `PATH` too.
+
+## Trust
+
+`vlie sync` runs the project's build tool, so it refuses an untrusted folder
+and exits with an error. Trust a folder once with `vlie sync --trust` in a terminal, which trusts and
+syncs in one step, or set `"initialization_options": { "trusted": true }` for
+the language server (`vlie trust` lists and revokes trust).
+
+## Library documents
+
+Go-to-definition into a JDK or Maven class opens a read-only document. A client
+that declares `workspace.textDocumentContent` receives `vlie-lib:` URIs; any
+other client receives read-only `file:` copies under `<cache>/vlie/library`.
+Zed does not document that capability, so the extension relies on neither
+path: the server picks the one the client declares.
+
 ## Checks
 
 `mise run //zed:ci` runs the formatting, lint and unit tests, the check that
