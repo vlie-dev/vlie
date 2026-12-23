@@ -176,6 +176,8 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                 source_roots.push(source_root_config_impl(&path, kind, true));
             }
         }
+        let default_roots: FxHashSet<String> =
+            source_roots.iter().map(|r| r.path.clone()).collect();
         for extra in &project_info.extra_executions {
             let kind = if extra.is_test { "test" } else { "source" };
             for root_path in &extra.source_roots {
@@ -324,12 +326,17 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             });
         }
         let mut compilations = module.effective_compilations();
-        let extra_root_set: FxHashSet<&str> = project_info
-            .extra_executions
-            .iter()
-            .filter(|e| e.filter.is_none())
-            .flat_map(|e| e.source_roots.iter().map(String::as_str))
-            .collect();
+        // An execution that compiles every file of a root takes it from the
+        // default compilations. One that selects files leaves them the roots
+        // they had and only keeps out the roots no default compilation had.
+        let mut extra_root_set: FxHashSet<&str> = FxHashSet::default();
+        for extra in &project_info.extra_executions {
+            for root_path in &extra.source_roots {
+                if extra.filter.is_none() || !default_roots.contains(root_path) {
+                    extra_root_set.insert(root_path);
+                }
+            }
+        }
         if !extra_root_set.is_empty() {
             for compilation in &mut compilations {
                 compilation

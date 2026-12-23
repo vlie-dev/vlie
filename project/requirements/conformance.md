@@ -1170,7 +1170,7 @@ guava builds its Android flavor from `android/pom.xml`, a reactor the root `pom.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/compilation_tests.rs, crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-workspace/src/bootstrap.rs]
+- tests: [crates/vlie-project/src/sync/maven/compilation_tests.rs, crates/vlie-project/src/sync/nested/ownership_tests.rs, crates/vlie-project/src/sync/config.rs, crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-oracle/src/oracle/project.rs]
 
 A file under a source root that the build's Java compiler skips, by Maven's `excludes` or `testExcludes` or by Gradle's source set filter or compile task, MUST be outside the module that root belongs to in the model `vlie sync` writes.
 

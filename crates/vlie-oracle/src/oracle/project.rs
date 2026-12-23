@@ -566,11 +566,12 @@ fn java_sources(
             (if p.is_absolute() { p } else { project.join(p) }, r)
         })
         .collect();
-    // A file the root's excludes name is one the build's compiler skips
-    // (REQ-9903).
+    // A file the compilation's filter leaves out, or else its root's
+    // excludes name, is one the build's compiler skips (REQ-9903).
     let mut files: Vec<PathBuf> = java_roots
         .iter()
         .flat_map(|(root, config)| {
+            let filter = compilation.filter_for(config);
             walkdir::WalkDir::new(root)
                 .into_iter()
                 .filter_map(Result::ok)
@@ -579,7 +580,7 @@ fn java_sources(
                 .filter(|p| p.extension().is_some_and(|x| x == "java"))
                 .filter(move |p| {
                     p.strip_prefix(root)
-                        .map_or(true, |relative| !config.excludes_path(relative))
+                        .map_or(true, |relative| filter.admits(relative))
                 })
         })
         .collect();
@@ -1744,6 +1745,36 @@ mod tests {
         assert!(args.contains(&lint));
         let args = javac_args(&runs[1], Setting::All, &Platform::Own, Path::new("f"));
         assert!(!args.contains(&lint));
+    }
+
+    /// REQ-9903: a compilation whose build selects files with its own filter
+    /// compiles those, and a sibling of the same root compiles what the
+    /// root's excludes leave.
+    #[test]
+    fn a_compilation_filter_picks_the_files_javac_compiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        touch(&p.join("src/module-info.java"));
+        touch(&p.join("src/m/A.java"));
+        let config = project(
+            r#"{"version": 2, "modules": [{"id": ":root", "source_roots": [
+                {"path": "src", "kind": "source", "language": "java",
+                 "excludes": ["module-info.java"]}],
+              "compilations": [
+                {"name": "main", "source_roots": ["src"], "scopes": ["compile"]},
+                {"name": "compile-java9", "source_roots": ["src"], "scopes": ["compile"],
+                 "depends_on": ["main"],
+                 "source_filter": {"includes": ["module-info.java"]}}]}]}"#,
+        );
+        let module = &config.modules[0];
+        let names = |compilation: usize| -> Vec<String> {
+            java_sources(module, &module.compilations[compilation], p)
+                .iter()
+                .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(names(0), ["A.java"]);
+        assert_eq!(names(1), ["module-info.java"]);
     }
 
     /// REQ-9949: a diagnostic goes to the one file whose full path it names,

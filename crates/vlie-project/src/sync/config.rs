@@ -616,6 +616,15 @@ impl SourceFilter {
 }
 
 impl CompilationConfig {
+    /// The files under `root` that this compilation compiles: its own
+    /// [`source_filter`](Self::source_filter) where it has one, else what the
+    /// root's [`excludes`](SourceRootConfig::excludes) leave.
+    pub fn filter_for(&self, root: &SourceRootConfig) -> SourceFilter {
+        self.source_filter
+            .clone()
+            .unwrap_or_else(|| SourceFilter::excluding(&root.excludes))
+    }
+
     /// Whether it compiles a module's tests: Maven's and a derived model's
     /// `test`, a Gradle or Kotlin source set named `test` or `<target>Test`,
     /// or any compilation whose classpath takes the `test` scope.
@@ -1409,6 +1418,26 @@ mod tests {
             [(None, Some(17)), (Some(21), None), (Some(11), None)]
         );
         assert_eq!(config.version, PROJECT_CONFIG_VERSION);
+    }
+
+    /// REQ-9903: a source filter admits a file that one of its includes
+    /// matches and none of its excludes does, and every file when empty.
+    #[test]
+    fn a_source_filter_admits_what_its_includes_select_less_its_excludes() {
+        let filter = |includes: &[&str], excludes: &[&str]| SourceFilter {
+            includes: includes.iter().map(|s| s.to_string()).collect(),
+            excludes: excludes.iter().map(|s| s.to_string()).collect(),
+        };
+        let path = Path::new;
+        assert!(filter(&[], &[]).admits(path("a/B.java")));
+        let both = filter(&["**/*.java"], &["**/gwt/**"]);
+        assert!(both.admits(path("a/B.java")));
+        assert!(!both.admits(path("a/gwt/B.java")));
+        assert!(!both.admits(path("a/B.kt")));
+        let only_includes = filter(&["module-info.java"], &[]);
+        assert!(only_includes.admits(path("module-info.java")));
+        assert!(!only_includes.admits(path("a/B.java")));
+        assert!(filter(&[], &["module-info.java"]).admits(path("a/B.java")));
     }
 
     /// REQ-9903: a root's excludes match as Maven's and Gradle's Ant-style

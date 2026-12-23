@@ -952,3 +952,43 @@ fn an_unfiltered_extra_execution_that_takes_mains_root_leaves_no_dangling_edge()
     assert_eq!(test.depends_on, ["whole"]);
     assert_eq!(test.friend_compilations, ["whole"]);
 }
+
+/// A filtered execution on a root of its own compiles that root alone: the
+/// default compilations don't gain it, and its `<excludes>` are its filter.
+#[cfg(unix)]
+#[test]
+fn a_filtered_extra_execution_on_its_own_root_stays_out_of_main_and_test() {
+    let module = sync_with_compiler_executions(
+        "<execution><id>java9</id><goals><goal>compile</goal></goals>\
+         <configuration><release>9</release>\
+         <compileSourceRoots><compileSourceRoot>${basedir}/src9</compileSourceRoot>\
+         </compileSourceRoots>\
+         <excludes><exclude>**/gwt/**</exclude></excludes></configuration></execution>\
+         <execution><id>java9-test</id><goals><goal>testCompile</goal></goals>\
+         <configuration><release>9</release>\
+         <compileSourceRoots><compileSourceRoot>${basedir}/test9</compileSourceRoot>\
+         </compileSourceRoots>\
+         <testIncludes><testInclude>**/*Test.java</testInclude></testIncludes>\
+         <testExcludes><testExclude>Slow*.java</testExclude></testExcludes>\
+         </configuration></execution>",
+    );
+    let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
+    assert_eq!(compilation("main").source_roots, ["src"]);
+    assert_eq!(compilation("test").source_roots, ["test"]);
+    assert_eq!(compilation("java9").source_roots, ["src9"]);
+    assert_eq!(
+        compilation("java9").source_filter,
+        Some(crate::sync::SourceFilter {
+            includes: Vec::new(),
+            excludes: vec!["**/gwt/**".into()],
+        })
+    );
+    assert_eq!(compilation("java9-test").source_roots, ["test9"]);
+    assert_eq!(
+        compilation("java9-test").source_filter,
+        Some(crate::sync::SourceFilter {
+            includes: vec!["**/*Test.java".into()],
+            excludes: vec!["Slow*.java".into()],
+        })
+    );
+}

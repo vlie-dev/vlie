@@ -11,29 +11,15 @@
 
 use std::path::{Path, PathBuf};
 
-use super::super::config::{SourceRootConfig, excluded_by};
+use super::super::config::{SourceFilter, SourceRootConfig};
 use super::compiler::normalize_pom_path;
 use super::toolchain::JarArtifact;
 use super::tree::artifact_extension;
 
-/// Ant include/exclude pattern filter applied either to archive filenames in a
-/// `<fileset>` or to entries extracted from an unpacked archive.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct AntPatternSet {
-    pub(super) includes: Vec<String>,
-    pub(super) excludes: Vec<String>,
-}
-
-impl AntPatternSet {
-    pub(super) fn is_unfiltered(&self) -> bool {
-        self.includes.is_empty() && self.excludes.is_empty()
-    }
-
-    pub(super) fn matches(&self, relative: &Path) -> bool {
-        let included = self.includes.is_empty() || excluded_by(&self.includes, relative);
-        included && !excluded_by(&self.excludes, relative)
-    }
-
+/// The Ant include/exclude pattern filter that a `<fileset>` applies to archive
+/// filenames and that `<unpack>` applies to the entries it extracts, as the
+/// model's [`SourceFilter`] reads source files.
+impl SourceFilter {
     fn from_ant_node(node: roxmltree::Node) -> Self {
         let mut set = Self::default();
         set.extend_from_ant_node(node);
@@ -98,22 +84,22 @@ fn extend_split_patterns(out: &mut Vec<String>, raw: &str) {
 pub(super) struct UnpackedArchive {
     pub(super) jar: JarArtifact,
     pub(super) copied_path: Option<PathBuf>,
-    pub(super) filters: Vec<AntPatternSet>,
-    pub(super) cleaned_before_test: Vec<AntPatternSet>,
+    pub(super) filters: Vec<SourceFilter>,
+    pub(super) cleaned_before_test: Vec<SourceFilter>,
 }
 
 impl UnpackedArchive {
     pub(super) fn is_unfiltered_for_compile(&self) -> bool {
-        self.filters.iter().any(AntPatternSet::is_unfiltered)
+        self.filters.iter().any(SourceFilter::is_empty)
     }
 
     pub(super) fn matches_compile(&self, relative: &Path) -> bool {
-        self.filters.iter().any(|f| f.matches(relative))
+        self.filters.iter().any(|f| f.admits(relative))
     }
 
     pub(super) fn matches_test(&self, relative: &Path) -> bool {
         self.matches_compile(relative)
-            && !self.cleaned_before_test.iter().any(|c| c.matches(relative))
+            && !self.cleaned_before_test.iter().any(|c| c.admits(relative))
     }
 }
 
@@ -183,12 +169,12 @@ fn targets_main_output(dest: &str, main_output: &Path) -> bool {
 
 enum AntUnzipSource {
     File(PathBuf),
-    Fileset { dir: PathBuf, files: AntPatternSet },
+    Fileset { dir: PathBuf, files: SourceFilter },
 }
 
 struct AntUnzipRule {
     source: AntUnzipSource,
-    entries: AntPatternSet,
+    entries: SourceFilter,
 }
 
 impl AntUnzipRule {
@@ -202,7 +188,7 @@ impl AntUnzipRule {
                 files,
             } => {
                 *set_dir == normalize_pom_path(&dir.to_string_lossy())
-                    && files.matches(Path::new(file_name))
+                    && files.admits(Path::new(file_name))
             }
         }
     }
@@ -273,7 +259,7 @@ pub(super) fn source_copies(
             Some(SourceCopy {
                 output,
                 input: path(files.attribute("dir")?)?,
-                excludes: AntPatternSet::from_ant_node(files).excludes,
+                excludes: SourceFilter::from_ant_node(files).excludes,
             })
         })
         .collect()
@@ -317,7 +303,7 @@ fn collect_pre_compile_ant_unzips(
             if !targets_main_output(&dest, main_output) {
                 continue;
             }
-            let entries = AntPatternSet::from_ant_node(node);
+            let entries = SourceFilter::from_ant_node(node);
             if let Some(src_raw) = node.attribute("src") {
                 let src = interpolate_build_path(src_raw, project, build_dir, main_output);
                 if !src.is_empty() && !src.contains("${") {
@@ -338,7 +324,7 @@ fn collect_pre_compile_ant_unzips(
                 rules.push(AntUnzipRule {
                     source: AntUnzipSource::Fileset {
                         dir: normalize_pom_path(&dir),
-                        files: AntPatternSet::from_ant_node(fs),
+                        files: SourceFilter::from_ant_node(fs),
                     },
                     entries: entries.clone(),
                 });
@@ -364,7 +350,7 @@ fn collect_process_classes_cleans(
     build: roxmltree::Node,
     build_dir: &Path,
     main_output: &Path,
-) -> Vec<AntPatternSet> {
+) -> Vec<SourceFilter> {
     let norm_out = normalize_pom_path(&main_output.to_string_lossy());
     let mut cleans = Vec::new();
     for plugin in build
@@ -423,7 +409,7 @@ fn collect_process_classes_cleans(
                         .filter_map(|n| n.text())
                         .map(|p| prefix_clean_pattern(&prefix, p))
                         .collect();
-                    cleans.push(AntPatternSet { includes, excludes });
+                    cleans.push(SourceFilter { includes, excludes });
                 }
             } else {
                 for del in cfg.descendants().filter(|n| n.has_tag_name("delete")) {
@@ -436,7 +422,7 @@ fn collect_process_classes_cleans(
                         ));
                         if let Ok(rel) = dir.strip_prefix(&norm_out) {
                             let prefix = rel.to_string_lossy().replace('\\', "/");
-                            cleans.push(AntPatternSet {
+                            cleans.push(SourceFilter {
                                 includes: vec![prefix_clean_pattern(&prefix, "**")],
                                 excludes: Vec::new(),
                             });
@@ -523,7 +509,7 @@ pub(super) fn parse_unpacked_archives(
                 };
                 let classifier = xml_child_text(item, "classifier").filter(|c| !c.is_empty());
                 let raw_out = xml_child_text(item, "outputDirectory").or_else(|| exec_out.clone());
-                let mut matched_filters: Vec<AntPatternSet> = Vec::new();
+                let mut matched_filters: Vec<SourceFilter> = Vec::new();
                 let mut copied_path: Option<PathBuf> = None;
                 if is_unpack {
                     let targets_out = raw_out.as_deref().is_some_and(|d| {
@@ -531,7 +517,7 @@ pub(super) fn parse_unpacked_archives(
                         targets_main_output(&d, main_output)
                     });
                     if targets_out {
-                        matched_filters.push(AntPatternSet::from_maven_unpack(cfg, item));
+                        matched_filters.push(SourceFilter::from_maven_unpack(cfg, item));
                     }
                 } else {
                     let copy_dir = match raw_out {

@@ -2125,10 +2125,7 @@ fn synced_modules(
                     if seen.insert((path.clone(), Some(smol_str::SmolStr::new(&c.name)))) {
                         let mut root = ModuleRoot::new(path.clone(), Some(&c.name));
                         root.generated = r.generated;
-                        root.filter = c
-                            .source_filter
-                            .clone()
-                            .unwrap_or_else(|| SourceFilter::excluding(&r.excludes));
+                        root.filter = c.filter_for(r);
                         root.java = c
                             .java_release
                             .map(|r| (vlie_common::JavaVersion(r), true))
