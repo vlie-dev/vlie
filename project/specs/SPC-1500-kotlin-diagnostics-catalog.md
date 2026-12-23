@@ -12,11 +12,11 @@ states: [REQ-7300, REQ-7710, REQ-3427, REQ-9716, REQ-9717, REQ-9721, REQ-9744]
 
 | Field                         | Value                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **328** total (**316** `Error`, **12** `Warning`, **0** `Information`, **0** `Hint`): 325 in compiler-rule themes `00`–`24`, `27`, and `29` (including 1 defined-but-unemitted kind `K06005` and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), and 2 in internal band `90` (`K90001`, `K90002`) |
+| Implemented codes (`kind.rs`) | **347** total (**335** `Error`, **12** `Warning`, **0** `Information`, **0** `Hint`): 344 in compiler-rule themes `00`–`24`, `27`, and `29` (including 1 defined-but-unemitted kind `K06005` and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), and 2 in internal band `90` (`K90001`, `K90002`) |
 | Populated themes              | 26 compiler-rule themes (`00`–`24`, `27`), advisory theme `46` (`K46001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26`, `29`, `30`, and `32` and advisory themes `40`–`45`, `47`–`48`, `50`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                  |
 | Emitting crates               | `vlie-common` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                        |
 
-All 328 implemented Kotlin descriptors are declared in `diagnostics!` in `crates/vlie-common/src/diagnostics/kind.rs`. All 325 compiler-rule descriptors carry `Counterpart::Kotlinc`, and 3 carry `Counterpart::VlieOnly` (`K46001`, `K90001`, `K90002`). One descriptor (`K01066` `KWrappedLhsInAssignment`) uses `LevelRule::Gated` (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`), and the other 323 use `LevelRule::Fixed`.
+All 347 implemented Kotlin descriptors are declared in `diagnostics!` in `crates/vlie-common/src/diagnostics/kind.rs`. All 344 compiler-rule descriptors carry `Counterpart::Kotlinc`, and 3 carry `Counterpart::VlieOnly` (`K46001`, `K90001`, `K90002`). One descriptor (`K01066` `KWrappedLhsInAssignment`) uses `LevelRule::Gated` (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`), and the other 346 use `LevelRule::Fixed`.
 
 ## Scope
 
@@ -60,10 +60,10 @@ Each numbered theme in `Category::ALL` holds either compiler rules (`00`–`39`,
 | `10`      | `type-inference`                       | Type inference                       | compiler rule | `SPC-1610` | 9           | 9       | 0       |
 | `11`      | `call-application`                     | Call application                     | compiler rule | `SPC-1620` | 10          | 9       | 1       |
 | `12`      | `nullability`                          | Nullability                          | compiler rule | `SPC-1630` | 11          | 10      | 1       |
-| `13`      | `overriding-and-inheritance`           | Overriding and inheritance           | compiler rule | `SPC-1640` | 12          | 12      | 0       |
-| `14`      | `class-kind-semantics`                 | Class-kind semantics                 | compiler rule | `SPC-1650` | 36          | 36      | 0       |
+| `13`      | `overriding-and-inheritance`           | Overriding and inheritance           | compiler rule | `SPC-1640` | 19          | 19      | 0       |
+| `14`      | `class-kind-semantics`                 | Class-kind semantics                 | compiler rule | `SPC-1650` | 37          | 37      | 0       |
 | `15`      | `annotations`                          | Annotations                          | compiler rule | `SPC-1660` | 1           | 1       | 0       |
-| `16`      | `delegation`                           | Delegation                           | compiler rule | `SPC-1670` | 7           | 7       | 0       |
+| `16`      | `delegation`                           | Delegation                           | compiler rule | `SPC-1670` | 17          | 17      | 0       |
 | `17`      | `smart-casts`                          | Smart casts                          | compiler rule | `SPC-1680` | 7           | 7       | 0       |
 | `18`      | `operators-and-conventions`            | Operators and conventions            | compiler rule | `SPC-1690` | 4           | 4       | 0       |
 | `19`      | `control-flow-jumps`                   | Control-flow jumps                   | compiler rule | `SPC-1700` | 11          | 10      | 1       |
@@ -73,7 +73,7 @@ Each numbered theme in `Category::ALL` holds either compiler rules (`00`–`39`,
 | `23`      | `exceptions`                           | Exceptions                           | compiler rule | `SPC-1740` | 1           | 1       | 0       |
 | `24`      | `initialization-and-construction`      | Initialization and construction      | compiler rule | `SPC-1750` | 5           | 5       | 0       |
 | `26`      | `expect-actual`                        | Multiplatform expect/actual          | compiler rule | —          | 0           | 0       | 0       |
-| `27`      | `version-gates`                        | Language-version and feature gates   | compiler rule | `SPC-1780` | 11          | 11      | 0       |
+| `27`      | `version-gates`                        | Language-version and feature gates   | compiler rule | `SPC-1780` | 12          | 12      | 0       |
 | `29`      | `unused-and-redundant-code-warnings`   | Unused and redundant code warnings   | compiler rule | `SPC-1929` | 4           | 0       | 4       |
 | `30`      | `deprecation-and-opt-in`               | Deprecation and opt-in               | compiler rule | —          | 0           | 0       | 0       |
 | `32`      | `suspicious-construct-warnings`        | Suspicious construct warnings        | compiler rule | —          | 0           | 0       | 0       |
@@ -103,7 +103,7 @@ Each numbered theme in `Category::ALL` holds either compiler rules (`00`–`39`,
 | `82`      | `documentation-comments`               | Documentation comments               | advisory      | —          | 0           | 0       | 0       |
 | `83`      | `design`                               | Design                               | advisory      | —          | 0           | 0       | 0       |
 | `90`      | — (`Category::Internal`)               | Internal Vlie failures               | internal      | `SPC-0230` | 2           | 2       | 0       |
-| **Total** |                                        |                                      |               |            | **328**     | **316** | **12**  |
+| **Total** |                                        |                                      |               |            | **347**     | **335** | **12**  |
 
 The eight default-on Kotlin warnings are `K01066` (`KWrappedLhsInAssignment`, `WRAPPED_LHS_IN_ASSIGNMENT_WARNING` / `WRAPPED_LHS_IN_ASSIGNMENT_ERROR`, gated `Warning => Error @ "ForbidParenthesizedLhsInAssignments"`), `K03006` (`KOperatorRenamedOnImport`, `OPERATOR_RENAMED_ON_IMPORT`), `K09018` (`KRedundantProjection`, `REDUNDANT_PROJECTION`, `tag = Unnecessary`), `K11010` (`KTailRecursionInTry`, `TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`), `K12012` (`KNullableTypeMultiple`, `REDUNDANT_NULLABLE`, `tag = Unnecessary`), `K19008` (`KDuplicateLabel`, `LABEL_NAME_CLASH`), `K20003` (`KUnreachableCode`, `UNREACHABLE_CODE`, `tag = Unnecessary`), and `K46001` (`KPlatformTypeCoercion`, `vlie_only`). The four default-off theme-29 warnings (matching `kotlinc -Wextra`, each `tag = Unnecessary`) are `K29001` (`KUnusedVariable`, `UNUSED_VARIABLE`), `K29002` (`KVariableNeverRead`, `VARIABLE_NEVER_READ`), `K29003` (`KAssignedValueIsNeverRead`, `ASSIGNED_VALUE_IS_NEVER_READ`), and `K29004` (`KVariableInitializerIsRedundant`, `VARIABLE_INITIALIZER_IS_REDUNDANT`).
 

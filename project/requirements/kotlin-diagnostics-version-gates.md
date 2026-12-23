@@ -115,3 +115,13 @@ When a Kotlin trailing comma appears before the closing delimiter of an argument
 - tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationAtStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationOptIn.kt]
 
 When a Kotlin string carries a multi-dollar interpolation prefix (`$$"..."`) while the target language version is below 2.2 and the file's Kotlin compiler options do not enable `-Xmulti-dollar-interpolation`, the syntax analysis MUST report K27011 MultiDollarInterpolationBelowMinVersion once at the prefix.
+
+## REQ-6877
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/JvmAnnotationInInterfaceCompanionBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/JvmAnnotationInInterfaceCompanionAtStable.kt]
+
+When `@JvmStatic` or `@JvmField` annotates a direct member of an interface's companion object or an accessor of one of its properties, including as any entry of a bracketed annotation list, while the target language version is below 1.3, the syntax analysis MUST report K27012 JvmAnnotationInInterfaceCompanionBelowMinVersion once per annotation, at the annotation entry.
