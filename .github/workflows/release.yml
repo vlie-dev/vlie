@@ -190,7 +190,6 @@ jobs:
         run: |
           exe=vlie
           if [ "$RUNNER_OS" = "Windows" ]; then exe=vlie.exe; fi
-          echo "EXE=$exe" >> "$GITHUB_ENV"
           echo "BIN=target/$TARGET/dist/$exe" >> "$GITHUB_ENV"
 
       - name: Verify static Linux linkage and execution
@@ -291,7 +290,7 @@ jobs:
           if [ -f "$keychain" ]; then security delete-keychain "$keychain"; fi
 
       # Windows binaries are signed in the `sign-windows` job, which compiles
-      # nothing, and packaged in `package-windows`.
+      # nothing, and checked in `check-windows`.
       - name: Keep the unsigned binary (Windows)
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -315,40 +314,21 @@ jobs:
             fi
           done
 
-      - name: Package
+      # Native legs hand the final binary to the Linux `package` job, which
+      # builds the archive, so a native leg compiles, signs, and runs the binary
+      # and nothing else. A retry of one leg rebuilds only that target.
+      - name: Keep the final binary
         if: runner.os != 'Windows'
         run: |
           set -euo pipefail
-          stage="$RUNNER_TEMP/stage"
-          mkdir -p "$stage" dist
-          cp "$BIN" LICENSE "$stage/"
-          name="vlie-$VERSION-$PLATFORM"
-          tar -czf "dist/$name.tar.gz" -C "$stage" "$EXE" LICENSE
-          printf '%s\n' "$SIGNING_STATUS" > "dist/$PLATFORM.signing"
-          ls -l dist
-
-      # The inventory of every crate `vlie` links on this target, taken from
-      # the locked `-p vlie` dependency resolution.
-      - name: Inventory the server
-        run: |
-          mkdir -p dist
-          python3 tools/release-sbom.py server --target "$TARGET" --version "$VERSION" \
-            --out "dist/vlie-$VERSION-$PLATFORM.cdx.json"
-
+          mkdir -p handoff
+          cp "$BIN" handoff/
+          printf '%s\n' "$SIGNING_STATUS" > handoff/signing
       - if: runner.os != 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vlie-${{ matrix.platform }}
-          path: dist/*
-          if-no-files-found: error
-
-      # `package-windows` uploads the Windows archive, so this leg hands its
-      # inventory to the checksum job separately.
-      - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vlie-sbom-${{ matrix.platform }}
-          path: dist/*.cdx.json
+          name: binary-${{ matrix.platform }}
+          path: handoff/*
           if-no-files-found: error
 
   # The key stays in Azure Artifact Signing, and this job authenticates with a
@@ -445,8 +425,10 @@ jobs:
           path: windows
           if-no-files-found: error
 
-  package-windows:
-    name: Package ${{ matrix.platform }}
+  # The signed binary has to start on its own architecture (REQ-9962). The job
+  # only runs the binary: the archive is built on Linux from these same bytes.
+  check-windows:
+    name: Check ${{ matrix.platform }}
     needs: [meta, sign-windows]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -465,14 +447,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-binaries
           path: windows
-      # The signed binary has to start on its own architecture (REQ-9962).
       - name: Check the version line
         run: |
           expected="vlie $VERSION"
@@ -483,16 +461,63 @@ jobs:
               exit 1
             fi
           done
+
+  # Archives and inventories need no native host, so every platform's archive is
+  # built here from the binary its native job produced and checked.
+  package:
+    name: Package ${{ matrix.platform }}
+    needs: [meta, build, sign-windows, check-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64-glibc, target: x86_64-unknown-linux-gnu }
+          - { platform: linux-arm64-glibc, target: aarch64-unknown-linux-gnu }
+          - { platform: linux-x64-musl, target: x86_64-unknown-linux-musl }
+          - { platform: linux-arm64-musl, target: aarch64-unknown-linux-musl }
+          - { platform: darwin-x64, target: x86_64-apple-darwin }
+          - { platform: darwin-arm64, target: aarch64-apple-darwin }
+          - { platform: win32-x64, target: x86_64-pc-windows-msvc }
+          - { platform: win32-arm64, target: aarch64-pc-windows-msvc }
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: startsWith(matrix.platform, 'win32')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-binaries
+          path: windows
+      - if: ${{ !startsWith(matrix.platform, 'win32') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binary-${{ matrix.platform }}
+          path: handoff
       - name: Package
         run: |
           set -euo pipefail
-          stage="$RUNNER_TEMP/stage"
-          mkdir -p "$stage" dist
-          cp "windows/unsigned-$PLATFORM/vlie.exe" LICENSE "$stage/"
-          pwsh -NoProfile -Command \
-            "Compress-Archive -Path '$stage/*' -DestinationPath 'dist/vlie-$VERSION-$PLATFORM.zip'"
-          cp windows/signing-status "dist/$PLATFORM.signing"
+          if [[ "$PLATFORM" == win32-* ]]; then
+            tools/package-server-archive.sh "$PLATFORM" "$VERSION" \
+              "windows/unsigned-$PLATFORM/vlie.exe" windows/signing-status dist
+          else
+            tools/package-server-archive.sh "$PLATFORM" "$VERSION" \
+              handoff/vlie handoff/signing dist
+          fi
           ls -l dist
+      # The inventory of every crate `vlie` links on this target, taken from
+      # the locked `-p vlie` dependency resolution.
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Inventory the server
+        run: |
+          python3 tools/release-sbom.py server --target "$TARGET" --version "$VERSION" \
+            --out "dist/vlie-$VERSION-$PLATFORM.cdx.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vlie-${{ matrix.platform }}
@@ -501,7 +526,7 @@ jobs:
 
   checksums:
     name: Checksums
-    needs: [meta, build, package-windows]
+    needs: [meta, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -767,13 +792,23 @@ jobs:
           path: ${{ runner.temp }}/verification/*.txt
           if-no-files-found: error
 
-  # Recipients run the same script on the published archives. A win32 archive
-  # recorded as signed must verify here before anything is published.
+  # Recipients run the same script on the published archives. Each win32 archive
+  # is opened on its own architecture, whether it is signed or not, and runs both
+  # version commands from the extracted bytes. A win32 archive recorded as signed
+  # must also verify here before anything is published.
   verify-windows:
-    name: Verify Windows signatures
+    name: Verify Windows archive (${{ matrix.platform }})
     needs: [meta, bundle]
-    runs-on: windows-2025
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win32-x64
+            runner: windows-2025
+          - platform: win32-arm64
+            runner: windows-11-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -782,21 +817,32 @@ jobs:
         with:
           name: ${{ needs.bundle.outputs.artifact }}
           path: dist
-      - name: Verify the signed archives
+      - name: Verify the archive
         shell: pwsh
         env:
+          PLATFORM: ${{ matrix.platform }}
           SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
         run: |
           $ErrorActionPreference = 'Stop'
           $info = Get-Content -Raw dist/build-info.json | ConvertFrom-Json
-          foreach ($platform in 'win32-x64', 'win32-arm64') {
-            $status = $info.signing.$platform
-            $archive = "dist/vlie-$($info.version)-$platform.zip"
-            if ($status -eq 'signed') {
-              & ./tools/verify-windows-release.ps1 -Archive $archive -Subject $env:SIGNER_SUBJECT
-            } else {
-              Write-Output "::warning title=Unsigned binary::$platform is recorded as '$status', so its signature is not verified"
-            }
+          $status = $info.signing.$env:PLATFORM
+          $name = "vlie-$($info.version)-$env:PLATFORM.zip"
+          $archive = Join-Path dist $name
+          $expected = ((Select-String -LiteralPath dist/SHA256SUMS -SimpleMatch "  $name").Line -split '\s+')[0]
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "$name does not match SHA256SUMS" }
+          $stage = Join-Path $env:RUNNER_TEMP 'extracted'
+          Expand-Archive -LiteralPath $archive -DestinationPath $stage
+          $entries = @(Get-ChildItem -Force $stage | ForEach-Object Name | Sort-Object)
+          if (($entries -join ',') -ne 'LICENSE,vlie.exe') { throw "$name holds '$($entries -join ',')', expected LICENSE and vlie.exe at its root" }
+          foreach ($arguments in 'version', '--version') {
+            $line = (& (Join-Path $stage 'vlie.exe') $arguments | Out-String).Trim()
+            if ($line -ne "vlie $($info.version)") { throw "vlie $arguments printed '$line', expected 'vlie $($info.version)'" }
+          }
+          if ($status -eq 'signed') {
+            & ./tools/verify-windows-release.ps1 -Archive $archive -Subject $env:SIGNER_SUBJECT
+          } else {
+            Write-Output "::warning title=Unsigned binary::$env:PLATFORM is recorded as '$status', so its signature is not verified"
           }
 
   release:

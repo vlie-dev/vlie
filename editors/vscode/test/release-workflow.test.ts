@@ -53,6 +53,38 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
   });
 });
 
+describe("archives are built on Linux from the natively checked binaries (REQ-0952, REQ-9962)", () => {
+  it("builds every archive and inventory on Linux", () => {
+    const pack = job("package");
+    expect(pack).toContain("runs-on: ubuntu-24.04");
+    expect(pack).toContain("tools/package-server-archive.sh");
+    expect(pack).toContain("windows/signing-status dist");
+    expect(pack).toContain("handoff/vlie handoff/signing dist");
+    expect(pack).toContain("tools/release-sbom.py server");
+    for (const platform of PLATFORMS.map(archivePlatform)) {
+      expect(pack, platform).toContain(`platform: ${platform},`);
+    }
+  });
+
+  it("requires an executable server in every non-Windows VSIX", () => {
+    expect(job("vscode")).toContain('[[ "$mode" == -rwx* ]]');
+  });
+
+  it("leaves the native jobs to compile, sign, and run the binary", () => {
+    for (const name of ["build", "sign-windows", "check-windows"]) {
+      const native = job(name);
+      expect(native, name).not.toContain("tar ");
+      expect(native, name).not.toContain("Compress-Archive");
+      expect(native, name).not.toContain("release-sbom.py");
+    }
+    expect(job("build")).toContain("name: binary-${{ matrix.platform }}");
+    expect(job("build")).not.toContain("EXE=");
+    expect(job("build")).toContain("Check the version line");
+    expect(job("build")).toContain('MACOSX_DEPLOYMENT_TARGET: "11.0"');
+    expect(job("build")).toContain("-C target-feature=+crt-static");
+  });
+});
+
 describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", () => {
   it("signs in a job that compiles nothing, through a federated identity", () => {
     expect(job("build")).not.toContain("id-token");
@@ -67,10 +99,13 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
   });
 
   it("checks each Windows binary on its own architecture after signing", () => {
-    const pack = job("package-windows");
-    expect(pack).toContain("runner: windows-11-arm");
-    expect(pack).toContain("needs: [meta, sign-windows]");
-    expect(job("checksums")).toContain("package-windows");
+    const check = job("check-windows");
+    expect(check).toContain("runner: windows-11-arm");
+    expect(check).toContain("needs: [meta, sign-windows]");
+    expect(check).toContain("windows/unsigned-$PLATFORM/vlie.exe");
+    expect(check).not.toContain("zip");
+    expect(job("package")).toContain("needs: [meta, build, sign-windows, check-windows]");
+    expect(job("checksums")).toContain("needs: [meta, package]");
   });
 
   it("builds unsigned with a warning when no signing setting exists", () => {
@@ -80,9 +115,13 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     );
   });
 
-  it("verifies the signed archives before the release is published", () => {
+  it("opens each win32 archive on its own architecture before the release is published", () => {
     const verify = job("verify-windows");
     expect(verify).toContain("needs: [meta, bundle]");
+    expect(verify).toContain("runner: windows-11-arm");
+    expect(verify).toContain("Expand-Archive");
+    expect(verify).toContain("'LICENSE,vlie.exe'");
+    expect(verify).toContain("foreach ($arguments in 'version', '--version')");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
     expect(job("release")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
   });
@@ -151,7 +190,7 @@ describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
 
 describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
   it("inventories every server archive and every VSIX", () => {
-    expect(job("build")).toContain("tools/release-sbom.py server");
+    expect(job("package")).toContain("tools/release-sbom.py server");
     expect(job("vscode")).toContain("release-sbom.py vsix");
     expect(job("vscode")).toContain("node scripts/archive-platforms.ts");
     expect(job("vscode")).toContain("*.cdx.json");
