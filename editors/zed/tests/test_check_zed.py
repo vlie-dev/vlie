@@ -4,6 +4,7 @@
 """Tests for tools/check-zed.py, the pin-parity and version-parity check."""
 
 import importlib.util
+import json
 import shutil
 import tempfile
 import unittest
@@ -85,6 +86,16 @@ class CheckZed(unittest.TestCase):
         found = check_zed.problems(scratch)
         self.assertEqual(len(found), 1)
         self.assertIn("Cargo.lock", found[0])
+
+    def test_each_language_offers_the_sync_task(self):
+        for language in ("java", "kotlin"):
+            path = ROOT / "editors" / "zed" / "languages" / language / "tasks.json"
+            tasks = json.loads(path.read_text())
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(tasks[0]["label"], "Vlie: sync project")
+            self.assertEqual(tasks[0]["command"], "vlie")
+            self.assertEqual(tasks[0]["args"], ["sync"])
+            self.assertEqual(tasks[0]["cwd"], "$ZED_WORKTREE_ROOT")
 
 
 if __name__ == "__main__":

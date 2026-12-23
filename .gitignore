@@ -32,3 +32,4 @@ tools/*/out/
 # Benchmark baselines (local only)
 target/criterion/
 proptest-regressions/
+__pycache__/
