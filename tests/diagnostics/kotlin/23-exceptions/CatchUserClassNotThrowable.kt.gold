@@ -1,0 +1,14 @@
+## Source
+class Box
+
+fun f() {
+    try {
+        println()
+    } catch (e: Box) {
+          // ^ K23001
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K23001    KThrowableTypeMismatch               Only subtypes of 'Throwable' can be thrown; 'Box' is not. Throw an exception type instead.  6:14..6:15    "e"

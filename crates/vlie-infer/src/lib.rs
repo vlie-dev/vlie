@@ -3972,58 +3972,6 @@ class A {
         );
     }
 
-    fn has_throwable_diag(db: &dyn Db, sf: vlie_salsa::SourceFile) -> bool {
-        type_diagnostics(db, sf)
-            .iter()
-            .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KThrowableTypeMismatch))
-    }
-
-    #[test]
-    fn kt_throw_int_literal_flags_ek2301() {
-        let (mut db, sf) = TestDb::single_kotlin("fun f() { throw 42 }");
-        db.seal_workspace();
-        assert!(
-            has_throwable_diag(db.db(), sf),
-            "throwing an integer literal must fire K23001"
-        );
-    }
-
-    #[test]
-    fn kt_throw_string_value_flags_ek2301() {
-        let (mut db, sf) = TestDb::single_kotlin("fun f(s: String) { throw s }");
-        db.seal_workspace();
-        assert!(
-            has_throwable_diag(db.db(), sf),
-            "throwing a non-null String must fire K23001"
-        );
-    }
-
-    #[test]
-    fn kt_throw_user_class_no_diagnostic() {
-        // A user (non-`kotlin.*`) class is skipped: its supertype closure is not
-        // visible, so we never risk a false positive even when it is obviously not
-        // a `Throwable`.
-        let (mut db, sf) = TestDb::single_kotlin("class Box\nfun f(b: Box) { throw b }");
-        db.seal_workspace();
-        assert!(
-            !has_throwable_diag(db.db(), sf),
-            "throwing a user class must not fire K23001 (sound under-report)"
-        );
-    }
-
-    #[test]
-    fn kt_throw_nothing_value_no_diagnostic() {
-        // A `Nothing`-typed operand is `Never`, not a builtin value type — skipped.
-        let (mut db, sf) = TestDb::single_kotlin(
-            "fun loop(): Nothing { while (true) {} }\nfun f() { throw loop() }",
-        );
-        db.seal_workspace();
-        assert!(
-            !has_throwable_diag(db.db(), sf),
-            "throwing a Nothing-typed operand must not fire K23001"
-        );
-    }
-
     #[test]
     fn method_ref_without_sam_context_constructs_function_type() {
         let (mut db, sf) = TestDb::single_java(

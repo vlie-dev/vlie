@@ -628,8 +628,14 @@ pub(super) fn lower_kt_try_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
 
 fn lower_kt_catch_clause<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> CatchClause<'db> {
     ctx.push_scope(crate::scopes::ScopeKind::Catch);
-    let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
-    let exception_types: Box<[TypeRef]> = node
+    // The parameter, `name: Type`, sits in the clause's parameter list.
+    let param = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
+        .and_then(|list| list.children().find(|c| c.kind() == SyntaxKind::KT_PARAM));
+    let param = param.as_ref().unwrap_or(node);
+    let name = node_ident_text(param).unwrap_or_else(|| SmolStr::new_inline("_"));
+    let exception_types: Box<[TypeRef]> = param
         .children()
         .filter(|c| is_kt_type(c.kind()))
         .map(|t| kt_type_ref(&t))
@@ -643,7 +649,7 @@ fn lower_kt_catch_clause<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> 
             annotations: Box::new([]),
         },
         Some(ptr_of(node)),
-        node_ident_range(node),
+        node_ident_range(param),
     );
     let body = KtCatchClause::cast(node.clone())
         .and_then(|c| c.block())

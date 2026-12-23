@@ -1,9 +1,7 @@
 ## Source
 //! expect: none
-class Box
-
-fun f(b: Box) {
-    throw b
+fun f() {
+    throw throw IllegalStateException()
 }
 
 ## Diagnostics

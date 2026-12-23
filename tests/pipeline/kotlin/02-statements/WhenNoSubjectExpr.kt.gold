@@ -359,7 +359,7 @@ Body {
   params: [Idx::<Pat<'_>>(0)]
   bindings: [
     Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 119..134, kind: KT_PARAM })
-    Idx::<Binding<'_>>(1) = "catch" @Some(CstPtr { range: 174..253, kind: KT_CATCH_CLAUSE })
+    Idx::<Binding<'_>>(1) = "e" @Some(CstPtr { range: 174..253, kind: KT_CATCH_CLAUSE })
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 119..134, kind: KT_PARAM })
@@ -372,7 +372,7 @@ Body {
     Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Null }) @Some(CstPtr { range: 232..237, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Match(Idx::<Expr<'_>>(2), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }]) @Some(CstPtr { range: 197..247, kind: KT_WHEN_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(4)), ) @Some(CstPtr { range: 195..253, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(6) = Expr::Try(Idx::<Expr<'_>>(1), [CatchClause { binding: Idx::<Binding<'_>>(1), exception_types: [], body: Idx::<Expr<'_>>(5) }], None) @Some(CstPtr { range: 146..253, kind: KT_TRY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Try(Idx::<Expr<'_>>(1), [CatchClause { binding: Idx::<Binding<'_>>(1), exception_types: [Named { qualifier: [], name: Name("Throwable"), type_args: [], qualifier_args: [], nullable: NotNull }], body: Idx::<Expr<'_>>(5) }], None) @Some(CstPtr { range: 146..253, kind: KT_TRY_EXPR })
   ]
   body_expr: Some(Idx::<Expr<'_>>(6))
 }

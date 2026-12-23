@@ -1,0 +1,14 @@
+## Source
+class Orphan : Missing()
+            // ^^^^^^^ K06001
+
+fun f() {
+    try {
+        throw Orphan()
+    } catch (e: Orphan) {
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  1:16..1:23    "Missing"

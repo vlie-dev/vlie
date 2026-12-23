@@ -116,7 +116,7 @@ KT_SOURCE_FILE
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "catch" @Some(CstPtr { range: 31..58, kind: KT_CATCH_CLAUSE })
+    Idx::<Binding<'_>>(0) = "e" @Some(CstPtr { range: 31..58, kind: KT_CATCH_CLAUSE })
     Idx::<Binding<'_>>(1) = "v" @Some(CstPtr { range: 9..58, kind: KT_PROPERTY_DECL })
   ]
   pats: [
@@ -130,7 +130,7 @@ Body {
     Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(0)), ) @Some(CstPtr { range: 25..31, kind: KT_BLOCK })
     Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 54..56, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 52..58, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(4) = Expr::Try(Idx::<Expr<'_>>(1), [CatchClause { binding: Idx::<Binding<'_>>(0), exception_types: [], body: Idx::<Expr<'_>>(3) }], None) @Some(CstPtr { range: 21..58, kind: KT_TRY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Try(Idx::<Expr<'_>>(1), [CatchClause { binding: Idx::<Binding<'_>>(0), exception_types: [Named { qualifier: [], name: Name("Exception"), type_args: [], qualifier_args: [], nullable: NotNull }], body: Idx::<Expr<'_>>(3) }], None) @Some(CstPtr { range: 21..58, kind: KT_TRY_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..60, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(5))

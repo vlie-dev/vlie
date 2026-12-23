@@ -1,0 +1,12 @@
+## Source
+fun f() {
+    try {
+        println()
+    } catch (e: String) {
+          // ^ K23001
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K23001    KThrowableTypeMismatch               Only subtypes of 'Throwable' can be thrown; 'String' is not. Throw an exception type instead.  4:14..4:15    "e"

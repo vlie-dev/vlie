@@ -1,0 +1,8 @@
+## Source
+//! expect: none
+fun f() {
+    throw IllegalStateException()
+}
+
+## Diagnostics
+  (count: 0)
