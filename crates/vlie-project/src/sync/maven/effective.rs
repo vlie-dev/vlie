@@ -206,12 +206,6 @@ pub(super) struct ModuleClasspath {
     pub(super) unresolved: Vec<String>,
 }
 
-#[derive(Copy, Clone)]
-pub(super) enum Recovery {
-    Local,
-    Resolve,
-}
-
 /// Resolve classpaths from effective-POM `<dependencies>` in at most **one**
 /// lifecycle-less Maven run (`REQ-9518`), isolating each distinct external
 /// coordinate in its own synthetic child `m{j}` so one unresolvable coordinate
@@ -219,7 +213,6 @@ pub(super) enum Recovery {
 /// dependencies on invocation/unrecognized failures, and recording unresolved
 /// coordinates per affected module (`REQ-8661`).
 pub(super) fn effective_pom_classpaths(
-    recovery: Recovery,
     root: &Path,
     reactor: &[ReactorProject],
     modules: &[usize],
@@ -415,7 +408,7 @@ pub(super) fn effective_pom_classpaths(
         (0..unique_deps.len()).map(|_| None).collect();
     let mut outcome = FallbackRunOutcome::NotRun;
 
-    if matches!(recovery, Recovery::Resolve) && !unique_deps.is_empty() {
+    if !unique_deps.is_empty() {
         let fallback_dir = root.join(".vlie/fallback-reactor");
         let _ = std::fs::remove_dir_all(&fallback_dir);
         if std::fs::create_dir_all(&fallback_dir).is_ok() {

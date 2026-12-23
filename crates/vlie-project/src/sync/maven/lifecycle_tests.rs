@@ -239,10 +239,10 @@ fn a_module_the_model_run_missed_gets_its_classpaths_from_its_tree() {
         root.join("mvnw"),
         "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\necho \"$@\" >> \"$here/calls.log\"\n\
          case \"$*\" in\n\
-         *dependency:tree*) echo \"$here/repository\" > .vlie/local-repository.txt; \
-             mkdir -p child/.vlie; printf \
+         *dependency:tree*) mkdir -p child/.vlie; printf \
          'x:child:jar:1\\n+- org.a:lib:jar:1.0:compile\\n\\\\- org.b:check:jar:2.0:test\\n' \
          > child/.vlie/tree-test.txt; exit 0;;\n\
+         *help:evaluate*) echo \"$here/repository\"; exit 0;;\n\
          *help:effective-pom*) mkdir -p .vlie; cp effective-pom.fixture .vlie/effective-pom.xml; exit 0;;\n\
          esac\nexit 0\n",
     )
@@ -285,6 +285,9 @@ fn a_module_the_model_run_missed_gets_its_classpaths_from_its_tree() {
         "{tree_runs:?}"
     );
     assert!(!tree_runs[0].contains("test-compile"), "{tree_runs:?}");
+    for goal in ["build-classpath", "help:evaluate"] {
+        assert!(!tree_runs[0].contains(goal), "{tree_runs:?}");
+    }
 }
 
 /// REQ-9518, an archive that names a Java module keeps its own

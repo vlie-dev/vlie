@@ -128,14 +128,16 @@ pub(super) fn dependency_list(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Each requested module's classpath as a list of scope and path pairs.
-type TreeClasspaths = Vec<Option<Vec<(String, String)>>>;
+/// Each requested module's classpath artifacts as `dependency:tree` reports them.
+type TreeClasspaths = Vec<Option<Vec<TreeArtifact>>>;
 
+/// One lifecycle-less `dependency:tree` run over the requested modules and
+/// the modules they need. It runs no resolution goal, so an unbuilt reactor
+/// sibling can't abort it and every module gets its tree.
 pub(super) fn tree_classpaths(
     root: &Path,
     reactor: &[ReactorProject],
     modules: &[usize],
-    download: bool,
     repository: &LocalRepository,
     options: &SyncOptions,
 ) -> Result<TreeClasspaths, SyncError> {
@@ -155,7 +157,7 @@ pub(super) fn tree_classpaths(
         })
         .collect();
     clear();
-    let mut args = vec![
+    let args = [
         "dependency:tree".to_string(),
         "-pl".to_string(),
         dirs.join(","),
@@ -167,12 +169,12 @@ pub(super) fn tree_classpaths(
         "-fn".to_string(),
         "-q".to_string(),
     ];
-    // The tree collects coordinates without downloading archives. Request
-    // resolution in the same invocation, after the tree is safely on disk.
-    if download && !options.offline {
-        args.push("dependency:build-classpath".into());
-    }
-    let output = super::best_effort(repository.recover(args))?;
+    let output = super::best_effort(super::maven_run(
+        &mut std::process::Command::new(repository.mvn),
+        &args,
+        root,
+        options,
+    ))?;
     if options.verbose
         && let Some(output) = &output
         && !output.status.success()
@@ -182,8 +184,7 @@ pub(super) fn tree_classpaths(
             "Maven dependency:tree failed for some modules"
         );
     }
-    let repository = repository.path();
-    let parsed: Vec<Option<Vec<TreeArtifact>>> = modules
+    let parsed = modules
         .iter()
         .map(|&i| {
             let text = std::fs::read_to_string(reactor[i].dir.join(FILE)).ok()?;
@@ -196,21 +197,7 @@ pub(super) fn tree_classpaths(
         })
         .collect();
     clear();
-
-    Ok(parsed
-        .into_iter()
-        .map(|tree| {
-            tree.map(|artifacts| {
-                artifacts
-                    .into_iter()
-                    .map(|a| {
-                        let path = a.path_in(repository).to_string_lossy().into_owned();
-                        (a.scope, path)
-                    })
-                    .collect()
-            })
-        })
-        .collect())
+    Ok(parsed)
 }
 
 #[derive(Debug, PartialEq, Eq)]

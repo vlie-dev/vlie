@@ -7,10 +7,10 @@
 use std::path::Path;
 use std::process::Command;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::super::{SyncError, SyncOptions};
-use super::effective::{Recovery, effective_pom_classpaths};
+use super::effective::{ModuleClasspath, effective_pom_classpaths};
 use super::pom::ReactorProject;
 use super::toolchain::LocalRepository;
 use super::tree::{dependency_list, tree_classpaths};
@@ -86,32 +86,39 @@ pub(super) fn reactor_classpaths(
             || needs_recovery
                 .iter()
                 .all(|&i| reactor[i].dependencies.is_empty());
-        let mode = if use_tree {
-            let trees = tree_classpaths(
-                root,
-                reactor,
-                &needs_recovery,
-                !missed_indices.is_empty(),
-                repository,
-                options,
-            )?;
-            for (&index, tree) in needs_recovery.iter().zip(trees) {
-                if let Some(tree) = tree {
-                    lists[index] = Some(tree);
-                }
-            }
-            Recovery::Local
+        let trees = if use_tree {
+            tree_classpaths(root, reactor, &needs_recovery, repository, options)?
         } else {
-            Recovery::Resolve
+            needs_recovery.iter().map(|_| None).collect()
         };
-        let remaining: Vec<usize> = needs_recovery
-            .into_iter()
-            .filter(|&i| lists[i].is_none() && !reactor[i].dependencies.is_empty())
+        // The transitive resolve covers every module with dependencies: it
+        // downloads what the tree only names and classpaths the modules the
+        // tree run missed. Reactor siblings stay module edges.
+        let resolve: Vec<usize> = needs_recovery
+            .iter()
+            .copied()
+            .filter(|&i| !reactor[i].dependencies.is_empty())
             .collect();
-        let recovered = effective_pom_classpaths(mode, root, reactor, &remaining, repository)?;
-        for (index, result) in remaining.into_iter().zip(recovered) {
-            lists[index] = result.entries;
-            unresolved[index] = result.unresolved;
+        let recovered = effective_pom_classpaths(root, reactor, &resolve, repository)?;
+        let mut resolved: FxHashMap<usize, ModuleClasspath> =
+            resolve.into_iter().zip(recovered).collect();
+        for (&index, tree) in needs_recovery.iter().zip(trees) {
+            if let Some(artifacts) = tree {
+                // The repository is known from the resolve run's evaluation;
+                // a tree naming no archive needs none.
+                lists[index] = Some(
+                    artifacts
+                        .into_iter()
+                        .map(|a| {
+                            let path = a.path_in(repository.path()).to_string_lossy().into_owned();
+                            (a.scope, path)
+                        })
+                        .collect(),
+                );
+            } else if let Some(result) = resolved.remove(&index) {
+                lists[index] = result.entries;
+                unresolved[index] = result.unresolved;
+            }
         }
     }
 
