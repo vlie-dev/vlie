@@ -909,12 +909,6 @@ fn sync_and_merge_buildsrc(
     let parsed = super::config::read_model(std::io::BufReader::new(file));
     std::fs::remove_file(&output_path).ok();
     if let Ok(buildsrc_raw) = parsed {
-        super::nested::warn_of_outside_builds(
-            &buildsrc_dir,
-            &buildsrc_raw.included_builds,
-            // `buildSrc` is part of the build at `root`.
-            &options.nested_under(root),
-        );
         merge_buildsrc_model(root, raw, buildsrc_raw);
     }
     Ok(())

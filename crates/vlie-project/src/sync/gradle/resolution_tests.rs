@@ -417,55 +417,6 @@ fn a_compile_argument_that_throws_is_reported() {
     assert!(report.contains("compileJava resolution (main"), "{report}");
 }
 
-/// The root build, a nested one and `buildSrc` each warn of an included build
-/// outside the project, and not of a sibling inside it.
-#[test]
-fn every_build_warns_of_an_included_build_outside_the_project() {
-    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
-        return;
-    }
-    let tmp = tempfile::TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap().join("p");
-    for (path, text) in [
-        (
-            "settings.gradle",
-            "includeBuild('../outside')\nincludeBuild('tools')\n",
-        ),
-        ("../outside/settings.gradle", ""),
-        (
-            "tools/settings.gradle",
-            "includeBuild('../lib')\nincludeBuild('../../distant')\n",
-        ),
-        ("../distant/settings.gradle", ""),
-        ("buildSrc/build.gradle", ""),
-        ("buildSrc/settings.gradle", "includeBuild('../../remote')\n"),
-        ("../remote/settings.gradle", ""),
-        ("lib/settings.gradle", ""),
-    ] {
-        let path = root.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-    let warnings = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
-    let sink = warnings.clone();
-    let mut options = SyncOptions::new(root.clone())
-        .with_progress(move |line| sink.lock().push(line.to_string()));
-    options.offline = true;
-    options = options.with_trust_policy(crate::TrustPolicy::ClientTrusted);
-    crate::sync::sync(&root, &options).unwrap();
-    let outside: Vec<String> = warnings
-        .lock()
-        .iter()
-        .filter(|line| line.contains("outside the project"))
-        .cloned()
-        .collect();
-    for build in ["outside", "distant", "remote"] {
-        let path = root.with_file_name(build).display().to_string();
-        assert!(outside.iter().any(|l| l.contains(&path)), "{outside:?}");
-    }
-    assert_eq!(outside.len(), 3, "{outside:?}");
-}
-
 /// The archive names of the classpath of the first module's compilation
 /// `name`, empty when it takes the module's resolved dependencies.
 fn classpath_names(config: &ProjectConfig, name: &str) -> Vec<String> {

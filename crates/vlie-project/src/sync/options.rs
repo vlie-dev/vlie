@@ -3,7 +3,7 @@
 
 //! What a sync is asked to do, and how it fails.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -259,9 +259,6 @@ pub struct SyncOptions {
     pub trust_policy: crate::TrustPolicy,
     /// Optional per-user configuration directory containing `trust.toml`.
     pub trust_config_dir: Option<PathBuf>,
-    /// The root of the build the caller asked to sync, set on the options of
-    /// the builds nested in it.
-    pub(super) outermost_root: Option<PathBuf>,
     /// The sink each progress and warning line goes to besides `tracing`,
     /// such as stderr in `vlie sync`; `None` logs them through `tracing` only.
     progress: Option<SyncProgress>,
@@ -283,7 +280,6 @@ impl SyncOptions {
             capture: None,
             trust_policy: crate::TrustPolicy::UserList,
             trust_config_dir: None,
-            outermost_root: None,
             progress: None,
             cancel: None,
         }
@@ -319,14 +315,6 @@ impl SyncOptions {
     pub fn with_progress(mut self, sink: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.progress = Some(SyncProgress(Arc::new(sink)));
         self
-    }
-
-    /// These options with `root` as the project, unless an outer build is.
-    pub(super) fn nested_under(&self, root: &Path) -> Self {
-        let mut next = self.clone();
-        next.outermost_root
-            .get_or_insert_with(|| root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
-        next
     }
 
     /// Set how the caller's trust interacts with the per-user list.
