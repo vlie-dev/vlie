@@ -191,6 +191,7 @@ Java and Kotlin keywords MUST use separate `SyntaxKind` variants in language-spe
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/token_cache/tests.rs]
 
 When the incremental re-lex path of `TokenCache` fails, `TokenCache` MUST fall back to a full re-lex, so an edit never leaves a wrong token stream.
 
@@ -218,8 +219,9 @@ When an edit touches more than half of the cached tokens, `TokenCache::edit` MUS
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/token_cache/tests.rs]
 
-When every token an edit affects is trivia, `TokenCache::edit` MUST return `Trivial`, signalling that the parse needs no invalidation.
+`TokenCache::edit` MUST return `Trivial` only when the edit lies inside one trivia token and the edited span of the new source still lexes to a single token of that kind, and the cache MUST then hold the new source, token lengths, and offsets; an insertion of non-trivia text MUST NOT be classified `Trivial`.
 
 ## REQ-7606
 

@@ -157,24 +157,6 @@ fn edit_clone() {
 }
 
 #[test]
-fn is_trivia_only_change_true() {
-    let tokens = vec![
-        Token::new(SyntaxKind::WHITESPACE, 5),
-        Token::new(SyntaxKind::NEWLINE, 1),
-    ];
-    assert!(is_trivia_only_change(&tokens, "", &[]));
-}
-
-#[test]
-fn is_trivia_only_change_false() {
-    let tokens = vec![
-        Token::new(SyntaxKind::WHITESPACE, 5),
-        Token::new(SyntaxKind::IDENT, 10),
-    ];
-    assert!(!is_trivia_only_change(&tokens, "", &[]));
-}
-
-#[test]
 fn byte_range_empty() {
     let (tokens, offsets) = make_tokens(SyntaxKind::EOF, &[]);
     let cache = TokenCache::new(Language::Java, Arc::from(""), tokens, offsets);
@@ -254,62 +236,6 @@ fn token_offset_valid() {
 }
 
 #[test]
-fn find_resync_point_exact_match() {
-    let old = [
-        Token::new(SyntaxKind::PACKAGE_KW, 7),
-        Token::new(SyntaxKind::WHITESPACE, 1),
-        Token::new(SyntaxKind::IDENT, 5),
-    ];
-    let new = [
-        Token::new(SyntaxKind::PACKAGE_KW, 7),
-        Token::new(SyntaxKind::WHITESPACE, 1),
-        Token::new(SyntaxKind::IDENT, 5),
-    ];
-    assert_eq!(find_resync_point(&old, &new), 3);
-}
-
-#[test]
-fn find_resync_point_partial_match() {
-    let old = [
-        Token::new(SyntaxKind::PACKAGE_KW, 7),
-        Token::new(SyntaxKind::WHITESPACE, 1),
-        Token::new(SyntaxKind::IDENT, 5),
-    ];
-    let new = [
-        Token::new(SyntaxKind::PACKAGE_KW, 7),
-        Token::new(SyntaxKind::IDENT, 5),
-    ];
-    assert_eq!(find_resync_point(&old, &new), 1);
-}
-
-#[test]
-fn find_resync_point_no_match() {
-    let old = [
-        Token::new(SyntaxKind::PACKAGE_KW, 7),
-        Token::new(SyntaxKind::WHITESPACE, 1),
-    ];
-    let new = [
-        Token::new(SyntaxKind::IDENT, 7),
-        Token::new(SyntaxKind::IDENT, 1),
-    ];
-    assert_eq!(find_resync_point(&old, &new), 0);
-}
-
-#[test]
-fn find_resync_point_empty_old() {
-    let old: [Token; 0] = [];
-    let new = [Token::new(SyntaxKind::IDENT, 7)];
-    assert_eq!(find_resync_point(&old, &new), 0);
-}
-
-#[test]
-fn find_resync_point_empty_new() {
-    let old = [Token::new(SyntaxKind::IDENT, 7)];
-    let new: [Token; 0] = [];
-    assert_eq!(find_resync_point(&old, &new), 0);
-}
-
-#[test]
 fn edit_empty_result() {
     let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[10]);
     let mut cache = TokenCache::new(Language::Java, Arc::from("0123456789"), tokens, offsets);
@@ -343,6 +269,81 @@ fn edit_without_a_lexer_falls_back_to_full_lex() {
     let result = cache.edit(Arc::from("abcxefghijkl"), &[edit(3, 4, 3, 1)]);
     assert_eq!(result, EditResult::FallbackFullLex);
     assert!(token_stream_in_range(Language::Groovy, "abc", 0..3).is_none());
+}
+
+fn fresh_cache(source: &str) -> TokenCache {
+    let lexed = token_stream_in_range(Language::Java, source, 0..source.len()).unwrap();
+    let mut offsets = Vec::new();
+    let mut offset = 0u32;
+    for token in &lexed.tokens {
+        offsets.push(offset);
+        offset += token.len;
+    }
+    TokenCache::new(Language::Java, Arc::from(source), lexed.tokens, offsets)
+}
+
+/// Apply `edit` and assert the cache matches a fresh lex of `new_source`
+/// unless the result is `FallbackFullLex`; returns the result.
+fn apply_and_compare(old: &str, new: &str, edit: Edit) -> EditResult {
+    let mut cache = fresh_cache(old);
+    let result = cache.edit(Arc::from(new), &[edit]);
+    if result != EditResult::FallbackFullLex {
+        let expected = fresh_cache(new);
+        assert_eq!(cache.source(), new);
+        assert_eq!(cache.tokens(), expected.tokens());
+        assert_eq!(cache.offsets(), expected.offsets());
+    }
+    result
+}
+
+#[test]
+fn insertion_into_whitespace_keeps_new_source() {
+    let result = apply_and_compare(
+        "class A { int  a; }",
+        "class A { int x a; }",
+        edit(14, 14, 14, 1),
+    );
+    assert_ne!(result, EditResult::Trivial);
+}
+
+#[test]
+fn insertion_appending_to_identifier_keeps_new_source() {
+    let result = apply_and_compare(
+        "class A { int a; }",
+        "class A { int ab; }",
+        edit(15, 15, 15, 1),
+    );
+    assert_ne!(result, EditResult::Trivial);
+}
+
+#[test]
+fn replacing_whitespace_with_operator_keeps_new_source() {
+    let result = apply_and_compare(
+        "class A { int a = 1 ; }",
+        "class A { int a = 1+; }",
+        edit(19, 20, 19, 1),
+    );
+    assert_ne!(result, EditResult::Trivial);
+}
+
+#[test]
+fn growing_whitespace_updates_tokens_offsets_and_source() {
+    let result = apply_and_compare(
+        "class A { int  a; }",
+        "class A { int   a; }",
+        edit(14, 14, 14, 1),
+    );
+    assert_eq!(result, EditResult::Trivial);
+}
+
+#[test]
+fn deleting_whitespace_between_tokens_merges_them() {
+    let result = apply_and_compare(
+        "class A { int a; }",
+        "class A { inta; }",
+        edit(13, 14, 13, 0),
+    );
+    assert_ne!(result, EditResult::Trivial);
 }
 
 fn edit(old_start: u32, old_end: u32, new_start: u32, new_len: u32) -> Edit {
