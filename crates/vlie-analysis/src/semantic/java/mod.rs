@@ -26,11 +26,6 @@ mod generics;
 mod identity;
 pub(crate) mod inheritance;
 mod initializer;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the checks that match JDK methods use the table")
-)]
-pub(crate) mod jdk_methods;
 mod lambda_params;
 mod modules;
 mod name_clash;
