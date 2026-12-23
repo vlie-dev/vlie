@@ -1,0 +1,7 @@
+## Source
+fun <reified T> f(x: T) {}
+//   ^^^^^^^ K09001
+
+## Diagnostics
+  (count: 1)
+K09001    KReifiedWithoutInline                'reified' type parameter requires 'inline' function  1:6..1:13     "reified"

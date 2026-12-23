@@ -16,7 +16,7 @@ states: [REQ-6652, REQ-6653, REQ-6654, REQ-6655, REQ-6656, REQ-6657, REQ-7557]
 | Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`) |
 | Reserved codes    | `0`                                                                      |
 | Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                         |
-| Gold fixtures     | `6` (`K22002`–`K22005`: 0 each, `K22006`: 3, `K22007`: 3)                |
+| Gold fixtures     | `12` (`K22002`–`K22005`: 1 each, `K22006`: 3, `K22007`: 3, plus clean `when` shapes) |
 | Emitting crate    | `vlie-parser` (`analysis/kotlin/when.rs`)                                |
 
 ## Scope

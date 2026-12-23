@@ -1,0 +1,10 @@
+## Source
+class C {
+    val x = run { 1 }
+    init { return }
+//         ^^^^^^ K19003
+}
+
+## Diagnostics
+  (count: 1)
+K19003    KReturnOutsideFunction               A 'return' must be inside a function, property accessor, or anonymous function. Remove it, or wrap the code in a function.  3:12..3:18    "return"

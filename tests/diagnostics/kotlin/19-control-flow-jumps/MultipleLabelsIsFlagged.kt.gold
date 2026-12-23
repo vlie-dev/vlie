@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    a@ b@ while (true) { break }
+//     ^ K19007
+}
+
+## Diagnostics
+  (count: 1)
+K19007    KMultipleLabelsForbidden             Multiple labels on a single statement are forbidden. Keep at most one label.  2:8..2:9      "b"

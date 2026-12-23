@@ -30,8 +30,8 @@ states:
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively emitted with `Counterpart::Kotlinc`, with 78 gold fixtures total:
-- **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 0 gold fixtures and is verified by parser unit tests).
+- **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively emitted with `Counterpart::Kotlinc`, with 83 gold fixtures total:
+- **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold fixture: `ReifiedWithoutInlineIsFlagged.kt`).
 - **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and `Counterpart::Kotlinc(&["REDUNDANT_PROJECTION"])` (11 gold fixtures).
 - **Emitting crates:**
 - `vlie-parser` (`analysis/kotlin/function.rs`): `K09001`, `K09004`, `K09005`.

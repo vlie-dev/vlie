@@ -1,0 +1,7 @@
+## Source
+fun f(x: Int): Int = when (x) {}
+//                   ^^^^^^^^^^^ K22004
+
+## Diagnostics
+  (count: 1)
+K22004    KEmptyWhenExpression                 Add at least one branch, or an 'else' branch, to this 'when'.  1:22..1:33    "when (x) {}"

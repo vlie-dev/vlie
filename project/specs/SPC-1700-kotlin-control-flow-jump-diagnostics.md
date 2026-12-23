@@ -29,7 +29,7 @@ states:
 | Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                     |
 | Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                              |
 | Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                |
-| Gold fixtures     | `19` (`K19001`–`K19003`, `K19007`, `K19008`: 0 each; `K19004`–`K19006`, `K19010`, `K19011`: 3 each; `K19009`: 4) |
+| Gold fixtures     | `31` (`K19001`–`K19003`, `K19007`: 1 each; `K19008`: 2; `K19004`–`K19006`, `K19010`, `K19011`: 3 each; `K19009`: 4) |
 | Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)   |
 
 ## Scope
