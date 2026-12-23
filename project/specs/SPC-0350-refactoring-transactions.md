@@ -2,7 +2,7 @@
 id: SPC-0350
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1435,
@@ -47,12 +47,12 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                             |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, and `vlie_lsp::edits::to_workspace_edit` serve rename, quick fixes, import edits, file moves, and completion imports. |
-| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `apply`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`)                      |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, the origin check `admit` (`AdmitError`, `RefusedOrigin`), and `vlie_lsp::edits::to_workspace_edit` serve rename, quick fixes, import edits, file moves, and completion imports. |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`)                      |
 
 ## Scope
 
-This specification defines `RefactoringTransaction`: the single, protocol-agnostic atomic edit unit returned by every code-modifying service operation (rename, quick fixes, source actions, file moves, and completion auto-imports), its syntax-only validation contract, and its conversion to LSP `WorkspaceEdit`. Semantic conflict checks belong to each refactoring producer (such as rename in `SPC-0360`).
+This specification defines `RefactoringTransaction`: the single, protocol-agnostic atomic edit unit returned by every code-modifying service operation (rename, quick fixes, source actions, file moves, and completion auto-imports), its syntax-only validation contract, the `admit` check a writer on disk passes, and its conversion to LSP `WorkspaceEdit`. Semantic conflict checks belong to each refactoring producer (such as rename in `SPC-0360`).
 
 ## Boundary
 
@@ -131,15 +131,20 @@ Every producer validates its transaction before returning it, guaranteeing all-o
 
 Keeping transaction validation syntax-only keeps `vlie_service::transaction` simple and decoupled from semantic queries while guaranteeing edits never regress syntax. The trade-off is that a validated transaction can still introduce semantic errors unless prevented by the refactoring producer, so semantic conflict detection (shadowing, name collisions, invalid identifiers) stays in each refactoring producer before edit computation (`REQ-1440`, for example rename conflict and shadowing checks in `SPC-0360`).
 
+Each proposed transaction re-parses every edited file.
+
 ### Admission contract (`admit`)
 
-`admit(db, &RefactoringTransaction) -> Result<(), AdmitError>` decides whether a writer on disk may apply a transaction (`REQ-0651`). It is separate from `validate`: an origin is a fact about the workspace, not about syntax, so `validate` stays syntax-only.
+`admit(db, &RefactoringTransaction) -> Result<(), AdmitError>` is the check a writer on disk of a transaction must pass before it writes (`REQ-0651`). It is separate from `validate`: an origin is a fact about the workspace, not about syntax, so `validate` stays syntax-only.
 
-`admit` refuses the transaction when an edit, delete or move names a file that `vlie_salsa::source_origin` reports as generated, or when a create targets a path under a generated-source directory or a path that names a library class document (`vlie-lib` path). `AdmitError::NotWritten { path, origin }` names the first such file and its origin (`Generated`, `Library` for a library class's source, or `Decompiled` for a stub rendered from bytecode). A transaction that touches written source only is admitted. The check costs one origin query per touched file.
+`admit` refuses the transaction when an edit, delete or move names a file, or a create targets a path, that is:
 
-Every verb that writes to disk, such as the CLI apply path and `vlie fix`, calls `admit` before its writer. An LSP code action returns its edit to the client for the client to apply, so it doesn't call `admit`.
+- a copy of a library document under the extracted-library root (`vlie_service::library::extracted_root`, shared with the language server), refused as `Library` for a library class's source or `Decompiled` for a stub rendered from bytecode; or
+- generated, as `vlie_salsa::is_generated_path` decides it: under a source root the project model declares generated, or under a conventional generated-source directory below the workspace root. An existing file and a path to create follow the same rule.
 
-Each proposed transaction re-parses every edited file.
+`AdmitError::NotWritten { path, origin }` names the first such file and its origin (`RefusedOrigin::Generated`, `Library` or `Decompiled`). A file the workspace doesn't have fails closed as `AdmitError::MissingFile`. A transaction that touches written source only is admitted. The check costs one origin query per touched file.
+
+An LSP code action returns its edit to the client for the client to apply, so it doesn't call `admit`.
 
 ### LSP `WorkspaceEdit` conversion (`crates/vlie-lsp/src/edits.rs`)
 
@@ -159,4 +164,5 @@ LSP-triggered refactorings return a `WorkspaceEdit` and never mutate the server'
 | Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                              |
 | File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`)         |
 | Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                           |
+| Transaction touches a generated, library or decompiled file    | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                        |
 | Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047, REQ-6048`) |

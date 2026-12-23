@@ -348,7 +348,13 @@ impl ModuleAssignments {
     /// Whether a source root the build model declares generated holds this
     /// path, in any compilation.
     pub fn is_declared_generated(self, db: &dyn crate::Db, source: SourceFile) -> bool {
-        let path = std::path::Path::new(source.path(db).as_str());
+        self.is_declared_generated_path(db, source.path(db).as_str())
+    }
+
+    /// Whether a source root the build model declares generated holds
+    /// `path`, a path that need not name a workspace file.
+    pub fn is_declared_generated_path(self, db: &dyn crate::Db, path: &str) -> bool {
+        let path = std::path::Path::new(path);
         self.generated_roots(db)
             .iter()
             .any(|root| path.starts_with(root.as_str()))
@@ -1231,6 +1237,14 @@ mod tests {
             .to(BTreeSet::from([SmolStr::new("/x/build/generated/proj")]));
         assert!(!crate::is_generated(&db, written));
         assert!(crate::is_generated(&db, generated));
+        assert!(!crate::is_generated_path(
+            &db,
+            "/x/build/generated/proj/src/N.java"
+        ));
+        assert!(crate::is_generated_path(
+            &db,
+            "/x/build/generated/proj/build/generated/N.java"
+        ));
     }
 
     #[test]

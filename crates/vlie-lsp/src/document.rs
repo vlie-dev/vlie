@@ -63,16 +63,7 @@ pub(crate) fn locate(state: &ServerState, uri: &gen_lsp_types::Uri) -> Located {
         .map_or(Located::Nothing, Located::File)
 }
 
-/// The document path of the extracted copy at `path`, or `None` when
-/// `path` isn't under `root`.
-pub(crate) fn extracted_document_path(root: &Path, path: &Path) -> Option<String> {
-    let relative = path.strip_prefix(root).ok()?;
-    let segments: Vec<&str> = relative
-        .components()
-        .map(|c| c.as_os_str().to_str())
-        .collect::<Option<_>>()?;
-    (!segments.is_empty()).then(|| segments.join("/"))
-}
+pub(crate) use vlie_service::library::extracted_document_path;
 
 /// The document a request answers on.
 #[derive(Clone)]

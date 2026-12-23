@@ -56,11 +56,7 @@ impl LibraryUris {
     }
 }
 
-/// Where the extracted copies go: `vlie/library` under the user cache
-/// directory.
-pub fn extracted_root() -> PathBuf {
-    vlie_common::user_cache_dir().join("library")
-}
+pub use vlie_service::library::extracted_root;
 
 /// Write `document` under `root` at its own path, unless the copy there
 /// already holds its text, and return the copy's path.

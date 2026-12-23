@@ -11,7 +11,7 @@
 //! position is its declaration's node in that tree, so a rendered stub's
 //! positions are those of the text a client shows.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
@@ -69,6 +69,23 @@ impl LibraryDocument {
         parse_document_path(&path)?;
         Some(PathBuf::from(path))
     }
+}
+
+/// Where the copies of library documents for a client that can't fetch
+/// them are written: `vlie/library` under the user cache directory.
+pub fn extracted_root() -> PathBuf {
+    vlie_common::user_cache_dir().join("library")
+}
+
+/// The document path of the extracted copy at `path`, or `None` when
+/// `path` isn't under `root`.
+pub fn extracted_document_path(root: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(root).ok()?;
+    let segments: Vec<&str> = relative
+        .components()
+        .map(|c| c.as_os_str().to_str())
+        .collect::<Option<_>>()?;
+    (!segments.is_empty()).then(|| segments.join("/"))
 }
 
 /// The archive view and dotted binary name a document path names, or `None`
