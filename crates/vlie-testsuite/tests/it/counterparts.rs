@@ -351,8 +351,76 @@ fn every_java_range_contains_the_position_javac_reports() {
     );
 }
 
-/// Each `javac ref:` key a Java theme specification gives under a code's
-/// `###` heading, with the specification it came from.
+/// The diagnostic codes (`J` and five digits) in `text`, each with its byte
+/// offset, in order.
+fn java_codes(text: &str) -> Vec<(usize, String)> {
+    let bytes = text.as_bytes();
+    let mut codes = Vec::new();
+    let mut at = 0;
+    while at + 6 <= bytes.len() {
+        let Some(word) = text.get(at..at + 6) else {
+            at += 1;
+            continue;
+        };
+        let boundary_before = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
+        let boundary_after = at + 6 == bytes.len() || !bytes[at + 6].is_ascii_alphanumeric();
+        if boundary_before
+            && boundary_after
+            && word.starts_with('J')
+            && word[1..].bytes().all(|b| b.is_ascii_digit())
+        {
+            codes.push((at, word.to_string()));
+            at += 6;
+        } else {
+            at += 1;
+        }
+    }
+    codes
+}
+
+/// The codes `text` introduces by name (`J33005 ObsoleteSourceLevel`) or, in a
+/// bullet, in a parenthesized label (`(`J33048`)`), each once and in order. A bare code
+/// elsewhere is a cross-reference.
+fn introduced_codes(text: &str) -> Vec<String> {
+    let mut codes: Vec<String> = Vec::new();
+    for (at, code) in java_codes(text) {
+        let after = &text[at + 6..];
+        let named = after
+            .strip_prefix(' ')
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase()));
+        let label = text.starts_with("- ") && text[..at].ends_with("(`") && after.starts_with("`)");
+        if (named || label) && !codes.contains(&code) {
+            codes.push(code);
+        }
+    }
+    codes
+}
+
+/// Each backticked javac key (`compiler.err.*`, `compiler.warn.*`) in `text`.
+fn javac_keys(text: &str) -> Vec<String> {
+    text.split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|w| w.starts_with("compiler.err.") || w.starts_with("compiler.warn."))
+        .map(|w| bare(w).to_string())
+        .collect()
+}
+
+/// Whether the specification file `name` is a Java theme specification: its
+/// slug names the `java` language, as in `SPC-1828-java-...`.
+fn is_java_specification(name: &str) -> bool {
+    name.strip_prefix("SPC-")
+        .and_then(|rest| rest.split_once('-'))
+        .is_some_and(|(number, slug)| {
+            number.bytes().all(|b| b.is_ascii_digit())
+                && slug.starts_with("java-")
+                && name.ends_with(".md")
+        })
+}
+
+/// Each `javac ref:` key a Java theme specification gives for a code, with
+/// the specification it came from. A code owns the refs of its `###` section,
+/// and of a bullet that introduces it before `javac ref:`.
 fn specification_refs(root: &std::path::Path) -> BTreeMap<String, (BTreeSet<String>, String)> {
     let mut refs: BTreeMap<String, (BTreeSet<String>, String)> = BTreeMap::new();
     let Ok(entries) = std::fs::read_dir(root.join("project/specs")) else {
@@ -365,36 +433,49 @@ fn specification_refs(root: &std::path::Path) -> BTreeMap<String, (BTreeSet<Stri
             .and_then(|n| n.to_str())
             .unwrap_or("")
             .to_string();
-        if !(name.starts_with("SPC-1") && name.as_str() < "SPC-1500") {
+        if !is_java_specification(&name) {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let mut code: Option<String> = None;
+        let mut heading_code: Option<String> = None;
         for line in text.lines() {
             if let Some(heading) = line.strip_prefix("### ") {
-                code = heading
+                heading_code = heading
                     .split_whitespace()
                     .next()
-                    .filter(|w| w.len() == 6 && w.starts_with('J'))
+                    .filter(|w| java_codes(w).len() == 1 && w.len() == 6)
                     .map(str::to_string);
                 continue;
             }
             if line.starts_with("## ") {
-                code = None;
+                heading_code = None;
                 continue;
             }
-            let (Some(code), Some(at)) = (&code, line.find("javac ref:")) else {
+            let Some(at) = line.find("javac ref") else {
                 continue;
             };
-            let entry = refs
-                .entry(code.clone())
-                .or_insert_with(|| (BTreeSet::new(), name.clone()));
-            for word in line[at..].split('`').skip(1).step_by(2) {
-                if word.starts_with("compiler.err.") || word.starts_with("compiler.warn.") {
-                    entry.0.insert(bare(word).to_string());
+            let mut codes = introduced_codes(&line[..at]);
+            if codes.is_empty() {
+                codes.extend(heading_code.clone());
+            }
+            let keys = javac_keys(&line[at..]);
+            let mut pairs: Vec<(&String, &[String])> = Vec::new();
+            if codes.len() > 1 && codes.len() == keys.len() {
+                for (code, key) in codes.iter().zip(keys.chunks(1)) {
+                    pairs.push((code, key));
                 }
+            } else {
+                for code in &codes {
+                    pairs.push((code, &keys));
+                }
+            }
+            for (code, keys) in pairs {
+                let entry = refs
+                    .entry(code.clone())
+                    .or_insert_with(|| (BTreeSet::new(), name.clone()));
+                entry.0.extend(keys.iter().cloned());
             }
         }
     }
@@ -428,4 +509,30 @@ fn every_java_specification_names_the_descriptor_counterpart() {
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn java_specification_selection_reads_every_java_theme_and_bullet_refs() {
+    assert!(is_java_specification(
+        "SPC-1020-java-lexical-diagnostics.md"
+    ));
+    assert!(is_java_specification(
+        "SPC-1828-java-documentation-comment-syntax-diagnostics.md"
+    ));
+    assert!(!is_java_specification(
+        "SPC-1510-kotlin-lexical-diagnostics.md"
+    ));
+    assert!(!is_java_specification("SPC-0100-vlie-architecture.md"));
+
+    let refs = specification_refs(workspace_root());
+    for (code, key) in [
+        ("J33001", "unsupported.encoding"),
+        ("J33005", "option.obsolete.source"),
+        ("J33048", "big.major.version"),
+        ("J33052", "preview.feature.use.classfile"),
+        ("J33057", "unknown.enum.constant"),
+    ] {
+        let found = refs.get(code).is_some_and(|(keys, _)| keys.contains(key));
+        assert!(found, "{code} lacks the specification ref {key}");
+    }
 }
