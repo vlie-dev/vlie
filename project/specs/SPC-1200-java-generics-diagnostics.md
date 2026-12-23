@@ -79,7 +79,7 @@ Theme `09` covers how Java generic types are formed, applied, and checked across
 
 - Emission spans three stages:
 - `vlie-parser` (`analysis/java/varargs.rs`) emits `J09015` for declared methods and constructors by inspecting syntax-level reifiability.
-- `vlie-analysis` emits `J09001`–`J09009`, `J09018`, and `J09019` (`semantic/java/generics.rs`), `J09010` (`semantic/java/raw_types.rs`, querying `vlie_infer::java_class_type_rawness` for inner-class enclosing rawness), and `J09015` (`semantic/java/varargs.rs`, `AnonymousConstructorVarargsCheck`).
+- `vlie-analysis` emits `J09001`–`J09009`, `J09018`, and `J09019` (`semantic/java/generics.rs`), `J09010` (`semantic/java/raw_types.rs`, querying `vlie_infer::java_class_type_rawness` for inner-class enclosing rawness), and `J09015` (`hir/java/varargs.rs`, `AnonymousConstructorVarargsCheck`).
 - `vlie-infer` emits `J09010` (`walk/flow.rs` for uninferable record patterns and `walk/lint.rs` for raw method-reference qualifiers and inferred variable types), `J09011`–`J09014`, `J09016`, `J09017`, and `J09021` (`walk/lint.rs` post-pass), and `J09020` (`walk/expr.rs`).
 - `J09001`–`J09009` run as `vlie-analysis` semantic visitors (`crates/vlie-analysis/src/semantic/java/generics.rs`) rather than syntax checks (they require resolved declaration type parameters and bounds), type-ref lowering (lowering stays diagnostic-free), or the inference walk (which covers method bodies only, whereas generic type rules apply to signatures, fields, supertypes, and bounds).
 - Every resolution-backed visitor in `semantic/java/generics.rs` returns early when a referenced type does not resolve, so an unresolved type reports only its theme-06 diagnostic without cascading into theme-09 errors.

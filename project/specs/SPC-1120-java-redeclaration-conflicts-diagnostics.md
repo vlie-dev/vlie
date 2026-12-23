@@ -31,7 +31,7 @@ states:
 ## Status
 
 - **Implemented codes**: 16 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J05001`–`J05016`): 15 `Error` and 1 `Warning` (`J05015`, lint category `always`). All 16 have live emission paths and gold fixtures.
-- **Emitting crates**: `vlie-parser` (`crates/vlie-parser/src/analysis/java/label.rs`) for `J05004`; `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/redeclaration.rs` for `J05001`–`J05003` and `J05005`–`J05015`, and `crates/vlie-analysis/src/semantic/java/synthetic_names.rs` for `J05016`).
+- **Emitting crates**: `vlie-parser` (`crates/vlie-parser/src/analysis/java/label.rs`) for `J05004`; `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/redeclaration.rs` for `J05001`–`J05003` and `J05005`–`J05015`, and `crates/vlie-analysis/src/hir/java/synthetic_names.rs` for `J05016`).
 
 ## Scope
 

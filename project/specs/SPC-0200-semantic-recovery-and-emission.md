@@ -74,16 +74,16 @@ flowchart LR
 
 `vlie_analysis::all_diagnostics(db, file)` (`crates/vlie-analysis/src/lib.rs`) is the single tracked Salsa query (`lru = 128`) that aggregates every per-file diagnostic stream for `vlie check` and `vlie-lsp` (`REQ-9210`). The untracked editor entry point `compute_file_diagnostics` shares `all_diagnostics_inner` with this query. It selects syntax and resolution as each becomes available and delegates to `all_diagnostics` at `FullSemantic` (`SPC-0240`).
 
-| File-level query             | Owning crate / module         | Emission backend                                                                                   |
-| ---------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------- |
-| `syntax_diagnostics`         | `vlie-parser::queries`        | Model by-product (lexer + parser) and CST analysis (`SyntaxCheck`)                                 |
-| `resolution_diagnostics`     | `vlie-resolve::import_map`    | Model by-product (`FileImportMap::diagnostics`)                                                    |
-| `type_diagnostics`           | `vlie-infer`                  | Model by-product (`inference`, implicit return types, field initializers, Kotlin member delegates) |
-| `file_flow_diagnostics`      | `vlie-cfg::flow_diagnostics`  | Analysis (per-body `flow_diagnostics`, field initializers, Java `field_init`)                      |
-| `semantic_diagnostics`       | `vlie-analysis::semantic`     | Analysis (single-pass CST walk over `builtin_semantic_checks`)                                     |
-| `hir_diagnostics`            | `vlie-analysis::hir`          | Analysis (lowering diagnostics from `BodySourceMap::diagnostics` + `builtin_hir_checks`)           |
-| `module_diagnostics`         | `vlie-analysis::module_graph` | Analysis (Java JPMS module-graph checks)                                                           |
-| `external::file_diagnostics` | `vlie-analysis::external`     | Captured build-tool (`javac`) diagnostics                                                          |
+| File-level query             | Owning crate / module         | Emission backend                                                                                                     |
+| ---------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `syntax_diagnostics`         | `vlie-parser::queries`        | Model by-product (lexer + parser) and CST analysis (`SyntaxCheck`)                                                   |
+| `resolution_diagnostics`     | `vlie-resolve::import_map`    | Model by-product (`FileImportMap::diagnostics`)                                                                      |
+| `type_diagnostics`           | `vlie-infer`                  | Model by-product (`inference`, implicit return types, field initializers, Kotlin member delegates)                   |
+| `file_flow_diagnostics`      | `vlie-cfg::flow_diagnostics`  | Analysis (per-body `flow_diagnostics`, field initializers, Java `field_init`)                                        |
+| `semantic_diagnostics`       | `vlie-analysis::semantic`     | Analysis (single-pass CST walk over `builtin_semantic_checks`)                                                       |
+| `hir_diagnostics`            | `vlie-analysis::hir`          | Analysis (lowering diagnostics from `BodySourceMap::diagnostics` + `builtin_hir_checks` + `builtin_hir_file_checks`) |
+| `module_diagnostics`         | `vlie-analysis::module_graph` | Analysis (Java JPMS module-graph checks)                                                                             |
+| `external::file_diagnostics` | `vlie-analysis::external`     | Captured build-tool (`javac`) diagnostics                                                                            |
 
 Position-less compilation-level diagnostics (`compilation_diagnostics`, `class_file_diagnostics`, and `werror_diagnostic` in `vlie-analysis`) live alongside `all_diagnostics` and are reported per build module rather than per source file.
 
@@ -106,7 +106,7 @@ Position-less compilation-level diagnostics (`compilation_diagnostics`, `class_f
 - `vlie_analysis::semantic::builtin_semantic_checks` dispatches per language over one shared pre-order CST walk (`Dispatch` indexed by `SyntaxKind`):
 - **Java** (`crates/vlie-analysis/src/semantic/java/mod.rs`): 32 modules covering generics, compatibility, string limits, redeclaration/binary names, unresolved declaration types, version gates, synthetic names, processor extensions, preview features, lambda parameters, `this`/receiver/static context, inheritance/overrides/name clashes, varargs, ambiguous overloads, annotations/values, class kinds (records, sealed, enums, local/implicit classes), class-file access, initializers, exceptions, construction/forward references, modules, checked `throws`/catch, serialization, deprecation, auxiliary classes, raw types, identity (`@RequiresIdentity`), redundant constructs, `this`-escape, unused imports, and doc comments.
 - **Kotlin** (`crates/vlie-analysis/src/semantic/kotlin/mod.rs`): 12 modules covering redeclaration/overloads, construction/delegation, resolution/labels, generics, expansive inheritance, inheritance/overrides/value/data/sealed class rules, delegated properties, visibility, receivers, operators/infix, and opt-in usage.
-- `vlie_analysis::hir::builtin_hir_checks` (`crates/vlie-analysis/src/hir.rs`) provides the Layer 2 non-recursive body-walk registry (`HirCheck` / `HirVisitor` over `HirContext`). `builtin_hir_checks` is empty (`&[]`), and `hir_diagnostics` forwards lowering diagnostics from `BodySourceMap::diagnostics` (such as `JInternalLimit` / `KInternalLimit`). Structural HIR validation (`vlie_hir::validate_body`) runs in `vlie-corpus`.
+- `vlie_analysis::hir::builtin_hir_checks` (`crates/vlie-analysis/src/hir.rs`) provides the Layer 2 non-recursive body-walk registry (`HirCheck` / `HirVisitor` over `HirContext`). `builtin_hir_checks` holds the Java division check, `builtin_hir_file_checks` holds the file-level `HirFileCheck`s that read inference results (type-dependent version gates, synthetic names, `this` escape, anonymous-class constructors, early construction-context uses, local annotation values, and Kotlin `K04002`), and `hir_diagnostics` also forwards lowering diagnostics from `BodySourceMap::diagnostics` (such as `JInternalLimit` / `KInternalLimit`). Structural HIR validation (`vlie_hir::validate_body`) runs in `vlie-corpus`.
 - **Post-processing in `all_diagnostics`**:
 
 1. Returns empty immediately for source-path-only files.

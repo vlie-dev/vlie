@@ -38,9 +38,9 @@ use vlie_hir::{
 };
 use vlie_infer::inference;
 use vlie_salsa::{Db, SourceFile};
+use vlie_types::Type;
 
 use crate::semantic::SemanticContext;
-use vlie_types::Type;
 
 /// The read-only typed model for one function body, handed to every
 /// [`HirVisitor`] during the walk.
@@ -334,8 +334,13 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     let _span =
         vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::SemanticChecks);
     let mut out = Vec::new();
+    let functions = file_functions(db, file);
     if !file_checks.is_empty() {
         let cx = SemanticContext::new(db, file);
+        // A file check inspects the bodies of the file, its field
+        // initializers included: they are the constructs it counts
+        // (REQ-3916).
+        let bodies = (functions.len() + file_field_initializers(db, file).len()) as u64;
         for check in &file_checks {
             let before = out.len();
             check.check(&cx, &mut out);
@@ -344,9 +349,9 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
                 check.kinds(),
                 out.get(before..).unwrap_or_default(),
             );
+            vlie_common::counters::record_stage(check.kinds(), bodies);
         }
     }
-    let functions = file_functions(db, file);
     for &func in &functions {
         // Lowering reports its own diagnostics, such as an internal depth limit
         // (REQ-9889), into the body's source map.

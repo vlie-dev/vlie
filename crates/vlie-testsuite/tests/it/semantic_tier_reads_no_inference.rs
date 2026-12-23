@@ -3,12 +3,13 @@
 
 //! The semantic tier never reads an expression's inferred type (REQ-2912).
 //!
-//! A semantic check reads the CST and declarations, so `semantic_diagnostics`
-//! doesn't depend on the method bodies of a file and a body edit leaves its
-//! result alone. A rule that needs `vlie_infer::inference` or `infer_body`
-//! belongs to the HIR tier (`crates/vlie-analysis/src/hir`). This test reads
-//! the sources of the semantic tier and fails on a line that calls or imports
-//! either function.
+//! A semantic check reads the CST and declarations. A rule that needs an
+//! inferred type or a body's call and name resolutions belongs to the HIR
+//! tier (`crates/vlie-analysis/src/hir`), so a body's inference result
+//! doesn't reach `semantic_diagnostics`. This test reads the sources of the
+//! semantic tier and fails on a line that names `inference`, `infer_body` or
+//! `expr_type`, the entry points to an inference result, as a call, an
+//! import (aliased or on a line of its own), or a function value.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,27 +26,22 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Whether a line of Rust source, its `//` comment dropped, calls the
-/// function `name` through any path (`name(`, `vlie_infer::name (`) or
-/// imports it with `use`. A method `x.name()` and a longer identifier such
-/// as `name_cyclic` don't count.
-fn names_function(line: &str, name: &str) -> bool {
+/// The entry points to an inference result.
+const ENTRY_POINTS: [&str; 3] = ["inference", "infer_body", "expr_type"];
+
+/// Whether a line of Rust source, its `//` comment dropped, names one of the
+/// [`ENTRY_POINTS`] as an identifier of its own. A method `x.inference()` and
+/// a longer identifier such as `inference_cyclic` don't count.
+fn reads_inference(line: &str) -> bool {
     let code = line.split("//").next().unwrap_or("");
     let is_ident = |c: char| c.is_alphanumeric() || c == '_';
-    let trimmed = code.trim_start();
-    let is_use = trimmed.starts_with("use ") || trimmed.starts_with("pub use ");
-    code.match_indices(name).any(|(at, word)| {
-        let before = code[..at].chars().next_back();
-        let after = &code[at + word.len()..];
-        let bounded = before.is_none_or(|c| !is_ident(c) && c != '.')
-            && after.chars().next().is_none_or(|c| !is_ident(c));
-        bounded && (is_use || after.trim_start().starts_with('('))
+    ENTRY_POINTS.iter().any(|name| {
+        code.match_indices(name).any(|(at, word)| {
+            let before = code[..at].chars().next_back();
+            let after = code[at + word.len()..].chars().next();
+            before.is_none_or(|c| !is_ident(c) && c != '.') && after.is_none_or(|c| !is_ident(c))
+        })
     })
-}
-
-/// Whether `line` reads an inference result through either entry point.
-fn reads_inference(line: &str) -> bool {
-    names_function(line, "inference") || names_function(line, "infer_body")
 }
 
 #[test]
@@ -58,6 +54,10 @@ fn the_matcher_reads_every_call_path_and_import() {
         "use vlie_infer::inference;",
         "use vlie_infer::{inference, member_parameters};",
         "pub use vlie_infer::infer_body;",
+        "let r = vlie_infer::expr_type(db, func, expr);",
+        "let f = vlie_infer::inference;",
+        "    inference as inferred,",
+        "    infer_body,",
     ] {
         assert!(reads_inference(line), "line: {line:?}");
     }

@@ -7,6 +7,7 @@
 
 use super::HirFileCheck;
 
+mod annotation_values;
 mod anonymous_deprecation;
 mod construction;
 mod preview_use;
@@ -22,6 +23,7 @@ pub(super) fn file_checks() -> &'static [&'static dyn HirFileCheck] {
         &version_gates::JavaReifiableInstanceofTypeCheck,
         &version_gates::JavaPatternSwitchSelectorCheck,
         &version_gates::JavaPrimitivePatternsGateCheck,
+        &annotation_values::LocalAnnotationValueCheck,
         &anonymous_deprecation::AnonymousConstructorDeprecationCheck,
         &construction::EnumConstantForwardReferenceCheck,
         &construction::EarlyInstanceMemberUseCheck,

@@ -29,7 +29,7 @@ flow basic_blocks 62
 semantic-checks syntax_check_files 2
 semantic-checks syntax_check_visits 664
 semantic-checks semantic_files 2
-semantic-checks semantic_visits 867
+semantic-checks semantic_visits 861
 semantic-checks hir_check_bodies 0
 collection files_collected 2
 collection diagnostics_collected 8
@@ -289,7 +289,7 @@ check K11008 7
 check K11009 7
 check K11010 4
 check K04001 10
-check K04002 3
+check K04002 7
 check K04003 2
 check K04004 7
 check K07004 11
@@ -408,9 +408,11 @@ check J27008 75
 check J27010 3
 check J27019 13
 check J27024 26
-check J27011 128
+check J27011 154
 check J27012 75
-check J27014 25
+check J27013 13
+check J27006 13
+check J27014 51
 check J27020 1388
 check J27021 1388
 check J27023 13
@@ -521,7 +523,7 @@ check J05010 6
 check J05011 23
 check J05013 1
 check J05014 23
-check J05016 3
+check J05016 13
 check J05015 1
 check J05012 23
 check J06001 28
@@ -659,7 +661,7 @@ check J15019 1
 check J15020 1
 check J15026 1
 check J15027 1
-check J15028 1
+check J15028 14
 check J15029 1
 check J15030 1
 check J15031 1
@@ -716,8 +718,8 @@ check J23007 13
 check J23008 13
 check J23005 13
 check J24014 3
-check J24001 3
-check J24002 3
+check J24001 16
+check J24002 16
 check J24003 3
 check J24004 3
 check J24006 3

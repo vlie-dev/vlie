@@ -321,6 +321,7 @@ A semantic analysis check MUST NOT read an expression's inferred type.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/crate_layering.rs]
 
 A syntax analysis check MUST read only the CST.
 

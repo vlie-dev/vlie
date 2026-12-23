@@ -8,7 +8,7 @@
 //! `new`, and exempts a constructor of the outermost class the creation is
 //! in.
 
-use smol_str::SmolStr;
+use smol_str::format_smolstr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::Deprecation;
 use vlie_salsa::DeclOrigin;
@@ -89,7 +89,7 @@ impl HirFileCheck for AnonymousConstructorDeprecationCheck {
             out.push(Diagnostic::with_args(
                 kind,
                 anonymous.at,
-                [SmolStr::new(format!("{class}()")), class],
+                [format_smolstr!("{class}()"), class],
             ));
         }
     }

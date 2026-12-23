@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use super::SemanticCheck;
 
-mod annotation_values;
+pub(crate) mod annotation_values;
 pub(crate) mod annotations;
 mod auxiliary;
 pub(crate) mod checked;
