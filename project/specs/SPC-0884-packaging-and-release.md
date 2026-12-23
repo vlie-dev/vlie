@@ -24,6 +24,7 @@ states:
     REQ-0963,
     REQ-9961,
     REQ-0964,
+    REQ-0965,
   ]
 ---
 
@@ -31,10 +32,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                      |
-| Owning paths         | `tools/release_version.py`, `tools/release-notes.py`, `tools/release-sbom.py`, `tools/package-server-archive.sh`, `tools/verify-release.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                |
+| Owning paths         | `tools/release_version.py`, `tools/release-notes.py`, `tools/release-sbom.py`, `tools/server-notices.py`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/verify-release.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
 
 ## Scope
 
@@ -114,7 +115,19 @@ The `win32-arm64` leg compiles on `windows-11-arm`, the image whose default MSVC
 
 A native `build` leg never creates an archive. A Linux or macOS leg uploads its final binary and signing status as `binary-<platform>`. A Windows leg uploads the unsigned binary, `sign-windows` signs both binaries and uploads them with a `signing-status` file, and `check-windows` runs each signed binary. A native job does not rebuild another target, so a failed native step is retried by re-running that job alone.
 
-`package` waits for every `build`, `sign-windows`, and `check-windows` job and runs `tools/package-server-archive.sh <platform> <version> <binary> <status-file> <dir>` on the exact bytes the native job checked. A `.tar.gz` holds `vlie` (mode `0755`, restored because an artifact download drops it) and `LICENSE`; a `win32` `.zip` holds `vlie.exe` and `LICENSE`. The script also writes `<platform>.signing`, and `checksums` hashes the final archives. `verify-windows` and `verify-macos` open the assembled archives again on their own architectures before publication.
+`package` waits for every `build`, `sign-windows`, and `check-windows` job and runs `tools/package-server-archive.sh <platform> <version> <binary> <status-file> <dir> <rust-target>` on the exact bytes the native job checked. A `.tar.gz` holds `vlie` (mode `0755`, restored because an artifact download drops it) beside `LICENSE` and `THIRD-PARTY-NOTICES.txt`. A `win32` `.zip` holds `vlie.exe` beside the same files. The script also writes `<platform>.signing`, and `checksums` hashes the final archives. `verify-windows` and `verify-macos` open the assembled archives again on their own architectures before publication.
+
+`tools/server-notices.py` runs the pinned cargo-about generator against the locked
+server dependency graph for the release target. It renders full license texts
+and their crate names and versions. It also appends crate license, NOTICE, and
+COPYRIGHT files, including those from vendored native libraries, and the notices
+and license texts under `grammars/`. It verifies that `about.toml` matches the
+license policy and crate exceptions in `deny.toml`. The CI dependency-policy job
+runs notice generation for all eight release targets. Generation fails if a
+linked dependency lacks a license entry. SPDX fallback text for licenses other
+than Apache-2.0 and BSL-1.0 requires original text or a version-specific
+supplement under `tools/third-party/server-notices/` (`REQ-0965`). The generator
+lists linked workspace crates beside the repository license text.
 
 ### Multi-platform packaging (`npm run package`)
 
@@ -127,7 +140,7 @@ Bundling the platform's `vlie` binary inside each target VSIX removes a first-st
 3. For each of the eight platforms in `PLATFORMS` (`REQ-0960` — no `web` target):
 
 - Clears `editors/vscode/server/`,
-- Extracts only `vlie` (or `vlie.exe` on Windows) into `server/`, applying `chmod 0o755` on non-Windows platforms (`extractBinary`, `REQ-0902`, `REQ-0952`),
+- Extracts `vlie` (or `vlie.exe` on Windows) and `THIRD-PARTY-NOTICES.txt` into `server/`, applying `chmod 0o755` on non-Windows platforms (`extractServer`, `REQ-0902`, `REQ-0952`),
 - Runs `vsce package --no-dependencies --target <platform> --out <out>/vlie-<version>-<platform>.vsix` and adds `--pre-release` for suffixed versions.
 
 1. Removes `editors/vscode/server/` in a `finally` block. GitHub pre-alpha releases attach all eight platform packages to the same release as the server archives (`REQ-0950`).
@@ -141,9 +154,9 @@ Packaging and publishing constraints for these artifacts:
 
 ### Local unpublished packaging (`npm run package:local`)
 
-`editors/vscode/scripts/package-local.ts` (`REQ-0962`, `REQ-0963`) builds an unpublished `.vsix` locally with no server release and no network access beyond installed npm dependencies:
+`editors/vscode/scripts/package-local.ts` (`REQ-0962`, `REQ-0963`) builds an unpublished `.vsix` locally in one command without a server release or network access beyond already-installed dependencies:
 
-- **With `--server <path>`:** Executes `<path> version` and fails unless stdout matches `vlie <version>` for `package.json`'s `vlieVersion`, naming both versions on mismatch (`checkVersion`, `REQ-0963`). Refusing a version-mismatched `--server` binary preserves the invariant that a bundled binary always matches the extension's version (since `REQ-6000, REQ-6018` only warns on unbundled binaries); developers testing an ahead-of-version server use the fallback package with `vlie.server.path`. Maps the host `process.platform` / `process.arch` (using an `alpine-*` target when `/etc/alpine-release` exists) via `localPlatform`, copies the binary to `server/vlie` (or `server/vlie.exe`) with mode `0o755`, runs `scripts/check-package.ts`, and packages `vlie-<version>-<platform>-local.vsix`.
+- **With `--server <path>`:** Executes `<path> version` and fails unless stdout matches `vlie <version>` for `package.json`'s `vlieVersion`, naming both versions on mismatch (`checkVersion`, `REQ-0963`). Refusing a version-mismatched `--server` binary preserves the invariant that a bundled binary always matches the extension's version (since `REQ-6000, REQ-6018` only warns on unbundled binaries); developers testing an ahead-of-version server use the fallback package with `vlie.server.path`. Maps the host `process.platform` / `process.arch` (using an `alpine-*` target when `/etc/alpine-release` exists) via `localPlatform`, copies the binary to `server/vlie` (or `server/vlie.exe`) with mode `0o755`, copies a nonempty adjacent `THIRD-PARTY-NOTICES.txt` into `server/` when present, or generates it offline for the platform’s Rust target using mise’s installed cargo-about and Python and cached Cargo dependencies, runs `scripts/check-package.ts`, and packages `vlie-<version>-<platform>-local.vsix`.
 - **Without `--server`:** Removes `server/` and builds the fallback package `vlie-<version>-local.vsix`, which discovers `vlie` via `vlie.server.path` or `PATH`.
 - **Naming, cleanup, and isolation invariants:**
 - `-local` appears only in the output `.vsix` file name, never in `package.json`'s `version`, because VS Code and the Marketplace require plain `X.Y.Z` and changing the version would break the shared-version check (`REQ-6000, REQ-6018`).
@@ -174,12 +187,15 @@ A recipient verifies one download with `gh attestation verify <asset> --repo vli
 
 ## Failure paths
 
-| Condition                                                                                 | Behavior                                                                                                   |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `--assets` lacks `SHA256SUMS` or any of the 8 archives                                    | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)                             |
-| Archive SHA-256 differs from `SHA256SUMS` (or missing entry)                              | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)                                   |
-| Local `--server` binary reports a different version or invalid output                     | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`)                     |
-| Package contains `.jar`, JDK/JRE binary, or extension dependencies                        | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                             |
-| Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                                 |
-| Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification   | `bundle`, `verify`, or the draft verification in `release` fails before the release is public (`REQ-0964`) |
-| Tag differs from root `Cargo.toml` version                                                | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)                         |
+| Condition                                                                                                   | Behavior                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `--assets` lacks `SHA256SUMS` or any of the 8 archives                                                      | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)                             |
+| Archive SHA-256 differs from `SHA256SUMS` (or missing entry)                                                | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)                                   |
+| Server notice generation fails                                                                              | Archive packaging exits before writing the archive (`REQ-0965`)                                            |
+| Server archive has missing or empty notices                                                                 | `scripts/package.ts` refuses to package that target (`REQ-0965`)                                           |
+| Local bundled server has an empty adjacent notice file, or offline generation fails when the file is absent | `scripts/package-local.ts` exits before packaging and clears the staged server (`REQ-0962`, `REQ-0965`)    |
+| Local `--server` binary reports a different version or invalid output                                       | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`)                     |
+| Package contains `.jar`, JDK/JRE binary, or extension dependencies                                          | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                             |
+| Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded                   | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                                 |
+| Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification                     | `bundle`, `verify`, or the draft verification in `release` fails before the release is public (`REQ-0964`) |
+| Tag differs from root `Cargo.toml` version                                                                  | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)                         |

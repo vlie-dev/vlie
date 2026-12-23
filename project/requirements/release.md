@@ -190,6 +190,20 @@ A published release MUST include a CycloneDX SBOM for each server archive and ea
 
 A checksum alone shows that a download matches a published file, not what the file contains or which workflow produced it. A recipient can verify the build origin and the inventory of the binary or extension they install.
 
+## REQ-0965
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tools/test-release-workflow.py, editors/vscode/test/release-assets.test.ts, editors/vscode/test/package-local.test.ts, editors/vscode/test/package.test.ts, .github/workflows/deny.yml]
+
+Every server archive and VSIX that bundles the server MUST include
+`THIRD-PARTY-NOTICES.txt` beside the server executable. It MUST identify each
+linked crate and include its license text, applicable crate notices, and
+bundled grammar notices. Dependency-policy CI MUST fail if the notices cannot
+be generated for any release target.
+
 ## REQ-9961
 
 - class: non-functional

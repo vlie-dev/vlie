@@ -67,7 +67,6 @@ run = "npm run -s package --"
 
 [tasks."package:local"]
 description = "Build an unpublished package on this machine: mise run package:local -- --server <vlie>"
-depends = ["install"]
 run = "npm run -s package:local --"
 
 [tasks.ci]

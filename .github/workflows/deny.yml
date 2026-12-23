@@ -57,10 +57,11 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The job installs only cargo-deny; without this, `mise run` would first
+    # The job installs only cargo-deny and cargo-about; without this, `mise run` would first
     # install every tool `mise.toml` lists.
     env:
       MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_ACTIVATE_AGGRESSIVE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,5 +73,13 @@ jobs:
         with:
           version: 2026.12.5
           install: false
-      - run: mise install github:EmbarkStudios/cargo-deny
+      - run: mise install github:EmbarkStudios/cargo-deny github:EmbarkStudios/cargo-about
       - run: mise run deny
+      - name: Generate third-party notices for each release target
+        run: |
+          set -euo pipefail
+          mise exec github:EmbarkStudios/cargo-about -- python3 tools/server-notices.py \
+            --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu \
+            --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl \
+            --target x86_64-apple-darwin --target aarch64-apple-darwin \
+            --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc > /dev/null

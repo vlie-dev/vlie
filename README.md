@@ -156,4 +156,6 @@ Release maintainers can preview patch, minor, or major releases with
 validation and applying the version updates.
 
 Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are supplied
-alongside the corresponding assets.
+alongside the corresponding assets. Server archives include
+`THIRD-PARTY-NOTICES.txt` at their root, and platform-specific VSIX packages
+include the same file beside the bundled server.

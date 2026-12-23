@@ -1,0 +1,4 @@
+Source: https://github.com/Marwes/debugserver-types/blob/d444f163123af5b4fbce7375d1afead7e9b8a224/Cargo.toml
+
+Authors in the published Cargo manifest: Markus Westerlind <marwes91@gmail.com>.
+The published crate and its source revision declare the SPDX license without a separate copyright notice. The standard license text appears above.

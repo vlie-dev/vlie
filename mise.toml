@@ -60,6 +60,7 @@ gradle = "9.9.3"
 maven = "3.10.2"
 "github:nextest-rs/nextest" = { version = "0.9.145", version_prefix = "cargo-nextest-" }
 # The prebuilt release, which the Dependencies workflow runs too.
+"github:EmbarkStudios/cargo-about" = "0.8.4"
 "github:EmbarkStudios/cargo-deny" = "0.22.2"
 # CI's Markdown lint job installs the same two versions.
 "npm:markdownlint-cli2" = "0.24.2"

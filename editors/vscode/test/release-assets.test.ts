@@ -11,7 +11,7 @@ import {
   PLATFORMS,
   archiveName,
   binaryName,
-  extractBinary,
+  extractServer,
   parseChecksums,
   verifyArchive,
 } from "../scripts/release-assets.ts";
@@ -52,14 +52,19 @@ describe("the server's release assets (REQ-0902)", () => {
   });
 });
 
-function fixture(): { dir: string; archive: string } {
+function fixture(withNotices = true): { dir: string; archive: string } {
   const dir = mkdtempSync(join(tmpdir(), "vlie-assets-"));
   const stage = join(dir, "stage");
   mkdirSync(stage);
   writeFileSync(join(stage, "vlie"), "#!/bin/sh\necho vlie 0.2.0\n", { mode: 0o755 });
   writeFileSync(join(stage, "LICENSE"), "licence\n");
   const archive = join(dir, archiveName("0.2.0", "linux-x64"));
-  execFileSync("tar", ["-czf", archive, "-C", stage, "vlie", "LICENSE"]);
+  const entries = ["vlie", "LICENSE"];
+  if (withNotices) {
+    writeFileSync(join(stage, "THIRD-PARTY-NOTICES.txt"), "notices\n");
+    entries.push("THIRD-PARTY-NOTICES.txt");
+  }
+  execFileSync("tar", ["-czf", archive, "-C", stage, ...entries]);
   return { dir, archive };
 }
 
@@ -85,12 +90,20 @@ describe("checking and unpacking an archive (REQ-0902)", () => {
     await expect(verifyArchive(archive, new Map())).rejects.toThrow(/SHA256SUMS/);
   });
 
-  it("unpacks only the binary into the server directory, keeping it executable", async () => {
+  it("unpacks the binary and notices, keeping the binary executable", async () => {
     const { dir, archive } = fixture();
     const out = join(dir, "ext", "server");
-    const binary = await extractBinary(archive, "linux-x64", out);
+    const binary = await extractServer(archive, "linux-x64", out);
     expect(binary).toBe(join(out, "vlie"));
     expect(statSync(binary).mode & 0o111).not.toBe(0);
     expect(() => statSync(join(out, "LICENSE"))).toThrow();
+    expect(readFileSync(join(out, "THIRD-PARTY-NOTICES.txt"), "utf8")).toBe("notices\n");
+  });
+
+  it("rejects archives without server notices", async () => {
+    const { dir, archive } = fixture(false);
+    await expect(extractServer(archive, "linux-x64", join(dir, "server"))).rejects.toThrow(
+      "THIRD-PARTY-NOTICES.txt",
+    );
   });
 });
