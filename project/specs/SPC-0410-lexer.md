@@ -78,7 +78,7 @@ pub struct LexOutput {
 }
 ```
 
-- `Token` is 8 bytes (a 16-bit `SyntaxKind` and a 32-bit byte length) and stores no text (`REQ-8995`); callers slice the source using cumulative byte offsets.
+- `Token` is 8 bytes (a 16-bit `SyntaxKind` and a 32-bit byte length), checked by a compile-time assertion in `lexer/mod.rs`, and stores no text (`REQ-8995`); callers slice the source using cumulative byte offsets.
 - `Token::is_erroneous` returns `true` only for `SyntaxKind::ERROR`. Malformed literals with diagnostics (such as unterminated strings or bad numbers) retain their nominal token kind and report through `LexOutput::diagnostics` (`REQ-1507`).
 - `Token::synthetic(kind)` constructs a zero-length token, though neither the Java nor Kotlin lexer ever emits zero-length synthetic tokens (`INDENT`, `OUTDENT`, `SIGNIFICANT_NEWLINE`).
 
@@ -110,7 +110,7 @@ If dispatch consumes nothing, the release build takes one character as a `Syntax
 
 - `Cursor<'a>` wraps `std::str::Chars<'a>` with `first`, `second`, `third` (`'\0'` at EOF), `advance`, `eat_while(pred)`, `is_eof`, `pos_within_token`, and `remaining`. Used by the Kotlin lexer.
 - `lexer/shared.rs` provides `is_ident_start` (`XID_Start` plus `_` and `$`), `is_ident_continue` (`XID_Continue` plus `$`), `lex_line_comment`, and `lex_block_comment(cursor, nested)` — called by the Kotlin lexer (which filters out `$` before calling identifier helpers).
-- `lex_whitespace`, `lex_ident`, `lex_escape`, and `lex_number` in `lexer/shared.rs` are unused outside unit tests; the Java and Kotlin lexers implement their own whitespace, identifier, escape, and numeric scanners.
+- `lexer/shared.rs` holds no whitespace, identifier, escape, or numeric scanner; the Java and Kotlin lexers implement their own.
 
 ### Java lexer (`lexer/java/`, `lexer/java_cursor.rs`, `lexer/java_literal.rs`)
 

@@ -27,6 +27,9 @@ pub struct Token {
     pub len: u32,
 }
 
+// `REQ-8995`: a token is a 16-bit kind plus a 32-bit length, padded to 8 bytes.
+const _: () = assert!(std::mem::size_of::<Token>() == 8);
+
 impl Token {
     /// Create a new token with the given kind and byte length.
     #[inline]
