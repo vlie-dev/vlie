@@ -24,6 +24,9 @@ struct Parts<'db> {
 
 impl<'db> Parts<'db> {
     fn text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
         match self.parts.last_mut() {
             Some(last) if last.names.is_none() => last.text.push_str(text),
             _ => self.parts.push(TypePart {
@@ -168,7 +171,7 @@ impl<'db> TypePrinter<'db> {
                 self.write_type_args(out, args, depth);
             }
             TypeKind::Applied { base, args, .. } => {
-                out.named(self.display_type_id(*base), *base);
+                out.named(self.display_class_id(*base), *base);
                 self.write_type_args(out, args, depth);
             }
             TypeKind::Array(elem) => {
@@ -199,7 +202,13 @@ impl<'db> TypePrinter<'db> {
                 }
             }
             TypeKind::Flexible { lower, upper: _ } => {
-                self.write_kind(out, lower.kind(self.db), depth + 1);
+                // `lower` is one level down; stop here when that level is past
+                // the cap rather than let a leaf kind render beyond it.
+                if depth + 1 >= self.max_depth {
+                    out.text("...");
+                } else {
+                    self.write_kind(out, lower.kind(self.db), depth + 1);
+                }
             }
             TypeKind::Alias {
                 alias_id,
@@ -249,27 +258,61 @@ impl<'db> TypePrinter<'db> {
         .into()
     }
 
+    /// A class's name in the requesting file's language: a Kotlin file reads
+    /// a mapped JVM class by its Kotlin name (`java.util.List` as `List`), a
+    /// Java file reads a mapped Kotlin class by its JVM name (`kotlin.String`
+    /// as `String`).
+    fn display_class_id(&self, type_id: vlie_salsa::TypeId<'db>) -> String {
+        let dotted = self.dotted_name(type_id);
+        let mapped = if self.use_kotlin_style {
+            vlie_def::kotlin_mapped_name(&dotted)
+        } else {
+            Some(vlie_def::jvm_mapped_name(
+                &dotted,
+                vlie_salsa::TargetPlatform::Jvm,
+            ))
+            .filter(|name| *name != dotted)
+        };
+        match mapped {
+            Some(name) if self.use_short_names => {
+                name.rsplit('.').next().unwrap_or(name).to_owned()
+            }
+            Some(name) => name.to_owned(),
+            None => self.display_type_id(type_id),
+        }
+    }
+
+    /// A declaration's name exactly as its `FqName` stores it, short or
+    /// qualified.
     fn display_type_id(&self, type_id: vlie_salsa::TypeId<'db>) -> String {
-        let fqn = type_id.fqn(self.db);
         if self.use_short_names {
-            fqn.class_path
+            type_id
+                .fqn(self.db)
+                .class_path
                 .last()
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| "<empty>".into())
         } else {
-            let mut s = if fqn.package.is_empty() {
-                String::new()
-            } else {
-                format!("{}.", fqn.package.as_str())
-            };
-            for (i, seg) in fqn.class_path.iter().enumerate() {
-                if i > 0 {
-                    s.push('.');
-                }
-                s.push_str(seg.as_str());
-            }
-            s
+            self.dotted_name(type_id)
         }
+    }
+
+    /// `package.Outer.Inner`, without the leading dot when the package is
+    /// empty.
+    fn dotted_name(&self, type_id: vlie_salsa::TypeId<'db>) -> String {
+        let fqn = type_id.fqn(self.db);
+        let mut s = String::new();
+        if !fqn.package.is_empty() {
+            s.push_str(fqn.package.as_str());
+            s.push('.');
+        }
+        for (i, seg) in fqn.class_path.iter().enumerate() {
+            if i > 0 {
+                s.push('.');
+            }
+            s.push_str(seg.as_str());
+        }
+        s
     }
 
     /// `<A, B>` after a class name, or nothing when `args` is empty.
@@ -360,418 +403,5 @@ fn nullability_suffix(nullability: Nullability) -> &'static str {
     }
 }
 
-// ── tests ─────────────────────────────────────────────────────────
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-    use vlie_types::{Nullability, PrimitiveType, Type};
-
-    fn new_db() -> TestDb {
-        TestDb::default()
-    }
-
-    fn int_ty(db: &dyn Db) -> Type<'_> {
-        Type::new_primitive(db, PrimitiveType::Int)
-    }
-
-    fn printer(db: &dyn Db) -> TypePrinter<'_> {
-        TypePrinter::new(db)
-    }
-
-    #[test]
-    fn error_type() {
-        let db = new_db();
-        let p = printer(db.db());
-        assert_eq!(p.display_type(Type::new_error(db.db())), "<error>");
-    }
-
-    #[test]
-    fn postponed_type() {
-        let db = new_db();
-        let p = printer(db.db());
-        let postponed = Type::new(
-            db.db(),
-            TypeKind::InferVar {
-                id: vlie_types::InferVarId::new(0),
-                flavour: vlie_types::InferVarFlavour::BuilderReceiver,
-            },
-            Nullability::NotNull,
-        );
-        assert_eq!(p.display_type(postponed), "<postponed>");
-    }
-
-    #[test]
-    fn never_type() {
-        let db = new_db();
-        let p = printer(db.db());
-        let never = Type::new_never(db.db(), Nullability::NotNull);
-        assert_eq!(p.display_type(never), "Nothing");
-    }
-
-    #[test]
-    fn never_nullable() {
-        let db = new_db();
-        let p = printer(db.db());
-        let null = Type::null_type(db.db());
-        assert_eq!(p.display_type(null), "Nothing?");
-    }
-
-    #[test]
-    fn unit_type() {
-        let db = new_db();
-        let p = printer(db.db());
-        assert_eq!(p.display_type(Type::new_unit(db.db())), "Unit");
-    }
-
-    #[test]
-    fn primitive_int() {
-        let db = new_db();
-        let p = printer(db.db());
-        assert_eq!(p.display_type(int_ty(db.db())), "Int");
-    }
-
-    #[test]
-    fn primitive_boolean() {
-        let db = new_db();
-        let p = printer(db.db());
-        let t = Type::new_primitive(db.db(), PrimitiveType::Boolean);
-        assert_eq!(p.display_type(t), "Boolean");
-    }
-
-    #[test]
-    fn function_type_simple() {
-        let db = new_db();
-        let p = printer(db.db());
-        let param = int_ty(db.db());
-        let ret = Type::new_unit(db.db());
-        let ft = Type::new(
-            db.db(),
-            TypeKind::Function {
-                receiver: None,
-                params: Box::new([param]),
-                ret,
-                suspend: false,
-            },
-            Nullability::NotNull,
-        );
-        assert_eq!(p.display_type(ft), "(Int) -> Unit");
-    }
-
-    #[test]
-    fn function_type_multi_param() {
-        let db = new_db();
-        let p = printer(db.db());
-        let a = int_ty(db.db());
-        let b = Type::new_primitive(db.db(), PrimitiveType::Boolean);
-        let ret = Type::new_unit(db.db());
-        let ft = Type::new(
-            db.db(),
-            TypeKind::Function {
-                receiver: None,
-                params: Box::new([a, b]),
-                ret,
-                suspend: false,
-            },
-            Nullability::NotNull,
-        );
-        assert_eq!(p.display_type(ft), "(Int, Boolean) -> Unit");
-    }
-
-    #[test]
-    fn function_type_with_receiver() {
-        let db = new_db();
-        let p = printer(db.db());
-        let recv = Type::new_primitive(db.db(), PrimitiveType::Boolean);
-        let param = int_ty(db.db());
-        let ret = Type::new_unit(db.db());
-        let ft = Type::new(
-            db.db(),
-            TypeKind::Function {
-                receiver: Some(recv),
-                params: Box::new([param]),
-                ret,
-                suspend: false,
-            },
-            Nullability::NotNull,
-        );
-        assert_eq!(p.display_type(ft), "Boolean.(Int) -> Unit");
-    }
-
-    #[test]
-    fn function_type_suspend() {
-        let db = new_db();
-        let p = printer(db.db());
-        let param = int_ty(db.db());
-        let ret = Type::new_unit(db.db());
-        let ft = Type::new(
-            db.db(),
-            TypeKind::Function {
-                receiver: None,
-                params: Box::new([param]),
-                ret,
-                suspend: true,
-            },
-            Nullability::NotNull,
-        );
-        assert_eq!(p.display_type(ft), "suspend (Int) -> Unit");
-    }
-
-    #[test]
-    fn java_void() {
-        let db = new_db();
-        let p = printer(db.db()).with_kotlin_style(false);
-        assert_eq!(p.display_type(Type::new_unit(db.db())), "void");
-    }
-
-    #[test]
-    fn java_never() {
-        let db = new_db();
-        let p = printer(db.db()).with_kotlin_style(false);
-        let never = Type::new_never(db.db(), Nullability::NotNull);
-        assert_eq!(p.display_type(never), "<never>");
-    }
-
-    #[test]
-    fn intersection_type() {
-        let db = new_db();
-        let p = printer(db.db());
-        let a = int_ty(db.db());
-        let b = Type::new_primitive(db.db(), PrimitiveType::Boolean);
-        let it = Type::new(
-            db.db(),
-            TypeKind::Intersection(Box::new([a, b])),
-            Nullability::NotNull,
-        );
-        assert_eq!(p.display_type(it), "Int & Boolean");
-    }
-
-    #[test]
-    fn flexible_type_displays_lower() {
-        let db = new_db();
-        let p = printer(db.db());
-        let lower = int_ty(db.db());
-        let upper = int_ty(db.db());
-        let ft = Type::new(
-            db.db(),
-            TypeKind::Flexible { lower, upper },
-            Nullability::Unknown,
-        );
-        // Nullability::Unknown adds the ! suffix
-        assert_eq!(p.display_type(ft), "Int!");
-    }
-
-    #[test]
-    fn nullability_suffixes() {
-        let db = new_db();
-        let p = printer(db.db());
-        let not_null = Type::new_never(db.db(), Nullability::NotNull);
-        let nullable = Type::null_type(db.db());
-        let unknown = Type::new_never(db.db(), Nullability::Unknown);
-        assert_eq!(p.display_type(not_null), "Nothing");
-        assert_eq!(p.display_type(nullable), "Nothing?");
-        assert_eq!(p.display_type(unknown), "Nothing!");
-    }
-
-    #[test]
-    fn type_arg_star() {
-        let db = new_db();
-        let p = printer(db.db());
-        assert_eq!(p.display_type_arg(&TypeArg::Star), "*");
-    }
-
-    #[test]
-    fn type_arg_invariant() {
-        let db = new_db();
-        let p = printer(db.db());
-        let arg = TypeArg::Invariant(int_ty(db.db()));
-        assert_eq!(p.display_type_arg(&arg), "Int");
-    }
-
-    #[test]
-    fn type_arg_covariant_kotlin() {
-        let db = new_db();
-        let p = printer(db.db());
-        let arg = TypeArg::Covariant(int_ty(db.db()));
-        assert_eq!(p.display_type_arg(&arg), "out Int");
-    }
-
-    #[test]
-    fn type_arg_covariant_java() {
-        let db = new_db();
-        let p = printer(db.db()).with_kotlin_style(false);
-        let arg = TypeArg::Covariant(int_ty(db.db()));
-        assert_eq!(p.display_type_arg(&arg), "? extends int");
-    }
-
-    #[test]
-    fn type_arg_contravariant_kotlin() {
-        let db = new_db();
-        let p = printer(db.db());
-        let arg = TypeArg::Contravariant(int_ty(db.db()));
-        assert_eq!(p.display_type_arg(&arg), "in Int");
-    }
-
-    #[test]
-    fn type_arg_contravariant_java() {
-        let db = new_db();
-        let p = printer(db.db()).with_kotlin_style(false);
-        let arg = TypeArg::Contravariant(int_ty(db.db()));
-        assert_eq!(p.display_type_arg(&arg), "? super int");
-    }
-
-    #[test]
-    fn type_arg_star_java() {
-        let db = new_db();
-        let p = printer(db.db()).with_kotlin_style(false);
-        assert_eq!(p.display_type_arg(&TypeArg::Star), "?");
-    }
-
-    #[test]
-    fn truncation_fires_at_max_depth() {
-        let db = new_db();
-        let p = printer(db.db()).with_max_depth(2);
-        let inner = int_ty(db.db());
-        let arr1 = Type::new(db.db(), TypeKind::Array(inner), Nullability::NotNull);
-        let arr2 = Type::new(db.db(), TypeKind::Array(arr1), Nullability::NotNull);
-        // depth 0: Array<...> → depth 1: Array<...> → depth 2 >= max → "..."
-        assert_eq!(p.display_type(arr2), "Array<Array<...>>");
-    }
-
-    #[test]
-    fn truncation_fires_java_style() {
-        let db = new_db();
-        let p = printer(db.db()).with_max_depth(2).with_kotlin_style(false);
-        let inner = int_ty(db.db());
-        let arr1 = Type::new(db.db(), TypeKind::Array(inner), Nullability::NotNull);
-        let arr2 = Type::new(db.db(), TypeKind::Array(arr1), Nullability::NotNull);
-        assert_eq!(p.display_type(arr2), "...[][]");
-    }
-
-    #[test]
-    fn array_kotlin_style() {
-        let db = new_db();
-        let p = printer(db.db());
-        let elem = int_ty(db.db());
-        let arr = Type::new(db.db(), TypeKind::Array(elem), Nullability::NotNull);
-        assert_eq!(p.display_type(arr), "Array<Int>");
-    }
-
-    #[test]
-    fn array_java_style() {
-        let db = new_db();
-        let p = printer(db.db()).with_kotlin_style(false);
-        let elem = int_ty(db.db());
-        let arr = Type::new(db.db(), TypeKind::Array(elem), Nullability::NotNull);
-        assert_eq!(p.display_type(arr), "int[]");
-    }
-
-    #[test]
-    fn type_param_fallback_format() {
-        let db = new_db();
-        let p = printer(db.db());
-        // DeclOrigin::Error yields a synthetic TypeId whose type_params list is empty,
-        // so any index falls through to the "T{n}" fallback.
-        let owner = TypeId::new(
-            db.db(),
-            DeclOrigin::Error,
-            FqName::from_segments("test", &["Foo"]),
-        );
-        let ty = Type::new(
-            db.db(),
-            TypeKind::TypeParam { owner, index: 3 },
-            Nullability::NotNull,
-        );
-        assert_eq!(p.display_type(ty), "T3");
-    }
-
-    #[test]
-    fn function_type_no_params() {
-        let db = new_db();
-        let p = printer(db.db());
-        let ret = Type::new_unit(db.db());
-        let ft = Type::new(
-            db.db(),
-            TypeKind::Function {
-                receiver: None,
-                params: Box::new([]),
-                ret,
-                suspend: false,
-            },
-            Nullability::NotNull,
-        );
-        assert_eq!(p.display_type(ft), "() -> Unit");
-    }
-
-    #[test]
-    fn function_type_suspend_with_receiver() {
-        let db = new_db();
-        let p = printer(db.db());
-        let recv = int_ty(db.db());
-        let ret = Type::new_unit(db.db());
-        let ft = Type::new(
-            db.db(),
-            TypeKind::Function {
-                receiver: Some(recv),
-                params: Box::new([]),
-                ret,
-                suspend: true,
-            },
-            Nullability::NotNull,
-        );
-        assert_eq!(p.display_type(ft), "suspend Int.() -> Unit");
-    }
-
-    #[test]
-    fn function_type_nullable() {
-        let db = new_db();
-        let p = printer(db.db());
-        let ret = Type::new_unit(db.db());
-        let ft = Type::new(
-            db.db(),
-            TypeKind::Function {
-                receiver: None,
-                params: Box::new([int_ty(db.db())]),
-                ret,
-                suspend: false,
-            },
-            Nullability::Nullable,
-        );
-        assert_eq!(p.display_type(ft), "((Int) -> Unit)?");
-    }
-
-    #[test]
-    fn intersection_nullable() {
-        let db = new_db();
-        let p = printer(db.db());
-        let a = int_ty(db.db());
-        let b = Type::new_primitive(db.db(), PrimitiveType::Boolean);
-        let it = Type::new(
-            db.db(),
-            TypeKind::Intersection(Box::new([a, b])),
-            Nullability::Nullable,
-        );
-        assert_eq!(p.display_type(it), "(Int & Boolean)?");
-    }
-
-    #[test]
-    fn java_primitives_all() {
-        let db = new_db();
-        let p = printer(db.db()).with_kotlin_style(false);
-        let cases = [
-            (PrimitiveType::Boolean, "boolean"),
-            (PrimitiveType::Byte, "byte"),
-            (PrimitiveType::Short, "short"),
-            (PrimitiveType::Int, "int"),
-            (PrimitiveType::Long, "long"),
-            (PrimitiveType::Float, "float"),
-            (PrimitiveType::Double, "double"),
-            (PrimitiveType::Char, "char"),
-        ];
-        for (prim, expected) in cases {
-            let ty = Type::new_primitive(db.db(), prim);
-            assert_eq!(p.display_type(ty), expected, "Java display for {expected}");
-        }
-    }
-}
+mod tests;

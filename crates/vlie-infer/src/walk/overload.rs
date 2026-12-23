@@ -5314,8 +5314,7 @@ pub(super) fn maybe_emit_platform_coercion<'db>(
         if range.is_empty() {
             return;
         }
-        let printer = crate::TypePrinter::new(ctx.db);
-        let label = printer.display_type(t);
+        let label = ctx.type_printer().display_type(t);
         ctx.in_progress
             .diagnostics
             .push(vlie_common::Diagnostic::with_args(
