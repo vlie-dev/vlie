@@ -32,13 +32,16 @@ pub(super) enum Mode {
     /// Only the functions, methods and constructors of the name, at every
     /// layer: a variable neither answers nor ends the walk.
     Callable,
+    /// What a Kotlin call on an explicit receiver can mean: a source member
+    /// that takes no receiver neither answers nor ends the walk.
+    KotlinExtension,
 }
 
 impl Mode {
     fn namespace(self) -> Namespace {
         match self {
             Self::Visible(ns) | Self::Any(ns) => ns,
-            Self::Callable => Namespace::Value,
+            Self::Callable | Self::KotlinExtension => Namespace::Value,
         }
     }
 
@@ -204,6 +207,8 @@ impl<'db> Lookup<'_, 'db> {
     fn keep(&self, candidates: Names<'db>) -> Names<'db> {
         if self.mode == Mode::Callable {
             shared::filter_callable(self.db, self.imports.file, candidates)
+        } else if self.mode == Mode::KotlinExtension {
+            shared::filter_receiver_takers(self.db, self.imports.file, candidates)
         } else if self.mode.namespace() != Namespace::Type
             && self.imports.language == Language::Java
         {

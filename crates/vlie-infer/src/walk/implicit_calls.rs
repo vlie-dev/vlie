@@ -1,25 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The Kotlin calls of a body whose chosen callee has an omitted return type.
+//! The Kotlin expressions of a body whose type comes from a function with an
+//! omitted return type.
 //!
 //! The implicit-return graph decides which of those types depend on a
-//! cycle; K10001 reports at each call that reads such a type, as kotlinc's
-//! `RECURSION_IN_IMPLICIT_TYPES` does. This pass runs once the call
-//! resolutions are complete, so the recorded calls are a function of the
-//! body alone and not of the order the walk met them in.
+//! cycle; K10001 reports at each expression that reads such a type, as
+//! kotlinc's `RECURSION_IN_IMPLICIT_TYPES` does: a call, an operator that
+//! stands for one, a callable reference, and a read or call of a local that
+//! holds one of them. This pass runs once the resolutions are complete, so
+//! what it records is a function of the body alone and not of the order the
+//! walk met the expressions in.
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Language;
 use vlie_def::{Item, MemberItem};
-use vlie_hir::{BindingId, Expr, ExprId, FunctionLoc, Pat, Stmt};
-use vlie_resolve::{Namespace, ResolvedName};
+use vlie_hir::{BindingId, Body, Expr, ExprId, FunctionLoc, Pat, Stmt};
+use vlie_resolve::{ConventionName, Namespace, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 
 use crate::context::InferenceContext;
 
-/// Record, for each call of a Kotlin body, the callee whose return type the
-/// source omits.
+/// Record, for each expression of a Kotlin body typed by a function whose
+/// return type the source omits, that function.
 pub(crate) fn record_implicit_return_calls(ctx: &mut InferenceContext<'_>) {
     if ctx.fim().language == Language::Java {
         return;
@@ -42,100 +45,246 @@ pub(crate) fn record_implicit_return_calls(ctx: &mut InferenceContext<'_>) {
             _ => None,
         })
         .collect();
+    // `a[i] += e` and `x += e` read their target to resolve an operator on
+    // it, which kotlinc reports nothing for.
+    let compound_targets: FxHashSet<ExprId<'_>> = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(_, expr)| match expr {
+            Expr::CompoundAssign { target, .. } => Some(*target),
+            _ => None,
+        })
+        .collect();
     for (call, (owner, member_index)) in calls {
-        if let Some(callee) = implicit_return_callee(ctx, owner, member_index) {
+        if !compound_targets.contains(&call)
+            && let Some(callee) = implicit_return_callee(ctx, owner, member_index)
+        {
             let site = safe_calls.get(&call).copied().unwrap_or(call);
             ctx.implicit_return_calls.insert(site, callee);
         }
     }
-    record_local_fun_calls(ctx, &safe_calls);
+    let references = record_references(ctx);
+    record_local_values(ctx, &safe_calls, &compound_targets, references);
 }
 
-/// Record each call of a local `fun` whose omitted return type is the result
-/// of a recorded call, with that call's callee. A local function is no
-/// declaration of the implicit-return graph, so its type depends on a cycle
-/// exactly when the call that gives it does.
-fn record_local_fun_calls<'db>(
+/// Record each callable reference to a function with an omitted return type:
+/// the reference's function type names that type, so it is an edge of the
+/// implicit-return graph even where nothing calls the reference. Returns the
+/// recorded references.
+fn record_references<'db>(ctx: &mut InferenceContext<'db>) -> FxHashSet<ExprId<'db>> {
+    let resolved: Vec<(ExprId<'db>, (TypeId<'db>, u32))> = ctx
+        .in_progress
+        .method_ref_resolutions
+        .iter()
+        .filter_map(|(reference, resolved)| Some((reference, (*resolved)?)))
+        .collect();
+    let mut references = FxHashSet::default();
+    for (reference, (owner, member_index)) in resolved {
+        if let Some(callee) = implicit_return_callee(ctx, owner, member_index) {
+            ctx.record_implicit_return(callee);
+            ctx.implicit_return_calls.insert(reference, callee);
+            references.insert(reference);
+        }
+    }
+    references
+}
+
+/// What a local with no declared type takes its type from.
+#[derive(Copy, Clone)]
+enum LocalValue<'db> {
+    /// The value of this expression, its initializer.
+    Of(ExprId<'db>),
+    /// A function whose result is this expression: a local `fun` or a `fun`
+    /// expression with an expression body and no return type, or a lambda.
+    FunctionReturning(ExprId<'db>),
+}
+
+/// How an expression uses a local or a function value.
+#[derive(Copy, Clone)]
+enum Use<'db> {
+    /// It reads the local, as a value, an assignment's target or a callable
+    /// reference to a local `fun`.
+    Read(BindingId<'db>),
+    /// It calls the local, `f()`.
+    Call(BindingId<'db>),
+    /// It calls a function value through its `invoke`, `f.invoke()`.
+    Invoke(ExprId<'db>),
+}
+
+/// Record each read of a local whose value is a recorded expression, and
+/// each call of a function value whose result is one, with that expression's
+/// callee. A local is no declaration of the implicit-return graph, so its
+/// type depends on a cycle exactly when the expression that gives it does.
+/// `functions` holds the recorded expressions whose value is a function.
+fn record_local_values<'db>(
     ctx: &mut InferenceContext<'db>,
     safe_calls: &FxHashMap<ExprId<'db>, ExprId<'db>>,
+    compound_targets: &FxHashSet<ExprId<'db>>,
+    mut functions: FxHashSet<ExprId<'db>>,
 ) {
+    let locals = local_values(ctx, safe_calls);
+    if locals.is_empty() && functions.is_empty() {
+        return;
+    }
+    let uses = local_uses(ctx, &locals, compound_targets);
+    // A local can give another its type, so repeat until none is new.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &(site, used) in &uses {
+            if ctx.implicit_return_calls.contains_key(&site) {
+                continue;
+            }
+            // The expression whose type the use has, and whether the used
+            // value is a function.
+            let (source, function) = match used {
+                Use::Read(local) | Use::Call(local) => match locals[&local] {
+                    LocalValue::Of(value) => (value, functions.contains(&value)),
+                    LocalValue::FunctionReturning(result) => (result, true),
+                },
+                Use::Invoke(value) => (value, functions.contains(&value)),
+            };
+            let reads = matches!(used, Use::Read(_));
+            // A poisoned value that is no function has no `invoke` to call.
+            if !reads && !function {
+                continue;
+            }
+            let Some(&callee) = ctx.implicit_return_calls.get(&source) else {
+                continue;
+            };
+            ctx.implicit_return_calls.insert(site, callee);
+            if reads && function {
+                functions.insert(site);
+            }
+            changed = true;
+        }
+    }
+}
+
+/// Each local of the body whose type its initializer gives it, with what it
+/// takes that type from.
+fn local_values<'db>(
+    ctx: &InferenceContext<'db>,
+    safe_calls: &FxHashMap<ExprId<'db>, ExprId<'db>>,
+) -> FxHashMap<BindingId<'db>, LocalValue<'db>> {
     let body = &ctx.bwsm.body;
-    // The binding of each such function, with the expression that is its body.
-    let funs: FxHashMap<BindingId<'db>, ExprId<'db>> = body
-        .stmts
+    body.stmts
         .iter()
         .filter_map(|(_, stmt)| {
             let Stmt::Let {
                 pat,
+                type_ref: None,
                 initializer: Some(initializer),
+                delegate: None,
                 ..
             } = stmt
             else {
                 return None;
             };
-            if !ctx
+            let Pat::Bind { binding, .. } = &body.pats[*pat] else {
+                return None;
+            };
+            let Expr::Lambda {
+                body: function_body,
+                ..
+            } = &body.exprs[*initializer]
+            else {
+                return Some((*binding, LocalValue::Of(*initializer)));
+            };
+            let result = if ctx
                 .bwsm
                 .source_map
                 .implicit_return_funs
                 .contains(initializer)
             {
+                *function_body
+            } else if super::func::is_kotlin_local_function(ctx, *initializer) {
+                // Its return type is declared, or `Unit`.
                 return None;
-            }
-            match (&body.pats[*pat], &body.exprs[*initializer]) {
-                (Pat::Bind { binding, .. }, Expr::Lambda { body, .. }) => Some((*binding, *body)),
-                _ => None,
-            }
+            } else {
+                block_value(body, *function_body)?
+            };
+            let result = safe_calls.get(&result).copied().unwrap_or(result);
+            Some((*binding, LocalValue::FunctionReturning(result)))
         })
-        .collect();
-    if funs.is_empty() {
-        return;
-    }
-    // The calls of those functions, each with the site of its function's body.
-    let calls: Vec<(ExprId<'db>, ExprId<'db>)> = body
-        .exprs
+        .collect()
+}
+
+/// Each expression of the body that uses one of `locals`, or calls the
+/// `invoke` of a value.
+fn local_uses<'db>(
+    ctx: &InferenceContext<'db>,
+    locals: &FxHashMap<BindingId<'db>, LocalValue<'db>>,
+    compound_targets: &FxHashSet<ExprId<'db>>,
+) -> Vec<(ExprId<'db>, Use<'db>)> {
+    let body = &ctx.bwsm.body;
+    let local = |names: &[ResolvedName<'db>]| match names.first() {
+        Some(ResolvedName::Local(binding)) if locals.contains_key(binding) => Some(*binding),
+        _ => None,
+    };
+    body.exprs
         .iter()
         .filter_map(|(id, expr)| {
-            let Expr::Call {
-                receiver: None,
-                method_name,
-                ..
-            } = expr
-            else {
-                return None;
+            let used = match expr {
+                Expr::Path(_) if !compound_targets.contains(&id) => {
+                    let binding = crate::refinements::resolve_local(id, body, ctx.scopes())?;
+                    locals
+                        .contains_key(&binding)
+                        .then_some(Use::Read(binding))?
+                }
+                Expr::MethodRef {
+                    receiver: None,
+                    type_ref: None,
+                    method_name,
+                    ..
+                } => Use::Read(local(&super::callable_ref::referenced_names(
+                    ctx,
+                    id,
+                    method_name,
+                ))?),
+                Expr::Call {
+                    receiver: None,
+                    method_name,
+                    ..
+                } => {
+                    let scope = ctx.bwsm.scopes.expr_scopes.get(&id).copied()?;
+                    let found = vlie_resolve::resolve_name_in_body(
+                        ctx.db,
+                        ctx.fim(),
+                        ctx.func,
+                        &ctx.bwsm,
+                        scope,
+                        method_name,
+                        Namespace::Value,
+                        &crate::InferredSupertypes,
+                    );
+                    Use::Call(local(&found)?)
+                }
+                Expr::Call {
+                    receiver: Some(value),
+                    method_name,
+                    ..
+                } if method_name == ConventionName::Invoke.as_str() => Use::Invoke(*value),
+                _ => return None,
             };
-            let scope = ctx.bwsm.scopes.expr_scopes.get(&id).copied()?;
-            let found = vlie_resolve::resolve_name_in_body(
-                ctx.db,
-                ctx.fim(),
-                ctx.func,
-                &ctx.bwsm,
-                scope,
-                method_name,
-                Namespace::Value,
-                &crate::InferredSupertypes,
-            );
-            let Some(ResolvedName::Local(binding)) = found.first() else {
-                return None;
-            };
-            let value = *funs.get(binding)?;
-            let value = safe_calls.get(&value).copied().unwrap_or(value);
-            Some((id, value))
+            Some((id, used))
         })
-        .collect();
-    // A local function can give another its type, so repeat until none is new.
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for &(call, value) in &calls {
-            if ctx.implicit_return_calls.contains_key(&call) {
-                continue;
-            }
-            if let Some(&callee) = ctx.implicit_return_calls.get(&value) {
-                ctx.implicit_return_calls.insert(call, callee);
-                changed = true;
-            }
-        }
-    }
+        .collect()
+}
+
+/// The expression whose value the block `block` has: its tail, or its last
+/// statement when that is an expression. `None` for an expression that is
+/// no block, or a block with no value.
+pub(crate) fn block_value<'db>(body: &Body<'db>, block: ExprId<'db>) -> Option<ExprId<'db>> {
+    let Expr::Block { stmts, tail, .. } = &body.exprs[block] else {
+        return None;
+    };
+    tail.or_else(|| match stmts.last().map(|stmt| &body.stmts[*stmt]) {
+        Some(Stmt::Expr(expr)) => Some(*expr),
+        _ => None,
+    })
 }
 
 /// The Kotlin function the member at `member_index` of `owner` is, when it is

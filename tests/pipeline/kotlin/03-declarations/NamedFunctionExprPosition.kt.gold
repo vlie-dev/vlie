@@ -122,7 +122,7 @@ Body {
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 57..59, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 50..59, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 48..61, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 24..61, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 24..61, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 10..63, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(4))

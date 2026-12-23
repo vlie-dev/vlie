@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-6151,
@@ -84,7 +84,7 @@ A Kotlin type mismatch caused solely by nullability reports `K12001` rather than
 
 ### K12005 UnsafeOperatorCall
 
-- **Trigger:** An arithmetic (`+`, `-`, `*`, `/`, `%`) or comparison (`<`, `>`, `<=`, `>=`) `BinaryOp`, or an `Index` expression, whose local-binding left operand or base has flow-narrowed `Nullability::Nullable`. Equality (`==`, `!=`) is excluded as null-safe `equals`, and bitwise/`in` infix forms route through `K12008`. (REQ-6155)
+- **Trigger:** An arithmetic (`+`, `-`, `*`, `/`, `%`) or comparison (`<`, `>`, `<=`, `>=`) `BinaryOp`, or an `Index` expression, whose local-binding left operand or base has flow-narrowed `Nullability::Nullable`. An operator extension in scope whose receiver type accepts the nullable value, such as the standard library's `String?.plus(Any?)`, makes the operator safe. Equality (`==`, `!=`) is excluded as null-safe `equals`, and bitwise/`in` infix forms route through `K12008`. (REQ-6155)
 - **Message:** `"Operator call on a receiver of nullable type '{0}'. Guard with a null check, or assert non-null with '!!'."`
 - **Compiler reference:** `kotlinc["UNSAFE_OPERATOR_CALL"]`.
 

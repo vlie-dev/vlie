@@ -831,7 +831,7 @@ impl<'db> Declared<'db> {
 }
 
 /// The inferred result of a source method, with its declaring function.
-fn expression_body_result<'db>(
+pub(super) fn expression_body_result<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,

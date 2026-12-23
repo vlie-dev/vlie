@@ -1,0 +1,90 @@
+## Source
+// A call outside a function body: a property's initializer or accessor, an
+// `init` block, whose brace reports like any other block's, and the default
+// value of a parameter.
+fun a() = b()
+     // ^^^^^ K10001 mutual-recursion
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+fun poisoned() = a()
+              // ^^^ K10001 call-into-cycle
+val top = a()
+       // ^^^ K10001 initializer-into-cycle
+val declared: Any = poisoned()
+                 // ^^^^^^^^^^ K10001 initializer-into-cycle
+val computed: Any get() = a()
+                       // ^^^ K10001 initializer-into-cycle
+fun parameter(p: Any = a(), q: Any = p) {}
+                    // ^^^ K10001 initializer-into-cycle
+class Primary(p: Any = a(), val q: Any = poisoned()) {
+                    // ^^^ K10001 initializer-into-cycle
+                                      // ^^^^^^^^^^ K10001 initializer-into-cycle
+    val member = a()
+              // ^^^ K10001 initializer-into-cycle
+    init {
+      // ^ K10001 initializer-into-cycle
+        a()
+     // ^^^ K10001 initializer-into-cycle
+    }
+    init {
+        a()
+     // ^^^ K10001 initializer-into-cycle
+        println(1)
+    }
+    constructor(i: Int, j: Int, r: Any = a()) : this(i, r)
+                                      // ^^^ K10001 initializer-into-cycle
+    val block: Any
+        get() { return a() }
+                    // ^^^ K10001 initializer-into-cycle
+    var both: Any
+        get() = a()
+             // ^^^ K10001 initializer-into-cycle
+        set(v) { a() }
+            // ^ K10001 initializer-into-cycle
+              // ^^^ K10001 initializer-into-cycle
+    fun method(p: Any = a()) {}
+                     // ^^^ K10001 initializer-into-cycle
+    companion object {
+        val inCompanion = a()
+                       // ^^^ K10001 initializer-into-cycle
+        fun shared(p: Any = a()) {}
+                         // ^^^ K10001 initializer-into-cycle
+    }
+    class Nested {
+        val inNested = a()
+                    // ^^^ K10001 initializer-into-cycle
+        val read: Any get() = a()
+                           // ^^^ K10001 initializer-into-cycle
+    }
+}
+object Single {
+    val inObject = a()
+                // ^^^ K10001 initializer-into-cycle
+}
+
+## Diagnostics
+  (count: 24)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  4:9..4:14     "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  6:9..6:14     "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  8:18..8:21    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  10:11..10:14  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'poisoned' depends on itself. Declare an explicit return type.  12:21..12:31  "poisoned()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  14:27..14:30  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  16:24..16:27  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  18:24..18:27  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'poisoned' depends on itself. Declare an explicit return type.  18:42..18:52  "poisoned()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  21:18..21:21  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  23:10..23:11  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  25:9..25:12   "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  29:9..29:12   "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  33:42..33:45  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  36:24..36:27  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  39:17..39:20  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  41:16..41:17  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  41:18..41:21  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  44:25..44:28  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  47:27..47:30  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  49:29..49:32  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  53:24..53:27  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  55:31..55:34  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  60:20..60:23  "a()"

@@ -285,6 +285,7 @@ pub(super) fn post_call_receiver<'db>(
     };
     let receiver_ty = receiver.map(|r| ctx.receiver_ty(r));
     super::contracts::record_in_place_lambda_args(ctx, expr_id, receiver_ty.as_ref());
+    let (receiver_ty, method_name) = called_function(ctx, expr_id, receiver_ty, method_name, args);
     let no_known_args = vec![None; args.len()];
     // Per-arg expected types from the signature, when resolvable (PCLA /
     // builder inference G2).
@@ -399,6 +400,7 @@ pub(super) fn post_call_plain_args<'db>(
         return;
     };
     let receiver_ty = receiver.map(|r| ctx.receiver_ty(r));
+    let (receiver_ty, method_name) = called_function(ctx, expr_id, receiver_ty, method_name, args);
     let known_arg_tys: Vec<Option<Type<'db>>> = args
         .iter()
         .map(|&a| {
@@ -792,6 +794,141 @@ fn value_cannot_take_receiver<'db>(
     }
 }
 
+/// The local that the bare Kotlin call `name(args)` in `scope` calls. Local
+/// functions overload each other, so of several in sight the call means the
+/// nearest whose parameters accept its arguments; a nearer value is meant
+/// before any of them. `None` when none accepts them, or when the choice
+/// rests on what the types don't say: a default value a nearer function may
+/// have, or an implicit receiver one of them may take.
+fn local_overload<'db>(
+    ctx: &InferenceContext<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    args: &[InferTy<'db>],
+) -> Option<vlie_hir::BindingId<'db>> {
+    let visible: smallvec::SmallVec<[_; 2]> = ctx
+        .bwsm
+        .scopes
+        .bindings_named(scope, name)
+        .map(|(_, binding)| binding)
+        .collect();
+    if let [only] = visible[..] {
+        return Some(only);
+    }
+    let takes_receiver = |binding| {
+        matches!(
+            ctx.binding_types.get(binding),
+            Some(InferTy::Resolved(ty)) if matches!(
+                ty.kind(ctx.db),
+                TypeKind::Function { receiver: Some(_), .. }
+            )
+        )
+    };
+    if visible.iter().any(takes_receiver) {
+        return None;
+    }
+    let args: Vec<Type<'db>> = args
+        .iter()
+        .map(|arg| super::overload::arg_type(ctx, arg))
+        .collect();
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    for binding in visible {
+        let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding) else {
+            return None;
+        };
+        let TypeKind::Function { params, .. } = ty.kind(ctx.db) else {
+            return Some(binding);
+        };
+        if params.len() > args.len() {
+            return None;
+        }
+        if params.len() == args.len()
+            && args
+                .iter()
+                .zip(params.iter())
+                .all(|(&arg, &param)| checker.is_assignable(arg, param))
+        {
+            return Some(binding);
+        }
+    }
+    None
+}
+
+/// The receiver type and the name of the function that the Kotlin call
+/// `expr_id` with a callback argument selects: a bare call of a value of a
+/// class type stands for the call of its `invoke` operator, which gives the
+/// callback its expected type. Any other call keeps `receiver` and `name`.
+fn called_function<'a, 'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Option<InferTy<'db>>,
+    name: &'a str,
+    args: &[ExprId<'db>],
+) -> (Option<InferTy<'db>>, &'a str) {
+    if receiver.is_some()
+        || super::flow::is_java(ctx)
+        || !args.iter().any(|&arg| is_callback_argument(ctx, arg))
+    {
+        return (receiver, name);
+    }
+    let scope = ctx
+        .bwsm
+        .scopes
+        .expr_scopes
+        .get(&expr_id)
+        .copied()
+        .unwrap_or(ctx.bwsm.scopes.root);
+    let value = vlie_resolve::resolve_callee_in_body(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        scope,
+        name,
+        &crate::InferredSupertypes,
+    )
+    .first()
+    .and_then(|callee| value_callee_type(ctx, callee));
+    match value {
+        Some(InferTy::Resolved(ty)) if matches!(ty.kind(ctx.db), TypeKind::Applied { .. }) => {
+            (Some(InferTy::Resolved(ty)), ConventionName::Invoke.as_str())
+        }
+        _ => (None, name),
+    }
+}
+
+/// The type of the Kotlin call `call` of a value of type `callee_ty`: the
+/// result of a function type, or of the `invoke` operator a class type
+/// declares or inherits, which the call is resolved to as `x.invoke()` is,
+/// since Kotlin calls a value through its `invoke` operator convention.
+/// `None` for another type, or a class type with no `invoke` member that
+/// takes the call.
+fn invoked_value_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    callee_ty: &InferTy<'db>,
+) -> Option<InferTy<'db>> {
+    let InferTy::Resolved(callee) = *callee_ty else {
+        return None;
+    };
+    match callee.kind(ctx.db) {
+        TypeKind::Function { ret, .. } => Some(InferTy::Resolved(*ret)),
+        TypeKind::Applied { .. } => {
+            let invoke = ReceiverCall {
+                method_name: ConventionName::Invoke.as_str(),
+                ..*call
+            };
+            let lookup = SelectionLookup::at_site(ctx, &invoke, callee)?;
+            super::kotlin_call::type_receiver_call(
+                ctx,
+                &lookup,
+                super::kotlin_call::ArityFallback::Refused,
+            )
+        }
+        _ => None,
+    }
+}
+
 /// K06007: the call `expr_id` invokes the value `name`, whose type `callee_ty`
 /// has no way to be invoked.
 fn report_function_expected<'db>(
@@ -838,43 +975,6 @@ fn property_of_receiver<'db>(
         return None;
     };
     super::resolve::select_field(ctx, site, name)
-}
-
-/// Whether the source function `candidate` declares a receiver, as an
-/// extension does. A call on a receiver can't mean one that declares none.
-/// `None` when `candidate` is no function a source file declares.
-fn declares_receiver<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> Option<bool> {
-    use vlie_def::{Item, MemberItem, class_item_for_fqn};
-    let (file, function) = match candidate {
-        ResolvedName::TopLevelFn { file, item_index } => (*file, Err(*item_index)),
-        ResolvedName::Member {
-            owner,
-            member_index,
-        } => match owner.origin(ctx.db) {
-            DeclOrigin::Source(file) => (file, Ok((*owner, *member_index))),
-            _ => return None,
-        },
-        _ => return None,
-    };
-    let source = ctx.db.lookup_file(file)?;
-    let tree = ctx.declarations(source);
-    let function = match function {
-        Err(index) => match tree.items.get(index as usize)? {
-            Item::Function(function) => function,
-            _ => return None,
-        },
-        Ok((owner, index)) => match class_item_for_fqn(tree, &owner.fqn(ctx.db))?
-            .members
-            .get(index as usize)?
-        {
-            MemberItem::Method(function) => function,
-            _ => return None,
-        },
-    };
-    Some(function.receiver_type.is_some())
 }
 
 /// Whether invoking a value of type `callee_t` is provably a `FunctionExpected`
@@ -1483,9 +1583,8 @@ fn implicit_library_call<'db>(
     let declared = ctx
         .db
         .lookup_file(ctx.func.file(ctx.db))
-        .and_then(|sf| ctx.func.function_item(ctx.db, ctx.declarations(sf)))
-        .and_then(|f| f.receiver_type.as_ref())
-        .map(|r| resolve_type_ref_impl(ctx.db, ctx.fim(), r));
+        .and_then(|sf| ctx.func.extension(ctx.db, ctx.declarations(sf)))
+        .map(|(_, r)| resolve_type_ref_impl(ctx.db, ctx.fim(), r));
     // At file scope the recovery type for 'this' is Object. Only real
     // enclosing classes contribute dispatch receivers to extension lookup.
     let dispatch = if ctx.func.inner_class(ctx.db).is_some()
@@ -1577,27 +1676,7 @@ fn package_qualified_functions<'db>(
     if functions.is_empty() {
         return smallvec::SmallVec::new();
     }
-    let scope = ctx
-        .bwsm
-        .scopes
-        .expr_scopes
-        .get(&expr_id)
-        .copied()
-        .unwrap_or(ctx.bwsm.scopes.root);
-    let head_is_value = !vlie_resolve::resolve_name_in_body(
-        ctx.db,
-        ctx.fim(),
-        ctx.func,
-        &ctx.bwsm,
-        scope,
-        head,
-        vlie_resolve::Namespace::Value,
-        &crate::InferredSupertypes,
-    )
-    .is_empty();
-    if head_is_value
-        || super::resolve::resolve_name_as_type_id(ctx, head, ctx.expr_position(expr_id)).is_some()
-    {
+    if super::resolve::names_a_value_or_type(ctx, expr_id, head) {
         return smallvec::SmallVec::new();
     }
     functions
@@ -2177,6 +2256,24 @@ fn infer_call<'db>(
     if kotlin_caller {
         match &receiver_ty {
             Some(InferTy::Resolved(actual)) => {
+                // An enclosing class's own member of the name that takes no
+                // receiver doesn't hide an extension farther out from a call
+                // on a receiver.
+                let takes_receiver = |name| vlie_resolve::may_take_receiver(ctx.db, ctx.view, name);
+                if !candidates.is_empty() && !candidates.iter().any(takes_receiver) {
+                    let extensions = vlie_resolve::resolve_extension_in_body(
+                        ctx.db,
+                        ctx.fim(),
+                        ctx.func,
+                        &ctx.bwsm,
+                        scope,
+                        method_name,
+                        &crate::InferredSupertypes,
+                    );
+                    if !extensions.is_empty() {
+                        candidates = extensions;
+                    }
+                }
                 filter_library_receivers(ctx, &mut candidates, Some(*actual));
                 // Only an extension takes a receiver its own class doesn't
                 // declare it on. With the receiver's type known, a function
@@ -2184,7 +2281,9 @@ fn infer_call<'db>(
                 // extension answers. With it unknown, such a function says
                 // nothing about the call.
                 if matches!(actual.kind(ctx.db), TypeKind::Error) {
-                    candidates.retain(|candidate| declares_receiver(ctx, candidate) != Some(false));
+                    candidates.retain(|candidate| {
+                        vlie_resolve::declares_receiver(ctx.db, ctx.view, candidate) != Some(false)
+                    });
                 }
             }
             None if receiver.is_none() && package_functions.is_empty() => {
@@ -2254,7 +2353,7 @@ fn infer_call<'db>(
         ResolvedName::Extension { .. } | ResolvedName::TopLevelFn { .. } => true,
         ResolvedName::Member { owner, .. } => {
             ctx.type_decl(*owner).is_kotlin_file_facade(ctx.db)
-                || declares_receiver(ctx, c) == Some(true)
+                || vlie_resolve::declares_receiver(ctx.db, ctx.view, c) == Some(true)
         }
         _ => false,
     });
@@ -2621,6 +2720,14 @@ fn infer_call<'db>(
         check_ambiguous_context_argument(ctx, expr_id, &best);
     }
 
+    let best = match best {
+        ResolvedName::Local(_) => match local_overload(ctx, scope, method_name, &arg_tys) {
+            Some(binding) => ResolvedName::Local(binding),
+            None => return ctx.error_ty(),
+        },
+        best => best,
+    };
+
     // K12006: `g()` where the bare callee resolves to a local of nullable function
     // type is an implicit `invoke` on a nullable value.
     if receiver.is_none()
@@ -2640,11 +2747,21 @@ fn infer_call<'db>(
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
     ) {
         let callee_ty = value_callee_type(ctx, &best);
-        if let Some(callee_ty) = callee_ty
-            && value_not_invokable(ctx, expr_id, &callee_ty)
-        {
-            report_function_expected(ctx, expr_id, method_name, &callee_ty);
-            return ctx.error_ty();
+        if let Some(callee_ty) = callee_ty {
+            if value_not_invokable(ctx, expr_id, &callee_ty) {
+                report_function_expected(ctx, expr_id, method_name, &callee_ty);
+                return ctx.error_ty();
+            }
+            let call = ReceiverCall {
+                expr_id,
+                method_name,
+                args,
+                arg_tys: &arg_tys,
+                type_args,
+            };
+            if let Some(ty) = invoked_value_type(ctx, &call, &callee_ty) {
+                return ty;
+            }
         }
     }
 
@@ -3399,6 +3516,13 @@ fn resolve_generic_method<'db>(
     }
     let mut pairs = super::solve::argument_pairs(ctx, &param_types, &arg_concrete, is_vararg);
     pairs.extend(extension_constraint(ctx, candidate, expr_id));
+    // An argument of unknown type, or a lambda with an unknown part, could be
+    // what says something about a type parameter, so a call with one reports
+    // no missing information (invariant 1). A builder lambda isn't one: what
+    // its body says is collected below.
+    let unknown_argument = pairs.iter().any(|(param, arg)| {
+        param.mentions_type_param_of(ctx.db, tp_owner) && arg.has_error(ctx.db)
+    });
 
     // Whether an expected-type frame is present at all, resolved or not. A
     // Kotlin `return expr` reads `ctx.return_ty` before the return value has
@@ -3486,7 +3610,9 @@ fn resolve_generic_method<'db>(
             // K10003: neither the arguments, the target nor a lambda body say
             // anything. K2 reports it and gives the variable the error type.
             if !has_recorded[i] {
-                detect_no_information_for_type_param(ctx, expr_id, tp_name.as_str());
+                if !unknown_argument || !builder_args[i].is_empty() {
+                    detect_no_information_for_type_param(ctx, expr_id, tp_name.as_str());
+                }
                 solved[i] = Type::new_error(ctx.db);
             }
             // K10008 / K10009: the other two builder-inference restrictions,

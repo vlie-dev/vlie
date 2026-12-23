@@ -402,13 +402,13 @@ Scopes {
   26..103     " when {"             Match               String
 
 ## Inference: tryOrNull
-  156..168    ""                    Call                () -> String
-  154..174    " {"                  Block               () -> String
+  156..168    ""                    Call                String
+  154..174    " {"                  Block               String
   <no range>  <?>                   Literal             Boolean
   232..237    " null"               Literal             Nothing?
   197..247    ""                    Match               <error>
   195..253    " {"                  Block               <error>
-  146..253    ""                    Try                 () -> String
+  146..253    ""                    Try                 String
 
 ## FileImportMap
 language: Kotlin

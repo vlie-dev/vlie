@@ -135,7 +135,7 @@ Body {
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 54..60, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 63..69, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Or, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 54..69, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)], param_types: [Some(Named { qualifier: [], name: Name("Boolean"), type_args: [], qualifier_args: [], nullable: NotNull }), Some(Named { qualifier: [], name: Name("Boolean"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 9..69, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)], param_types: [Some(Named { qualifier: [], name: Name("Boolean"), type_args: [], qualifier_args: [], nullable: NotNull }), Some(Named { qualifier: [], name: Name("Boolean"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("Boolean"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 9..69, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..71, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(4))

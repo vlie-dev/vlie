@@ -60,7 +60,9 @@ fn lower_expr_at_depth<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
         SyntaxKind::KT_LAMBDA_EXPR => lambda::lower_kt_lambda_expr(ctx, node),
         // A named function literal used directly in expression position
         // (`val x = fun named(): Int { ... }`) parses as a plain KT_FUN_DECL.
-        SyntaxKind::KT_FUN_DECL => lower_kt_fun_decl_as_lambda(ctx, node),
+        SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_ANONYMOUS_FUN_EXPR => {
+            lower_kt_fun_decl_as_lambda(ctx, node)
+        }
         SyntaxKind::KT_IF_EXPR => lower_kt_if_expr(ctx, node),
         SyntaxKind::KT_WHEN_EXPR => lower_kt_when_expr(ctx, node),
         SyntaxKind::KT_TRY_EXPR => lower_kt_try_expr(ctx, node),
@@ -81,7 +83,6 @@ fn lower_expr_at_depth<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
         SyntaxKind::KT_BLOCK => lower_kt_block(ctx, node),
         SyntaxKind::KT_FOR_STMT => lower_kt_for_stmt(ctx, node),
         SyntaxKind::KT_WHILE_STMT => lower_kt_while_stmt(ctx, node),
-        SyntaxKind::KT_ANONYMOUS_FUN_EXPR => lambda::lower_kt_anonymous_fun(ctx, node),
         // A CST ERROR node marks a position where the parser could not build an expression
         // (e.g. a missing binary operand). Map Missing directly to it so the source-map
         // entry satisfies the corpus checker's Missing-must-point-to-ERROR invariant.
@@ -255,20 +256,11 @@ fn lower_kt_unary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
         return ctx.alloc_expr_with_ptr(expr, node);
     }
 
-    // Unary + is a no-op for numeric types — lower the operand directly.
-    let is_unary_plus = node
-        .children_with_tokens()
-        .any(|it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::PLUS));
-    if is_unary_plus {
-        return node
-            .children()
-            .next()
-            .map(|c| lower_expr(ctx, &c))
-            .unwrap_or_else(|| ctx.absent_expr(node));
-    }
-
+    // `+a` is the `unaryPlus` convention, kept as its own operator so a
+    // class's `unaryPlus` types it, as `-a` takes `unaryMinus`.
     let op = node.children_with_tokens().find_map(|it| match it {
         rowan::NodeOrToken::Token(t) => match t.kind() {
+            SyntaxKind::PLUS => Some(UnaryOp::Plus),
             SyntaxKind::MINUS => Some(UnaryOp::Neg),
             SyntaxKind::BANG => Some(UnaryOp::Not),
             SyntaxKind::TILDE => Some(UnaryOp::BitNot),

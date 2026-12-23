@@ -308,7 +308,7 @@ Body {
     Idx::<Expr<'_>>(6) = Expr::BinaryOp(Idx::<Expr<'_>>(4), Mul, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 100..106, kind: KT_BINARY_EXPR })
     Idx::<Expr<'_>>(7) = Expr::Return(value: Idx::<Expr<'_>>(6), target: None) @Some(CstPtr { range: 85..106, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(8) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(7)), ) @Some(CstPtr { range: 83..112, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(9) = Expr::Lambda(params: [Idx::<Pat<'_>>(3)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 55..112, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(9) = Expr::Lambda(params: [Idx::<Pat<'_>>(3)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 55..112, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(10) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 132..133, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(11) = Expr::Call(method: "double", args: [Idx::<Expr<'_>>(10)], type_args: []) @Some(CstPtr { range: 124..134, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(12) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 154..155, kind: KT_NAME_EXPR })
@@ -346,12 +346,12 @@ Scopes {
   83..112     " {"                  Block               Nothing
   55..112     ""                    Lambda              (Int) -> Int
   132..133    "n"                   Path                Int
-  124..134    " double(n)"          Call                (Int) -> Int
+  124..134    " double(n)"          Call                Int
   154..155    "n"                   Path                Int
-  146..156    " triple(n)"          Call                (Int) -> Int
-  167..169    " a"                  Path                (Int) -> Int
-  171..173    " b"                  Path                (Int) -> Int
-  167..173    " a + b"              BinaryOp            (Int) -> Int
+  146..156    " triple(n)"          Call                Int
+  167..169    " a"                  Path                Int
+  171..173    " b"                  Path                Int
+  167..173    " a + b"              BinaryOp            Int
   156..173    ""                    Return              Nothing
   22..175     " {"                  Block               Nothing
 

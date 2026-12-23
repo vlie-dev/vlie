@@ -29,6 +29,7 @@ use crate::types::{ImportTarget, Namespace, PathResolution, ResolvedName, StarIm
 
 mod lookup;
 mod shared;
+pub use shared::{declares_receiver, may_take_receiver};
 pub mod visible_names;
 
 #[cfg(test)]
@@ -182,6 +183,32 @@ pub fn resolve_callable_in_body<'db>(
         scope,
         imports: file_import_map,
         mode: lookup::Mode::Callable,
+    }
+    .resolve(name, supertypes)
+}
+
+/// Resolve the callee `name` of a Kotlin call on an explicit receiver whose
+/// own type declares no such member: the scope walk of
+/// [`resolve_name_in_body`], which a source member the call can't mean
+/// ([`may_take_receiver`]) neither matches nor ends. In
+/// `class C { fun f(b: B) = b.f() }` the call means the extension
+/// `fun B.f()` of the file, not `C.f`.
+pub fn resolve_extension_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::KotlinExtension,
     }
     .resolve(name, supertypes)
 }

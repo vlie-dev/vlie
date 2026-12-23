@@ -119,7 +119,7 @@ Body {
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 47..49, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 40..49, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 38..51, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 21..51, kind: KT_ANONYMOUS_FUN_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 21..51, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..53, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(4))

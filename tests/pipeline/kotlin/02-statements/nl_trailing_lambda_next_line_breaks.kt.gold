@@ -213,8 +213,8 @@ Scopes {
   69..116     " println(\"separate block, not trailing lambda\")"  Call                Unit
   69..116     " println(\"separate block, not trailing lambda\")"  Block               Unit
   63..118     ""                    Lambda              () -> Unit
-  55..118     ""                    Call                (() -> Unit) -> Unit
-  53..120     " {"                  Block               (() -> Unit) -> Unit
+  55..118     ""                    Call                Unit
+  53..120     " {"                  Block               Unit
   41..120     ""                    Lambda              () -> Unit
   7..122      " {"                  Block               Unit
 

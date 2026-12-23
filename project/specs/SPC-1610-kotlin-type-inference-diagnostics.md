@@ -2,7 +2,7 @@
 id: SPC-1610
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-6051,
@@ -70,12 +70,17 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
 ### K10001 RecursionInImplicitTypes
 
 - Trigger: `implicit_return_type_diagnostics` (`crates/vlie-infer/src/lib.rs`) finds a Kotlin expression-bodied function with an omitted return type whose `fn_inferred_return_type` is `None`, because the function reaches its own implicit return type, by calling itself or through a cycle of other implicit-return functions. It reports at the declaration's body range, once for each function of the cycle. An explicit return type breaks the dependency. (REQ-6051)
-- Call sites: `K10001` also reports at each call whose callee's omitted return type depends on a cycle, naming the callee. The callee is on a cycle, or reads, directly or through other implicit-return functions, the type of a function that is. This covers expression and block bodies, including functions with a declared return type. A body whose own implicit return type is recursive reports at its declaration alone.
-  - A body's inference records its calls to omitted-return-type Kotlin functions in `InferenceResult::implicit_return_calls`. A post-pass (`walk/implicit_calls.rs`) derives the table from the completed call resolutions, so it doesn't depend on evaluation order.
+- Call sites: `K10001` also reports at each expression typed by a function whose omitted return type depends on a cycle, naming the function: a call, an operator, a callable reference, or a use of a local that holds one's value. For a call, the callee is on a cycle, or reads, directly or through other implicit-return functions, the type of a function that is. This covers expression and block bodies, including functions with a declared return type. A body whose own implicit return type is recursive reports at its declaration alone.
+  - A body's inference records the expressions typed by omitted-return-type Kotlin functions in `InferenceResult::implicit_return_calls`. A post-pass (`walk/implicit_calls.rs`) derives the table from the completed call and callable-reference resolutions, so it doesn't depend on evaluation order.
   - A safe call `a?.f()` reports at the whole safe call.
   - A call of a local `fun` whose expression body is a recorded call, and whose return type is omitted, reports too, naming the local function.
   - A block written with braces whose value is a reported call also reports at its `{`: a function body, an `if`, `when` or loop body, or a `try` block. A lambda literal's body reports at its calls alone.
-  - The reports cover the bodies `file_functions` lists, and the calls inference resolves to a member or to such a local function. That list holds no member of a Kotlin nested class, companion object or anonymous object. A read of a variable that holds a poisoned value, operator conventions such as `a + b`, callable references, property initializers, property accessors and parameter default values report nothing.
+  - An operator that calls a function by convention reports at the operator expression: `+`, `-`, `*`, `/`, `%`, `..`, unary `-`, `+` and `!`, `in` and `!in`, `a[i]`, and the call `a()` of a value whose class declares `invoke` (`SPC-0560`). A comparison, a `for` loop, a destructuring declaration and a delegated property report nothing, as kotlinc reports nothing there.
+  - A callable reference, `::f`, `x::f` or `T::f`, reports when its function's type is poisoned. The reference is also an edge of the implicit-return graph, so `fun f() = ::f` is on a cycle.
+  - A local without a declared type holds the type of its initializer. When the initializer is a reported expression, each read of the local, and an assignment's target, reports, through any number of such locals. When the initializer is a function value, a callable reference, or a lambda or `fun` expression whose result is reported, each call of the local reports, `k.invoke()` included. A declared type stops both, and so does an initializer that only contains the reported expression, `if (c) f() else 1`. The target of a compound assignment reports nothing.
+  - The reports cover the bodies `file_functions`, `file_kotlin_initializers` and `file_kotlin_declaration_values` list (`SPC-0610`): function and constructor bodies, property initializers, `init` blocks, property accessors, and the default values of function and constructor parameters. The last two lists hold every nesting depth, and add only these reports. `file_functions` holds no member of a Kotlin nested class, companion object or anonymous object, so the bodies of their functions report nothing.
+  - An `init` block belongs to two of those lists, and an expression reports once.
+  - Kotlinc also reports at sites that report nothing here: a read of a property that holds a poisoned value, other than in its own class's initialization; a local function's default value; `a[i] = v` through `set`; `a += b` through `plusAssign`; the operand of `++` and `--`; the call `{ x }()` of a lambda literal; a constructor's delegation arguments; and a member call on the type variable of a generic extension property. The `{` of a block whose value reads a poisoned local reports even where a smart cast applies to the read, which kotlinc leaves out.
 - Message: `"The implicit return type of '{0}' depends on itself. Declare an explicit return type."`
 - Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM` (`FirRecursiveProblemChecker`) for functions, and `RECURSION_IN_IMPLICIT_TYPES` for delegated properties.
 
@@ -87,7 +92,7 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
 
 ### K10003 NoInformationForTypeParameter
 
-- Trigger: `resolve_generic_method` (`crates/vlie-infer/src/walk/call.rs`) finds a type parameter with `sol.informed[i] == false` (no bounds from call arguments or expected return type) and no expected-type frame (`ctx.current_expected.is_none`); a postponed builder-inference variable that solves to a non-`Error` type does not fire. This check covers unconstrained type parameters only and does not check `INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION`. (REQ-6053)
+- Trigger: `resolve_generic_method` (`crates/vlie-infer/src/walk/call.rs`) finds a type parameter with `sol.informed[i] == false` (no bounds from call arguments or expected return type) and no expected-type frame (`ctx.current_expected.is_none`); a postponed builder-inference variable that solves to a non-`Error` type does not fire, and neither does a call with an argument of unknown type for a parameter that names a type parameter, a builder lambda excepted. This check covers unconstrained type parameters only and does not check `INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION`. (REQ-6053)
 - Message: `"Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
 
@@ -105,7 +110,7 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
 
 ### K10006 CannotInferParameterType
 
-- Trigger: `report_unresolved_deferred_params` (`crates/vlie-infer/src/walk/entry.rs`) inspects each parameter of a Kotlin deferred lambda (case C of `schedule_lambda`: no declared parameter type and no expected function or SAM type) after Phase 2 passes and reports when `ctx.table.is_wholly_unconstrained` holds for the parameter's inference variable. An unconstrained deferred lambda parameter reports `K10006` and types as `TypeKind::Error` rather than falling back to `Object` or `Any`, avoiding spurious member or type cascades inside the lambda body. Skipped when the lambda is a direct argument of a call whose callee failed to resolve, and for synthetic `$destructuredN` bindings. This check inspects explicit deferred lambda parameters and does not cover implicit `it` or extension-function-type receivers. Lambda parameter type annotations are lowered into `Expr::Lambda::param_types` by `lower_kt_lambda_param`/`lower_kt_lambda_expr`. (REQ-6056)
+- Trigger: `report_unresolved_deferred_params` (`crates/vlie-infer/src/walk/entry.rs`) inspects each parameter of a Kotlin deferred lambda (case C of `schedule_lambda`: no declared parameter type and no expected function or SAM type) after Phase 2 passes and reports when `ctx.table.is_wholly_unconstrained` holds for the parameter's inference variable. An unconstrained deferred lambda parameter reports `K10006` and types as `TypeKind::Error` rather than falling back to `Object` or `Any`, avoiding spurious member or type cascades inside the lambda body. Skipped when the lambda is a direct argument of a call whose callee failed to resolve or whose receiver's type has an unknown part, and for synthetic `$destructuredN` bindings. This check inspects explicit deferred lambda parameters and does not cover implicit `it` or extension-function-type receivers. Lambda parameter type annotations are lowered into `Expr::Lambda::param_types` by `lower_kt_lambda_param`/`lower_kt_lambda_expr`. (REQ-6056)
 - Message: `"Cannot infer a type for parameter '{0}'. Declare it explicitly."`
 - Emission: inference (`crates/vlie-infer/src/walk/entry.rs`); FIR `CANNOT_INFER_PARAMETER_TYPE`, `CANNOT_INFER_VALUE_PARAMETER_TYPE`.
 
@@ -143,10 +148,14 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `K10001` | `mutual-recursion`       | two functions whose implicit return types are each other's, in one file and across two files  |
 | `K10001` | `indirect-recursion`     | a cycle `a -> b -> c -> a` of implicit return types, in one file and across three files       |
 | `K10001` | `call-into-cycle`        | calls that only reach a cycle, directly and transitively, in expression and block bodies      |
+| `K10001` | `convention-into-cycle`  | operators whose function reaches a cycle, for each convention that reports                    |
+| `K10001` | `reference-into-cycle`   | callable references to functions that reach a cycle, and calls of the values that hold them   |
+| `K10001` | `poisoned-local-read`    | uses of a local whose initializer reaches a cycle, transitively                               |
+| `K10001` | `initializer-into-cycle` | calls in initializers, `init` blocks, accessors and default values that reach a cycle         |
 
 ## Failure paths
 
-- `K10001`: types every call to a function on the cycle as `TypeKind::Error`, and reports at each recorded call that reaches the cycle.
+- `K10001`: types every call to a function on the cycle as `TypeKind::Error`, and reports at each recorded expression that reaches the cycle.
 - `K10002`: uses the declared type if present, otherwise `TypeKind::Error`.
 - `K10003`, `K10004`: pin the offending variable to `TypeKind::Error` while remaining variables keep solving; lower-bound LUB recovery remains for constrained variables.
 - `K10005`: clamps the inferred type to the declared bound.

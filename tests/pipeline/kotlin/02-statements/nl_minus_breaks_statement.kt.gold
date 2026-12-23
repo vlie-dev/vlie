@@ -157,7 +157,7 @@ Body {
     Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 67..69, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 56..69, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: Some(Idx::<Expr<'_>>(4)), ) @Some(CstPtr { range: 32..71, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(6) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 9..71, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(6) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 9..71, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 7..73, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(7))

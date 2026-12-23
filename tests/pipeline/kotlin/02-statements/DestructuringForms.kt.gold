@@ -489,17 +489,17 @@ Scopes {
   <no range>  <?>                   FieldAccess         String
   302..307    "first"               Path                Int
   309..315    " third"              Path                Long
-  302..315    "first + third"       BinaryOp            Int
+  302..315    "first + third"       BinaryOp            Long
   317..324    " number"             Path                Int
-  302..324    "first + third + number"  BinaryOp            Int
+  302..324    "first + third + number"  BinaryOp            Long
   326..331    " text"               Path                String
   326..338    " text.length"        FieldAccess         Int
-  302..338    "first + third + number + text.length"  BinaryOp            Int
+  302..338    "first + third + number + text.length"  BinaryOp            Long
   340..354    " mutableNumber"      Path                Int
-  302..354    "first + third + number + text.length + mutableNumber"  BinaryOp            Int
+  302..354    "first + third + number + text.length + mutableNumber"  BinaryOp            Long
   356..370    " immutableText"      Path                String
   356..377    " immutableText.length"  FieldAccess         Int
-  302..377    "first + third + number + text.length + mutableNumber + immutableText.length"  BinaryOp            Int
+  302..377    "first + third + number + text.length + mutableNumber + immutableText.length"  BinaryOp            Long
   289..378    ""                    Call                Unit
   110..380    " {"                  Block               Unit
 

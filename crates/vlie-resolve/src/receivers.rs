@@ -45,7 +45,7 @@
 
 use smallvec::SmallVec;
 use smol_str::SmolStr;
-use vlie_def::{Item, MemberItem, Modifiers, Name, TypeRef};
+use vlie_def::{MemberItem, Modifiers, Name, TypeRef};
 use vlie_hir::{BodyWithSourceMap, FunctionLoc, ImplicitReceiver, ImplicitReceiverKind, ScopeIdx};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
@@ -185,26 +185,13 @@ fn compute_extension_receiver<'db>(
     })
 }
 
-/// Extract the `receiver_type: Option<TypeRef>` from the function's item-tree entry.
-///
-/// Works for both top-level extension functions (`Item::Function`) and extension
-/// methods inside a class (`MemberItem::Method`).
+/// The receiver type of the extension function or property, a top-level one
+/// or a class's member, whose body, default values or accessors `func` is.
 fn find_receiver_type_ref<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<TypeRef> {
-    let loc = func.item_loc(db)?;
-    let file = func.file(db);
-    let source_file = db.lookup_file(file)?;
+    let source_file = db.lookup_file(func.file(db))?;
     let tree = vlie_def::queries::item_tree(db, source_file);
-
-    if loc.nesting.is_empty()
-        && let Some(Item::Function(f)) = tree.items.get(loc.top_level as usize)
-    {
-        return f.receiver_type.clone();
-    }
-    match vlie_def::class_member(tree, loc, func.member(db)?)? {
-        MemberItem::Method(f) => f.receiver_type.clone(),
-        MemberItem::Property(p) => p.receiver_type.clone(),
-        _ => None,
-    }
+    let (_, receiver) = func.extension(db, tree)?;
+    Some(receiver.clone())
 }
 
 /// Resolve a `TypeRef` written *inside* a class, honouring JLS 6.4.1 and

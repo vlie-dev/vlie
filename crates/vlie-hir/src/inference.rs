@@ -315,9 +315,11 @@ pub struct InferenceExtras<'db> {
     /// once, sorted by its interned id: the edges of the implicit-return
     /// graph that decides `KRecursionInImplicitTypes` (K10001).
     pub implicit_returns_read: Box<[FunctionLoc<'db>]>,
-    /// The Kotlin call expressions of the body whose chosen callee has an
-    /// omitted return type, keyed by the call: where the callee's type
-    /// poisons the body when it depends on a cycle (K10001).
+    /// The Kotlin expressions of the body typed by a function with an omitted
+    /// return type, each with that function: where the function's type
+    /// poisons the body when it depends on a cycle (K10001). Each is a call,
+    /// an operator, a callable reference, or a use of a local that holds
+    /// one's value.
     pub implicit_return_calls: SparseMap<ExprId<'db>, FunctionLoc<'db>>,
     /// The operator each Kotlin compound assignment selects, keyed by the
     /// assignment, for one whose selection is decided.

@@ -549,8 +549,14 @@ pub(super) fn post_expr<'db>(
             }
             let base_ty = ctx.expr_ty(*base);
             // K12005: `a[i]` desugars to `a.get(i)`, unsafe on a nullable base.
-            super::flow::check_unsafe_operator(ctx, *base, &base_ty);
-            let ty = infer_index(ctx, expr_id, &base_ty);
+            super::flow::check_unsafe_operator(
+                ctx,
+                expr_id,
+                vlie_resolve::ConventionName::Get,
+                *base,
+                &base_ty,
+            );
+            let ty = infer_index(ctx, expr_id, *base, *index, &base_ty);
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -565,9 +571,28 @@ pub(super) fn post_expr<'db>(
                 ctx.in_progress.record_expr(expr_id, ty);
                 return;
             }
+            // A Kotlin prefix operator on a class is the convention call it
+            // stands for, `-a` the call `a.unaryMinus()`.
+            if !super::flow::is_java(ctx)
+                && let Some(convention) = super::operator_call::unary_convention(*op)
+                && let Some(ty) = super::operator_call::infer_operator_call(
+                    ctx,
+                    expr_id,
+                    *inner,
+                    convention,
+                    &[],
+                    super::operator_call::Operands::UserDefined,
+                )
+            {
+                ctx.in_progress.record_expr(expr_id, ty);
+                return;
+            }
             let ty = match op {
                 UnaryOp::Not => {
                     InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean))
+                }
+                UnaryOp::Plus | UnaryOp::Neg if !super::flow::is_java(ctx) => {
+                    super::operator_call::built_in_sign(ctx.db, inner_ty)
                 }
                 UnaryOp::Plus | UnaryOp::Neg | UnaryOp::BitNot => inner_ty,
             };

@@ -238,9 +238,9 @@ When a lambda has neither explicit parameter types nor an expected type that sup
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/10-type-inference/OperatorResultsAreTypedFromTheirFunctions.kt]
 
 An index read `a[i]` MUST type as the return of the receiver's `get` operator, found through the receiver's supertypes, with the receiver's actual type arguments substituted.
 
@@ -278,9 +278,9 @@ A Kotlin trailing lambda MUST bind to the callee's last parameter with the defau
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/pipeline/kotlin/01-expressions/MultiIndex.kt, tests/pipeline/kotlin/03-declarations/Lambda.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/10-type-inference/ExtensionWinsOverAnEnclosingMemberOnAReceiver.kt, tests/pipeline/kotlin/01-expressions/MultiIndex.kt, tests/pipeline/kotlin/03-declarations/Lambda.kt]
 
 An extension function candidate, collected from the file import map and the enclosing scopes, MUST apply only when the call's receiver type is compatible with its declared receiver.
 

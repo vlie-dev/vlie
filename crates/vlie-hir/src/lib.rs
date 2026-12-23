@@ -203,15 +203,48 @@ impl<'db> FunctionLoc<'db> {
         FunctionLoc::new(db, file, Some(item_loc), BodyOwner::ClassInit, None)
     }
 
+    /// The body of the default values the parameters of member `index` of
+    /// the Kotlin class `item_loc` names write, or of the top-level
+    /// function it names when `index` is 0.
+    pub fn parameter_defaults(
+        db: &'db dyn vlie_salsa::Db,
+        file: FileId,
+        item_loc: ItemLoc,
+        index: u32,
+    ) -> FunctionLoc<'db> {
+        FunctionLoc::new(
+            db,
+            file,
+            Some(item_loc),
+            BodyOwner::ParameterDefaults(index),
+            None,
+        )
+    }
+
+    /// The body of the accessors the property member `index` of the Kotlin
+    /// class `item_loc` names writes, or the top-level property it names
+    /// when `index` is 0.
+    pub fn accessors(
+        db: &'db dyn vlie_salsa::Db,
+        file: FileId,
+        item_loc: ItemLoc,
+        index: u32,
+    ) -> FunctionLoc<'db> {
+        FunctionLoc::new(db, file, Some(item_loc), BodyOwner::Accessors(index), None)
+    }
+
     /// The index of the member whose body, or whose inner class's body, this
-    /// is; `None` for a default constructor's, a class initialization or an
-    /// annotation body.
+    /// is; `None` for a default constructor's, a class initialization, an
+    /// annotation body, and the default values or accessors a member writes
+    /// beside its own body.
     pub fn member(self, db: &'db dyn vlie_salsa::Db) -> Option<u32> {
         match self.owner(db) {
             BodyOwner::Member(index) => Some(index),
-            BodyOwner::DefaultConstructor | BodyOwner::ClassInit | BodyOwner::Annotations(_) => {
-                None
-            }
+            BodyOwner::DefaultConstructor
+            | BodyOwner::ClassInit
+            | BodyOwner::Annotations(_)
+            | BodyOwner::ParameterDefaults(_)
+            | BodyOwner::Accessors(_) => None,
         }
     }
 
@@ -234,6 +267,65 @@ impl<'db> FunctionLoc<'db> {
         tree: &'t vlie_def::ItemTree,
     ) -> Option<&'t vlie_def::FunctionItem> {
         vlie_def::function_item(tree, self.item_loc(db)?, self.member(db)?)
+    }
+
+    /// The index of the member whose signature is in scope in this body:
+    /// [`FunctionLoc::member`]'s, or the member that writes these default
+    /// values or accessors.
+    pub fn signature_member(self, db: &'db dyn vlie_salsa::Db) -> Option<u32> {
+        match self.owner(db) {
+            BodyOwner::ParameterDefaults(index) | BodyOwner::Accessors(index) => Some(index),
+            _ => self.member(db),
+        }
+    }
+
+    /// The function whose type parameters, receiver and parameters are in
+    /// scope in this body: [`FunctionLoc::function_item`]'s, or the one whose
+    /// parameters write these default values.
+    pub fn signature_function<'t>(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        tree: &'t vlie_def::ItemTree,
+    ) -> Option<&'t vlie_def::FunctionItem> {
+        vlie_def::function_item(tree, self.item_loc(db)?, self.signature_member(db)?)
+    }
+
+    /// The Kotlin property whose accessors this body holds.
+    pub fn accessed_property<'t>(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        tree: &'t vlie_def::ItemTree,
+    ) -> Option<&'t vlie_def::PropertyItem> {
+        let BodyOwner::Accessors(index) = self.owner(db) else {
+            return None;
+        };
+        let loc = self.item_loc(db)?;
+        if loc.nesting.is_empty()
+            && let Some(vlie_def::Item::Property(property)) = tree.items.get(loc.top_level as usize)
+        {
+            return Some(property);
+        }
+        match vlie_def::class_member(tree, loc, index)? {
+            vlie_def::MemberItem::Property(property) => Some(property),
+            _ => None,
+        }
+    }
+
+    /// The name and receiver type of the Kotlin extension function or
+    /// property this body belongs to, whose receiver is `this` in it.
+    pub fn extension<'t>(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        tree: &'t vlie_def::ItemTree,
+    ) -> Option<(&'t vlie_def::Name, &'t vlie_def::TypeRef)> {
+        let (name, receiver) = match self.accessed_property(db, tree) {
+            Some(property) => (&property.name, &property.receiver_type),
+            None => {
+                let function = self.signature_function(db, tree)?;
+                (&function.name, &function.receiver_type)
+            }
+        };
+        Some((name, receiver.as_ref()?))
     }
 
     /// The class declared inside a body that this body is a member of.
@@ -272,7 +364,11 @@ impl<'db> FunctionLoc<'db> {
         }
         match self.owner(db) {
             BodyOwner::Annotations(annotated) => Some(annotated),
-            BodyOwner::Member(_) | BodyOwner::DefaultConstructor | BodyOwner::ClassInit => None,
+            BodyOwner::Member(_)
+            | BodyOwner::DefaultConstructor
+            | BodyOwner::ClassInit
+            | BodyOwner::ParameterDefaults(_)
+            | BodyOwner::Accessors(_) => None,
         }
     }
 
@@ -619,7 +715,8 @@ pub fn file_field_initializers<'db>(
 /// delegates and `init` blocks) and each top-level property's initializer.
 /// Empty for a Java file, whose initializers [`file_field_initializers`]
 /// and [`file_functions`] list. Requests that read what a name resolves to
-/// search these bodies; the semantic checks don't list them.
+/// search these bodies, and K10001 reports at their calls; the other semantic
+/// checks don't list them.
 pub fn file_kotlin_initializers<'db>(
     db: &'db dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
@@ -661,6 +758,27 @@ pub fn file_kotlin_initializers<'db>(
         }
     }
     out
+}
+
+/// The bodies of the default values and accessors a Kotlin `file`'s
+/// declarations write, at any depth: one per function or constructor a
+/// parameter of which writes a default value
+/// ([`BodyOwner::ParameterDefaults`]), and one per property that writes an
+/// accessor with a body ([`BodyOwner::Accessors`]). Empty for a Java file.
+/// Requests that read what a name resolves to search these bodies, and
+/// K10001 reports at their calls; the other semantic checks don't list
+/// them.
+pub fn file_kotlin_declaration_values<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+) -> Vec<FunctionLoc<'db>> {
+    if !matches!(
+        file.language(db),
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+    ) {
+        return Vec::new();
+    }
+    lower::lower_kotlin::declaration_values::declaration_value_bodies(db, file)
 }
 
 /// The bodies of annotation element values of a Java `file` (ADR-0766), one

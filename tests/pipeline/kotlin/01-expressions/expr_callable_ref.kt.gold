@@ -86,7 +86,7 @@ Scopes {
 }
 
 ## Inference: f
-  21..27      " ::foo"              MethodRef           Object
+  21..27      " ::foo"              MethodRef           <error>
   7..29       " {"                  Block               Unit
 
 ## FileImportMap

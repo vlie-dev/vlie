@@ -6,7 +6,7 @@ use vlie_def::KotlinValueParam;
 use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_types::{InferTy, Nullability, Type, TypeKind};
+use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
@@ -2623,7 +2623,7 @@ fn kt_source_language<'db>(
 /// The value parameters of a call candidate Kotlin source declares, or `None`
 /// for one another language or a class file declares (see
 /// [`kt_candidate_is_java_source`]) and for one that isn't a function.
-fn kt_candidate_params<'db>(
+pub(super) fn kt_candidate_params<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &ResolvedName<'db>,
 ) -> Option<Vec<KotlinValueParam>> {
@@ -2934,18 +2934,16 @@ pub(super) fn diagnose_kt_inapplicable_candidate<'db>(
     {
         return false;
     }
-    // A function-typed argument (a lambda or anonymous function) is out of
-    // scope: structural function-type applicability against a *declared*
+    // A function-typed argument (a lambda or anonymous function), or one
+    // with a function type inside, such as a `Pair` of a callable reference,
+    // is out of scope: structural function-type applicability against a *declared*
     // parameter type still has representation gaps this card cannot soundly
     // resolve on its own (mirrors the theme's documented reservation rationale —
     // see the Kotlin call application theme specification's status note,
     // `project/specs/SPC-1620-kotlin-call-application-diagnostics.md`). Skip
     // rather than risk a false positive on a genuinely applicable lambda
     // argument.
-    if arg_types
-        .iter()
-        .any(|t| matches!(t.kind(ctx.db), TypeKind::Function { .. }))
-    {
+    if arg_types.iter().any(|t| mentions_function_type(ctx.db, *t)) {
         return false;
     }
     // An argument whose *subtree* contains an already-`Error`-typed
@@ -2976,6 +2974,19 @@ pub(super) fn diagnose_kt_inapplicable_candidate<'db>(
             [SmolStr::new(method_name)],
         ));
     true
+}
+
+/// Whether `ty` is a function type or a class type with one among its type
+/// arguments.
+fn mentions_function_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
+    match ty.kind(db) {
+        TypeKind::Function { .. } => true,
+        TypeKind::Applied { args, .. } => args
+            .iter()
+            .filter_map(TypeArg::inner)
+            .any(|arg| mentions_function_type(db, arg)),
+        _ => false,
+    }
 }
 
 /// Whether any expression already typed this pass, whose source range falls

@@ -788,14 +788,33 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
     out
 }
 
-/// K10001 at each call of a Kotlin body whose callee's omitted return type
-/// depends on a cycle (kotlinc's `RECURSION_IN_IMPLICIT_TYPES` at the call
-/// that reads the poisoned type). A body whose own implicit return type is
-/// recursive reports at its declaration alone.
+/// Whether `body` has no expression but empty blocks, as the initialization
+/// body of a class without property initializers and `init` blocks does.
+fn evaluates_nothing(body: &vlie_hir::Body<'_>) -> bool {
+    body.exprs.iter().all(|(_, expr)| {
+        matches!(expr, vlie_hir::Expr::Block { stmts, tail: None, .. } if stmts.is_empty())
+    })
+}
+
+/// K10001 at each expression of a Kotlin body typed by a function whose
+/// omitted return type depends on a cycle (kotlinc's
+/// `RECURSION_IN_IMPLICIT_TYPES` where the poisoned type is read), in every
+/// body that runs code: a function's, an initializer's, a default value's and
+/// an accessor's. A body whose own implicit return type is recursive reports
+/// at its declaration alone. An `init` block is a body of its own and part of
+/// its class's initialization, and reports each expression once.
 fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     let mut out = Vec::new();
+    let mut reported = rustc_hash::FxHashSet::default();
     let tree = vlie_def::queries::item_tree(db, file);
-    for func in file_functions(db, file) {
+    let bodies = file_functions(db, file)
+        .into_iter()
+        .chain(vlie_hir::file_kotlin_initializers(db, file))
+        .chain(vlie_hir::file_kotlin_declaration_values(db, file));
+    for func in bodies {
+        if evaluates_nothing(&function_body(db, func).body) {
+            continue;
+        }
         let calls = inference(db, func);
         let mut calls = calls.implicit_return_calls().peekable();
         if calls.peek().is_none() {
@@ -810,6 +829,7 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
         }
         let bwsm = function_body(db, func);
         let mut poisoned = rustc_hash::FxHashMap::default();
+        let mut body_reports = Vec::new();
         for (call, callee) in calls {
             if !reads_cycle(db, callee) {
                 continue;
@@ -823,7 +843,7 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
             if let Some(name) = name
                 && !range.is_empty()
             {
-                out.push(Diagnostic::with_args(
+                body_reports.push(Diagnostic::with_args(
                     vlie_common::DiagnosticKind::KRecursionInImplicitTypes,
                     range,
                     [name.clone()],
@@ -831,7 +851,10 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
                 poisoned.insert(call, name);
             }
         }
-        out.extend(poisoned_block_diagnostics(&bwsm, &poisoned));
+        body_reports.extend(poisoned_block_diagnostics(&bwsm, &poisoned));
+        body_reports.retain(|report| !reported.contains(&report.range));
+        reported.extend(body_reports.iter().map(|report| report.range));
+        out.append(&mut body_reports);
     }
     out
 }
@@ -842,21 +865,14 @@ fn poisoned_block_diagnostics<'db>(
     bwsm: &vlie_hir::BodyWithSourceMap<'db>,
     poisoned: &rustc_hash::FxHashMap<vlie_hir::ExprId<'db>, smol_str::SmolStr>,
 ) -> Vec<Diagnostic> {
-    use vlie_hir::{Expr, Stmt};
     if poisoned.is_empty() {
         return Vec::new();
     }
-    let body = &bwsm.body;
     let mut out = Vec::new();
-    for (block, expr) in body.exprs.iter() {
-        let Expr::Block { stmts, tail, .. } = expr else {
-            continue;
-        };
-        let value = tail.or_else(|| match stmts.last().map(|s| &body.stmts[*s]) {
-            Some(Stmt::Expr(expr)) => Some(*expr),
-            _ => None,
-        });
-        let Some(name) = value.and_then(|value| poisoned.get(&value)) else {
+    for (block, _) in bwsm.body.exprs.iter() {
+        let Some(name) =
+            walk::block_value(&bwsm.body, block).and_then(|value| poisoned.get(&value))
+        else {
             continue;
         };
         let Some(&start) = bwsm.source_map.block_braces.get(&block) else {

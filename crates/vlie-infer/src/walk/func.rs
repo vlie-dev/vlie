@@ -13,7 +13,7 @@ use crate::context::{
 };
 
 use super::call::{mint_postponed_var_id, substitute_type_params, type_arg_inner};
-use super::candidate::{Candidate, Receiver, Site};
+use super::candidate::{Candidate, CandidateResult, Receiver, Site, expression_body_result};
 use super::drive::{PostStep, Step, push_post};
 use super::entry::object_type;
 use super::expr::infer_expr;
@@ -110,6 +110,7 @@ pub(super) fn infer_method_ref_combine<'db>(
                         ctx.expr_diagnostic_range(expr_id),
                     ));
             }
+            return super::callable_ref::infer_unqualified_reference(ctx, expr_id, method_name);
         }
         return InferTy::Resolved(object_type(ctx.db, ctx.view));
     };
@@ -375,11 +376,20 @@ pub(super) fn infer_method_ref_combine<'db>(
     if super::flow::is_java(ctx) && method_name != "new" && !site.is_exact() {
         return InferTy::Resolved(Type::new_error(ctx.db));
     }
+    if !super::flow::is_java(ctx) && method_name != "new" && site.candidates.len() > 1 {
+        return super::callable_ref::infer_overloaded_reference(
+            ctx,
+            expr_id,
+            site.self_ty,
+            bound,
+            &site.candidates,
+        );
+    }
     match member_signature(ctx, tid, method_name) {
         Some(RefMember {
             owner: owner_tid,
             params,
-            ret,
+            result,
             is_static,
             member_index: member_idx,
         }) => {
@@ -410,13 +420,23 @@ pub(super) fn infer_method_ref_combine<'db>(
                 }
             };
             let params: Vec<Type<'db>> = params.into_iter().map(substitute).collect();
-            let ret = substitute(ret);
+            let ret = substitute(result.read(ctx));
             let params: Vec<Type<'db>> = if !bound && !is_static {
                 // The receiver of T::m is T itself even when B declares m.
                 std::iter::once(site.self_ty).chain(params).collect()
             } else {
                 params
             };
+            if !super::flow::is_java(ctx) {
+                let omissible = member_idx.and_then(|member_index| {
+                    let name = ResolvedName::Member {
+                        owner: owner_tid,
+                        member_index,
+                    };
+                    super::callable_ref::omissible(ctx, &name)
+                });
+                return super::callable_ref::reference_type(ctx, params, ret, omissible);
+            }
             InferTy::Resolved(Type::new(
                 ctx.db,
                 TypeKind::Function {
@@ -428,12 +448,11 @@ pub(super) fn infer_method_ref_combine<'db>(
                 Nullability::NotNull,
             ))
         }
-        // A Java reference whose method can't be read has no type to give,
-        // and an `Object` would meet no functional interface and pin the
-        // call it is passed to (invariant 1). Kotlin keeps its result
-        // (REQ-9766).
-        None if super::flow::is_java(ctx) => InferTy::Resolved(Type::new_error(ctx.db)),
-        None => InferTy::Resolved(object_type(ctx.db, ctx.view)),
+        // A reference whose method can't be read, or a Kotlin one to a
+        // property or an extension, has no type to give, and an `Object`
+        // would meet no functional interface or function type and pin the
+        // call it is passed to (invariant 1).
+        None => InferTy::Resolved(Type::new_error(ctx.db)),
     }
 }
 
@@ -1132,7 +1151,7 @@ fn concrete<'db>(ctx: &InferenceContext<'db>, t: Type<'db>) -> bool {
 }
 
 /// Whether the member at `member_index` of `owner` is a static method.
-fn member_is_static_ref<'db>(
+pub(super) fn member_is_static_ref<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
@@ -2400,7 +2419,7 @@ fn constructor_ref_result<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) ->
 struct RefMember<'db> {
     owner: TypeId<'db>,
     params: Vec<Type<'db>>,
-    ret: Type<'db>,
+    result: CandidateResult<'db>,
     is_static: bool,
     /// `None` for an implicit constructor, which is no member.
     member_index: Option<u32>,
@@ -2411,10 +2430,10 @@ fn member_signature<'db>(
     tid: TypeId<'db>,
     method_name: &str,
 ) -> Option<RefMember<'db>> {
-    let found = |owner, (params, ret, is_static, member_index)| RefMember {
+    let found = |owner, (params, result, is_static, member_index)| RefMember {
         owner,
         params,
-        ret,
+        result,
         is_static,
         member_index,
     };
@@ -2451,7 +2470,7 @@ fn member_signature_direct<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
     method_name: &str,
-) -> Option<(Vec<Type<'db>>, Type<'db>, bool, Option<u32>)> {
+) -> Option<(Vec<Type<'db>>, CandidateResult<'db>, bool, Option<u32>)> {
     // Keep `tid`'s type parameters as variables so the caller can substitute
     // the declaring class's type arguments.
     let cls_param_names_owned: Vec<(String, u16)> =
@@ -2495,7 +2514,7 @@ fn member_signature_direct<'db>(
                     c.params.iter().map(|p| resolve_ref(&p.type_ref)).collect();
                 return Some((
                     params,
-                    constructor_ref_result(ctx, tid),
+                    CandidateResult::declared(constructor_ref_result(ctx, tid)),
                     true,
                     Some(idx as u32),
                 ));
@@ -2505,11 +2524,13 @@ fn member_signature_direct<'db>(
             {
                 let params: Vec<Type<'db>> =
                     m.params.iter().map(|p| resolve_ref(&p.type_ref)).collect();
-                let ret = m
-                    .return_type
-                    .as_ref()
-                    .map(resolve_ref)
-                    .unwrap_or_else(|| Type::new_unit(ctx.db));
+                let ret = match &m.return_type {
+                    Some(ret) => CandidateResult::declared(resolve_ref(ret)),
+                    // A Kotlin expression body gives the function its type.
+                    None if m.has_expression_body => expression_body_result(ctx, tid, idx as u32)
+                        .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db))),
+                    None => CandidateResult::declared(Type::new_unit(ctx.db)),
+                };
                 let is_static = m.modifiers.contains(Modifiers::STATIC);
                 return Some((params, ret, is_static, Some(idx as u32)));
             }
@@ -2532,7 +2553,8 @@ fn member_signature_direct<'db>(
                     .collect(),
                 _ => return None,
             };
-            return Some((params, constructor_ref_result(ctx, tid), true, None));
+            let result = CandidateResult::declared(constructor_ref_result(ctx, tid));
+            return Some((params, result, true, None));
         }
         return None;
     }
@@ -2552,7 +2574,7 @@ fn member_signature_direct<'db>(
             .collect();
         return Some((
             params,
-            constructor_ref_result(ctx, tid),
+            CandidateResult::declared(constructor_ref_result(ctx, tid)),
             true,
             Some(m.member_index),
         ));
@@ -2571,7 +2593,8 @@ fn member_signature_direct<'db>(
         resolve_ref(&r)
     });
     let is_static = m.modifiers.contains(vlie_def::Modifiers::STATIC);
-    Some((params, ret, is_static, Some(m.member_index)))
+    let result = CandidateResult::declared(ret);
+    Some((params, result, is_static, Some(m.member_index)))
 }
 
 // ── Lambda inference ─────────────────────────────────────────────────────
@@ -2627,7 +2650,12 @@ fn kotlin_literal_result<'db>(
     }
 }
 
-fn is_kotlin_local_function<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
+/// Whether `lambda` is written as a local `fun` or a `fun` expression, not as
+/// a lambda literal.
+pub(super) fn is_kotlin_local_function<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) -> bool {
     ctx.bwsm
         .source_map
         .expr_map_back

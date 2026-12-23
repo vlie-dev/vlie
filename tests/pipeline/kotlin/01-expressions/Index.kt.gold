@@ -145,7 +145,7 @@ Scopes {
 ## Inference: first
   60..62      " m"                  Path                Map<String, Int>
   63..64      "k"                   Path                String
-  60..65      " m[k]"               Index               Object
+  60..65      " m[k]"               Index               Int
   49..65      ""                    Return              Nothing
   47..67      " {"                  Block               Nothing
 

@@ -205,7 +205,7 @@ Body {
     Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: String("other") }) @None
     Idx::<Expr<'_>>(8) = Expr::StringConcat([Idx::<Expr<'_>>(7)]) @Some(CstPtr { range: 106..122, kind: KT_STRING_TEMPLATE_EXPR })
     Idx::<Expr<'_>>(9) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(6), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(8), falls_through: false }]) @Some(CstPtr { range: 37..124, kind: KT_WHEN_EXPR })
-    Idx::<Expr<'_>>(10) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 9..124, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(10) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 9..124, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..126, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(11))
@@ -231,7 +231,7 @@ Scopes {
   <no range>  <?>                   Literal             String
   106..122    ""                    StringConcat        String
   37..124     " when (x) {"         Match               String
-  9..124      ""                    Lambda              (Int) -> <error>
+  9..124      ""                    Lambda              (Int) -> String
   7..126      " {"                  Block               Unit
 
 ## FileImportMap

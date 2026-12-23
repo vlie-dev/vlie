@@ -512,7 +512,7 @@ Scopes {
   91..101     ""                    Path                Int
   104..107    " xs"                 Path                List<Int>
   108..109    "i"                   Path                Int
-  104..110    " xs[i]"              Index               Object
+  104..110    " xs[i]"              Index               Int
   91..110     ""                    CompoundAssign      Int
   110..120    ""                    Path                Int
   110..122    ""                    PostIncrement       Int

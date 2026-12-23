@@ -204,8 +204,8 @@ Scopes {
 
 ## Inference: f
   47..78      " { (private inline a, b) -> a }"  Lambda              <error>
-  45..78      " b { (private inline a, b) -> a }"  Call                (<error>) -> Unit
-  21..78      " fun f(b: (A) -> Unit) = b { (private inline a, b) -> a }"  Lambda              ((<error>) -> Unit) -> (<error>) -> Unit
+  45..78      " b { (private inline a, b) -> a }"  Call                Unit
+  21..78      " fun f(b: (A) -> Unit) = b { (private inline a, b) -> a }"  Lambda              ((<error>) -> Unit) -> Unit
   7..80       " {"                  Block               Unit
 
 ## FileImportMap

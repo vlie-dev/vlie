@@ -2,8 +2,7 @@
 fun f() { when (val y by lazy { 42 }) { } }
 
 ## Diagnostics
-  (count: 1)
-K16014    KDelegateOperatorNoneApplicable      No 'getValue' function of the delegate of this local property applies to the property access. Change its parameters to accept the receiver and the property.  1:26..1:37    "lazy { 42 }"
+  (count: 0)
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

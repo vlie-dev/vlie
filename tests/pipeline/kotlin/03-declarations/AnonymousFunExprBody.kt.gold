@@ -266,7 +266,7 @@ Body {
     Idx::<Expr<'_>>(2) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 25..41, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: String("world") }) @None
     Idx::<Expr<'_>>(4) = Expr::StringConcat([Idx::<Expr<'_>>(3)]) @Some(CstPtr { range: 70..78, kind: KT_STRING_TEMPLATE_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 54..78, kind: KT_ANONYMOUS_FUN_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [], param_types: [], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 54..78, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 105..107, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 109..111, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(8) = Expr::BinaryOp(Idx::<Expr<'_>>(6), Add, Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 105..111, kind: KT_BINARY_EXPR })

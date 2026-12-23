@@ -109,6 +109,15 @@ pub enum BodyOwner {
     /// declares it, so it has an owner of its own and its address never
     /// names a member's body.
     ClassInit,
+    /// The default values a Kotlin function's or constructor's
+    /// parameters write, of member `index` of the class, with the
+    /// parameters as the body's parameters. A top-level function is member
+    /// 0 of itself.
+    ParameterDefaults(u32),
+    /// The bodies of the accessors a Kotlin property writes, member `index`
+    /// of the class, with a setter's parameter as the body's parameter. A
+    /// top-level property is member 0 of itself.
+    Accessors(u32),
 }
 
 /// The declarations whose annotations an annotation body holds (ADR-0766).

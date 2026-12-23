@@ -1,0 +1,30 @@
+## Source
+// Local functions of one scope overload each other, and an inner function
+// hides an outer one of the same name.
+fun locals() {
+    fun over(i: Int): Int = i
+    fun over(s: String): String = s
+    val a: Int = over(1)
+    val b: String = over("")
+    val c: String = over(1)
+                 // ^^^^^^^ K08001 initializer-type
+    if (a > 0) {
+        fun over(i: Int): String = b
+        val d: String = over(1)
+        val e: Int = over(1)
+                  // ^^^^^^^ K08001 initializer-type
+    }
+}
+// On an implicit receiver kotlinc prefers the value to the function.
+fun implicitReceivers() {
+    val length: String.() -> Int = { 1 }
+    fun String.length(): String = ""
+    with("2") {
+        val a: Int = length()
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  8:21..8:28    "over(1)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  13:22..13:29  "over(1)"

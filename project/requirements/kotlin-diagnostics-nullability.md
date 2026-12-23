@@ -50,11 +50,11 @@ When a Kotlin member call or property access without a safe call or non-null ass
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/12-nullability/UnsafeArithmeticOnNullableIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeComparisonOnNullableIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeIndexOnNullableIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/12-nullability/UnsafeArithmeticOnNullableIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeComparisonOnNullableIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/UnsafeIndexOnNullableIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/BuiltInArithmeticFollowsKotlinPromotion.kt]
 
-When the left operand of a Kotlin arithmetic or ordering operator, or the base of an index, has a flow-narrowed nullable type, the type inference MUST report K12005 UnsafeOperatorCall.
+When the left operand of a Kotlin arithmetic or ordering operator, or the base of an index, has a flow-narrowed nullable type and no operator extension in scope accepts that type, the type inference MUST report K12005 UnsafeOperatorCall.
 
 ## REQ-6156
 

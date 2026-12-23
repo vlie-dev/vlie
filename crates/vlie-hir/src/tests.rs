@@ -633,6 +633,110 @@ fn class_init_body_lowers_properties_and_init_blocks() {
     );
 }
 
+/// An `init` block is a block of its own in the class's initialization body
+/// and records its `{`, which a report on the block's value names.
+#[test]
+fn class_init_body_keeps_each_init_block_a_block() {
+    let text = "class C {\n  init { 1 }\n  init { 2 }\n}";
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(text);
+    db.seal_workspace();
+    let func = FunctionLoc::class_init(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0));
+    let result = function_body(db.db(), func);
+    let Some(Expr::Block { stmts, tail, .. }) =
+        result.body.body_expr.map(|e| &result.body.exprs[e])
+    else {
+        panic!("a block");
+    };
+    assert!(tail.is_none());
+    let braces: Vec<usize> = stmts
+        .iter()
+        .map(|stmt| {
+            let Stmt::Expr(block) = &result.body.stmts[*stmt] else {
+                panic!("an expression statement");
+            };
+            assert!(matches!(result.body.exprs[*block], Expr::Block { .. }));
+            result.source_map.block_braces[block].into()
+        })
+        .collect();
+    let expected: Vec<usize> = text
+        .match_indices("init {")
+        .map(|(at, _)| at + "init ".len())
+        .collect();
+    assert_eq!(braces, expected);
+}
+
+/// Every declaration that writes a default value or an accessor has a body
+/// of its own that holds those expressions and binds the parameters they
+/// read, at any depth.
+#[test]
+fn kotlin_default_values_and_accessors_are_bodies() {
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+        "fun f(p: Int = 1, q: Int = p, r: Int) {}\nfun none(p: Int) {}\n\
+         val plain = 1\nclass C(a: Int = 2) {\n  constructor(b: Int, c: Int = b) : this(b)\n  \
+         class N { var x: Int\n    get() = 3\n    set(v) { v } }\n}\n",
+    );
+    db.seal_workspace();
+    let bodies: Vec<(BodyOwner, usize, Vec<SmolStr>)> = file_kotlin_declaration_values(db.db(), sf)
+        .into_iter()
+        .map(|func| {
+            let body = &function_body(db.db(), func).body;
+            assert!(validate_body(body).is_empty());
+            let Some(Expr::Block { stmts, .. }) = body.body_expr.map(|e| &body.exprs[e]) else {
+                panic!("a block");
+            };
+            let names = body.bindings.iter().map(|(_, b)| b.name.clone()).collect();
+            (func.owner(db.db()), stmts.len(), names)
+        })
+        .collect();
+    let shape: Vec<(bool, usize, Vec<&str>)> = bodies
+        .iter()
+        .map(|(owner, values, names)| {
+            (
+                matches!(owner, BodyOwner::Accessors(_)),
+                *values,
+                names.iter().map(SmolStr::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (false, 2, vec!["p", "q", "r"]),
+            (false, 1, vec!["a"]),
+            (false, 1, vec!["b", "c"]),
+            (true, 2, vec!["v"]),
+        ]
+    );
+}
+
+/// `+a` calls `unaryPlus`, so it stays an operator, and a function written
+/// in a body keeps the return type it declares.
+#[test]
+fn kotlin_unary_plus_and_local_return_types_are_kept() {
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+        "fun f(a: Int) {\n  +a\n  fun g(): Int = 1\n  fun h() = 1\n  val k = fun(): Long { return 1 }\n}",
+    );
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let body = &function_body(db.db(), func).body;
+    assert!(body.exprs.iter().any(|(_, e)| matches!(
+        e,
+        Expr::UnaryOp {
+            op: UnaryOp::Plus,
+            ..
+        }
+    )));
+    let stated: Vec<bool> = body
+        .exprs
+        .iter()
+        .filter_map(|(_, e)| match e {
+            Expr::Lambda { return_type, .. } => Some(return_type.is_some()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(stated, [true, false, true]);
+}
+
 #[test]
 fn class_init_body_empty_class_has_empty_block() {
     let (mut db, sf) = vlie_salsa::TestDb::single_kotlin("class C");

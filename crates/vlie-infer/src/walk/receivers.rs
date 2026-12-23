@@ -17,17 +17,16 @@ use super::resolve::{
     resolve_type_ref_in_body_scope, resolve_value_path,
 };
 
-/// An extension function binds bare `this` and `this@functionName`.
+/// An extension function or property binds bare `this` and `this@name`.
 pub(super) fn extension_type<'db>(
     ctx: &InferenceContext<'db>,
     label: Option<&str>,
 ) -> Option<Type<'db>> {
     let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
-    let function = ctx.func.function_item(ctx.db, ctx.declarations(file))?;
-    if label.is_some_and(|label| function.name.as_str() != label) {
+    let (name, ty) = ctx.func.extension(ctx.db, ctx.declarations(file))?;
+    if label.is_some_and(|label| name.as_str() != label) {
         return None;
     }
-    let ty = function.receiver_type.as_ref()?;
     Some(resolve_type_ref_in_body_scope(ctx, ty, None))
 }
 

@@ -10,11 +10,11 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/SelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/SelfRecursiveMethodImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt, crates/vlie-infer/src/lib.rs, crates/vlie-analysis/tests/jobs_invariance.rs, tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallsReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/SafeCallReachingAnImplicitReturnCycleIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallFormsReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileCallIntoAnImplicitReturnCycleIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/10-type-inference/SelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/SelfRecursiveMethodImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt, crates/vlie-infer/src/lib.rs, crates/vlie-analysis/tests/jobs_invariance.rs, tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallsReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/SafeCallReachingAnImplicitReturnCycleIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallFormsReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileCallIntoAnImplicitReturnCycleIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/OperatorsReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/InitializersReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/DefaultValuesAndAccessorsReadTheirDeclarationsSignature.kt, tests/diagnostics/kotlin/10-type-inference/ReferencesToAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/ReadsOfAPoisonedLocalAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/ConventionsThatReadNoImplicitReturnAreClean.kt]
 
-When computing an omitted Kotlin return type depends on that same declaration's inferred return type, directly or through mutual recursion, the type inference MUST report K10001 RecursionInImplicitTypes. It MUST also report K10001 at each call in a function body whose callee's omitted return type depends, directly or transitively, on such a cycle.
+When computing an omitted Kotlin return type depends on that same declaration's inferred return type, directly or through mutual recursion, the type inference MUST report K10001 RecursionInImplicitTypes. It MUST also report K10001 at each expression that takes its type from a function whose omitted return type depends, directly or transitively, on such a cycle: a call, an operator that calls the function by convention, a callable reference, and a use of a local that holds one of them. This covers function bodies, property initializers and accessors, `init` blocks, and parameter default values.
 
 ## REQ-6052
 
@@ -30,10 +30,11 @@ When a Kotlin expression-bodied function with no declared return type has a body
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/UnknownTypesReportNoMissingInformation.kt]
 
-When a Kotlin generic call with no expected-type context leaves a type parameter with no binding from its arguments or from body-driven builder solving, the type inference MUST report K10003 NoInformationForTypeParameter.
+When a Kotlin generic call with no expected-type context, whose arguments all have known types, leaves a type parameter with no binding from its arguments or from body-driven builder solving, the type inference MUST report K10003 NoInformationForTypeParameter.
 
 ## REQ-6054
 

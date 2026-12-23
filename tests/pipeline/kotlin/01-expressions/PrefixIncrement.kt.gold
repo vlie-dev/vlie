@@ -176,7 +176,7 @@ Body {
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 38..52, kind: KT_PROPERTY_DECL })
     Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 52..60, kind: KT_UNARY_EXPR })
     Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 60..68, kind: KT_UNARY_EXPR })
-    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 68..83, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(6)), mut: false) @Some(CstPtr { range: 68..83, kind: KT_PROPERTY_DECL })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 50..52, kind: KT_NAME_EXPR })
@@ -185,11 +185,12 @@ Body {
     Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 67..68, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(4) = Expr::PreDecrement(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 60..68, kind: KT_UNARY_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 82..83, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 94..96, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(7) = Expr::Return(value: Idx::<Expr<'_>>(6), target: None) @Some(CstPtr { range: 83..96, kind: KT_JUMP_EXPR })
-    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(7)), ) @Some(CstPtr { range: 36..98, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(6) = Expr::UnaryOp(Plus, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 80..83, kind: KT_UNARY_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 94..96, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Return(value: Idx::<Expr<'_>>(7), target: None) @Some(CstPtr { range: 83..96, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(8)), ) @Some(CstPtr { range: 36..98, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(8))
+  body_expr: Some(Idx::<Expr<'_>>(9))
 }
 
 ## Scopes (prefixOps)
@@ -207,6 +208,7 @@ Scopes {
   67..68      "a"                   Path                Int
   60..68      ""                    PreDecrement        Int
   82..83      "y"                   Path                Float
+  80..83      " +y"                 UnaryOp             Float
   94..96      " a"                  Path                Int
   83..96      ""                    Return              Nothing
   36..98      " {"                  Block               Nothing

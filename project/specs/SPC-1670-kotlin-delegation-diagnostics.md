@@ -2,7 +2,7 @@
 id: SPC-1670
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states: [REQ-6351, REQ-6352, REQ-6353, REQ-6354, REQ-6355, REQ-6356, REQ-6357]
 ---
 
@@ -134,7 +134,11 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### K16006 DelegateOperatorMissing
 
-- **Trigger**: A local delegated property's delegate lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`). A compiled top-level extension of the same name counts only when its receiver accepts the delegate's type, so the standard library's `Lazy` and `Map` accessors don't hide the missing function. Model by-product of inference, scoped to function-body delegated properties; `K16007` is the class-level counterpart (`REQ-6356`).
+- **Trigger**: for a local delegated property (`Stmt::Let` with `delegate: Some(expr)`), the body walk in `crates/vlie-infer/src/walk/flow.rs` types `expr` and calls `check_delegate_contract`. When `expr` resolves to a concrete `TypeKind::Applied` receiver type:
+- `provideDelegate` (arity `2`) is looked up first across the receiver's member closure (`members_over_type_closure`), falling back to scope-based resolution (`resolve_name_in_body`) for in-scope extensions; an applicable candidate's resolved return type redirects `getValue` and `setValue` lookup to that type.
+- `getValue` (arity `2`) is required; a missing one emits `K16006`, and one with no applicable candidate `K16014`. A member's return type takes the type arguments of the delegate's type. When the local has a declared type that can't hold it, `check_get_value_result` emits `K16015`. A type that is unknown, still names a type variable, or belongs to a generic class isn't compared.
+- For a `var` (`is_mutable`), `setValue` (arity `3`) is also required and its resolved return type must be `kotlin.Unit`, or `K16015` reports.
+- Candidate matching checks arity only (`params == required_arity` or trailing `vararg`), reading arity from source item trees and class files; an unresolved delegate type is skipped. A library property's accessor is no candidate, though the getter of `Lazy.value` compiles to `getValue`, and a library extension is one only of the type it extends. An operator's return type that names a type variable no receiver solves is unknown. Two or more arity-applicable candidates in the receiver's own member closure, none of whose classes inherits from another's, report `K06015` instead; with a library member among them the result is unknown. (REQ-6356)
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
 - **Message template**: `"The delegate of this local property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]` in `kind.rs`.
@@ -148,9 +152,9 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### K16015 DelegateOperatorReturnTypeMismatch
 
-- **Trigger**: A local delegated property's `setValue` returns a type other than `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6356`).
+- **Trigger**: A local delegated property's `getValue` returns a type its declared type can't hold, or its `setValue` returns a type other than `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6356`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
-- **Message template**: `"The 'setValue' function of the delegate of this local property returns '{0}', but it must return 'Unit'. Change its return type to 'Unit'."`
+- **Message template**: `"The '{0}' function of the delegate of this local property returns '{1}', but it must return '{2}'. Change its return type to '{2}'."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` in `kind.rs`.
 
 ### K16007 DelegatedPropertyMemberOperatorMissing
@@ -171,7 +175,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 - **Trigger**: A class-level delegated property's `setValue` returns a type other than `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6357`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/member_delegate.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
-- **Message template**: `"The 'setValue' function of the delegate of this class-level property returns '{0}', but it must return 'Unit'. Change its return type to 'Unit'."`
+- **Message template**: `"The '{0}' function of the delegate of this class-level property returns '{1}', but it must return '{2}'. Change its return type to '{2}'."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` in `kind.rs`.
 
 ## Failure paths
@@ -180,5 +184,5 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 - `K16002` and `K16005`: the `by` specifier is rejected early in `KotlinSupertypeListCheck` without running further supertype-kind checks on that specifier.
 - `K16003`: every applicable declaration-shape facet is reported independently so one violation does not mask another.
 - `K16004`: the invalid `@delegate:` target is reported on the annotation while the property declaration remains intact.
-- `K16006`: when `getValue` resolves, the local binding takes `getValue`'s return type reconciled with any declared type; when `getValue` cannot resolve, the local binding falls back to its declared type if present, or `TypeKind::Error`.
+- `K16006`: when `getValue` resolves, the local binding takes its declared type if present, or `getValue`'s return type; when `getValue` cannot resolve, the local binding falls back to its declared type if present, or `TypeKind::Error`.
 - `K16007`: an unresolved delegate expression stays silent rather than guessing, and each member property's delegate expression is typed in isolation so one broken delegate does not poison sibling members.

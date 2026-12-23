@@ -16,7 +16,7 @@ states: [REQ-5951]
 
 ## Scope
 
-Theme `08` covers core assignability in Kotlin via `K08001 TypeMismatch` at `val`/`var` initializer positions, reporting when an initializer expression's type is not a subtype of the declared variable type.
+Theme `08` covers core assignability in Kotlin via `K08001 TypeMismatch` at the initializers of local `val`/`var` declarations, reporting when an initializer expression's type is not a subtype of the declared variable type.
 
 ## Boundary
 

@@ -116,7 +116,7 @@ Body {
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 39..45, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 46..52, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Index(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 39..53, kind: KT_INDEX_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("IntArray"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 9..53, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("IntArray"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 9..53, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..55, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(4))
@@ -133,8 +133,8 @@ Scopes {
 ## Inference: f
   39..45      ""                    Path                IntArray
   46..52      ""                    Literal             Int
-  39..53      ""                    Index               Object
-  9..53       ""                    Lambda              (IntArray) -> Object
+  39..53      ""                    Index               Int
+  9..53       ""                    Lambda              (IntArray) -> Int
   7..55       " {"                  Block               Unit
 
 ## FileImportMap

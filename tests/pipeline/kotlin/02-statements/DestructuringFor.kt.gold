@@ -467,7 +467,7 @@ Scopes {
   161..169    " sources"            Path                List<Source>
   189..194    "first"               Path                Int
   196..202    " third"              Path                Long
-  189..202    "first + third"       BinaryOp            Int
+  189..202    "first + third"       BinaryOp            Long
   172..203    ""                    Call                Unit
   170..209    " {"                  Block               Unit
   <no range>  <?>                   Call                Iterator<Source>
