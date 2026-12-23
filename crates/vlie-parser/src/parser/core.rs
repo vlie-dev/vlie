@@ -22,6 +22,16 @@ pub(crate) const MAX_RECOVERY_TOKENS: u32 = 50;
 /// Default fuel budget — prevents infinite loops.
 const DEFAULT_FUEL: u32 = 256;
 
+/// How a recovery skip ended.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SkipEnd {
+    /// The skip reached the token it looks for, or the end of the file.
+    RecoveryPoint,
+    /// The skip passed `MAX_RECOVERY_TOKENS` tokens short of it. The tokens
+    /// left belong to the same fault.
+    Budget,
+}
+
 /// The core parser struct. Navigates tokens and emits events.
 pub(crate) struct Parser<'t> {
     pub(super) source: TokenSource<'t>,
@@ -35,6 +45,10 @@ pub(crate) struct Parser<'t> {
     newline_depth: u32,
     /// Number of errors emitted so far.
     error_count: u32,
+    /// True after a recovery skip stopped at its token budget inside a fault:
+    /// the tokens left are that fault's, so no error is reported for them until
+    /// the parser passes a `;`, `{` or `}`.
+    silent_recovery: bool,
     /// True once a PrematureEOF diagnostic has been emitted; suppresses duplicates.
     premature_eof_emitted: bool,
     /// Pending split token remainder.
@@ -149,6 +163,7 @@ pub(crate) struct Checkpoint {
     event_len: usize,
     pending_split: Option<SyntaxKind>,
     error_count: u32,
+    silent_recovery: bool,
     last_error_offset: Option<u32>,
     premature_eof_emitted: bool,
     frontier_at: Option<u32>,
@@ -166,6 +181,7 @@ impl<'t> Parser<'t> {
             fuel: Cell::new(DEFAULT_FUEL),
             newline_depth: 0,
             error_count: 0,
+            silent_recovery: false,
             premature_eof_emitted: false,
             pending_split: None,
             no_inferred_lambda: false,
@@ -448,8 +464,21 @@ impl<'t> Parser<'t> {
             n_raw_tokens: 1,
         });
         self.cover_lexer_error(self.pos);
+        if matches!(
+            kind,
+            SyntaxKind::SEMICOLON | SyntaxKind::L_BRACE | SyntaxKind::R_BRACE
+        ) {
+            self.silent_recovery = false;
+        }
         self.pos += 1;
         self.fuel.set(DEFAULT_FUEL);
+    }
+
+    /// Whether no further error is reported: the file's error cap is spent, or
+    /// a recovery skip stopped at its budget and the fault goes on.
+    #[inline]
+    fn errors_closed(&self) -> bool {
+        self.silent_recovery || self.error_count >= MAX_ERRORS_PER_FILE
     }
 
     /// Consume current token, remapping its kind.
@@ -558,7 +587,7 @@ impl<'t> Parser<'t> {
     /// fault.
     pub(crate) fn error_at_token(&mut self, kind: DiagnosticKind) {
         let anchor = self.current_token_start();
-        if !self.passes_frontier(anchor) || self.error_count >= MAX_ERRORS_PER_FILE {
+        if !self.passes_frontier(anchor) || self.errors_closed() {
             return;
         }
         let span = self.next_token_span();
@@ -655,7 +684,7 @@ impl<'t> Parser<'t> {
     /// neither suppresses nor moves, for a fault javac reports wherever it
     /// stands, such as a keyword written as a name.
     pub(crate) fn error_beside_frontier(&mut self, kind: DiagnosticKind) {
-        if self.error_count >= MAX_ERRORS_PER_FILE {
+        if self.errors_closed() {
             return;
         }
         let offset = self.current_token_start();
@@ -673,7 +702,7 @@ impl<'t> Parser<'t> {
     /// Emit a typed parse error over `start..end`, text the parser already
     /// read, found at `start`.
     pub(crate) fn error_over(&mut self, kind: DiagnosticKind, start: u32, end: u32) {
-        if !self.passes_frontier(start) || self.error_count >= MAX_ERRORS_PER_FILE {
+        if !self.passes_frontier(start) || self.errors_closed() {
             return;
         }
         self.events.push(Event::Error {
@@ -697,7 +726,7 @@ impl<'t> Parser<'t> {
         end: u32,
         reported: u32,
     ) {
-        if self.error_count >= MAX_ERRORS_PER_FILE {
+        if self.errors_closed() {
             return;
         }
         self.events.push(Event::Error {
@@ -719,7 +748,7 @@ impl<'t> Parser<'t> {
         end: u32,
         at: u32,
     ) {
-        if !self.passes_frontier(at) || self.error_count >= MAX_ERRORS_PER_FILE {
+        if !self.passes_frontier(at) || self.errors_closed() {
             return;
         }
         self.events.push(Event::Error {
@@ -790,7 +819,7 @@ impl<'t> Parser<'t> {
         if !self.passes_frontier(anchor) {
             return;
         }
-        if self.error_count < MAX_ERRORS_PER_FILE {
+        if !self.errors_closed() {
             let current = self.current_token_start();
             if self.last_error_offset == Some(current) {
                 return;
@@ -826,7 +855,7 @@ impl<'t> Parser<'t> {
     /// over it, found where javac reports it, at `anchor` (ADR-0531).
     pub(crate) fn error_and_bump_found_at(&mut self, kind: DiagnosticKind, anchor: u32) {
         let m = self.start();
-        if self.passes_frontier(anchor) && self.error_count < MAX_ERRORS_PER_FILE {
+        if self.passes_frontier(anchor) && !self.errors_closed() {
             let raw_idx = self.source.raw_index(self.pos);
             let offset = self.source.raw_offset(raw_idx);
             if self.last_error_offset != Some(offset) {
@@ -946,17 +975,57 @@ impl<'t> Parser<'t> {
     /// before it is skipped, and not for a token the budget leaves behind.
     pub(crate) fn skip_to_recovery_point(
         &mut self,
-        mut at_recovery_point: impl FnMut(&Parser<'t>) -> bool,
-    ) {
+        at_recovery_point: impl FnMut(&Parser<'t>) -> bool,
+    ) -> SkipEnd {
         let mut node = None;
-        let mut skipped = 0u32;
-        while skipped < MAX_RECOVERY_TOKENS && !self.at_end() && !at_recovery_point(self) {
-            node.get_or_insert_with(|| self.start());
-            self.bump_any();
-            skipped += 1;
-        }
+        let end = self.skip_bounded(at_recovery_point, |p| node = Some(p.start()));
         if let Some(node) = node {
             node.complete(self, SyntaxKind::ERROR);
+        }
+        end
+    }
+
+    /// Like [`skip_to_recovery_point`](Self::skip_to_recovery_point), for a
+    /// caller that opened the `ERROR` node `node` ahead of the skip, to hold
+    /// the error it reported for the fault. The node always completes.
+    pub(crate) fn skip_into_error(
+        &mut self,
+        node: Marker,
+        at_recovery_point: impl FnMut(&Parser<'t>) -> bool,
+    ) -> SkipEnd {
+        let end = self.skip_bounded(at_recovery_point, |_| {});
+        node.complete(self, SyntaxKind::ERROR);
+        end
+    }
+
+    /// The skip loop. `before_first` runs before the first token is skipped.
+    /// A stop at the budget leaves the parser in silent recovery: the tokens
+    /// left still belong to the fault, so the loop that resumes reports nothing
+    /// for them until it passes a `;`, `{` or `}`.
+    fn skip_bounded(
+        &mut self,
+        mut at_recovery_point: impl FnMut(&Parser<'t>) -> bool,
+        before_first: impl FnOnce(&mut Self),
+    ) -> SkipEnd {
+        let mut before_first = Some(before_first);
+        let mut skipped = 0u32;
+        loop {
+            if self.at_end() {
+                return SkipEnd::RecoveryPoint;
+            }
+            if skipped >= MAX_RECOVERY_TOKENS {
+                self.silent_recovery = true;
+                return SkipEnd::Budget;
+            }
+            if at_recovery_point(self) {
+                self.silent_recovery = false;
+                return SkipEnd::RecoveryPoint;
+            }
+            if let Some(before_first) = before_first.take() {
+                before_first(self);
+            }
+            self.bump_any();
+            skipped += 1;
         }
     }
 
@@ -1226,6 +1295,7 @@ impl<'t> Parser<'t> {
             event_len: self.events.len(),
             pending_split: self.pending_split,
             error_count: self.error_count,
+            silent_recovery: self.silent_recovery,
             last_error_offset: self.last_error_offset,
             premature_eof_emitted: self.premature_eof_emitted,
             frontier_at: self.frontier.as_ref().and_then(|f| f.at),
@@ -1240,6 +1310,7 @@ impl<'t> Parser<'t> {
         self.events.truncate(checkpoint.event_len);
         self.pending_split = checkpoint.pending_split;
         self.error_count = checkpoint.error_count;
+        self.silent_recovery = checkpoint.silent_recovery;
         self.last_error_offset = checkpoint.last_error_offset;
         self.premature_eof_emitted = checkpoint.premature_eof_emitted;
         if let Some(frontier) = &mut self.frontier {

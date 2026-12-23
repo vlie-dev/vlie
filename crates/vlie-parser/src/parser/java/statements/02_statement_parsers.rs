@@ -94,10 +94,7 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) {
                 // Stray colon before condition — J01032; skip to ).
                 p.error_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
                 let em = p.start();
-                while !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
-                    p.bump_any();
-                }
-                em.complete(p, SyntaxKind::ERROR);
+                p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
                 p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
                 parse_statement(p);
                 m.complete(p, SyntaxKind::FOR_STMT);
@@ -108,10 +105,7 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) {
                     // Stray colon after condition expression — J01032; skip to ).
                     p.error_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
                     let em = p.start();
-                    while !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
-                        p.bump_any();
-                    }
-                    em.complete(p, SyntaxKind::ERROR);
+                    p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
                     p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
                     parse_statement(p);
                     m.complete(p, SyntaxKind::FOR_STMT);
@@ -123,8 +117,7 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) {
         // Update
         if !p.at(SyntaxKind::R_PAREN) {
             if p.at(SyntaxKind::COLON) {
-                p.error_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
-                p.bump_any();
+                p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
             } else {
                 expressions::parse_expr(p);
                 while p.eat(SyntaxKind::COMMA) {
@@ -214,17 +207,14 @@ pub(crate) fn parse_switch_case(p: &mut Parser) {
         {
             let em = p.start();
             p.error_diagnostic(DiagnosticKind::JUnexpectedAfterCaseLabel);
-            while !p.at(SyntaxKind::ARROW)
-                && !p.at(SyntaxKind::COLON)
-                && !p.at_ident("when")
-                && !p.at(SyntaxKind::CASE_KW)
-                && !p.at(SyntaxKind::DEFAULT_KW)
-                && !p.at(SyntaxKind::R_BRACE)
-                && !p.at_end()
-            {
-                p.bump_any();
-            }
-            em.complete(p, SyntaxKind::ERROR);
+            p.skip_into_error(em, |p| {
+                p.at(SyntaxKind::ARROW)
+                    || p.at(SyntaxKind::COLON)
+                    || p.at_ident("when")
+                    || p.at(SyntaxKind::CASE_KW)
+                    || p.at(SyntaxKind::DEFAULT_KW)
+                    || p.at(SyntaxKind::R_BRACE)
+            });
         }
     } else if p.eat(SyntaxKind::DEFAULT_KW) {
         // default

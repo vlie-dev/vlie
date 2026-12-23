@@ -278,10 +278,9 @@ pub(crate) fn parse_import_decl(p: &mut Parser) {
     if !p.at(SyntaxKind::SEMICOLON) && !p.at_end() && !starts_top_level_declaration(p) {
         let em = p.start();
         p.error_after_previous(DiagnosticKind::JUnexpectedInImport);
-        while !p.at(SyntaxKind::SEMICOLON) && !p.at_end() && !starts_top_level_declaration(p) {
-            p.bump_any();
-        }
-        em.complete(p, SyntaxKind::ERROR);
+        p.skip_into_error(em, |p| {
+            p.at(SyntaxKind::SEMICOLON) || starts_top_level_declaration(p)
+        });
         reported = true;
     }
     if !(reported && starts_top_level_declaration(p)) {
@@ -317,11 +316,7 @@ fn skip_rest_of_import_after_missing_name(p: &mut Parser) {
     if p.at(SyntaxKind::SEMICOLON) || p.at_end() {
         return;
     }
-    let em = p.start();
-    while !p.at(SyntaxKind::SEMICOLON) && !p.at_end() {
-        p.bump_any();
-    }
-    em.complete(p, SyntaxKind::ERROR);
+    p.skip_to_recovery_point(|p| p.at(SyntaxKind::SEMICOLON));
 }
 
 #[cfg(test)]

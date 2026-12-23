@@ -223,8 +223,7 @@ pub(crate) fn parse_value_arg_list(p: &mut Parser) {
             if !p.at(SyntaxKind::R_PAREN) && !p.eat(SyntaxKind::COMMA) && p.current_pos() == before
             {
                 // Recovery: if we didn't advance and no comma, skip the stuck token
-                p.error_context_diagnostic(DiagnosticKind::KUnexpectedInCallArguments);
-                p.bump_any();
+                p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInCallArguments);
             }
         }
         if p.context_error_code.is_none() {
@@ -441,22 +440,12 @@ pub(crate) fn parse_lambda_param_list(p: &mut Parser) {
 
 /// Skip stuck tokens after a failed lambda param up to `->` or `,`.
 fn skip_to_lambda_param_recovery(p: &mut Parser) {
-    if p.at(SyntaxKind::ARROW)
-        || p.at(SyntaxKind::COMMA)
-        || p.at_end()
-        || matches!(p.current(), SyntaxKind::L_BRACE | SyntaxKind::R_BRACE)
-    {
-        return;
-    }
-    let rec = p.start();
-    while !p.at(SyntaxKind::ARROW)
-        && !p.at(SyntaxKind::COMMA)
-        && !p.at_end()
-        && !matches!(p.current(), SyntaxKind::L_BRACE | SyntaxKind::R_BRACE)
-    {
-        p.bump_any();
-    }
-    rec.complete(p, SyntaxKind::ERROR);
+    p.skip_to_recovery_point(|p| {
+        matches!(
+            p.current(),
+            SyntaxKind::ARROW | SyntaxKind::COMMA | SyntaxKind::L_BRACE | SyntaxKind::R_BRACE
+        )
+    });
 }
 
 /// Parse a single lambda parameter: `x`, `x: Type`, `(a, b): Type`, or `[a, b]: Type`.

@@ -83,14 +83,10 @@ pub(crate) fn parse_statement(p: &mut Parser) {
             let m = p.start();
             p.error_context_diagnostic(DiagnosticKind::KUnexpectedInStatement);
             p.bump();
-            while !matches!(
-                p.current(),
-                SyntaxKind::SEMICOLON | SyntaxKind::R_BRACE | SyntaxKind::EOF
-            ) && !p.has_newline_before_nth(0)
-            {
-                p.bump();
-            }
-            m.complete(p, SyntaxKind::ERROR);
+            p.skip_into_error(m, |p| {
+                matches!(p.current(), SyntaxKind::SEMICOLON | SyntaxKind::R_BRACE)
+                    || p.has_newline_before_nth(0)
+            });
         }
         // Declarations: val, var, fun, class, interface, object, typealias
         SyntaxKind::KT_VAL_KW

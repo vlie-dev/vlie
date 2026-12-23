@@ -12,7 +12,7 @@ revised: 2026-12-23
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/vlie-parser/src/queries.rs, crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 For every input and in both `Full` and `Diet` mode, the text of the parsed tree MUST equal the source text.
 
@@ -205,6 +205,7 @@ On a text edit, incremental reparse MUST re-parse only the smallest reparse-boun
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 The parser MUST NOT insert synthetic tokens into the tree during recovery.
 
@@ -214,6 +215,7 @@ The parser MUST NOT insert synthetic tokens into the tree during recovery.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 When expected syntax is missing, the parser MUST emit an `Event::Error` for it.
 
@@ -223,7 +225,7 @@ When expected syntax is missing, the parser MUST emit an `Event::Error` for it.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/pipeline/kotlin/01-expressions/expr_keyword_as_dot_member.kt, crates/vlie-parser/src/parser/mod.rs]
+- tests: [tests/pipeline/kotlin/01-expressions/expr_keyword_as_dot_member.kt, crates/vlie-parser/src/parser/mod.rs, crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 When recovery skips tokens, the parser MUST wrap every skipped token in an `ERROR` node.
 
@@ -233,7 +235,7 @@ When recovery skips tokens, the parser MUST wrap every skipped token in an `ERRO
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs]
+- tests: [crates/vlie-parser/src/parser/mod.rs, crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 One recovery skip MUST skip at most 50 tokens (`MAX_RECOVERY_TOKENS`) before it stops, so recovery never swallows the rest of a file.
 
@@ -243,6 +245,7 @@ One recovery skip MUST skip at most 50 tokens (`MAX_RECOVERY_TOKENS`) before it 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/mod.rs]
 
 When the parser calls `current()` 256 times without consuming a token, `current()` MUST return `EOF`, so a stuck parse terminates without panicking.
 
@@ -555,6 +558,7 @@ The Java parser MUST attach an annotation on a declaration to that declaration's
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 When a Java declaration is missing its `{` or `}`, the parser MUST preserve the structure of the surrounding declarations.
 
@@ -594,6 +598,7 @@ The Java parser MUST treat `yield` as a keyword only inside a switch body and as
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 When a Java statement fails to parse, the parser MUST skip to a statement recovery set without destroying the structure around the statement.
 
@@ -719,6 +724,7 @@ Running the parser tests with `UPDATE_EXPECT=1` MUST regenerate every stale inli
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 One parse error MUST NOT cascade into diagnostics on unrelated code.
 
@@ -1316,6 +1322,7 @@ Corpus extraction MUST recognize `// MODULE:`, `// FILE:` and `//FILE:` sections
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 Every new syntax error code MUST come with a useful recovery: an ERROR node, a synchronization point (newline-aware for Kotlin), or a synthetic insertion.
 

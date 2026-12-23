@@ -707,6 +707,13 @@ pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KotlinFile> {
 
     let m = p.start();
     kotlin::declarations::parse_source_file(&mut p);
+    // Drain any remaining tokens (e.g., if fuel was exhausted and parser stopped early).
+    if p.has_remaining_tokens() {
+        p.refuel();
+        while !p.at_end() {
+            p.error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
+        }
+    }
     m.complete(&mut p, KOTLIN_FILE_KIND);
 
     let events = p.finish();
@@ -1079,6 +1086,13 @@ mod tests {
         let count = p.events.len();
         p.error_diagnostic(DiagnosticKind::JPrematureEOF);
         assert_eq!(p.events.len(), count);
+        assert!(matches!(
+            p.events.last(),
+            Some(Event::Error {
+                kind: DiagnosticKind::JExpectedIdent,
+                ..
+            })
+        ));
         p.bump_any();
         p.error_diagnostic(DiagnosticKind::JPrematureEOF);
         assert_eq!(p.events.len(), count + 2);

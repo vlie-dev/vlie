@@ -22,9 +22,7 @@ pub(crate) fn parse_module_file(p: &mut Parser) {
     if p.at(SyntaxKind::PACKAGE_KW) {
         let m = p.start();
         p.bump(); // package
-        while !p.at(SyntaxKind::SEMICOLON) && !p.at_end() {
-            p.bump_any();
-        }
+        p.skip_to_recovery_point(|p| p.at(SyntaxKind::SEMICOLON));
         p.eat(SyntaxKind::SEMICOLON);
         m.complete(p, SyntaxKind::PACKAGE_DECL);
     }
@@ -33,9 +31,7 @@ pub(crate) fn parse_module_file(p: &mut Parser) {
     while p.at(SyntaxKind::IMPORT_KW) {
         let m = p.start();
         p.bump(); // import
-        while !p.at(SyntaxKind::SEMICOLON) && !p.at_end() {
-            p.bump_any();
-        }
+        p.skip_to_recovery_point(|p| p.at(SyntaxKind::SEMICOLON));
         p.eat(SyntaxKind::SEMICOLON);
         m.complete(p, SyntaxKind::IMPORT_DECL);
     }

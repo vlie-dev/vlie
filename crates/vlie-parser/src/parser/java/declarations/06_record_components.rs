@@ -30,10 +30,9 @@ pub(crate) fn parse_record_components(p: &mut Parser) {
     if !p.at(SyntaxKind::R_PAREN) && !p.at_end() && !p.at(SyntaxKind::L_BRACE) {
         let em = p.start();
         p.error_diagnostic(DiagnosticKind::JUnexpectedInRecordComponent);
-        while !p.at(SyntaxKind::R_PAREN) && !p.at_end() && !p.at(SyntaxKind::L_BRACE) {
-            p.bump_any();
-        }
-        em.complete(p, SyntaxKind::ERROR);
+        p.skip_into_error(em, |p| {
+            p.at(SyntaxKind::R_PAREN) || p.at(SyntaxKind::L_BRACE)
+        });
     }
     p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
     m.complete(p, SyntaxKind::PARAM_LIST);

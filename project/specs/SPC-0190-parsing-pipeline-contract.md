@@ -105,7 +105,7 @@ Because `TreeSink` constructs `GreenNode` and `GreenToken` values directly witho
 
 ## Failure paths
 
-- **Unexpected tokens**: Grammar recovery skips unexpected tokens to a safe local boundary (statement, member, or top-level declaration) and wraps them in `ERROR` nodes that retain their original text. One recovery skip passes at most `MAX_RECOVERY_TOKENS = 50` tokens.
+- **Unexpected tokens**: Grammar recovery skips unexpected tokens to a safe local boundary (statement, member, or top-level declaration) and wraps them in `ERROR` nodes that retain their original text. One recovery skip passes at most `MAX_RECOVERY_TOKENS = 50` tokens, and a skip that stops at that budget keeps the rest of the same fault silent until the parser passes a `;`, `{`, or `}`.
 - **Kotlin package directives in statement position**: The parser reports the unexpected `package` and puts the directive text in one `ERROR` node, ending it at a newline, semicolon, closing brace, or end of file. Later stages see the directive's name as text inside that node.
 - **Java fault frontier**: `parse_java` and `parse_java_module` enable `ErrorFrontier` (`report_one_error_per_fault`), suppressing cascading parser diagnostics at or before the furthest fault offset (including faults reported by the Java lexer).
 - **Kotlin deduplication**: `parse_kotlin` uses `context_error_code` and `last_error_offset` to emit at most one parser error per byte offset when multiple expectations fail on the same token.
