@@ -16,7 +16,7 @@ states: [REQ-6701]
 | Implemented codes | `1` (`K23001`; severity: `1` error, `0` warnings)             |
 | Reserved codes    | `0`                                                           |
 | Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`              |
-| Gold fixtures     | `11` (`K23001`: 11)                                            |
+| Gold fixtures     | `11` (`K23001`: 11)                                           |
 | Emitting crate    | `vlie-infer` (`src/walk/expr.rs`, registered in `src/lib.rs`) |
 
 ## Scope
