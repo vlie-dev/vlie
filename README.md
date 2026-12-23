@@ -142,6 +142,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a checkout and run local checks
 The [dependency update policy](WORKFLOW.md#dependency-updates) covers
 Dependabot and security fixes.
 See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the list of authors.
+Report vulnerabilities privately, as the [security policy](SECURITY.md) describes.
 
 Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are supplied
 alongside the corresponding assets.

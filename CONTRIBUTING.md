@@ -2,6 +2,8 @@
 
 Read the [workflow](WORKFLOW.md), the [code of conduct](CODE_OF_CONDUCT.md),
 and the relevant part of the [project record](project/README.md).
+Report a suspected vulnerability privately, following the
+[security policy](SECURITY.md), not in a public issue.
 
 ## Set up the checkout
 
