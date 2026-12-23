@@ -21,6 +21,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::baseline::BaselineEntry;
+use super::environment::Environment;
 
 /// Where run artifacts are kept. Gitignored with the rest of the corpus cache:
 /// these are local measurement history, not repository content.
@@ -127,6 +128,16 @@ pub(crate) struct ProjectArtifact {
     /// Those errors, by file, line and code.
     #[serde(default)]
     pub(crate) fixed_entries: Vec<BaselineEntry>,
+    /// The environment that measured this project, kept through merges so a
+    /// partial run never relabels another machine's measurement. `None` for an
+    /// artifact written before environments were recorded, or on a machine
+    /// without an identity: unknown never proves a match (`REQ-3761`).
+    #[serde(default)]
+    pub(crate) environment: Option<Environment>,
+    /// Why the project's baseline is stale for this run: it was recorded in
+    /// another or an unknown environment. The exact-entry gate still applies.
+    #[serde(default)]
+    pub(crate) baseline_stale: Option<String>,
     /// `vlie check`'s exit code, or `None` when a signal ended it.
     #[serde(default)]
     pub(crate) exit_code: Option<i32>,
@@ -224,6 +235,18 @@ impl RunArtifact {
         Some(run)
     }
 
+    /// Each project's last measurement made in `current`'s environment, for
+    /// comparisons that mean something only between like measurements. A
+    /// project measured elsewhere, or with no recorded identity, is left out
+    /// without discarding the others.
+    pub(crate) fn comparable_with(&self, current: Option<&Environment>) -> Self {
+        let mut comparable = self.clone();
+        comparable
+            .projects
+            .retain(|p| Environment::compare(p.environment.as_ref(), current).is_comparable());
+        comparable
+    }
+
     /// This run's projects by name, for delta reporting.
     pub(crate) fn by_name(&self) -> BTreeMap<&str, &ProjectArtifact> {
         self.projects.iter().map(|p| (p.name.as_str(), p)).collect()
@@ -286,6 +309,8 @@ pub(crate) mod tests {
                     added_entries: Vec::new(),
                     fixed: 0,
                     fixed_entries: Vec::new(),
+                    environment: Some(super::super::environment::tests::env("test", "jdk")),
+                    baseline_stale: None,
                     exit_code: Some(0),
                     signal: None,
                     sync_error: None,
@@ -328,6 +353,64 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(names(&own), [("vavr", "bbb", 4)]);
+    }
+
+    /// A partial run keeps every other project's own environment, so a
+    /// measurement from another machine is never relabeled as this one's.
+    #[test]
+    fn a_merge_keeps_each_projects_own_environment() {
+        use super::super::environment::tests::env;
+        let mut full = run("aaa", &[("guava", 10), ("vavr", 3)]);
+        full.projects[0].environment = Some(env("laptop", "jdk21"));
+        full.projects[1].environment = Some(env("laptop", "jdk21"));
+        let mut one = run("bbb", &[("vavr", 4)]);
+        one.projects[0].environment = Some(env("ci", "jdk21"));
+        let merged = one.merged_over(&full);
+        let machines: Vec<_> = merged
+            .projects
+            .iter()
+            .map(|p| {
+                (
+                    p.name.as_str(),
+                    p.environment.as_ref().unwrap().machine.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(machines, [("vavr", "ci"), ("guava", "laptop")]);
+    }
+
+    #[test]
+    fn only_measurements_from_the_current_environment_are_comparable() {
+        use super::super::environment::tests::env;
+        let here = env("laptop", "jdk21");
+        let mut history = run(
+            "aaa",
+            &[("guava", 1), ("vavr", 2), ("pmd", 3), ("jetty", 4)],
+        );
+        history.projects[0].environment = Some(here.clone());
+        history.projects[1].environment = Some(env("ci", "jdk21"));
+        history.projects[2].environment = Some(env("laptop", "jdk17"));
+        history.projects[3].environment = None;
+        let kept: Vec<_> = history
+            .comparable_with(Some(&here))
+            .projects
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        assert_eq!(kept, ["guava"]);
+        assert!(history.comparable_with(None).projects.is_empty());
+    }
+
+    /// A legacy artifact has no environment, which reads as unknown.
+    #[test]
+    fn a_legacy_artifact_loads_with_unknown_environment() {
+        let mut old = serde_json::to_value(run("aaa", &[("guava", 10)])).unwrap();
+        let project = old["projects"][0].as_object_mut().unwrap();
+        project.remove("environment");
+        project.remove("baseline_stale");
+        let run: RunArtifact = serde_json::from_value(old).unwrap();
+        assert!(run.projects[0].environment.is_none());
+        assert!(run.projects[0].baseline_stale.is_none());
     }
 
     /// An artifact from before projects recorded their commit reads as the

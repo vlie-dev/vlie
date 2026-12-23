@@ -19,6 +19,7 @@ mod baseline;
 mod cache;
 mod check;
 mod download;
+mod environment;
 mod openjdk;
 mod projects;
 mod report;
@@ -223,13 +224,20 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
 
     let root = workspace_root();
     let previous = artifact::RunArtifact::previous(&root);
+    // Durations, memory and counts from another environment are not estimates
+    // or baselines for this one (`REQ-3761`); the merge below keeps them.
+    let environment = std::env::current_dir()
+        .ok()
+        .and_then(|dir| environment::Environment::detect(&dir));
+    let environment = environment.as_ref();
+    let comparable = previous.as_ref().map(|p| p.comparable_with(environment));
 
     // Longest-processing-time-first. With one project dominating the tail, LPT
     // is the difference between a makespan of `max(project)` and one of
     // `max(project)` plus a chunk of everything else — the heavy projects have
     // to start first or the machine waits on them at the end. Durations come
     // from the previous run's artifact; without one, declaration order stands.
-    if let Some(prev) = &previous {
+    if let Some(prev) = &comparable {
         let known = prev.by_name();
         prepared.sort_by(|(a, _), (b, _)| {
             let cost = |name: &str| {
@@ -269,7 +277,13 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
             .par_iter()
             .map(|(project, dir)| {
                 let sync_error = sync_errors.get(project.name).map(String::as_str);
-                let report = check_one(&binary, project, dir, &root, args, workers, sync_error);
+                let baseline = baseline::baseline_path(project.name);
+                let prepared = check::Preparation {
+                    sync_error,
+                    environment,
+                    baseline: &baseline,
+                };
+                let report = check_one(&binary, project, dir, &root, args, workers, &prepared);
                 // Progress on stderr, so a long run still says what it is doing
                 // even though the reports themselves are held back for ordering.
                 let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -325,7 +339,7 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
     };
     report_coverage(&run);
     if let Some(prev) = &previous {
-        report_delta(prev, &run);
+        report_delta(prev, &run, environment);
     }
     match run.write(&root, previous.as_ref()) {
         Ok(path) => println!("\nRun artifact: {}", path.display()),
@@ -392,6 +406,8 @@ fn workspace_root() -> PathBuf {
 ///
 /// Without a previous run's measurements there is nothing to derive from, so
 /// this falls back to the core count and the first run teaches the second.
+/// Peak memory is a safety bound, not a comparison, so measurements from any
+/// environment count.
 fn memory_bounded_jobs(previous: Option<&artifact::RunArtifact>) -> usize {
     let cores = available_cores();
     let Some(prev) = previous else { return cores };
@@ -468,9 +484,13 @@ fn report_coverage(run: &artifact::RunArtifact) {
 ///
 /// `previous` holds every project's last measurement, whichever run took it,
 /// so a run of one project compares with that project's own last run.
-fn report_delta(previous: &artifact::RunArtifact, current: &artifact::RunArtifact) {
+fn report_delta(
+    previous: &artifact::RunArtifact,
+    current: &artifact::RunArtifact,
+    environment: Option<&environment::Environment>,
+) {
     println!("\nSince each project's previous run:");
-    let moved = delta_lines(previous, current);
+    let moved = delta_lines(previous, current, environment);
     if moved.is_empty() {
         println!("  no project changed its counted diagnostics.");
     } else {
@@ -481,8 +501,13 @@ fn report_delta(previous: &artifact::RunArtifact, current: &artifact::RunArtifac
 }
 
 /// One line per project whose counted errors moved since its previous run,
-/// or that has no previous run.
-fn delta_lines(previous: &artifact::RunArtifact, current: &artifact::RunArtifact) -> Vec<String> {
+/// or that has no previous run. A previous run from another or an unknown
+/// environment is no basis for a delta, and says so instead of reporting one.
+fn delta_lines(
+    previous: &artifact::RunArtifact,
+    current: &artifact::RunArtifact,
+    environment: Option<&environment::Environment>,
+) -> Vec<String> {
     let was = previous.by_name();
     let mut moved = Vec::new();
     for project in &current.projects {
@@ -490,6 +515,15 @@ fn delta_lines(previous: &artifact::RunArtifact, current: &artifact::RunArtifact
             moved.push(format!("  {:<18} first run", project.name));
             continue;
         };
+        if !environment::Environment::compare(before.environment.as_ref(), environment)
+            .is_comparable()
+        {
+            moved.push(format!(
+                "  {:<18} previous run (since {}) was in another or an unknown environment",
+                project.name, before.commit
+            ));
+            continue;
+        }
         if before.counted != project.counted {
             let delta = project.counted as i64 - before.counted as i64;
             moved.push(format!(
@@ -527,16 +561,37 @@ mod tests {
         let latest = only_vavr.merged_over(&full);
         let only_guava = artifact::tests::run("ccc", &[("guava", 10)]);
         assert!(
-            delta_lines(&latest, &only_guava).is_empty(),
+            delta_lines(&latest, &only_guava, test_environment().as_ref()).is_empty(),
             "guava didn't move since its own last run"
         );
         let again = artifact::tests::run("ddd", &[("vavr", 5), ("pmd", 1)]);
         assert_eq!(
-            delta_lines(&latest, &again),
+            delta_lines(&latest, &again, test_environment().as_ref()),
             [
                 "  vavr                     4 -> 5       (+1) since bbb",
                 "  pmd                first run"
             ]
+        );
+    }
+
+    fn test_environment() -> Option<environment::Environment> {
+        environment::tests::env("test", "jdk").into()
+    }
+
+    /// REQ-3761: a previous run from another machine gives no delta.
+    #[test]
+    fn a_delta_is_withheld_across_environments() {
+        let mut before = artifact::tests::run("aaa", &[("guava", 10), ("vavr", 3)]);
+        before.projects[0].environment = Some(environment::tests::env("ci", "jdk"));
+        before.projects[1].environment = None;
+        let now = artifact::tests::run("bbb", &[("guava", 12), ("vavr", 5)]);
+        let lines = delta_lines(&before, &now, test_environment().as_ref());
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines
+                .iter()
+                .all(|l| l.contains("another or an unknown environment")),
+            "{lines:?}"
         );
     }
 }

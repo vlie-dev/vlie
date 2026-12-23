@@ -127,10 +127,11 @@ When `vlie sync` fails for a corpus project, `check-corpus` MUST report the fail
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/baseline.rs, crates/vlie-corpus/src/check_corpus/check.rs]
 
-Every `excluded_paths` baseline entry MUST carry a `reason`, and `check-corpus` prints each prefix's drop count on every run.
+Every `excluded_paths` baseline entry MUST carry a non-blank `reason`, which the baseline loader enforces, and `check-corpus` prints each prefix's drop count on every run.
 
 ## REQ-3754
 
@@ -192,11 +193,11 @@ A corpus project on which `vlie check` panics MUST stay out of the active projec
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: judgement
 - verifier: person
 
-A `check-corpus` comparison MUST use runs from the same machine, and treat a baseline recorded elsewhere as stale, because a machine's network egress and installed JDKs change the classpath it measures.
+A `check-corpus` comparison MUST use runs from the same machine, and treat a baseline recorded elsewhere or with no recorded identity as stale, because a machine's network egress and installed JDKs change the classpath it measures. Staleness MUST NOT excuse an error the baseline does not name.
 
 ## REQ-3763
 
@@ -330,10 +331,10 @@ The harness report MUST state for each project whether it was checked with a syn
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
 
-When the `vlie` binary content, project tree, effective config, allowlist and harness-version salt all match an earlier run, the harness SHOULD report that project's result from cache.
+When the `vlie` binary content, project tree, effective config, allowlist, measurement environment and harness-version salt all match an earlier run, the harness SHOULD report that project's result from cache. A machine with no environment identity MUST NOT reuse a cached result.
 
 ## REQ-7033
 

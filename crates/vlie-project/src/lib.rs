@@ -39,8 +39,8 @@ pub use sync::{
     BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig, CompilerOutput,
     FailedBuild, JavaModulePlacement, ModelSyncOutcome, ModelViolation, ModuleConfig,
     ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError, SyncOptions,
-    collect_build_file_hashes, ensure_model_current, load_project_config, sync, sync_gradle,
-    sync_maven, untrusted_refusal, write_project_config,
+    collect_build_file_hashes, ensure_model_current, load_project_config, selected_jdk_in, sync,
+    sync_gradle, sync_maven, untrusted_refusal, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

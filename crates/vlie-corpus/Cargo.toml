@@ -37,6 +37,7 @@ tracing-subscriber = { workspace = true }
 roxmltree = "0.21.1"
 ureq = "3"
 walkdir = "2"
+xxhash-rust = { workspace = true }
 
 [build-dependencies]
 xxhash-rust = { version = "0.8", features = ["xxh3"] }

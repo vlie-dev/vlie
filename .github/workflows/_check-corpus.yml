@@ -31,6 +31,10 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # One measurement environment for every job on this runner image, so the
+  # ephemeral runners compare with each other and not with a developer's
+  # machine, whose baseline reads as stale here (REQ-3761).
+  VLIE_CORPUS_MACHINE_ID: github-actions-ubuntu-24.04
 
 jobs:
   build:

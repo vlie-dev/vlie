@@ -68,9 +68,13 @@ enum Status {
     /// Synced, but some nested builds failed, so their modules lack
     /// dependencies.
     PartialSync,
+    /// No error added, but its baseline was recorded in another or an unknown
+    /// environment, so what it fixed is not compared (`REQ-3761`).
+    StaleBaseline,
     /// No error added, and some baseline errors are gone.
     Fixed,
-    /// It reported exactly what its baseline records.
+    /// It reported exactly what its baseline records, which a like
+    /// measurement recorded.
     Clean,
 }
 
@@ -86,6 +90,8 @@ impl Status {
             Self::Unsynced
         } else if !project.failed_builds.is_empty() {
             Self::PartialSync
+        } else if project.baseline_stale.is_some() {
+            Self::StaleBaseline
         } else if project.fixed > 0 {
             Self::Fixed
         } else {
@@ -101,6 +107,7 @@ impl Status {
             Self::NoBaseline => "no baseline",
             Self::Unsynced => "not synced",
             Self::PartialSync => "partly synced",
+            Self::StaleBaseline => "stale baseline",
             Self::Fixed => "fixed errors",
             Self::Clean => "clean",
         }
@@ -279,8 +286,8 @@ fn summary_line(rows: &[Row<'_>]) -> String {
         .count();
     format!(
         "{} of {} project(s) checked: {} clean, {} with fixed errors, {} regressed, {} with no \
-         baseline, {} crashed ({} out of memory), {} not synced, {} partly synced, {} without a \
-         result.",
+         baseline, {} crashed ({} out of memory), {} not synced, {} partly synced, {} with a stale \
+         baseline, {} without a result.",
         rows.len() - count(Status::NoResult),
         rows.len(),
         count(Status::Clean),
@@ -291,6 +298,7 @@ fn summary_line(rows: &[Row<'_>]) -> String {
         out_of_memory,
         count(Status::Unsynced),
         count(Status::PartialSync),
+        count(Status::StaleBaseline),
         count(Status::NoResult),
     )
 }
@@ -374,7 +382,8 @@ fn render(
         .filter(|r| {
             r.status.needs_attention()
                 || r.status == Status::Fixed
-                || r.artifact.is_some_and(|a| a.sync_error.is_some())
+                || r.artifact
+                    .is_some_and(|a| a.sync_error.is_some() || a.baseline_stale.is_some())
         })
         .collect();
     if detailed.is_empty() {
@@ -497,6 +506,13 @@ fn details(md: &mut String, row: &Row<'_>) {
             let _ = writeln!(md, "- {}", code(first));
         }
         let _ = writeln!(md);
+    }
+    if let Some(why) = &a.baseline_stale {
+        let _ = writeln!(
+            md,
+            "The project's baseline is stale: {why}. Fixed errors are not compared; an error \
+             the baseline doesn't name still fails.\n"
+        );
     }
     if !a.has_baseline && a.counted > 0 {
         let _ = writeln!(
@@ -774,6 +790,32 @@ mod tests {
             assert!(page.contains(sentence), "{page}");
             assert!(page.contains("broken rule (module `:nested`)"), "{page}");
         }
+    }
+
+    /// REQ-3761: a stale baseline is named on the project's page, and an
+    /// added error still reads as a regression.
+    #[test]
+    fn the_page_names_a_stale_baseline() {
+        let mut measured = run("aaa", &[("hikaricp", 0)]).projects;
+        measured[0].baseline_stale = Some("it was recorded on another machine".to_string());
+        let expected = [project("hikaricp")];
+        let page = render(&[("aaa", 1)], &rows(&expected, &measured), None, usize::MAX);
+        assert!(
+            page.contains("baseline is stale: it was recorded on another machine"),
+            "{page}"
+        );
+
+        // Counted in the summary and marked in the table, not read as clean.
+        let stale = rows(&expected, &measured);
+        assert_eq!(statuses(&stale), [("hikaricp", Status::StaleBaseline)]);
+        assert!(summary_line(&stale).contains("1 with a stale baseline"));
+        assert!(summary_line(&stale).contains("0 clean"));
+        assert!(page.contains("| hikaricp | stale baseline |"), "{page}");
+        assert_eq!(exit_status(&stale), 0, "staleness alone does not fail");
+
+        measured[0].added = 1;
+        let regressed = rows(&expected, &measured);
+        assert_eq!(statuses(&regressed), [("hikaricp", Status::Regressed)]);
     }
 
     /// Text holding backticks can't close the fence or the span around it.
