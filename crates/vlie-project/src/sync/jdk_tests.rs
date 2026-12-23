@@ -119,6 +119,27 @@ fn the_jre_a_jdk_8_reports_gives_the_jdk_above_it() {
 }
 
 #[test]
+fn only_a_jre_stands_for_the_jdk_above_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let home = root.join("jdk");
+    script(&home.join("bin/javac"), "#!/bin/sh\n");
+    let bin = root.join("path");
+    script(
+        &bin.join("java"),
+        &format!(
+            "#!/bin/sh\necho '    java.home = {}/runtime' >&2\n",
+            home.display()
+        ),
+    );
+    let miss = find_in(&root, None, Some(&joined(&[&bin]))).unwrap_err();
+    assert!(
+        miss.to_string().contains("reports no JDK with a javac"),
+        "{miss}"
+    );
+}
+
+#[test]
 fn each_failed_step_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

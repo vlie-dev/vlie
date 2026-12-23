@@ -183,10 +183,12 @@ fn reported_jdk(
         return Ok(None);
     };
     let home = home.canonicalize().unwrap_or(home);
-    Ok([Some(home.clone()), home.parent().map(Path::to_path_buf)]
+    let above_jre = home.parent().filter(|_| home.ends_with("jre"));
+    Ok([Some(home.as_path()), above_jre]
         .into_iter()
         .flatten()
-        .find(|candidate| has_javac(candidate)))
+        .find(|candidate| has_javac(candidate))
+        .map(Path::to_path_buf))
 }
 
 /// The value of `java.home` in the settings `java -XshowSettings:properties`
