@@ -41,8 +41,8 @@ impl SourceOrigin {
 }
 
 /// The configuration tiers a diagnostic's level resolves against, from the
-/// most specific to the least: per-code and per-category disables, per-code
-/// and per-category level overrides, and `.vlie.toml`'s `[lint].enabled` and
+/// most specific to the least: per-code disables and level overrides,
+/// per-category disables and level overrides, and `.vlie.toml`'s `[lint].enabled` and
 /// `[lint].severity`.
 #[derive(Copy, Clone, Debug)]
 pub struct SeverityOverrides<'a> {
@@ -71,8 +71,9 @@ impl SeverityOverrides<'_> {
     /// file's language features (REQ-3418). Returns `None` if the diagnostic
     /// is disabled.
     ///
-    /// The tiers apply in order of specificity: per-code disable, per-category
-    /// disable, per-code override, per-category override, the global
+    /// The tiers apply in order of specificity, and a per-code entry decides
+    /// its code before any per-category entry: per-code disable, per-code
+    /// override, per-category disable, per-category override, the global
     /// `[lint].enabled`/`severity` fallback, then `base`.
     ///
     /// This is the level of a diagnostic a check reports. Whether a javac lint
@@ -117,11 +118,14 @@ impl SeverityOverrides<'_> {
         let code = kind.code();
         let category = kind.category();
 
-        if self.disabled_rules.contains(code) || self.disabled_categories.contains(&category) {
+        if self.disabled_rules.contains(code) {
             return None;
         }
         if let Some(severity) = self.severity_overrides.get(code) {
             return Some(*severity);
+        }
+        if self.disabled_categories.contains(&category) {
+            return None;
         }
         if let Some(severity) = self.category_overrides.get(&category) {
             return Some(*severity);

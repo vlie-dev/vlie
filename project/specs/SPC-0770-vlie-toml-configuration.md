@@ -158,12 +158,13 @@ indent_width = 4
 
 1. **Non-configurable compiler errors**: If `!kind.configurable_at(base)`, returns `Some(base)` immediately, ignoring all configuration.
 2. **Generated source**: If the file is generated and `[lint].generated` is off, returns `None` (`SeverityOverrides::resolve_in`), whatever a more specific tier says.
-3. **Per-code or per-category disable**: If `code` is in `disabled_rules` or `category` is in `disabled_categories`, returns `None`.
-4. **Per-code severity override**: `severity_overrides.get(code)`.
-5. **Per-category severity override**: `category_overrides.get(&category)`.
-6. **Global `[lint].enabled = false`**: If `!lint_enabled` and `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
-7. **Global `[lint].severity`**: `lint_default_severity`, if set.
-8. **Default**: `base`.
+3. **Per-code disable**: If `code` is in `disabled_rules`, returns `None`.
+4. **Per-code severity override**: `severity_overrides.get(code)`. A `[lint.rules]` entry decides its code before any `[lint.categories]` entry, so a level re-enables one code in a disabled category.
+5. **Per-category disable**: If `category` is in `disabled_categories`, returns `None`.
+6. **Per-category severity override**: `category_overrides.get(&category)`.
+7. **Global `[lint].enabled = false`**: If `!lint_enabled` and `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
+8. **Global `[lint].severity`**: `lint_default_severity`, if set.
+9. **Default**: `base`.
 
 A diagnostic resolved to `None` is dropped before formatting (`REQ-3312`), and every surviving diagnostic is formatted at its resolved severity. In `vlie check` and `vlie lsp`, `vlie_salsa::check_enabled` also consults `DiagnosticsConfig` before running configurable checks alongside the compilation's `-Xlint`, `-Xdoclint`, `-nowarn`, and `-XD` options and, for Kotlin, its kotlinc `-Wextra`.
 

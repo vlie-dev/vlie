@@ -22,8 +22,9 @@ A lint MUST be emitted from the existing stage query that already has the facts 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-workspace/src/config.rs]
 
-Diagnostic configuration MUST resolve a code's severity from `[lint.rules]` first, then `[lint.categories]`, then `[lint]`.
+Diagnostic configuration MUST resolve a code's severity from `[lint.rules]` first, then `[lint.categories]`, then `[lint]`; a `[lint.rules]` entry, a level or `off`, decides its code before any `[lint.categories]` entry.
 
 ## REQ-1283
 

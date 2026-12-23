@@ -240,6 +240,30 @@ fn resolve_severity_per_category_disable_wins_over_default() {
 }
 
 #[test]
+fn resolve_severity_per_code_level_wins_over_disabled_category() {
+    let mut o = Overrides::default();
+    o.disabled_categories.insert(Category::Nullability);
+    o.severity_overrides.insert(
+        DiagnosticKind::KNullableTypeMultiple.code().to_string(),
+        Severity::Warning,
+    );
+    assert_eq!(
+        o.resolve(DiagnosticKind::KNullableTypeMultiple),
+        Some(Severity::Warning)
+    );
+}
+
+#[test]
+fn resolve_severity_per_code_off_wins_over_category_level() {
+    let mut o = Overrides::default();
+    o.category_overrides
+        .insert(Category::Nullability, Severity::Information);
+    o.disabled_rules
+        .insert(DiagnosticKind::KNullableTypeMultiple.code().to_string());
+    assert_eq!(o.resolve(DiagnosticKind::KNullableTypeMultiple), None);
+}
+
+#[test]
 fn resolve_severity_per_code_override_wins_over_category() {
     let mut o = Overrides::default();
     o.severity_overrides.insert(
