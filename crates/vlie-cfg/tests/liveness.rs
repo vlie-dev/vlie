@@ -497,9 +497,21 @@ fn a_category_relevels_or_disables_a_theme_but_turns_no_code_on() {
             ("K29001", Some(Severity::Warning))
         ]
     );
-    // Disabling the theme wins over a code turned on.
+    // A code turned on outranks its disabled theme.
     let config = Config {
         levels: &[("K29001", Severity::Warning)],
+        off_categories: &[theme.clone()],
+        ..Config::default()
+    };
+    assert_eq!(
+        codes_and_levels(flow(UNUSED_AND_UNREACHABLE, Language::Kotlin, &config)),
+        [
+            ("K20003", Some(Severity::Warning)),
+            ("K29001", Some(Severity::Warning))
+        ]
+    );
+    // Disabling the theme turns off its codes that no rule gives a level.
+    let config = Config {
         off_categories: &[theme],
         ..Config::default()
     };
