@@ -1,0 +1,38 @@
+## Source
+// Components bound by destructuring lambdas carry their real type, so
+// assigning an Int component to a String is rejected in every form.
+// kotlinc 2.4.20 reports INITIALIZER_TYPE_MISMATCH on the same lines under
+// -Xname-based-destructuring=only-syntax.
+fun consume(block: (Pair<Int, Int>) -> Unit) {}
+
+fun parenForms(pairs: List<Pair<Int, Int>>) {
+    consume { (a, b) -> val s: String = a } //~ K08001
+    consume { (a: Int, b: Int) -> val s: String = b } //~ K08001
+    for ((left, right) in pairs) {
+        consume { (x, y) -> val s: String = left } //~ K08001
+    }
+}
+
+fun bracketForms(pairs: List<Pair<Int, Int>>) {
+    consume { [a, b] -> val s: String = a } //~ K08001
+    consume { [a: Int, b: Int] -> val s: String = b } //~ K08001
+    for ([left, right] in pairs) {
+        consume { [x, y] -> val s: String = left } //~ K08001
+    }
+}
+
+fun nestedForms() {
+    consume { [a, b] ->
+        consume { (c, d) -> val s: String = a } //~ K08001
+    }
+}
+
+## Diagnostics
+  (count: 7)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  8:41..8:42    "a"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  9:51..9:52    "b"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  11:45..11:49  "left"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  16:41..16:42  "a"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  17:51..17:52  "b"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  19:45..19:49  "left"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  25:45..25:46  "a"
