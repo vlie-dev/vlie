@@ -52,13 +52,13 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 - **Settings schema (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**: All six editor settings live in one static `SETTINGS` table read by `EditorSettings::from_sections` and exported as a JSON Schema (draft 2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). `settings_schema` emits flat dotted keys because editor declarations such as VS Code's `contributes.configuration` use dotted keys, letting plugins compare key by key without flattening, while `Setting::value` splits on `.` when reading `workspace/configuration`. `EditorSettings::from_sections` reads fields exclusively through `Setting::flag` and `Setting::choice` to prevent drift between the schema and server parsing, enforced by the unit test `the_settings_table_is_what_the_server_reads`.
 
-| Key                              | Type / values            | Default | Refresh on change                       |
-| -------------------------------- | ------------------------ | ------- | --------------------------------------- |
-| `vlie.telemetry`                 | `boolean`                | `false` | None (affects subsequent events only)   |
-| `vlie.sync`                      | `"ask"` \| `"automatic"` | `"ask"` | None (affects subsequent build syncs)   |
-| `vlie.inlayHints.types`          | `boolean`                | `true`  | `workspace/inlayHint/refresh`           |
-| `vlie.inlayHints.parameterNames` | `boolean`                | `true`  | `workspace/inlayHint/refresh`           |
-| `vlie.formatOnSave`              | `boolean`                | `false` | None (affects subsequent save requests) |
+| Key                              | Type / values            | Default | Refresh on change                                                                                |
+| -------------------------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------ |
+| `vlie.telemetry`                 | `boolean`                | `false` | None (affects subsequent events only)                                                            |
+| `vlie.sync`                      | `"ask"` \| `"automatic"` | `"ask"` | None (affects subsequent build syncs)                                                            |
+| `vlie.inlayHints.types`          | `boolean`                | `true`  | `workspace/inlayHint/refresh`                                                                    |
+| `vlie.inlayHints.parameterNames` | `boolean`                | `true`  | `workspace/inlayHint/refresh`                                                                    |
+| `vlie.formatOnSave`              | `boolean`                | `false` | None (affects subsequent save requests)                                                          |
 | `vlie.captureBuildDiagnostics`   | `boolean`                | `true`  | None (affects subsequent build syncs; a sync with it `false` logs at `Info` that capture is off) |
 
 - **Reading settings**: At `initialized` and on `workspace/didChangeConfiguration`, the server requests the `vlie` section per folder via `workspace/configuration` (or reads `params.settings.vlie` directly for clients without `workspace/configuration`). The first folder setting a key wins; unknown keys and wrong-typed values are ignored. Keys set in `.vlie.toml` override editor settings so CI (`vlie check`) and every editor agree on project configuration instead of diverging per user.

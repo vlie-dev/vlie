@@ -115,7 +115,7 @@ The server reads six settings under the `vlie` section from `workspace/configura
 | `vlie.inlayHints.types`          | boolean                  | `true`  | Shows inferred-type inlay hints.                                                                                                                 |
 | `vlie.inlayHints.parameterNames` | boolean                  | `true`  | Shows parameter-name inlay hints for literal/null arguments.                                                                                     |
 | `vlie.formatOnSave`              | boolean                  | `false` | Formats documents automatically before saving via `textDocument/willSaveWaitUntil`.                                                              |
-| `vlie.captureBuildDiagnostics`   | boolean                  | `true`  | Whether a project sync captures the diagnostics the build's javac reports; `false` syncs the model with no capture (`REQ-6951`).                |
+| `vlie.captureBuildDiagnostics`   | boolean                  | `true`  | Whether a project sync captures the diagnostics the build's javac reports; `false` syncs the model with no capture (`REQ-6951`).                 |
 
 Wrong-typed values are ignored in favor of defaults. `vlie lsp --settings-schema` emits draft 2020-12 JSON Schema for this exact table (`REQ-9951`, `REQ-9952`).
 
