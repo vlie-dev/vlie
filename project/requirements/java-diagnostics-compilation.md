@@ -319,7 +319,7 @@ When a compilation passes `-Xplugin:` with no processor path and no processor mo
 - elaborates: [REQ-1481]
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-project/src/sync/jdk_tests.rs, crates/vlie-project/src/sync/jdk_sync_tests.rs]
 
-When `vlie sync` runs a build's compile, it MUST record every diagnostic the build's javac reports in that compile, with its key, its level, its file, line, column and character position where it has one, javac's message, and the annotation processor whose call reported it, in `.vlie/captured.json` by the build module whose compilation reported it, because a processor's `Messager` and `Filer` diagnostics exist only while the processor runs, which only the build does, using the JDK the build runs on (a `JAVA_HOME` with a javac, else the JDK of the `java` on the path as that `java` gives it in the build root, else the JDK of the `javac` on the path, so a version manager's shim never stands for a JDK) and naming each discovery step that failed when it finds none: javac's `JavacMessager.printMessage` reports `proc.messager` at the tree `JavacElements.getTreeAndTopLevel` finds, and `JavacProcessingEnvironment.callProcessor` is the frame below the processor on the stack.
+When `vlie sync` runs a build's compile with capture on (REQ-6951), it MUST record every diagnostic the build's javac reports in that compile, with its key, its level, its file, line, column and character position where it has one, javac's message, and the annotation processor whose call reported it, in `.vlie/captured.json` by the build module whose compilation reported it, because a processor's `Messager` and `Filer` diagnostics exist only while the processor runs, which only the build does, using the JDK the build runs on (a `JAVA_HOME` with a javac, else the JDK of the `java` on the path as that `java` gives it in the build root, else the JDK of the `javac` on the path, so a version manager's shim never stands for a JDK) and naming each discovery step that failed when it finds none: javac's `JavacMessager.printMessage` reports `proc.messager` at the tree `JavacElements.getTreeAndTopLevel` finds, and `JavacProcessingEnvironment.callProcessor` is the frame below the processor on the stack.
 
 ## REQ-6931
 
@@ -528,7 +528,18 @@ The capture of a sync's compile MUST record, for each compilation, every class f
 - elaborates: [REQ-6930]
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A sync whose compile ran without the capture MUST state why, in `.vlie/captured.json`, in `vlie sync`'s output and in the language server's log: the capture plugin couldn't be built, or it turned itself off on a javac whose internals it couldn't reach, with what it caught, because a capture that quietly holds nothing reads as a build whose javac reported nothing.
+A sync with capture on whose compile ran without the capture MUST state why, in `.vlie/captured.json`, in `vlie sync`'s output and in the language server's log: the capture plugin couldn't be built, or it turned itself off on a javac whose internals it couldn't reach, with what it caught, or that capture was turned back on over a build that compiled nothing, because a capture that quietly holds nothing reads as a build whose javac reported nothing.
+
+## REQ-6951
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- elaborates: [REQ-6930]
+- tests: [crates/vlie-project/src/sync/capture_policy.rs, crates/vlie-project/src/sync/maven/compilation_tests.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-project/src/sync/options.rs, crates/vlie-project/src/sync/run.rs, crates/vlie-project/tests/it/capture_mode.rs, crates/vlie-lsp/src/workspace/settings.rs, tests/it/sync_cli.rs]
+
+A sync MUST take its capture policy apart from the model it imports: `vlie sync --capture <on|off>` and the editor setting `vlie.captureBuildDiagnostics` choose whether the sync captures the diagnostics the build's javac reports, `on` being the default. A sync with capture off MUST build no capture plugin, wrap no compile with one, and produce the model a capturing sync produces, because the compile that yields generated sources and processor output is the build's own and the capture only observes it. It MUST replace the earlier `.vlie/captured.json` with a record that says capture was turned off, so an earlier sync's diagnostics are not presented as current, and that record MUST be distinguishable from the failure REQ-6950 describes: the sync reports no capture failure for it, and states that capture is off, in `vlie sync`'s output and, at `Info`, in the language server's log. A sync with capture on that compiles nothing MUST replace such a record with one that names the failure and how to capture, and the sync `vlie check` starts MUST keep the last sync's capture mode. Capture off MUST NOT change what authorizes the build: an untrusted workspace's sync is refused as REQ-0756 requires. A model import is the same request only when its capture policy is, so a sync with one policy never takes the result of a sync with the other.
 
 ## REQ-6952
 

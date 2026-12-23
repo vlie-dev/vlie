@@ -412,3 +412,80 @@ mod exit_status {
         );
     }
 }
+
+/// REQ-6951: `--capture off` still syncs the model, and says in
+/// `.vlie/captured.json` that capture was turned off, in place of an earlier
+/// sync's diagnostics, without a warning that capture failed.
+#[cfg(unix)]
+#[test]
+fn capture_off_syncs_the_model_and_records_that_capture_is_off() {
+    let tmp = gradle_build(0);
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/captured.json"),
+        r#"{"version": 1, "compilations": [{"diagnostics": [
+            {"key": "compiler.err.proc.messager", "kind": "ERROR", "message": "old"}]}]}"#,
+    )
+    .unwrap();
+
+    let output = sync(root, &["--capture", "off"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(model_runs(root), 1, "{stderr}");
+    assert!(stderr.contains("Success! Synced 1 module(s)"), "{stderr}");
+    assert!(stderr.contains("capture is off"), "{stderr}");
+    assert!(!stderr.contains("were not captured"), "{stderr}");
+    let captured: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join(".vlie/captured.json")).unwrap())
+            .unwrap();
+    assert_eq!(captured["disabled"], true, "{captured}");
+    assert_eq!(
+        captured["compilations"],
+        serde_json::json!([]),
+        "{captured}"
+    );
+}
+
+/// REQ-6951: `--capture` takes `on` or `off` and nothing else.
+#[test]
+fn capture_takes_on_or_off() {
+    let output = Command::new(crate::vlie_bin())
+        .args(["sync", "--capture", "sometimes"])
+        .output()
+        .expect("failed to run vlie binary");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("possible values: on, off"), "{stderr}");
+}
+
+/// REQ-6951: the sync `vlie check` starts when a build file changed keeps
+/// the capture choice of the last sync: after `--capture off` it runs with
+/// capture off, and the record still says so.
+#[cfg(unix)]
+#[test]
+fn a_checks_automatic_sync_keeps_capture_off() {
+    let tmp = gradle_build(0);
+    let root = tmp.path();
+    let config = tempfile::TempDir::new().unwrap();
+    let vlie = |args: &[&str]| {
+        Command::new(crate::vlie_bin())
+            .env("XDG_CONFIG_HOME", config.path())
+            .args(args)
+            .output()
+            .expect("failed to run vlie binary")
+    };
+    let dir = root.to_str().unwrap();
+    let synced = vlie(&["sync", "--trust", "--project-dir", dir, "--capture", "off"]);
+    assert!(synced.status.success());
+    std::fs::write(root.join("settings.gradle"), "// changed\n").unwrap();
+
+    let checked = vlie(&["check", dir]);
+    let stderr = String::from_utf8_lossy(&checked.stderr);
+    assert!(stderr.contains("synced 1 module(s)"), "{stderr}");
+    assert_eq!(model_runs(root), 2, "{stderr}");
+    let run = std::fs::read_to_string(root.join(".vlie/sync-run.json")).unwrap();
+    assert!(run.contains(r#""capture": "disabled""#), "{run}");
+    let captured = std::fs::read_to_string(root.join(".vlie/captured.json")).unwrap();
+    assert!(captured.contains(r#""disabled": true"#), "{captured}");
+}

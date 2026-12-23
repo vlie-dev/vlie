@@ -263,6 +263,14 @@ pub struct CapturedModel {
     /// captured.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub off: Vec<String>,
+    /// Whether the sync was asked to capture nothing, so that no diagnostic
+    /// is absent for lack of a capture that failed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disabled: bool,
+}
+
+fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 impl CapturedModel {
@@ -280,6 +288,19 @@ impl CapturedModel {
         ))
     }
 
+    /// The record of a sync that was asked to capture nothing: no
+    /// diagnostic, and no failure to report. It replaces the record of an
+    /// earlier sync, whose diagnostics the code may have outgrown.
+    pub fn disabled(synced_at: Option<String>) -> CapturedModel {
+        CapturedModel {
+            version: CAPTURED_VERSION,
+            synced_at,
+            compilations: Vec::new(),
+            off: Vec::new(),
+            disabled: true,
+        }
+    }
+
     /// The record of a sync that compiled with no capture, because the
     /// plugin couldn't be built.
     pub fn without_plugin(synced_at: Option<String>, reason: String) -> CapturedModel {
@@ -288,6 +309,7 @@ impl CapturedModel {
             synced_at,
             compilations: Vec::new(),
             off: vec![reason],
+            disabled: false,
         }
     }
 }
@@ -373,6 +395,7 @@ pub fn collect(root: &Path, config: &ProjectConfig, kit: &CaptureKit) -> Option<
         synced_at: config.synced_at.clone(),
         compilations: Vec::new(),
         off: Vec::new(),
+        disabled: false,
     };
     let mut entries: Vec<PathBuf> = std::fs::read_dir(&kit.dir)
         .ok()?
@@ -436,7 +459,20 @@ pub fn collect(root: &Path, config: &ProjectConfig, kit: &CaptureKit) -> Option<
     }
     let _ = std::fs::remove_dir_all(&kit.dir);
     if !compiled {
-        return None;
+        // No javac ran, as when Maven finds every class up to date. A record
+        // of an earlier sync with capture off can't stand for this one, which
+        // was asked to capture: it is replaced by one that says nothing was
+        // compiled and how to capture.
+        if !load_captured(root).is_some_and(|earlier| earlier.disabled) {
+            return None;
+        }
+        model.off.push(
+            "capture was turned back on, but the build compiled nothing, so nothing was \
+             captured; change a source file or run a clean build, then sync again"
+                .to_string(),
+        );
+        write_captured(root, &model)?;
+        return Some(model);
     }
     write_captured(root, &model)?;
     Some(model)

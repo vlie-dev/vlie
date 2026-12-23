@@ -87,6 +87,9 @@ struct Synced {
     incomplete: Option<String>,
     /// Why the build's javac diagnostics weren't captured, when they weren't.
     capture: Option<String>,
+    /// Whether the sync was asked to capture nothing, which the client's log
+    /// says in place of a warning.
+    capture_off: bool,
     /// The progress the sync reported on.
     progress: Progress,
 }
@@ -123,6 +126,8 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         let Sync { root, generation } = work;
         let trust_policy = state.client_trust;
         let trust_config_dir = state.trust_config_dir.clone();
+        let capture_mode =
+            vlie_project::CaptureMode::from_enabled(state.settings.capture_build_diagnostics);
         // A client tracing the server sees a sync begin whatever the build
         // tool then does, which can take minutes (REQ-9821).
         window::trace(
@@ -138,6 +143,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
             move || {
                 let mut options = vlie_project::SyncOptions::new(root.clone())
                     .with_trust_policy(trust_policy)
+                    .capture_mode(capture_mode)
                     .cancellable(progress.cancel_flag());
                 if let Some(dir) = trust_config_dir {
                     options = options.with_trust_config_dir(dir);
@@ -150,12 +156,16 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                     .is_ok()
                     .then(|| vlie_project::sync::capture::load_captured(&root)?.report())
                     .flatten();
+                let capture_off = result.is_ok()
+                    && vlie_project::sync::last_capture_mode(&root)
+                        == vlie_project::CaptureMode::Disabled;
                 Synced {
                     root,
                     generation,
                     result,
                     incomplete,
                     capture,
+                    capture_off,
                     progress,
                 }
             },
@@ -165,6 +175,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                 result: Err(std::io::Error::other(message).into()),
                 incomplete: None,
                 capture: None,
+                capture_off: false,
                 progress: failed_progress,
             },
         );
@@ -201,6 +212,17 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
             window::log_warning(
                 &state.client,
                 format!("project sync of {}: {capture}", synced.root.display()),
+            );
+        }
+        if synced.capture_off {
+            window::log_info(
+                &state.client,
+                format!(
+                    "project sync of {}: build compiler diagnostics are not captured \
+                     (capture is off); set vlie.captureBuildDiagnostics to true and sync \
+                     again to collect them",
+                    synced.root.display()
+                ),
             );
         }
         // Only a published model needs to be loaded into the database.

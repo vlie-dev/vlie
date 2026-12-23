@@ -198,6 +198,75 @@ fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
     );
 }
 
+/// Syncs the project of [`write_processor_project`] in `root`, offline,
+/// with `mode`.
+fn sync_in(
+    root: &Path,
+    java_home: &Path,
+    mode: crate::sync::CaptureMode,
+) -> Result<crate::sync::ProjectConfig, String> {
+    let mut options = SyncOptions::new(root.to_path_buf())
+        .with_trust_policy(crate::TrustPolicy::ClientTrusted)
+        .capture_mode(mode)
+        .timeout(RUN_LIMIT);
+    options.offline = true;
+    if mode == crate::sync::CaptureMode::Enabled {
+        options.capture = crate::sync::capture::CaptureKit::prepare(java_home);
+    }
+    crate::sync::sync(root, &options).map_err(|error| error.to_string())
+}
+
+/// REQ-6951: a Maven sync with capture off imports the model a capturing
+/// sync imports, and the processor's generated class file is still built;
+/// turning capture back on then records what the build captured, or says
+/// that it compiled nothing, and never leaves the record of capture off.
+#[test]
+fn a_maven_sync_with_capture_off_keeps_the_model_and_a_later_sync_recaptures() {
+    if vlie_common::testing::lacks("mvn on PATH", which::which("mvn").is_ok()) {
+        return;
+    }
+    let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
+    };
+    // A local repository holding the build's plugins, for the offline syncs.
+    let CapturedBuild { config: on, .. } = captured_build(&java_home);
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    write_processor_project(&root, &java_home);
+    let off = sync_in(&root, &java_home, crate::sync::CaptureMode::Disabled).unwrap();
+    let shape = |config: &crate::sync::ProjectConfig| {
+        config
+            .modules
+            .iter()
+            .map(|m| (m.id.clone(), m.source_roots.len(), m.compilations.len()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        shape(&off),
+        shape(&on),
+        "capture off imports the same model"
+    );
+    assert!(
+        root.join("target/classes/Gen.class").is_file(),
+        "the processor's class file is still generated"
+    );
+    let record = crate::sync::capture::load_captured(&root).unwrap();
+    assert!(record.disabled && record.compilations.is_empty() && record.off.is_empty());
+
+    sync_in(&root, &java_home, crate::sync::CaptureMode::Enabled).unwrap();
+    let record = crate::sync::capture::load_captured(&root).unwrap();
+    assert!(!record.disabled, "capture is on again: {record:?}");
+    assert!(
+        !record.compilations.is_empty()
+            || record
+                .report()
+                .is_some_and(|r| r.contains("compiled nothing")),
+        "the sync captured something or says why not: {record:?}"
+    );
+}
+
 /// per-compilation test compiler settings (`testRelease`,
 /// `testSource`, `default-testCompile`) populate the `test` compilation
 /// without altering `main`.

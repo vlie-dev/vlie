@@ -5,6 +5,7 @@
 //! build tools `vlie sync` reads (ADR-0532).
 
 pub mod capture;
+mod capture_policy;
 mod config;
 mod gradle;
 mod hashes;
@@ -26,6 +27,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+pub use capture_policy::last_capture_mode;
 pub use config::{
     ClasspathItem, CompilationConfig, CompilerConfig, CompilerOutput, DependencyConfig,
     DependencyRef, FailedBuild, JavaModulePlacement, ModuleConfig, ModuleCoordinates,
@@ -35,7 +37,7 @@ pub use config::{
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::collect_build_file_hashes;
 pub use options::BuildTool as BuildSystemOverride;
-pub use options::{BuildTool, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions};
+pub use options::{BuildTool, CaptureMode, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions};
 pub use refinement::ModelViolation;
 
 use inputs::BuildFiles;
@@ -396,7 +398,10 @@ fn run_sync(
     if build_system == BuildSystem::Unknown {
         return Err(SyncError::NoBuild);
     }
-    let (options, uncaptured) = with_capture(options, build_system)?;
+    let (options, uncaptured) = capture_policy::with_capture(options, build_system)?;
+    if matches!(uncaptured, Some(capture_policy::Uncaptured::Disabled)) {
+        options.report_info(capture_policy::DISABLED_NOTE);
+    }
     for _ in 0..MAX_SYNC_ATTEMPTS {
         let mut flight = InFlight::starting();
         let built = build_model(
@@ -438,15 +443,8 @@ fn run_sync(
                 }
                 if let Some(kit) = &options.capture {
                     capture::collect(root, &config, kit);
-                } else if let Some(reason) = uncaptured {
-                    // A sync with no plugin can't tell whether its compile
-                    // ran, so the last capture may be older than the code;
-                    // it is replaced by a record that says the capture was
-                    // off.
-                    capture::write_captured(
-                        root,
-                        &capture::CapturedModel::without_plugin(config.synced_at.clone(), reason),
-                    );
+                } else if let Some(uncaptured) = uncaptured {
+                    capture_policy::record(root, &options, &config, uncaptured);
                 }
                 return Ok(config);
             }
@@ -458,39 +456,6 @@ fn run_sync(
         }
     }
     Err(SyncError::BuildFilesChanged)
-}
-
-/// `options` with the capture kit the sync's compiles run with, so what the
-/// build's javac reports reaches the model (ADR-0592), and the reason the
-/// compiles run uncaptured when no kit could be built.
-fn with_capture(
-    options: &SyncOptions,
-    build_system: BuildSystem,
-) -> Result<(SyncOptions, Option<String>), SyncError> {
-    let mut options = options.clone();
-    let mut uncaptured = None;
-    if options.capture.is_none() {
-        let build_tool = match build_system {
-            BuildSystem::Maven => BuildTool::Maven,
-            _ => BuildTool::Gradle,
-        };
-        options.capture = match jdk::find(&options.project_dir, build_tool, &options)? {
-            Err(miss) => {
-                uncaptured = Some(format!(
-                    "no JDK was found to build the capture plugin: {miss}"
-                ));
-                None
-            }
-            Ok(home) => capture::CaptureKit::prepare(&home).or_else(|| {
-                uncaptured = Some(format!(
-                    "the capture plugin didn't build with the JDK at {}",
-                    home.display()
-                ));
-                None
-            }),
-        };
-    }
-    Ok((options, uncaptured))
 }
 
 /// One build root a sync's model is read from, the outermost or a nested

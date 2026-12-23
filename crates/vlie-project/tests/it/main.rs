@@ -8,6 +8,8 @@
 //! where a shell does.
 
 #[cfg(unix)]
+mod capture_mode;
+#[cfg(unix)]
 mod concurrency;
 #[cfg(unix)]
 mod freshness;

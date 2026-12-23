@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-23
 states:
   [
+    REQ-6951,
     REQ-9965,
     REQ-9986,
     REQ-9987,
@@ -105,7 +106,7 @@ A plugin spawns `vlie lsp` over stdio (JSON-RPC on stdin/stdout; the log on stde
 
 ### Editor settings and live `.vlie.toml` reload
 
-The server reads five settings under the `vlie` section from `workspace/configuration` (per folder, first folder setting a key wins) or `workspace/didChangeConfiguration`, defined in one canonical table (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`):
+The server reads six settings under the `vlie` section from `workspace/configuration` (per folder, first folder setting a key wins) or `workspace/didChangeConfiguration`, defined in one canonical table (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`):
 
 | Setting                          | Type                     | Default | Effect                                                                                                                                           |
 | -------------------------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -114,6 +115,7 @@ The server reads five settings under the `vlie` section from `workspace/configur
 | `vlie.inlayHints.types`          | boolean                  | `true`  | Shows inferred-type inlay hints.                                                                                                                 |
 | `vlie.inlayHints.parameterNames` | boolean                  | `true`  | Shows parameter-name inlay hints for literal/null arguments.                                                                                     |
 | `vlie.formatOnSave`              | boolean                  | `false` | Formats documents automatically before saving via `textDocument/willSaveWaitUntil`.                                                              |
+| `vlie.captureBuildDiagnostics`   | boolean                  | `true`  | Whether a project sync captures the diagnostics the build's javac reports; `false` syncs the model with no capture (`REQ-6951`).                 |
 
 Wrong-typed values are ignored in favor of defaults. `vlie lsp --settings-schema` emits draft 2020-12 JSON Schema for this exact table (`REQ-9951`, `REQ-9952`).
 

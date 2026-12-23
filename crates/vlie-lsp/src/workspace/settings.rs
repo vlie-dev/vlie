@@ -31,6 +31,9 @@ pub struct EditorSettings {
     pub inlay_hints: vlie_service::inlay_hints::HintKinds,
     /// `vlie.formatOnSave` enables whole-document edits before a save (REQ-9831).
     pub format_on_save: bool,
+    /// `vlie.captureBuildDiagnostics`: whether a project sync captures the
+    /// diagnostics the build's own javac reports (REQ-6951).
+    pub capture_build_diagnostics: bool,
 }
 
 impl Default for EditorSettings {
@@ -56,6 +59,7 @@ impl EditorSettings {
                 parameter_names: INLAY_HINT_PARAMETER_NAMES.flag(sections),
             },
             format_on_save: FORMAT_ON_SAVE.flag(sections),
+            capture_build_diagnostics: CAPTURE_BUILD_DIAGNOSTICS.flag(sections),
         }
     }
 }
@@ -165,13 +169,25 @@ const FORMAT_ON_SAVE: Setting = Setting {
     description: "Format the document automatically before saving via textDocument/willSaveWaitUntil.",
 };
 
+const CAPTURE_BUILD_DIAGNOSTICS: Setting = Setting {
+    key: "captureBuildDiagnostics",
+    kind: SettingKind::Flag(true),
+    description: concat!(
+        "Capture the diagnostics the build's own javac reports, such as an annotation ",
+        "processor's messages, when a project sync compiles. Turn it off to sync the ",
+        "project model with no capture; the sync then compiles as the build defines it ",
+        "and reports no compiler diagnostics.",
+    ),
+};
+
 /// Every editor setting the server reads (REQ-9951).
-pub const SETTINGS: [Setting; 5] = [
+pub const SETTINGS: [Setting; 6] = [
     TELEMETRY,
     SYNC,
     INLAY_HINT_TYPES,
     INLAY_HINT_PARAMETER_NAMES,
     FORMAT_ON_SAVE,
+    CAPTURE_BUILD_DIAGNOSTICS,
 ];
 
 /// The editor settings as a JSON Schema document, draft 2020-12, keyed by
@@ -274,8 +290,11 @@ mod tests {
                     parameter_names: false,
                 },
                 format_on_save: false,
+                capture_build_diagnostics: true,
             }
         );
+        let off = EditorSettings::from_sections(&[json!({"captureBuildDiagnostics": false})]);
+        assert!(!off.capture_build_diagnostics);
         let unset = EditorSettings::from_sections(&[]);
         assert_eq!(unset, EditorSettings::default());
         assert!(unset.inlay_hints.types && unset.inlay_hints.parameter_names);
@@ -297,6 +316,7 @@ mod tests {
                 json!(s.inlay_hints.types),
                 json!(s.inlay_hints.parameter_names),
                 json!(s.format_on_save),
+                json!(s.capture_build_diagnostics),
             ]
         };
         assert_eq!(

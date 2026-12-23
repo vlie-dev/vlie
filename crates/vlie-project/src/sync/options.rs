@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// How long one build-tool invocation may run before the sync kills it and
@@ -34,6 +35,35 @@ impl std::fmt::Display for BuildTool {
             Self::Gradle => "Gradle",
             Self::Maven => "Maven",
         })
+    }
+}
+
+/// Whether a sync captures the diagnostics the build's own javac reports
+/// (REQ-6951).
+///
+/// The capture is an overlay on the compile a sync already runs for the
+/// model's generated sources and class output: [`Self::Disabled`] builds no
+/// capture plugin and starts no forked compiler for it, and the model is the
+/// same.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureMode {
+    /// Capture what the sync's compile reports, as far as a JDK can build the
+    /// plugin.
+    #[default]
+    Enabled,
+    /// Run the sync's compile as the build defines it, with no capture.
+    Disabled,
+}
+
+impl CaptureMode {
+    /// The mode for a user's choice of whether to capture.
+    pub fn from_enabled(enabled: bool) -> Self {
+        if enabled {
+            Self::Enabled
+        } else {
+            Self::Disabled
+        }
     }
 }
 
@@ -218,8 +248,12 @@ pub struct SyncOptions {
     /// How long one build-tool invocation may run before it is killed
     /// (REQ-1130).
     pub timeout: Duration,
+    /// Whether the sync captures the diagnostics the build's javac reports
+    /// while it compiles (REQ-6951).
+    pub capture_mode: CaptureMode,
     /// The capture of the diagnostics the build's javac reports while the
-    /// sync compiles (ADR-0592); `None` runs the compile uncaptured.
+    /// sync compiles (ADR-0592); `None` runs the compile uncaptured. A sync
+    /// with [`CaptureMode::Enabled`] builds it itself when this is `None`.
     pub capture: Option<super::capture::CaptureKit>,
     /// How caller trust and the per-user list authorize build roots.
     pub trust_policy: crate::TrustPolicy,
@@ -242,6 +276,7 @@ impl SyncOptions {
             build: false,
             resync: false,
             timeout: DEFAULT_BUILD_TIMEOUT,
+            capture_mode: CaptureMode::Enabled,
             capture: None,
             trust_policy: crate::TrustPolicy::UserList,
             trust_config_dir: None,
@@ -368,6 +403,12 @@ impl SyncOptions {
         self
     }
 
+    /// Capture the build's javac diagnostics, or not.
+    pub fn capture_mode(mut self, mode: CaptureMode) -> Self {
+        self.capture_mode = mode;
+        self
+    }
+
     /// Rebuild from scratch when `condition` holds.
     pub fn resync_if(mut self, condition: bool) -> Self {
         self.resync = condition;
@@ -403,6 +444,16 @@ mod tests {
         assert!(!options.resync);
         assert_eq!(options.timeout, DEFAULT_BUILD_TIMEOUT);
         assert!(options.build_system.is_none());
+        assert_eq!(options.capture_mode, CaptureMode::Enabled);
+    }
+
+    /// REQ-6951: capture is on unless the caller turns it off.
+    #[test]
+    fn capture_mode_follows_the_callers_choice() {
+        assert_eq!(CaptureMode::from_enabled(true), CaptureMode::Enabled);
+        assert_eq!(CaptureMode::from_enabled(false), CaptureMode::Disabled);
+        let options = SyncOptions::new(PathBuf::from("/test")).capture_mode(CaptureMode::Disabled);
+        assert_eq!(options.capture_mode, CaptureMode::Disabled);
     }
 
     /// REQ-9515: each progress and warning line reaches the sink, in the

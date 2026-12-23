@@ -68,7 +68,9 @@ pub(crate) fn ensure_model_current(
     } else {
         vlie_project::SyncCheckMode::AutoSync
     };
-    let options = vlie_project::SyncOptions::new(project_dir.to_path_buf());
+    // The sync `vlie check` starts keeps the capture choice of the last one.
+    let options = vlie_project::SyncOptions::new(project_dir.to_path_buf())
+        .capture_mode(vlie_project::sync::last_capture_mode(project_dir));
     let outcome = vlie_project::ensure_model_current(project_dir, &options, mode)?;
     match &outcome {
         ModelSyncOutcome::Current | ModelSyncOutcome::NotSynced | ModelSyncOutcome::Skipped => {}

@@ -978,3 +978,74 @@ async fn the_background_scanner_delivers_unreported_disk_changes_to_salsa() {
         "removed B.ok() must produce diagnostics in A.java: {broken}"
     );
 }
+
+/// REQ-6951: `vlie.captureBuildDiagnostics` set to `false` reaches the sync
+/// `vlie.sync` runs, which publishes its model, replaces an earlier capture
+/// with a record that says capture is off, and says so in the client's log
+/// at `Info`, not as a warning.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_capture_setting_reaches_the_sync_and_its_log() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n").unwrap();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/captured.json"),
+        r#"{"version": 1, "compilations": [{"diagnostics": [
+            {"key": "compiler.err.proc.messager", "kind": "ERROR", "message": "old"}]}]}"#,
+    )
+    .unwrap();
+    let model = r#"{"version":2,"build_system":"gradle","modules":[{"id":":app","path":".","source_roots":[{"path":".","kind":"source","language":"java","generated":false}]}]}"#;
+    std::fs::write(
+        root.join("gradlew"),
+        format!(
+            "#!/bin/sh\n\
+             case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+             mkdir -p .vlie\n\
+             printf '%s' '{model}' > .vlie/sync-output.json\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut client = initialize(json!({
+        "rootUri": vlie_lsp::uri::from_path(root).0,
+        "initializationOptions": {"trusted": true}
+    }))
+    .await;
+    client.indexed().await;
+    client
+        .notify(
+            "workspace/didChangeConfiguration",
+            json!({"settings": {"vlie": {"captureBuildDiagnostics": false}}}),
+        )
+        .await;
+    client
+        .request(
+            2,
+            "workspace/executeCommand",
+            json!({"command": "vlie.sync"}),
+        )
+        .await;
+
+    let said = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let logged = client.notification("window/logMessage").await;
+            let message = logged["params"]["message"].as_str().unwrap_or_default();
+            if message.contains("capture is off") {
+                return logged["params"]["type"].clone();
+            }
+        }
+    })
+    .await
+    .expect("the sync must say capture is off");
+    assert_eq!(said, json!(3), "an Info message, not a warning");
+    let captured = std::fs::read_to_string(root.join(".vlie/captured.json")).unwrap();
+    let captured: Value = serde_json::from_str(&captured).unwrap();
+    assert_eq!(captured["disabled"], true, "{captured}");
+    assert!(root.join(".vlie/project.json").is_file());
+}

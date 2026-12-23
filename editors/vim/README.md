@@ -37,17 +37,18 @@ The extension starts the first of these that runs:
 
 Set them in `:CocConfig`:
 
-| Setting                          | Default | Meaning                                             |
-| -------------------------------- | ------- | --------------------------------------------------- |
-| `vlie.enable`                    | `true`  | Start the server for Java and Kotlin files.         |
-| `vlie.server.path`               | `""`    | The `vlie` binary to start (user settings only).    |
-| `vlie.server.download`           | `true`  | Download the matching release when it isn't cached. |
-| `vlie.server.env`                | `{}`    | Environment for the server (user settings only).    |
-| `vlie.sync`                      | `"ask"` | Ask before a project sync, or run it `"automatic"`. |
-| `vlie.formatOnSave`              | `false` | Format a document before saving it.                 |
-| `vlie.inlayHints.types`          | `true`  | Show inferred types.                                |
-| `vlie.inlayHints.parameterNames` | `true`  | Show parameter names before literal arguments.      |
-| `vlie.telemetry`                 | `false` | Send telemetry events to the editor.                |
+| Setting                          | Default | Meaning                                              |
+| -------------------------------- | ------- | ---------------------------------------------------- |
+| `vlie.enable`                    | `true`  | Start the server for Java and Kotlin files.          |
+| `vlie.server.path`               | `""`    | The `vlie` binary to start (user settings only).     |
+| `vlie.server.download`           | `true`  | Download the matching release when it isn't cached.  |
+| `vlie.server.env`                | `{}`    | Environment for the server (user settings only).     |
+| `vlie.sync`                      | `"ask"` | Ask before a project sync, or run it `"automatic"`.  |
+| `vlie.formatOnSave`              | `false` | Format a document before saving it.                  |
+| `vlie.inlayHints.types`          | `true`  | Show inferred types.                                 |
+| `vlie.inlayHints.parameterNames` | `true`  | Show parameter names before literal arguments.       |
+| `vlie.captureBuildDiagnostics`   | `true`  | Capture the build's own javac diagnostics on a sync. |
+| `vlie.telemetry`                 | `false` | Send telemetry events to the editor.                 |
 
 ### Commands
 

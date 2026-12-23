@@ -171,6 +171,13 @@ pub fn log_error(client: &Client, message: impl Into<String>) {
     send_log(client, MessageType::Error, &message);
 }
 
+/// Log a fact about what the server did, which needs no action.
+pub fn log_info(client: &Client, message: impl Into<String>) {
+    let message = message.into();
+    tracing::info!(target: CLIENT_LOG_TARGET, "{message}");
+    send_log(client, MessageType::Info, &message);
+}
+
 /// Log a condition the user should know of, which stopped nothing.
 pub fn log_warning(client: &Client, message: impl Into<String>) {
     let message = message.into();
