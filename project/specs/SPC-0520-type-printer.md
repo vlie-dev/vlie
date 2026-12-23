@@ -84,10 +84,10 @@ All 13 `TypeKind` variants render as follows (REQ-2101):
 | `Error`                                  | `<error>`                                                              | `<error>`                                                              |
 | `Never`                                  | `Nothing`                                                              | `<never>`                                                              |
 | `Unit`                                   | `Unit`                                                                 | `void`                                                                 |
-| `Primitive(Int)`                         | `Int` (always short; ignores `use_short_names`)                        | `int`                                                                  |
+| `Primitive(Int)`                         | `Int`, or `kotlin.Int` when `use_short_names` is `false`               | `int`                                                                  |
 | `Applied { base, args, outer: None }`    | `List<String>`                                                         | `List<String>`                                                         |
 | `Applied { base, args, outer: Some(o) }` | `<outer>.Inner<Args>` (inner uses simple name)                         | `<outer>.Inner<Args>` (inner uses simple name)                         |
-| `Array(T)`                               | `Array<T>`                                                             | `T[]`                                                                  |
+| `Array(T)`                               | `Array<T>` (`IntArray`, `kotlin.IntArray` for a primitive `T`)         | `T[]`                                                                  |
 | `Function`                               | `Recv.(P1, P2) -> R` (optional `suspend ` prefix and `Recv.` receiver) | `Recv.(P1, P2) -> R` (optional `suspend ` prefix and `Recv.` receiver) |
 | `TypeParam { owner, index }`             | Declared parameter name, else `T<index>`                               | Declared parameter name, else `T<index>`                               |
 | `Intersection([A, B])`                   | `A & B`                                                                | `A & B`                                                                |
@@ -96,7 +96,7 @@ All 13 `TypeKind` variants render as follows (REQ-2101):
 | `InferVar { .. }`                        | `<postponed>` (fixup turns leaked vars into `Error` -> `<error>`)      | `<postponed>`                                                          |
 | `Captured { upper, lower, .. }`          | `capture of ?`, `capture of ? extends U`, or `capture of ? super L`    | `capture of ?`, `capture of ? extends U`, or `capture of ? super L`    |
 
-`Captured` renders from its bounds alone: `capture of ? super L` when `lower` is `Some(L)`, `capture of ?` when `lower` is `None` and `upper` is `java.lang.Object`, and `capture of ? extends U` otherwise. `TypePrinter` prints captures by their wildcard without `CAP#n` numbering or a `where` clause, so two distinct captures of the same wildcard display identically. Because `write_kind` prints `Captured.upper` directly, F-bounded capture self-placeholders (`index | 0x8000`) miss `class_type_params` and fall back to `T<index>` (such as `T32768`). In Kotlin style, `Array(Primitive(Int))` renders as `Array<Int>` through the general `Array<T>` rule.
+`Captured` renders from its bounds alone: `capture of ? super L` when `lower` is `Some(L)`, `capture of ?` when `lower` is `None` and `upper` is `java.lang.Object`, and `capture of ? extends U` otherwise. `TypePrinter` prints captures by their wildcard without `CAP#n` numbering or a `where` clause, so two distinct captures of the same wildcard display identically. Because `write_kind` prints `Captured.upper` directly, F-bounded capture self-placeholders (`index | 0x8000`) miss `class_type_params` and fall back to `T<index>` (such as `T32768`). In Kotlin style, `Array(Primitive(Int))` renders as `IntArray` (`kotlin.IntArray` when `use_short_names` is `false`), and likewise `BooleanArray`, `ByteArray`, `ShortArray`, `LongArray`, `FloatArray`, `DoubleArray`, and `CharArray`.
 
 ### Nullability suffix and parenthesization
 
@@ -124,7 +124,7 @@ All 13 `TypeKind` variants render as follows (REQ-2101):
 
 ### Short vs. qualified names
 
-When `use_short_names` is `true`, a class name is the last segment of `FqName::class_path` (`String`, or `<empty>` if the path is empty) (REQ-2106). When `false`, it is `package.Outer.Inner` (omitting the leading dot when `package` is empty). For `Applied { outer: Some(outer), .. }`, `outer` is rendered recursively and the inner class always appends `.SimpleName`. `display_primitive` always emits short names (such as `Int` or `int`) regardless of `use_short_names`. An `Alias` renders its alias name through the same short or qualified rule and never translates it.
+When `use_short_names` is `true`, a class name is the last segment of `FqName::class_path` (`String`, or `<empty>` if the path is empty) (REQ-2106). When `false`, it is `package.Outer.Inner` (omitting the leading dot when `package` is empty). For `Applied { outer: Some(outer), .. }`, `outer` is rendered recursively and the inner class always appends `.SimpleName`. `display_primitive` qualifies a Kotlin primitive as `kotlin.Int` when `use_short_names` is `false`; Java style always emits `int`. An `Alias` renders its alias name through the same short or qualified rule and never translates it.
 
 ### Mapped-type spelling
 
