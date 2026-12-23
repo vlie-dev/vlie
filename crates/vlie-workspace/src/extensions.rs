@@ -16,11 +16,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use smol_str::SmolStr;
+use std::io::Read as _;
 use vlie_project::Config;
 use vlie_salsa::{
     Db, ExtensionConfigFile, ExtensionConfigFiles, ExtensionOrigin, ExtensionSet, ExtensionSource,
 };
-use vlie_starlark::{BUNDLED, MANIFEST_FILE, Manifest, manifest::MAX_SOURCE_BYTES};
+use vlie_starlark::{BUNDLED, Extension, MANIFEST_FILE, Manifest, manifest::MAX_SOURCE_BYTES};
 
 /// The directory, under a project's root, that holds its own extensions.
 pub const PROJECT_EXTENSIONS_DIR: &str = ".vlie/extensions";
@@ -137,6 +138,13 @@ pub fn collect_extensions(project_root: &Path) -> (Vec<ExtensionSource>, Vec<Ref
         if by_id.contains_key(&id) {
             continue;
         }
+        if let Err(e) = Extension::from_files(bundled.manifest, bundled.entry) {
+            refused.push(RefusedExtension {
+                location: id.to_string(),
+                reason: e.to_string(),
+            });
+            continue;
+        }
         sources.push(ExtensionSource {
             origin: ExtensionOrigin::Bundled,
             manifest: Arc::from(bundled.manifest),
@@ -145,7 +153,20 @@ pub fn collect_extensions(project_root: &Path) -> (Vec<ExtensionSource>, Vec<Ref
     }
     for (id, mut found) in by_id {
         if found.len() == 1 {
-            sources.extend(found.pop());
+            // Evaluating the entry file is what finds an unbound name, a
+            // `load`, or a budget overrun, so a refusal reaches the user
+            // here, once, rather than a log line per analysis.
+            let Some(source) = found.pop() else { continue };
+            match Extension::from_files(&source.manifest, &source.entry) {
+                Ok(_) => sources.push(source),
+                Err(e) => refused.push(RefusedExtension {
+                    location: match &source.origin {
+                        ExtensionOrigin::Project(dir) => dir.display().to_string(),
+                        ExtensionOrigin::Bundled => id.to_string(),
+                    },
+                    reason: e.to_string(),
+                }),
+            }
             continue;
         }
         for source in found {
@@ -578,7 +599,18 @@ fn read_config_file(path: &Path, kind: std::fs::FileType) -> Result<String, Stri
             path.display()
         ));
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    // Read at most one byte past the cap, and refuse a file whose content
+    // isn't the length its metadata states: a `/proc` file reports 0.
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_CONFIG_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    if bytes.len() as u64 != len {
+        return Err(format!(
+            "{} doesn't hold the {len} bytes it reports, so no extension reads it",
+            path.display()
+        ));
+    }
     String::from_utf8(bytes)
         .map_err(|_| format!("{} isn't UTF-8, so no extension reads it", path.display()))
 }
@@ -682,6 +714,44 @@ always = true
         assert_eq!(sources.len(), BUNDLED.len());
         assert_eq!(refused.len(), 3, "{refused:?}");
         assert!(refused.iter().any(|r| r.reason.contains("API")));
+    }
+
+    /// REQ-8814: an extension whose entry file fails when evaluated is
+    /// refused with the reason, so the user sees it, and the others load.
+    #[test]
+    fn an_extension_that_fails_to_evaluate_is_refused_and_named() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().join(PROJECT_EXTENSIONS_DIR).join("hostile");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(MANIFEST_FILE),
+            MANIFEST.replace("lombok", "hostile"),
+        )
+        .unwrap();
+        for (entry, reason) in [
+            ("PLUGIN = plugin(members = lambda cls: [open])\n", "open"),
+            ("load(\"x.star\", \"y\")\n", "load"),
+            (
+                "x = [0 for i in range(2147483647) if False]\nPLUGIN = plugin(annotations = [], members = lambda cls: [])\n",
+                "budget",
+            ),
+        ] {
+            std::fs::write(dir.join("main.star"), entry).unwrap();
+            let (sources, refused) = collect_extensions(tmp.path());
+            assert_eq!(sources.len(), BUNDLED.len(), "{reason}");
+            assert_eq!(refused.len(), 1, "{reason}: {refused:?}");
+            assert!(refused[0].location.ends_with("hostile"), "{refused:?}");
+        }
+    }
+
+    /// REQ-8810: an import never reads a file whose content isn't the length
+    /// it reports, such as a `/proc` file holding the process environment.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_procfs_file_is_not_read_as_configuration() {
+        let path = Path::new("/proc/self/environ");
+        let kind = std::fs::metadata(path).unwrap().file_type();
+        assert!(read_config_file(path, kind).is_err());
     }
 
     /// REQ-1498: an import line names a file relative to its own, an

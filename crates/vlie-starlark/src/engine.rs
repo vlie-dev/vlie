@@ -24,6 +24,90 @@ const PRELUDE: &str = include_str!("prelude.star");
 /// The deepest call stack a plugin may build, which bounds recursion.
 const MAX_CALL_STACK: usize = 200;
 
+/// The most tokens one expression may chain, summed over the brackets it
+/// sits in. The parser and the compiler recurse on an expression's shape, so
+/// an unbounded chain (`1 + 1 + ...`, `[[[...]]]`) overflows the native stack
+/// and aborts the process, which no budget or `catch_unwind` contains.
+pub const MAX_EXPRESSION_DEPTH: usize = 500;
+
+/// Whether `source` holds an expression deeper than `limit`: the tokens since
+/// the last separator (`,`, `:`, `;`, or a line end outside brackets) at each
+/// open bracket level, summed. Strings and comments count as one token or
+/// none.
+fn expression_deeper_than(source: &str, limit: usize) -> bool {
+    let bytes = source.as_bytes();
+    let (mut stack, mut run, mut outer, mut i) = (Vec::<usize>::new(), 0usize, 0usize, 0usize);
+    while i < bytes.len() {
+        let byte = bytes[i];
+        match byte {
+            b'#' => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            quote @ (b'"' | b'\'') => {
+                let triple = bytes[i..].starts_with(&[quote; 3]);
+                i += if triple { 3 } else { 1 };
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if triple && bytes[i..].starts_with(&[quote; 3]) {
+                        i += 3;
+                        break;
+                    }
+                    if !triple && (bytes[i] == quote || bytes[i] == b'\n') {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                run += 1;
+            }
+            b'(' | b'[' | b'{' => {
+                stack.push(run + 1);
+                outer += run + 1;
+                run = 0;
+                i += 1;
+            }
+            b')' | b']' | b'}' => {
+                if let Some(opened) = stack.pop() {
+                    outer -= opened;
+                    run = opened;
+                }
+                i += 1;
+            }
+            b',' | b';' | b':' => {
+                run = 0;
+                i += 1;
+            }
+            b'\n' => {
+                if stack.is_empty() {
+                    run = 0;
+                }
+                i += 1;
+            }
+            b' ' | b'\t' | b'\r' => i += 1,
+            c if c.is_ascii_alphanumeric() || c == b'_' => {
+                run += 1;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+            }
+            _ => {
+                run += 1;
+                i += 1;
+            }
+        }
+        if outer + run > limit {
+            return true;
+        }
+    }
+    false
+}
+
 /// How much a plugin may do in one call: statements run and bytes its heap
 /// holds, both counted before each statement, so the same input stops at the
 /// same point on every machine (ADR-1400).
@@ -55,6 +139,8 @@ pub enum LoadError {
     Manifest(#[from] ManifestError),
     #[error("the entry file is larger than {MAX_SOURCE_BYTES} bytes")]
     TooLarge,
+    #[error("the entry file holds an expression more than {MAX_EXPRESSION_DEPTH} tokens deep")]
+    TooDeep,
 }
 
 /// Why a plugin gave a class nothing (REQ-1448).
@@ -221,15 +307,40 @@ impl<'e> BeforeStmtFuncDyn<'e> for Meter {
     }
 }
 
+/// Whether `error` is the evaluator's own heap or tick limit, which it
+/// raises inside expressions such as comprehensions, where no statement
+/// runs. `starlark` is pinned to one version, and a test pins the messages.
+fn evaluator_limit(error: &starlark::Error) -> Option<Exceeded> {
+    let text = error.without_diagnostic().to_string();
+    if text.contains("Heap memory limit of") {
+        Some(Exceeded::Heap)
+    } else if text.contains("Execution duration limit of") {
+        Some(Exceeded::Steps)
+    } else {
+        None
+    }
+}
+
 /// Puts `budget`'s meter on `eval` and returns the cell it reports into.
-fn meter(eval: &mut Evaluator<'_, '_, '_>, budget: Budget) -> Rc<Cell<Option<Exceeded>>> {
+/// The evaluator's own heap and tick limits cover what runs between
+/// statements: a comprehension allocates and loops without one.
+fn meter(
+    eval: &mut Evaluator<'_, '_, '_>,
+    budget: Budget,
+) -> Result<Rc<Cell<Option<Exceeded>>>, String> {
+    eval.set_max_callstack_size(MAX_CALL_STACK)
+        .map_err(|e| e.to_string())?;
+    eval.set_max_heap_size(budget.heap_bytes.max(1))
+        .map_err(|e| e.to_string())?;
+    eval.set_max_tick_count(budget.statements.max(1))
+        .map_err(|e| e.to_string())?;
     let exceeded = Rc::new(Cell::new(None));
     eval.before_stmt_for_dap(BeforeStmtFunc::from_dyn(Box::new(Meter {
         left: budget.statements,
         heap_bytes: budget.heap_bytes,
         exceeded: exceeded.clone(),
     })));
-    exceeded
+    Ok(exceeded)
 }
 
 fn load_prelude() -> Result<FrozenModule, LoadError> {
@@ -254,11 +365,9 @@ fn evaluate(ast: AstModule, prelude: &FrozenModule) -> Result<FrozenModule, Load
         module.import_public_symbols(prelude);
         {
             let mut eval = Evaluator::new(&module);
-            eval.set_max_callstack_size(MAX_CALL_STACK)
-                .map_err(|e| LoadError::Starlark(e.to_string()))?;
-            let exceeded = meter(&mut eval, Budget::default());
+            let exceeded = meter(&mut eval, Budget::default()).map_err(LoadError::Starlark)?;
             if let Err(e) = eval.eval_module(ast, &globals()) {
-                if exceeded.get().is_some() {
+                if exceeded.get().is_some() || evaluator_limit(&e).is_some() {
                     return Err(LoadError::Budget);
                 }
                 return Err(LoadError::Starlark(e.to_string()));
@@ -298,6 +407,9 @@ impl Extension {
     pub fn load(manifest: Manifest, source: &str) -> Result<Extension, LoadError> {
         if source.len() > MAX_SOURCE_BYTES {
             return Err(LoadError::TooLarge);
+        }
+        if expression_deeper_than(source, MAX_EXPRESSION_DEPTH) {
+            return Err(LoadError::TooDeep);
         }
         let prelude = load_prelude()?;
         let ast = AstModule::parse(&manifest.entry, source.to_owned(), &dialect())
@@ -400,16 +512,21 @@ impl Extension {
     ) -> Result<PluginOutput, PluginFailure> {
         Module::with_temp_heap(|module| {
             let mut eval = Evaluator::new(&module);
-            eval.set_max_callstack_size(MAX_CALL_STACK)
-                .map_err(|e| PluginFailure::Error(e.to_string()))?;
-            let exceeded = meter(&mut eval, budget);
+            let exceeded = meter(&mut eval, budget).map_err(PluginFailure::Error)?;
             let cls: Value<'_> = convert::class_value(module.heap(), class);
             // SAFETY: `self` owns the frozen heap `members` lives in, through
             // `self.members`' owner and `self._module`, and outlives this call,
             // so the value stays valid for every use the evaluation makes.
             let function = unsafe { self.members.unchecked_frozen_value() }.to_value();
             let result = eval.eval_function(function, &[cls], &[]);
-            match (result, exceeded.get()) {
+            // The evaluator checks its limits every thousand ticks, so a
+            // call that ends between two checks is measured once more here.
+            let ended_over = eval.heap().peak_allocated_bytes() > budget.heap_bytes;
+            let stopped = exceeded
+                .get()
+                .or_else(|| result.as_ref().err().and_then(evaluator_limit))
+                .or(ended_over.then_some(Exceeded::Heap));
+            match (result, stopped) {
                 (_, Some(Exceeded::Steps)) => Err(PluginFailure::StepBudget(budget.statements)),
                 (_, Some(Exceeded::Heap)) => Err(PluginFailure::HeapBudget(budget.heap_bytes)),
                 (Err(e), None) => Err(PluginFailure::Error(e.to_string())),

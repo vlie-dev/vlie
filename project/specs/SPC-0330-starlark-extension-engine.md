@@ -180,20 +180,24 @@ No user-level directory is read. An in-project extension with the same `id` as a
 
 ### Sandbox and evaluation limits
 
+The threat model that states what an extension may reach, the actors, and the test for each limit is `SPC-0332`.
+
 `crates/vlie-starlark/src/engine.rs` evaluates Starlark on `starlark = "0.14.3"` inside an isolated temporary heap per call:
 
-| Constraint           | Current value / mechanism                                                         |
-| -------------------- | --------------------------------------------------------------------------------- |
-| Dialect              | `Dialect::Standard` with `enable_load: false` (single entry file; no `load`)      |
-| Globals              | Standard Starlark globals + `LibraryExtension::StructType` + `prelude.star`       |
-| Ambient capabilities | No filesystem, network, clock, RNG, or cross-call global mutation (`REQ-1399`)    |
-| Statement budget     | `Budget::default.statements = 1_000_000` (enforced before each statement)         |
-| Heap budget          | `Budget::default.heap_bytes = 10 MiB` (`eval.heap.allocated_bytes` per statement) |
-| Call stack depth     | `MAX_CALL_STACK = 200`                                                            |
-| Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)        |
-| Report message cap   | 1,000 bytes for `report` and `report_uses` messages (`convert.rs`)                |
+| Constraint           | Current value / mechanism                                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dialect              | `Dialect::Standard` with `enable_load: false` (single entry file; no `load`)                                                                               |
+| Globals              | Standard Starlark globals + `LibraryExtension::StructType` + `prelude.star`                                                                                |
+| Ambient capabilities | No filesystem, network, clock, RNG, or cross-call global mutation (`REQ-1399`)                                                                             |
+| Statement budget     | `Budget::default.statements = 1_000_000` (enforced before each statement and, as an evaluator tick limit on calls and loop iterations, inside expressions) |
+| Heap budget          | `Budget::default.heap_bytes = 10 MiB` (checked per statement, every 1,000 ticks inside expressions, and when a call ends)                                  |
+| Entry source         | `MAX_SOURCE_BYTES` (1 MiB) and `MAX_EXPRESSION_DEPTH` (500 tokens of expression depth), checked before parsing                                             |
+| Result size          | `MAX_OUTPUT_ITEMS = 10_000` members and facts per call                                                                                                     |
+| Call stack depth     | `MAX_CALL_STACK = 200`                                                                                                                                     |
+| Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)                                                                                 |
+| Report message cap   | 1,000 bytes for `report` and `report_uses` messages (`convert.rs`)                                                                                         |
 
-Both module loading (`Extension::load`) and per-class evaluation (`Extension::members`) run under `Budget::default`. Vlie meters deterministic statement counts and heap bytes rather than wall-clock time so Salsa memoization stays deterministic across machine speeds and load (`REQ-1402`); the trade-off is that step budgets do not bound wall-clock latency directly and require host calibration against millisecond budgets (`REQ-1395`, `REQ-1396`). `Meter` (`crates/vlie-starlark/src/engine.rs:132`) checks heap usage only at statement boundaries, and `starlark` 0.14's `before_stmt_for_dap` statement hook does not count comprehension iterations or loops with empty bodies (only the 10 MiB heap cap catches allocating ones).
+Both module loading (`Extension::load`) and per-class evaluation (`Extension::members`) run under `Budget::default`. Vlie meters deterministic statement counts and heap bytes rather than wall-clock time so Salsa memoization stays deterministic across machine speeds and load (`REQ-1402`); the trade-off is that step budgets do not bound wall-clock latency directly and require host calibration against millisecond budgets (`REQ-1395`, `REQ-1396`). `Meter` (`crates/vlie-starlark/src/engine.rs:132`) checks heap usage only at statement boundaries, and `starlark` 0.14's `before_stmt_for_dap` statement hook does not count comprehension iterations or loops with empty bodies (the evaluator's tick and heap limits cover them).
 
 Every returned Starlark value crosses a strict validation boundary in `convert.rs` (checking Java identifiers via `is_java_identifier`, access levels, type shapes, and constant ranges) and a class-level validation boundary in `vlie-def`'s `Checked::of` (checking slot bounds, causes, field names, and annotations) so a plugin's output applies atomically or not at all (`REQ-1448`).
 
@@ -309,4 +313,5 @@ In `crates/vlie-lsp/src/watch.rs`, the language server watches both the declared
 ## Failure paths
 
 - **Invalid manifest or duplicate project ID**: excluded from `ExtensionSet`, logged via `tracing::warn!`, and reported to stderr by `vlie check` (`REQ-1459`).
+- **Starlark error, unbound name, `load`, budget overrun, or no `PLUGIN` value while an entry file loads**: `collect_extensions` refuses the extension and returns a `RefusedExtension` that `vlie check` prints as a warning and `vlie lsp` logs (`REQ-1459`).
 - **Starlark error, budget overrun, or invalid member/fact during `members(cls)`**: discards all members and facts from that plugin for that class, records `ExtensionFailure`, and reports `J33058 ExtensionFailed` at the class's name while analysis of the rest of the file continues (`REQ-1448`).

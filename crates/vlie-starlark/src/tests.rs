@@ -780,3 +780,244 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
         );
     }
 }
+
+/// REQ-8810: no name that reaches the file system, network, clock, random
+/// numbers, environment, or processes is bound in a plugin.
+#[test]
+fn a_plugin_names_no_ambient_capability() {
+    let ambient = [
+        "open",
+        "os",
+        "sys",
+        "io",
+        "time",
+        "datetime",
+        "random",
+        "getenv",
+        "environ",
+        "env",
+        "exec",
+        "eval",
+        "subprocess",
+        "socket",
+        "http",
+        "urllib",
+        "read_file",
+        "write_file",
+        "import",
+        "__import__",
+    ];
+    for name in ambient {
+        let source = format!(
+            "def _members(cls):\n    return [{name}]\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
+        );
+        assert!(
+            matches!(
+                Extension::from_files(MANIFEST, &source),
+                Err(LoadError::Starlark(_))
+            ),
+            "`{name}` must be unbound in a plugin"
+        );
+    }
+}
+
+/// REQ-8812: a plugin cannot pull in a second file, so it cannot read one.
+#[test]
+fn a_plugin_that_loads_another_file_does_not_load() {
+    let source = "load(\"other.star\", \"x\")\n\ndef _members(cls):\n    return []\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n";
+    assert!(matches!(
+        Extension::from_files(MANIFEST, source),
+        Err(LoadError::Starlark(_))
+    ));
+}
+
+/// REQ-8813: a plugin cannot starve other files by recursing without bound.
+#[test]
+fn a_plugin_that_recurses_without_bound_fails_instead_of_overflowing() {
+    let source = "def _loop(n):\n    return _loop(n + 1)\n\ndef _members(cls):\n    return _loop(0)\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n";
+    let ext = Extension::from_files(MANIFEST, source).expect("the plugin loads");
+    let cls = class("C", vec![annotation("p.Gen")], Vec::new());
+    assert!(
+        matches!(ext.members(&cls), Err(PluginFailure::Error(m)) if m.contains("stack")),
+        "the call-stack limit stops the recursion"
+    );
+}
+
+/// REQ-8811: a plugin's module globals are frozen once it loads, so one
+/// call cannot leave state for the next.
+#[test]
+fn a_plugin_cannot_keep_state_between_calls() {
+    let source = "SEEN = []\n\ndef _members(cls):\n    SEEN.append(cls.name)\n    return []\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n";
+    let ext = Extension::from_files(MANIFEST, source).unwrap();
+    let cls = class("A", vec![annotation("p.Gen")], Vec::new());
+    for _ in 0..2 {
+        assert!(
+            matches!(ext.members(&cls), Err(PluginFailure::Error(m)) if m.contains("Immutable"))
+        );
+    }
+}
+
+fn within(ext: &Extension, steps: u64, heap: usize) -> Result<PluginOutput, PluginFailure> {
+    let cls = class("C", vec![annotation("p.Gen")], Vec::new());
+    ext.members_within(
+        &cls,
+        Budget {
+            statements: steps,
+            heap_bytes: heap,
+        },
+    )
+}
+
+/// REQ-8813: a comprehension allocates and loops with no statement to meter.
+#[test]
+fn a_comprehension_stops_at_the_heap_budget() {
+    let ext = plugin("    x = [i for i in range(20000000)]\n    return []");
+    assert_eq!(
+        within(&ext, u64::MAX, 1024 * 1024),
+        Err(PluginFailure::HeapBudget(1024 * 1024))
+    );
+}
+
+/// REQ-8813: a loop that allocates nothing and runs no statement still stops.
+#[test]
+fn a_comprehension_that_allocates_nothing_stops_at_the_step_budget() {
+    let ext = plugin(
+        "    x = [0 for i in range(2147483647) for j in range(2147483647) if False]\n    return []",
+    );
+    assert_eq!(
+        within(&ext, 100_000, usize::MAX),
+        Err(PluginFailure::StepBudget(100_000))
+    );
+}
+
+/// REQ-8813: a plugin that returns more than the output cap is refused.
+#[test]
+fn a_result_past_the_output_cap_fails_the_plugin() {
+    let ext = plugin("    m = field(\"f\", type = \"int\")\n    return [m for i in range(10001)]");
+    assert!(
+        matches!(within(&ext, u64::MAX, usize::MAX), Err(PluginFailure::Invalid(m)) if m.contains("more than"))
+    );
+}
+
+/// REQ-8813: a heap that grew past the budget before the last check is
+/// measured when the call ends.
+#[test]
+fn a_large_return_value_is_measured_when_the_call_ends() {
+    let ext = plugin("    return [report(\"x\" * 100000) for i in range(100)]");
+    assert!(matches!(
+        within(&ext, u64::MAX, 1024 * 1024),
+        Err(PluginFailure::HeapBudget(_))
+    ));
+}
+
+/// REQ-8813: an entry file of more than `MAX_SOURCE_BYTES` is refused.
+#[test]
+fn an_entry_file_past_the_size_limit_is_refused() {
+    let source = format!("#{}\n", "x".repeat(crate::manifest::MAX_SOURCE_BYTES));
+    assert!(matches!(
+        Extension::from_files(MANIFEST, &source),
+        Err(LoadError::TooLarge)
+    ));
+}
+
+/// REQ-8813: a deep expression would overflow the native stack in the
+/// parser, so the entry file is refused before it is parsed.
+#[test]
+fn an_entry_file_with_a_deep_expression_is_refused_before_parsing() {
+    let plugin_with = |expression: &str| {
+        format!(
+            "def _members(cls):\n    return {expression}\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
+        )
+    };
+    let nested = plugin_with(&format!("{}{}", "[".repeat(500_000), "]".repeat(500_000)));
+    let chain = plugin_with(&format!("[{}]", vec!["1"; 200_000].join(" + ")));
+    let wrapped = plugin_with(&format!(
+        "[{}1{}]",
+        "(".repeat(50),
+        " + 1)".repeat(50) + &" + 1".repeat(1000)
+    ));
+    for source in [nested, chain, wrapped] {
+        assert!(matches!(
+            Extension::from_files(MANIFEST, &source),
+            Err(LoadError::TooDeep)
+        ));
+    }
+    // Brackets in strings and comments don't count, and a long list of
+    // short items is not deep.
+    let items = vec!["1"; 5000].join(", ");
+    let source = plugin_with(&format!("[{items}] + [\"{}\"]", "[".repeat(500)));
+    let source = format!("# {}\n{source}", "(".repeat(500));
+    assert!(Extension::from_files(MANIFEST, &source).is_ok());
+}
+
+const REVIEWED_SYMBOLS: &[&str] = &[
+    "False",
+    "None",
+    "True",
+    "abs",
+    "all",
+    "annotation",
+    "any",
+    "array_type",
+    "bool",
+    "bytes",
+    "chr",
+    "class_type",
+    "constructor",
+    "delegate",
+    "dict",
+    "dir",
+    "enum_constant",
+    "enumerate",
+    "extension_methods",
+    "fail",
+    "field",
+    "float",
+    "getattr",
+    "hasattr",
+    "hash",
+    "int",
+    "len",
+    "list",
+    "max",
+    "method",
+    "min",
+    "modify",
+    "nested_class",
+    "ord",
+    "param",
+    "plugin",
+    "primitive_type",
+    "range",
+    "report",
+    "report_uses",
+    "repr",
+    "reversed",
+    "sneaky_throws",
+    "sorted",
+    "str",
+    "struct",
+    "tuple",
+    "type",
+    "type_param",
+    "type_var",
+    "wildcard_type",
+    "zip",
+];
+
+/// REQ-8815: every symbol plugin code can name is on this reviewed list, and
+/// each is documented, so a new host global fails here until it is reviewed.
+#[test]
+fn the_exposed_symbols_are_a_reviewed_documented_list() {
+    let exposed = crate::engine::exposed_symbols().expect("the prelude loads");
+    let reviewed: std::collections::BTreeSet<&str> = REVIEWED_SYMBOLS.iter().copied().collect();
+    let names: std::collections::BTreeSet<&str> = exposed.iter().map(|s| s.name.as_str()).collect();
+    let unreviewed: Vec<_> = names.difference(&reviewed).collect();
+    assert!(unreviewed.is_empty(), "unreviewed symbols: {unreviewed:?}");
+    for symbol in &exposed {
+        let reaches_out = ["build", "exec", "env", "file", "net", "time", "random"]
+            .iter()
+            .any(|word| symbol.name.to_ascii_lowercase().contains(word));
+        assert!(!reaches_out, "`{}` reaches outside the call", symbol.name);
+    }
+}

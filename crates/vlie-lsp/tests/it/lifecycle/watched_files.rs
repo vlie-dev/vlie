@@ -351,11 +351,15 @@ async fn a_file_created_after_indexing_in_a_shared_root_joins_every_compilation(
             )
             .await;
         open_doc(&mut client, &uri, "java", &text).await;
-        let published = publish_for(&mut client, &uri, "created shared file publish").await;
-        assert!(
-            published.to_string().contains("[only in two]"),
-            "{name} (change type {kind}) must be analyzed in both compilations: {published}"
-        );
+        // The file is in the workspace at once, and in each compilation once
+        // the discovery off the main loop lands, so the publish `didOpen`
+        // causes may come before the one that names both.
+        let context = format!("{name} (change type {kind}) analyzed in both compilations");
+        while !publish_for(&mut client, &uri, &context)
+            .await
+            .to_string()
+            .contains("[only in two]")
+        {}
         close_doc(&mut client, &uri).await;
     }
 }

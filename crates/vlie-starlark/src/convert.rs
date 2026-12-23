@@ -877,10 +877,20 @@ fn fact(value: Value<'_>) -> Result<Fact, String> {
     }
 }
 
+/// The most members and facts one call may return.
+pub const MAX_OUTPUT_ITEMS: usize = 10_000;
+
 /// The members and facts a plugin's `members(cls)` returned, each checked.
 pub(crate) fn output(value: Value<'_>) -> Result<PluginOutput, String> {
     let mut out = PluginOutput::default();
-    for item in items(value, "the result")? {
+    let all = items(value, "the result")?;
+    if all.len() > MAX_OUTPUT_ITEMS {
+        return Err(format!(
+            "the result holds {} members and facts, more than {MAX_OUTPUT_ITEMS}",
+            all.len()
+        ));
+    }
+    for item in all {
         let is_fact = StructRef::from_value(*item)
             .is_some_and(|s| s.iter().any(|(key, _)| key.as_str() == "fact"));
         if is_fact {

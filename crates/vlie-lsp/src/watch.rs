@@ -793,7 +793,11 @@ mod tests {
             "[extension]\nid = \"own\"\nversion = \"1.0.0\"\napi = \">=1.5, <2.0\"\nkinds = [\"plugin\"]\ndescription = \"own\"\n\n[plugin]\nentry = \"own.star\"\nconfig = [\"own.config\"]\n\n[enable]\nprocessor = \"own.Processor\"\n",
         )
         .unwrap();
-        std::fs::write(extension.join("own.star"), "").unwrap();
+        std::fs::write(
+            extension.join("own.star"),
+            "PLUGIN = plugin(annotations = [], members = lambda cls: [])\n",
+        )
+        .unwrap();
 
         let mut state = ServerState::for_test();
         state.roots = vec![root.clone()];
