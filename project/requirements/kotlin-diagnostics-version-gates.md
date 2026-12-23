@@ -124,4 +124,4 @@ When a Kotlin string carries a multi-dollar interpolation prefix (`$$"..."`) whi
 - verification: behavioural
 - tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/JvmAnnotationInInterfaceCompanionBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/JvmAnnotationInInterfaceCompanionAtStable.kt]
 
-When `@JvmStatic` or `@JvmField` annotates a direct member of an interface's companion object while the target language version is below 1.3, the syntax analysis MUST report K27012 JvmAnnotationInInterfaceCompanionBelowMinVersion once per annotation, at the annotation entry.
+When `@JvmStatic` or `@JvmField` annotates a direct member of an interface's companion object or an accessor of one of its properties, including as any entry of a bracketed annotation list, while the target language version is below 1.3, the syntax analysis MUST report K27012 JvmAnnotationInInterfaceCompanionBelowMinVersion once per annotation, at the annotation entry.

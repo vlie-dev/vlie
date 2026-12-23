@@ -818,28 +818,31 @@ impl SyntaxCheck for JvmAnnotationInInterfaceCompanionVersionCheck {
         {
             return;
         }
-        let Some(entry) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_ANNOTATION_ENTRY)
-        else {
-            return;
-        };
-        if !matches!(
-            annotation_simple_name(&entry).as_deref(),
-            Some("JvmStatic" | "JvmField")
-        ) {
-            return;
-        }
         let on_companion_member = node
             .parent()
             .filter(|p| p.kind() == SyntaxKind::KT_MODIFIER_LIST)
             .and_then(|list| list.parent())
+            .map(|owner| match owner.kind() {
+                SyntaxKind::KT_GETTER | SyntaxKind::KT_SETTER => owner.parent().unwrap_or(owner),
+                _ => owner,
+            })
             .is_some_and(|member| is_interface_companion_member(&member));
-        if on_companion_member {
-            out.push(Diagnostic::new(
-                DiagnosticKind::KJvmAnnotationInInterfaceCompanionBelowMinVersion,
-                entry.text_range(),
-            ));
+        if !on_companion_member {
+            return;
+        }
+        for entry in node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION_ENTRY)
+        {
+            if matches!(
+                annotation_simple_name(&entry).as_deref(),
+                Some("JvmStatic" | "JvmField")
+            ) {
+                out.push(Diagnostic::new(
+                    DiagnosticKind::KJvmAnnotationInInterfaceCompanionBelowMinVersion,
+                    entry.text_range(),
+                ));
+            }
         }
     }
 }
@@ -1321,6 +1324,19 @@ mod tests {
         ] {
             assert!(jvm_annotation_diags(source, 1, 2).is_empty(), "{source}");
         }
+    }
+
+    #[test]
+    fn bracketed_list_reports_every_jvm_entry() {
+        let source = "interface I { companion object {\n  @[Suppress(\"x\") JvmStatic] fun f() {}\n  @[JvmField Deprecated(\"y\")] val x = 1\n} }";
+        assert_eq!(jvm_annotation_diags(source, 1, 2).len(), 2);
+    }
+
+    #[test]
+    fn accessor_annotations_fire() {
+        let source = "interface I { companion object {\n  val y: Int @JvmStatic get() = 1\n  var z: Int = 0\n    @JvmStatic set(v) {}\n} }";
+        assert_eq!(jvm_annotation_diags(source, 1, 2).len(), 2);
+        assert!(jvm_annotation_diags(source, 1, 3).is_empty());
     }
 
     #[test]
