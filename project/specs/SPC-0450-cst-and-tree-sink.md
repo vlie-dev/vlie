@@ -113,6 +113,7 @@ Keeping dotted paths flat reflects parser emission without an outer wrapper node
 | `DIMENSIONS`          | `('[' ']')*` run for array types and C-style declarator or parameter dimensions                               |
 | `DECLARATOR`          | One per declared Java variable, including the first: `Declarator = Name Dimensions? ('=' Expr)?` (`REQ-1776`) |
 | `MODULE_BODY`         | `module-info.java` directive block `'{' ModuleDirective* '}'`                                                 |
+| `MODULE_DECL`         | `Annotation* 'open'? 'module' NameRef ('.' NameRef)* MODULE_BODY`; the annotations and the `open` word are children of the node, in a descriptor and in a misplaced declaration alike |
 | `SWITCH_RULE`         | Arrow-style Java switch arm, distinct from colon-style `SWITCH_CASE`                                          |
 | `KT_ANNOTATION_ENTRY` | One Kotlin annotation use `KtNameRef ('.' KtNameRef)* KtValueArgList?`, grouped under `KT_ANNOTATION`         |
 
@@ -142,7 +143,7 @@ Java skip matrix (`REQ-8129`):
 | Field initializers (including `static final`)                                       | Keep full expression (`REQ-1780`)         |
 | Annotation arguments, annotation element defaults, enum constant arguments          | Keep full expression (`REQ-1779`)         |
 | Enum constant class body                                                            | Keep member structure; stub method bodies |
-| `package-info.java`, `module-info.java`                                             | Full parse (`REQ-1778`)                   |
+| `package-info.java`, `module-info.java`                                             | Full parse (`REQ-1778`); a `module-info.java` takes the module entry point in either mode (`SPC-0190`) |
 
 Kotlin skip matrix:
 

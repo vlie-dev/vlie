@@ -101,6 +101,7 @@ In `ParseMode::Diet`, the parser MUST replace each method and function body with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs]
 
 `parse_java_module` MUST parse `module-info.java` in `Full` mode regardless of the requested mode.
 
@@ -628,7 +629,7 @@ The Java parser MUST parse guarded case patterns, treating `when` as a contextua
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/src/queries/module_dispatch_tests.rs, tests/layers/cst/java/ModuleInfo.java]
 
 The Java module grammar MUST parse the `requires` (with `static` and `transitive`), `exports... to`, `opens`, `uses`, and `provides... with` directives.
 
@@ -1157,7 +1158,7 @@ The ItemTree collector MUST extract the package declaration and every import sta
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/layers/items/java/ModuleInfo.java]
 
 The ItemTree collector MUST extract the `requires` and `exports` directives of a `module-info.java` file.
 
@@ -1428,6 +1429,7 @@ The build MUST NOT depend on running the typed-CST codegen in CI.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs]
 
 When the input file is `module-info.java`, the Java parser MUST parse it with the module-declaration grammar entry point.
 

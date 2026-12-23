@@ -82,7 +82,6 @@ NEWLINE                      1  "\n"
 ## CST [m/module-info.java]
 SOURCE_FILE
   MODULE_DECL
-    MODIFIER_LIST
     IDENT "module"
     NAME_REF
       WHITESPACE " "

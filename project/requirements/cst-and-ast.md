@@ -92,7 +92,7 @@ A Java variable declaration MUST yield one `DECLARATOR` node per declared variab
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-def/src/collector/mod.rs]
+- tests: [crates/vlie-def/src/collector/mod.rs, crates/vlie-parser/src/queries/module_dispatch_tests.rs]
 
 Diet parse MUST parse `package-info.java` and `module-info.java` in full.
 

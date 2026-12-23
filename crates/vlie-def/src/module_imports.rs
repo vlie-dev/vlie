@@ -51,7 +51,7 @@ fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]>
             continue;
         }
         let path = sf.path(db);
-        if !is_module_info_path(path)
+        if !vlie_parser::is_java_module_info_path(path)
             || vlie_salsa::is_source_path_file(db, file_id)
             || default_build.is_some_and(|b| !b.builds(db, file_id))
         {
@@ -270,10 +270,6 @@ fn automatic_module_packages(db: &dyn Db, jar_id: JarId<'_>) -> BTreeSet<SmolStr
 
 fn export_visible_to(targets: &[SmolStr], importing: Option<&str>) -> bool {
     targets.is_empty() || importing.is_some_and(|imp| targets.iter().any(|t| t == imp))
-}
-
-fn is_module_info_path(path: &str) -> bool {
-    path.rsplit('/').next() == Some("module-info.java")
 }
 
 fn module_root_dir(path: &str) -> SmolStr {

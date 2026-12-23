@@ -360,6 +360,7 @@ When a concrete `provides... with` implementation of the providing module is an 
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs, tests/diagnostics/java/25-modules/ModuleDeclarationOutsideModuleInfo.java]
 
 When a compilation unit whose file isn't named `module-info.java` holds a module declaration, the semantic analysis MUST report J25033 ModuleDeclarationOutsideModuleInfo at its `module` keyword, and not J25013 for a `package` declaration before it, because javac 25 reports only `compiler.err.module.decl.sb.in.module-info.java` there (JLS 7.7).
 

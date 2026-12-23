@@ -23,6 +23,13 @@ pub(crate) fn parse_type_declaration(p: &mut Parser) {
         return;
     }
 
+    // A module declaration outside a descriptor is parsed as one, for the
+    // check that reports it.
+    if module_info::at_misplaced_module_decl(p) {
+        module_info::parse_module_decl(p);
+        return;
+    }
+
     // Normal type declaration - parse modifiers first
     let modifiers = parse_modifiers(p);
 
@@ -42,13 +49,6 @@ fn parse_type_decl_after_modifiers(p: &mut Parser, modifiers: CompletedMarker) {
                 && (p.nth(1) == SyntaxKind::IDENT || p.nth(1) == SyntaxKind::LT) =>
         {
             parse_record_decl(p, modifiers);
-        }
-        // Module declaration in a regular .java file: `[open] module Name { ... }`
-        SyntaxKind::IDENT
-            if (p.current_text() == "module" || p.current_text() == "open")
-                && looks_like_module_decl_at(p) =>
-        {
-            parse_module_decl_inline(p, modifiers);
         }
         _ => {
             // A token that starts no type declaration is one fault with the
@@ -144,8 +144,7 @@ fn skip_top_level_declaration_at(p: &Parser, start: usize) -> usize {
         && p.nth(i + 1) == SyntaxKind::INTERFACE_KW)
         || (p.nth_is_ident(i, "record")
             && matches!(p.nth(i + 1), SyntaxKind::IDENT | SyntaxKind::LT))
-        || ((p.nth_is_ident(i, "module") || p.nth_is_ident(i, "open"))
-            && p.nth(i + 1) == SyntaxKind::IDENT);
+        || module_info::module_keyword_at(p, i);
     if !starts_type_or_module {
         return skip_malformed_top_level_at(p, start);
     }
@@ -242,7 +241,7 @@ fn skip_balanced_parens(p: &Parser, start: usize) -> Option<usize> {
 
 /// Token index immediately after an annotation `@Name(.Name)*[(...)]` at `start`,
 /// or `None` if malformed.
-fn skip_annotation_at(p: &Parser, start: usize) -> Option<usize> {
+pub(crate) fn skip_annotation_at(p: &Parser, start: usize) -> Option<usize> {
     if p.nth(start) != SyntaxKind::AT || p.nth(start + 1) != SyntaxKind::IDENT {
         return None;
     }
@@ -455,44 +454,6 @@ fn is_type_token(kind: SyntaxKind) -> bool {
             | SyntaxKind::DOUBLE_KW
             | SyntaxKind::IDENT // type name like String, MyClass
     )
-}
-
-/// Check if current position looks like a module declaration: `module Name {` or `open module Name {`
-pub(crate) fn looks_like_module_decl_at(p: &mut Parser) -> bool {
-    if p.current_text() == "open" && p.nth(1) == SyntaxKind::IDENT {
-        // `open module ...`
-        return true;
-    }
-    if p.current_text() == "module" && p.nth(1) == SyntaxKind::IDENT {
-        return true;
-    }
-    false
-}
-
-/// Parse a module declaration inline (simplified): just consume balanced braces
-pub(crate) fn parse_module_decl_inline(p: &mut Parser, modifiers: CompletedMarker) {
-    let m = modifiers.precede(p);
-    // Optional `open`
-    if p.at(SyntaxKind::IDENT) && p.current_text() == "open" {
-        p.bump();
-    }
-    // `module`
-    p.bump();
-    // Qualified name — each segment wrapped in NAME_REF (matches module_info.rs)
-    crate::parser::java::declarations::parse_name_ref(p, DiagnosticKind::JExpectedIdent);
-    while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-        p.bump(); // .
-        crate::parser::java::declarations::parse_name_ref(p, DiagnosticKind::JExpectedIdent);
-    }
-    // Body: parse module directives (requires, exports, opens, uses, provides)
-    let bm = p.start();
-    p.expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
-    crate::parser::java::module_info::parse_module_directives(p);
-    if !p.eat(SyntaxKind::R_BRACE) {
-        p.missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
-    }
-    bm.complete(p, SyntaxKind::MODULE_BODY);
-    m.complete(p, SyntaxKind::MODULE_DECL);
 }
 
 pub(crate) fn parse_class_decl(p: &mut Parser, modifiers: CompletedMarker) {

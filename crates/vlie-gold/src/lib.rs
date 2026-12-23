@@ -811,8 +811,12 @@ impl GoldWriter {
     pub fn lex_parse(mut self) -> Self {
         for index in 0..self.files.len() {
             let file = &self.files[index];
-            let (file_diags, lexer_sec, cst_sec) =
-                lex_parse::run(&file.content, file.language, self.label(index));
+            let (file_diags, lexer_sec, cst_sec) = lex_parse::run(
+                &self.logical_path(index),
+                &file.content,
+                file.language,
+                self.label(index),
+            );
             self.diags.extend(
                 file_diags
                     .into_iter()
@@ -969,6 +973,14 @@ impl GoldWriter {
         } else {
             None
         }
+    }
+
+    /// The logical workspace path of the embedded file at `index`: its marker
+    /// name, or `src/<fixture>` for a file with no marker. It decides what the
+    /// parser reads the file as, such as a `module-info.java` descriptor, and
+    /// is not the section label, which a single-file fixture leaves out.
+    pub fn logical_path(&self, index: usize) -> smol_str::SmolStr {
+        self.source_files[index].path(self.db.db()).clone()
     }
 
     fn file_text(&self, index: usize) -> FileText<'_> {

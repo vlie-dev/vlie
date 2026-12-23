@@ -321,8 +321,7 @@ struct PackageInModuleInfoVisitor;
 
 /// Whether the file under analysis is named `module-info.java`.
 fn is_module_info_file(cx: &SemanticContext<'_>) -> bool {
-    let path = cx.file().path(cx.db());
-    path == "module-info.java" || path.ends_with("/module-info.java")
+    vlie_parser::is_java_module_info_path(cx.file().path(cx.db()))
 }
 
 impl SemanticVisitor for PackageInModuleInfoVisitor {

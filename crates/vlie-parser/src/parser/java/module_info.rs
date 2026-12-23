@@ -12,60 +12,90 @@ use vlie_common::SyntaxKind;
 use crate::parser::core::Parser;
 use crate::parser::diagnostic::DiagnosticKind;
 
-/// Parse a module-info.java file.
+/// Parse a module descriptor, the module entry point's grammar.
 ///
 /// ```text
-/// ModuleDecl = Annotation* 'open'? 'module' QualifiedName '{' ModuleDirective* '}'
+/// ModuleFile = PackageDecl? ImportDecl* ModuleDecl*
 /// ```
+///
+/// A package or an import is invalid here but parsed, through the productions
+/// of an ordinary compilation unit, for the checks that report them. A second
+/// declaration is kept as a second `MODULE_DECL` for the check that reports it.
 pub(crate) fn parse_module_file(p: &mut Parser) {
-    // Optional package declaration (invalid in module-info but parsed for error tolerance)
-    if p.at(SyntaxKind::PACKAGE_KW) {
-        let m = p.start();
-        p.bump(); // package
-        p.skip_to_recovery_point(|p| p.at(SyntaxKind::SEMICOLON));
-        p.eat(SyntaxKind::SEMICOLON);
-        m.complete(p, SyntaxKind::PACKAGE_DECL);
+    super::declarations::parse_unit_prologue(p);
+
+    let mut declared = false;
+    while !p.at_end() && parse_module_decl(p) {
+        declared = true;
     }
 
-    // Optional import declarations (invalid but parse for tolerance)
-    while p.at(SyntaxKind::IMPORT_KW) {
-        let m = p.start();
-        p.bump(); // import
-        p.skip_to_recovery_point(|p| p.at(SyntaxKind::SEMICOLON));
-        p.eat(SyntaxKind::SEMICOLON);
-        m.complete(p, SyntaxKind::IMPORT_DECL);
+    if !declared && !p.at_end() {
+        p.error_diagnostic(DiagnosticKind::JExpectedIdent);
     }
+}
 
-    // Optional annotations
+/// Parse a module declaration, or return `false` having consumed only the
+/// annotations and the `open` before a token that is not `module`:
+///
+/// ```text
+/// ModuleDecl = Annotation* 'open'? 'module' QualifiedName ModuleBody
+/// ModuleBody = '{' ModuleDirective* '}'
+/// ```
+///
+/// The annotations and `open` belong to the declaration's node. The one
+/// production reads a descriptor's declaration and recovers a misplaced one
+/// in an ordinary compilation unit, so both yield the same tree.
+pub(crate) fn parse_module_decl(p: &mut Parser) -> bool {
+    let m = p.start();
     while p.at(SyntaxKind::AT) {
         super::declarations::parse_annotation(p);
     }
-
-    // Optional `open` keyword
     if p.at_ident("open") {
         p.bump(); // open
     }
-
-    // `module` keyword
-    if p.at_ident("module") {
-        let m = p.start();
-        p.bump(); // module keyword (lexed as IDENT)
-        parse_qualified_name(p, &[]);
-
-        // Module body: { directives } — wrapped in MODULE_BODY, matching the inline
-        // module path and the CLASS_BODY/ENUM_BODY/SWITCH_BODY convention.
-        let bm = p.start();
-        p.expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
-        parse_module_directives(p);
-        if !p.eat(SyntaxKind::R_BRACE) {
-            p.missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
-        }
-        bm.complete(p, SyntaxKind::MODULE_BODY);
-
-        m.complete(p, SyntaxKind::MODULE_DECL);
-    } else if !p.at_end() {
-        p.error_diagnostic(DiagnosticKind::JExpectedIdent);
+    if !p.at_ident("module") {
+        m.abandon(p);
+        return false;
     }
+    p.bump(); // module keyword (lexed as IDENT)
+    parse_qualified_name(p, &[]);
+
+    // Module body: { directives } — wrapped in MODULE_BODY, as the
+    // CLASS_BODY/ENUM_BODY/SWITCH_BODY nodes are.
+    let bm = p.start();
+    p.expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
+    parse_module_directives(p);
+    if !p.eat(SyntaxKind::R_BRACE) {
+        p.missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
+    }
+    bm.complete(p, SyntaxKind::MODULE_BODY);
+
+    m.complete(p, SyntaxKind::MODULE_DECL);
+    true
+}
+
+/// Whether a module declaration starts at the current token of an ordinary
+/// compilation unit: annotations, then `open module` or `module`, then the
+/// module's name.
+pub(crate) fn at_misplaced_module_decl(p: &Parser) -> bool {
+    let mut idx = 0;
+    while p.nth(idx) == SyntaxKind::AT && p.nth(idx + 1) != SyntaxKind::INTERFACE_KW {
+        match super::declarations::skip_annotation_at(p, idx) {
+            Some(next) => idx = next,
+            None => return false,
+        }
+    }
+    module_keyword_at(p, idx)
+}
+
+/// Whether `open module Name` or `module Name` starts at token `idx`.
+pub(crate) fn module_keyword_at(p: &Parser, idx: usize) -> bool {
+    let module = if p.nth_is_ident(idx, "open") {
+        idx + 1
+    } else {
+        idx
+    };
+    p.nth_is_ident(module, "module") && p.nth(module + 1) == SyntaxKind::IDENT
 }
 
 /// Parse a module body's directives, up to its `}`. A token that starts no

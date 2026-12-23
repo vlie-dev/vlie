@@ -20,7 +20,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, JavacStage};
 use vlie_salsa::{Db, Language, SourceFile};
 
 use crate::analysis::{ParentMap, builtin_syntax_checks, run_enabled_checks};
-use crate::{ParseMode, SyntaxNode as ParserSyntaxNode, parse_java, parse_kotlin};
+use crate::{ParseMode, SyntaxNode as ParserSyntaxNode, parse_java_at, parse_kotlin};
 
 /// Result of a parse query: a green tree plus parser diagnostics.
 ///
@@ -63,20 +63,22 @@ impl ParseResult {
     }
 }
 
-fn run_parser(content: &str, language: Language, mode: ParseMode) -> ParseResult {
+fn run_parser(path: &str, content: &str, language: Language, mode: ParseMode) -> ParseResult {
     match mode {
         ParseMode::Full => crate::counters::FULL_PARSES.incr(),
         ParseMode::Diet => crate::counters::DIET_PARSES.incr(),
     }
     vlie_common::phase_spans::phase_span(AnalysisPhase::Parsing, || {
-        parse_with(content, language, mode)
+        parse_with(path, content, language, mode)
     })
 }
 
-fn parse_with(content: &str, language: Language, mode: ParseMode) -> ParseResult {
+/// Parses `content` of the file at `path`. A Java file named `module-info.java`
+/// takes the module entry point, in either mode (REQ-9002).
+fn parse_with(path: &str, content: &str, language: Language, mode: ParseMode) -> ParseResult {
     match language {
         Language::Java => {
-            let parse = parse_java(content, mode);
+            let parse = parse_java_at(path, content, mode);
             ParseResult::new(parse.green().clone(), parse.errors().into())
         }
         Language::Kotlin | Language::KotlinScript => {
@@ -307,12 +309,13 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
 pub fn diet_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
     let content = file.content(db);
     let language = file.language(db);
+    let path = file.path(db);
     if let Some(base) = file.reparse_base(db)
-        && let Some(parse) = reparse_from(&base, content, language, ParseMode::Diet)
+        && let Some(parse) = reparse_from(&base, path, content, language, ParseMode::Diet)
     {
         return parse;
     }
-    run_parser(content, language, ParseMode::Diet)
+    run_parser(path, content, language, ParseMode::Diet)
 }
 
 /// Full-parse a source file (complete CST with all method bodies).
@@ -326,23 +329,31 @@ pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
     vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Parse, || {
         let content = file.content(db);
         let language = file.language(db);
+        let path = file.path(db);
         if let Some(base) = file.reparse_base(db)
-            && let Some(parse) = reparse_from(&base, content, language, ParseMode::Full)
+            && let Some(parse) = reparse_from(&base, path, content, language, ParseMode::Full)
         {
             return parse;
         }
-        run_parser(content, language, ParseMode::Full)
+        run_parser(path, content, language, ParseMode::Full)
     })
 }
 
 /// The incremental `mode` parse of `content` from `base`, or `None` when the
 /// base doesn't lead to `content` or the reparser declines.
+///
+/// A Java module descriptor is never spliced: it has no bodies to reparse, and
+/// its tree is the module entry point's, not a compilation unit's.
 fn reparse_from(
     base: &vlie_salsa::ReparseBase,
+    path: &str,
     content: &str,
     language: Language,
     mode: ParseMode,
 ) -> Option<ParseResult> {
+    if language == Language::Java && crate::is_java_module_info_path(path) {
+        return None;
+    }
     let edit = crate::TextEdit::new(base.edit_range, base.inserted.clone());
     let start = usize::from(base.edit_range.start());
     let end = usize::from(base.edit_range.end());
@@ -496,6 +507,9 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
 }
 
 #[cfg(test)]
+mod module_dispatch_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use salsa::Setter as _;
@@ -646,8 +660,8 @@ mod tests {
     #[test]
     fn parse_result_equality_is_structural() {
         let source = "package com.example; public class Foo {}";
-        let result1 = run_parser(source, Language::Java, ParseMode::Diet);
-        let result2 = run_parser(source, Language::Java, ParseMode::Diet);
+        let result1 = run_parser("A.java", source, Language::Java, ParseMode::Diet);
+        let result2 = run_parser("A.java", source, Language::Java, ParseMode::Diet);
 
         // Two independent parses of identical source must compare equal so that
         // Salsa can backdate the memoized value without propagating invalidation.
@@ -658,9 +672,9 @@ mod tests {
 
         // A whitespace-only change must also compare equal (diet parse elides bodies).
         let source_ws = "package com.example; public class Foo {   }";
-        let result3 = run_parser(source_ws, Language::Java, ParseMode::Diet);
+        let result3 = run_parser("A.java", source_ws, Language::Java, ParseMode::Diet);
         // Diet parse may or may not consider whitespace — at minimum, same source = same tree.
-        let result4 = run_parser(source_ws, Language::Java, ParseMode::Diet);
+        let result4 = run_parser("A.java", source_ws, Language::Java, ParseMode::Diet);
         assert_eq!(
             result3, result4,
             "same whitespace source must produce equal ParseResult"

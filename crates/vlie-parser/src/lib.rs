@@ -29,6 +29,7 @@ pub use parser::reparse::{
 };
 pub use parser::{
     AstNode, Diagnostic, JavaFile, KotlinFile, Parse, ParseMode, SyntaxNode, SyntaxToken, VlieLang,
-    parse_java, parse_java_module, parse_java_raw, parse_kotlin, parse_kotlin_raw,
+    is_java_module_info_path, parse_java, parse_java_at, parse_java_module, parse_java_raw,
+    parse_kotlin, parse_kotlin_raw,
 };
 pub use vlie_common::DiagnosticKind;
