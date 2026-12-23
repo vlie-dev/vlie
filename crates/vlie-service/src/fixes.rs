@@ -464,7 +464,7 @@ impl FixProvider for AddImport {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Java, Language::Kotlin]
+        &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
     fn offer(
@@ -587,7 +587,7 @@ impl FixProvider for OrganizeImports {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Java, Language::Kotlin]
+        &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
     fn offer_file(
@@ -635,7 +635,7 @@ impl FixProvider for FixAll {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Java, Language::Kotlin]
+        &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
     fn offer_file(
