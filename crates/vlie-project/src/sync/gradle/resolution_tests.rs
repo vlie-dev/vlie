@@ -310,3 +310,146 @@ fn a_build_failing_on_deprecations_syncs_completely() {
     };
     assert!(config.is_complete(), "{:?}", config.failed_builds);
 }
+
+/// Every source set's processor configuration is reported, with its
+/// unresolved modules and missing files.
+#[test]
+fn every_processor_configuration_reports_what_it_lacks() {
+    let Some((_tmp, _root, config)) = sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\n"),
+        (
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             dependencies {\n\
+               annotationProcessor files('libs/gone.jar')\n\
+               testAnnotationProcessor 'org.missing:p:1'\n\
+             }\n",
+        ),
+        ("src/main/java/p/A.java", SOURCE),
+        ("src/test/java/p/ATest.java", "package p; class ATest {}\n"),
+    ]) else {
+        return;
+    };
+    let report = report(&config, ".");
+    assert!(
+        report.contains("org.missing:p:1 (testAnnotationProcessor"),
+        "{report}"
+    );
+    assert!(report.contains("gone.jar (annotationProcessor"), "{report}");
+}
+
+/// A compile task whose classpath is not the source set's configuration
+/// reports what that classpath lacks and keeps what it has.
+#[test]
+fn a_custom_compile_classpath_reports_what_it_lacks() {
+    let Some((_tmp, root, config)) = sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\n"),
+        (
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             repositories { maven { url = uri('no-repository') } }\n\
+             configurations { special }\n\
+             dependencies { special 'org.missing:lib:1.0'\n\
+               special files('libs/a.jar', 'libs/gone.jar') }\n\
+             compileJava.classpath = configurations.special\n",
+        ),
+        ("libs/a.jar", ""),
+        ("src/main/java/p/A.java", SOURCE),
+    ]) else {
+        return;
+    };
+    let report = report(&config, ".");
+    assert!(report.contains("org.missing:lib:1.0 (main"), "{report}");
+    assert!(report.contains("gone.jar (main"), "{report}");
+    assert!(has_jar(&config, &root.join("libs/a.jar")), "{report}");
+}
+
+/// A sibling project's unbuilt jar outside its build directory is this
+/// build's output, not a missing file.
+#[test]
+fn an_unbuilt_jar_outside_the_build_directory_is_not_missing() {
+    let Some((_tmp, _root, config)) = sync_build(&[
+        (
+            "settings.gradle",
+            "rootProject.name = 'p'\ninclude 'lib', 'app'\n",
+        ),
+        (
+            "lib/build.gradle",
+            "plugins { id 'java' }\njar.destinationDirectory = file('dist')\n",
+        ),
+        (
+            "lib/src/main/java/q/B.java",
+            "package q; public class B {}\n",
+        ),
+        (
+            "app/build.gradle",
+            "plugins { id 'java' }\n\
+             dependencies { implementation project(':lib') }\n\
+             configurations.compileClasspath.attributes.attribute(\
+             LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, \
+             objects.named(LibraryElements, LibraryElements.JAR))\n",
+        ),
+        ("app/src/main/java/p/A.java", SOURCE),
+    ]) else {
+        return;
+    };
+    assert!(config.is_complete(), "{:?}", config.failed_builds);
+}
+
+/// A compile argument that throws is reported, and the model is written.
+#[test]
+fn a_compile_argument_that_throws_is_reported() {
+    let Some((_tmp, _root, config)) = sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\n"),
+        (
+            "build.gradle",
+            "plugins { id 'java' }\n\
+             compileJava.options.compilerArgs.add(new Object() {\n\
+               String toString() { throw new GradleException('boom') }\n\
+             })\n",
+        ),
+        ("src/main/java/p/A.java", SOURCE),
+    ]) else {
+        return;
+    };
+    let report = report(&config, ".");
+    assert!(report.contains("compileJava resolution (main"), "{report}");
+}
+
+/// Only the build the user synced says which included builds are outside it:
+/// a nested build's sibling is the enclosing build's to model.
+#[test]
+fn only_the_outer_build_warns_of_an_included_build_outside_it() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap().join("p");
+    for (path, text) in [
+        ("settings.gradle", "includeBuild('../outside')\n"),
+        ("../outside/settings.gradle", ""),
+        ("tools/settings.gradle", "includeBuild('../lib')\n"),
+        ("lib/settings.gradle", ""),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let warnings = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let sink = warnings.clone();
+    let mut options = SyncOptions::new(root.clone())
+        .with_progress(move |line| sink.lock().push(line.to_string()));
+    options.offline = true;
+    options = options.with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    crate::sync::sync(&root, &options).unwrap();
+    let outside: Vec<String> = warnings
+        .lock()
+        .iter()
+        .filter(|line| line.contains("outside the project"))
+        .cloned()
+        .collect();
+    assert_eq!(outside.len(), 1, "{outside:?}");
+    assert!(outside[0].contains("outside"), "{outside:?}");
+    assert!(!outside[0].contains("lib"), "{outside:?}");
+}

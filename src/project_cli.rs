@@ -91,32 +91,13 @@ pub(crate) fn ensure_model_current(
             );
         }
     }
-    // A model that fails to load is reported by the check that reads it.
-    if let Ok(Some(model)) = vlie_project::load_project_config(project_dir)
-        && !model.is_complete()
-    {
-        eprintln!("Warning: the synced model is incomplete:");
-        report_incomplete(&model);
-    }
     Ok(outcome)
 }
 
-/// State on standard error what keeps `config` from being complete: each
-/// failed build, or build with unresolved dependencies, and its lines
-/// (REQ-8661, REQ-8698).
+/// State on standard error what keeps `config` from being complete.
 pub(crate) fn report_incomplete(config: &vlie_project::ProjectConfig) {
-    for failed in &config.failed_builds {
-        if failed.unresolved_only {
-            eprintln!(
-                "  the build in {} left dependencies unresolved:",
-                failed.path
-            );
-        } else {
-            eprintln!("  the build in {} failed:", failed.path);
-        }
-        for line in failed.error.lines() {
-            eprintln!("    {line}");
-        }
+    if let Some(report) = config.incomplete_report() {
+        eprintln!("{report}");
     }
 }
 

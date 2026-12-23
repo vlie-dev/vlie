@@ -120,3 +120,23 @@ fn a_load_of_a_synced_project_runs_no_build_tool() {
         "the load ran the build's wrapper"
     );
 }
+
+/// REQ-8661: every load of an incomplete model says what it lacks.
+#[test]
+fn an_incomplete_model_is_warned_of_by_the_load() {
+    let tmp = project();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{"version": 2, "modules": [], "failed_builds": [
+            {"path": ".", "error": "module :app: org.missing:lib:1.0", "unresolved_only": true}]}"#,
+    )
+    .unwrap();
+    let report = bootstrap_workspace(&mut VlieDatabase::default(), &mut Vfs::new(), &root);
+    let warning = report.model_warning.expect("the load warns of the model");
+    assert_eq!(
+        warning,
+        "the synced model is incomplete:\n  the build in . left dependencies unresolved:\n    \
+         module :app: org.missing:lib:1.0"
+    );
+}

@@ -88,7 +88,7 @@ impl Status {
             Self::Regressed
         } else if project.sync == SyncStatus::Unsynced {
             Self::Unsynced
-        } else if !project.failed_builds.is_empty() {
+        } else if !project.failed_builds.is_empty() || !project.unresolved_builds.is_empty() {
             Self::PartialSync
         } else if project.baseline_stale.is_some() {
             Self::StaleBaseline
@@ -421,10 +421,14 @@ fn table(md: &mut String, rows: &[&Row<'_>]) {
             let _ = writeln!(md, "| {name} | {} | | | | | | |", row.status.label());
             continue;
         };
-        let sync = match (a.sync, a.failed_builds.len()) {
-            (SyncStatus::Unsynced, _) => "none".to_string(),
-            (SyncStatus::Synced, 0) => "synced".to_string(),
-            (SyncStatus::Synced, n) => format!("{n} build(s) failed"),
+        let sync = match (a.sync, a.failed_builds.len(), a.unresolved_builds.len()) {
+            (SyncStatus::Unsynced, ..) => "none".to_string(),
+            (SyncStatus::Synced, 0, 0) => "synced".to_string(),
+            (SyncStatus::Synced, 0, n) => format!("{n} build(s) with unresolved dependencies"),
+            (SyncStatus::Synced, n, 0) => format!("{n} build(s) failed"),
+            (SyncStatus::Synced, n, m) => {
+                format!("{n} build(s) failed, {m} with unresolved dependencies")
+            }
         };
         let baseline = if a.has_baseline {
             a.baseline.to_string()
@@ -498,7 +502,7 @@ fn details(md: &mut String, row: &Row<'_>) {
     if !a.failed_builds.is_empty() {
         let _ = writeln!(
             md,
-            "{} nested build(s) failed to sync, so their modules lack dependencies:\n",
+            "{} build(s) failed to sync, so their modules lack dependencies:\n",
             a.failed_builds.len()
         );
         for build in &a.failed_builds {
@@ -513,6 +517,17 @@ fn details(md: &mut String, row: &Row<'_>) {
             "The project's baseline is stale: {why}. Fixed errors are not compared; an error \
              the baseline doesn't name still fails.\n"
         );
+    }
+    if !a.unresolved_builds.is_empty() {
+        let _ = writeln!(
+            md,
+            "{} build(s) left dependencies unresolved, so their modules lack them:\n",
+            a.unresolved_builds.len()
+        );
+        for line in a.unresolved_builds.iter().flat_map(|build| build.lines()) {
+            let _ = writeln!(md, "- {}", code(line));
+        }
+        let _ = writeln!(md);
     }
     if !a.has_baseline && a.counted > 0 {
         let _ = writeln!(

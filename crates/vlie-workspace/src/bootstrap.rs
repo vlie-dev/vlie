@@ -188,7 +188,7 @@ pub struct BootstrapReport {
     pub files_indexed: Vec<FileId>,
     /// What reading `.vlie/project.json` warned of: a model that doesn't
     /// load, so convention detection supplied the roots, or one a newer
-    /// Vlie wrote (REQ-1127).
+    /// Vlie wrote (REQ-1127), or an incomplete one (REQ-8661).
     pub model_warning: Option<String>,
     /// How the scanned modules claim a source file, for one created later.
     pub layout: SourceLayout,
@@ -1970,8 +1970,9 @@ struct SyncedModel {
     /// tool (REQ-8722); `None` where no sync wrote one or it doesn't load.
     config: Option<vlie_project::ProjectConfig>,
     /// What the user is told when the model doesn't load, as the load then
-    /// falls back to convention detection, or when a newer sync wrote it, as
-    /// the load then ignores the fields it doesn't know (REQ-1127).
+    /// falls back to convention detection, when a newer sync wrote it, as
+    /// the load then ignores the fields it doesn't know (REQ-1127), or when
+    /// it is incomplete (REQ-8661).
     warning: Option<String>,
 }
 
@@ -1996,6 +1997,13 @@ fn synced_model(workspace_root: &Path) -> SyncedModel {
                     config.version,
                 )
             });
+            let incomplete = config.incomplete_report().map(|report| {
+                let report = format!("the synced model is incomplete:\n{report}");
+                tracing::warn!("{report}");
+                report
+            });
+            let warnings: Vec<String> = warning.into_iter().chain(incomplete).collect();
+            let warning = (!warnings.is_empty()).then(|| warnings.join("\n"));
             (Some(config), warning)
         }
         Ok(None) => (None, None),

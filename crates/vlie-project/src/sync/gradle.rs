@@ -1746,6 +1746,13 @@ mod tests {
                 jar.display()
             );
         }
+        let broken = config.modules.iter().find(|m| m.id == ":broken").unwrap();
+        let test = broken
+            .compilations
+            .iter()
+            .find(|c| c.name == "test")
+            .unwrap();
+        assert_eq!(test.depends_on, ["main"], "{test:?}");
     }
 
     /// A compile task whose classpath the build sets, as caffeine compiles
@@ -3810,10 +3817,8 @@ exit 1
         assert_eq!(jdk_feature_version(dir.path()), None);
     }
 
-    /// than the one on `JAVA_HOME` had no way to be satisfied from an
-    /// already-installed JDK, so Gradle either failed outright (no
-    /// auto-provisioning download repository configured) or tried to fetch
-    /// one over the network.
+    /// Gradle reads the paths of installed JDKs from a system property since
+    /// 9.2, and from a project property before.
     #[test]
     fn toolchain_paths_are_a_system_property_where_gradle_reads_one() {
         let installed = [PathBuf::from("/a"), PathBuf::from("/b")];
@@ -3831,6 +3836,9 @@ exit 1
         assert_eq!(toolchain_paths_arg(None, &[]), None);
     }
 
+    /// A JDK mise installed is found: without it, a build asking for a toolchain
+    /// other than the one on `JAVA_HOME` could not be satisfied from an
+    /// installed JDK, so Gradle failed or tried to download one.
     #[test]
     fn discover_java_installations_finds_a_mise_managed_jdk() {
         let tmp = tempfile::TempDir::new().unwrap();

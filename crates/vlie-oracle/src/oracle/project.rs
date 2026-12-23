@@ -1269,6 +1269,9 @@ pub(crate) struct ProjectReport {
     /// The nested builds whose own build failed upstream, so the sync kept
     /// no model of them, by path, with their error (REQ-7067).
     pub(crate) failed_builds: BTreeMap<String, String>,
+    /// The builds that synced without every dependency, by path, with the
+    /// report naming them, one line per module (REQ-8661).
+    pub(crate) unresolved_builds: BTreeMap<String, String>,
     /// The runs that ran the build's Lombok (ADR-0616).
     pub(crate) lombok_runs: Vec<String>,
     /// The Vlie-only lines in files of those runs that use Lombok, which
@@ -1533,6 +1536,13 @@ pub(crate) fn run(
                 failed_builds: config
                     .failed_builds
                     .iter()
+                    .filter(|b| !b.unresolved_only)
+                    .map(|b| (b.path.clone(), b.error.clone()))
+                    .collect(),
+                unresolved_builds: config
+                    .failed_builds
+                    .iter()
+                    .filter(|b| b.unresolved_only)
                     .map(|b| (b.path.clone(), b.error.clone()))
                     .collect(),
                 lombok_runs,

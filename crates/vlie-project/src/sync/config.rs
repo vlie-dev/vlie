@@ -158,6 +158,25 @@ impl ProjectConfig {
         self.failed_builds.is_empty()
     }
 
+    /// What keeps the model from being complete, for the user: each failed
+    /// build, or build with unresolved dependencies, and its lines
+    /// (REQ-8661, REQ-8698). `None` for a complete model.
+    pub fn incomplete_report(&self) -> Option<String> {
+        let mut report = String::new();
+        for failed in &self.failed_builds {
+            let what = if failed.unresolved_only {
+                "left dependencies unresolved"
+            } else {
+                "failed"
+            };
+            report.extend(["\n  the build in ", &failed.path, " ", what, ":"]);
+            for line in failed.error.lines() {
+                report.extend(["\n    ", line]);
+            }
+        }
+        (!report.is_empty()).then(|| report.split_off(1))
+    }
+
     /// Whether the model was written in a schema newer than this reader's
     /// [`PROJECT_CONFIG_VERSION`], so the fields it doesn't know were
     /// ignored (REQ-1127).

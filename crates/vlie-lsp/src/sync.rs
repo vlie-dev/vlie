@@ -83,7 +83,7 @@ struct Synced {
     generation: u64,
     result: Result<(), vlie_project::SyncError>,
     /// The builds whose sync failed when the model written is incomplete,
-    /// each as its path and the first line of its error (REQ-8698).
+    /// each as its path and its error (REQ-8698).
     incomplete: Option<String>,
     /// Why the build's javac diagnostics weren't captured, when they weren't.
     capture: Option<String>,
