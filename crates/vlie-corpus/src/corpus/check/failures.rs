@@ -9,6 +9,9 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
+use rustc_hash::FxHashMap;
+
+use super::report::UnitReport;
 use crate::corpus::check_common::{CorpusProject, SourceUnit};
 
 /// Brings the unit's files under `dir` in line with its final result: saves
@@ -52,6 +55,36 @@ pub(super) fn record(
     write("failures.txt", &failures.join("\n"))
 }
 
+/// Brings the failure artifacts of each reported unit in line with its final
+/// result (`REQ-8938`); a write error is a warning, not a failed check.
+pub(super) fn save_all(
+    dir: &Path,
+    project: &CorpusProject,
+    reports: &[UnitReport],
+    reconstructed: &FxHashMap<String, String>,
+) {
+    for report in reports {
+        let Some(unit) = project.units.iter().find(|u| u.name == report.name) else {
+            continue;
+        };
+        let failures: Vec<String> = report
+            .roundtrip_failure
+            .iter()
+            .chain(&report.structural_failures)
+            .cloned()
+            .collect();
+        if let Err(error) = record(
+            dir,
+            project,
+            unit,
+            reconstructed.get(&report.name).map(String::as_str),
+            &failures,
+        ) {
+            eprintln!("warning: {error:#}");
+        }
+    }
+}
+
 /// A file name unique to the project and unit: every character outside
 /// `[A-Za-z0-9._-]` becomes `_`, and a hash of the exact names keeps two
 /// names that sanitize alike apart.
@@ -81,6 +114,10 @@ fn file_stem(project_path: &str, unit_name: &str) -> String {
 mod tests {
     use super::*;
     use vlie_common::Language;
+
+    fn project_and_unit(language: Language, source: &str) -> (CorpusProject, SourceUnit) {
+        crate::corpus::check::unit::tests::project_and_unit(language, source)
+    }
 
     fn fixture() -> (CorpusProject, SourceUnit) {
         let unit = SourceUnit {
@@ -177,5 +214,71 @@ mod tests {
     fn long_names_stay_within_file_name_limits() {
         let long = "d/".repeat(300);
         assert!(file_stem(&long, "A.java").len() < 200);
+    }
+
+    fn artifact_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_unit_failing_only_in_hir_gets_failure_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, unit) = project_and_unit(Language::Java, "class A {}");
+        let project = CorpusProject {
+            units: vec![unit],
+            ..project
+        };
+        let mut report = hir_report("A.java");
+        report
+            .structural_failures
+            .push("hir_unexpected_missing: m".to_string());
+        save_all(dir.path(), &project, &[report], &FxHashMap::default());
+
+        let names = artifact_names(dir.path());
+        assert_eq!(names.len(), 2, "{names:?}");
+        let failures = names.iter().find(|n| n.ends_with(".failures.txt")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(failures)).unwrap(),
+            "hir_unexpected_missing: m"
+        );
+        assert!(names.iter().any(|n| n.ends_with(".source")));
+    }
+
+    #[test]
+    fn a_round_trip_failure_saves_the_reconstruction_beside_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, unit) = project_and_unit(Language::Java, "class A {}");
+        let project = CorpusProject {
+            units: vec![unit],
+            ..project
+        };
+        let mut report = hir_report("A.java");
+        report.roundtrip_failure = Some("first diff at byte 9".to_string());
+        let reconstructed = FxHashMap::from_iter([("A.java".to_string(), "class A {".to_string())]);
+        save_all(dir.path(), &project, &[report], &reconstructed);
+        assert_eq!(artifact_names(dir.path()).len(), 3);
+    }
+
+    fn hir_report(name: &str) -> UnitReport {
+        UnitReport {
+            name: name.to_string(),
+            language: "java",
+            diagnostics: Vec::new(),
+            diagnostics_suppressed: 0,
+            first_parse_error: None,
+            parse_errors_allowlisted: false,
+            error_nodes: 0,
+            roundtrip_failure: None,
+            structural_failures: Vec::new(),
+            skipped_reason: None,
+        }
     }
 }
