@@ -15,12 +15,11 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{Db, SourceFile};
 
-use crate::formatting::FormatOptions;
+use crate::formatting::{FormatOptions, ImportLayout};
 use crate::importable;
 use crate::imports::{ImportBlock, declares_top_level};
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
-use vlie_formatter::imports::ImportLayout;
 
 /// What kind of action a [`CodeAction`] is, which an editor filters by.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -778,5 +777,7 @@ fn import_candidates(db: &dyn Db, file: SourceFile, name: &str) -> Vec<SmolStr> 
     found
 }
 
+#[cfg(test)]
+mod layout_tests;
 #[cfg(test)]
 mod tests;

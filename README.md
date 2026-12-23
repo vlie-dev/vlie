@@ -82,7 +82,7 @@ for options and exit codes.
 language (`.kts` scripts follow Kotlin), or in `.editorconfig`; `.vlie.toml` wins. See
 the [configuration reference](project/specs/SPC-0770-vlie-toml-configuration.md).
 `static_imports = "first"` (Java) and `alias_imports = "last"` (Kotlin) change where
-organize imports, add-import, and completion imports put static and aliased imports.
+organize imports, add-import, completion imports, Fix all, and file moves put static and aliased imports.
 
 ```toml
 [format]

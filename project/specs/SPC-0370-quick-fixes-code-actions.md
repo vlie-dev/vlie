@@ -103,8 +103,8 @@ pub trait FixProvider: Sync {
  fn languages(&self) -> &'static [Language];
  fn offer(&self, db: &dyn Db, file: SourceFile, diagnostic: &Diagnostic)
  -> Vec<(String, FixData)>;
- fn offer_file(&self, db: &dyn Db, file: SourceFile, shown: &[Diagnostic])
- -> Vec<(String, FixData)>;
+ fn offer_file(&self, db: &dyn Db, file: SourceFile, shown: &[Diagnostic],
+ layout: &dyn Fn() -> ImportLayout) -> Vec<(String, FixData)>;
  fn offer_range(&self, db: &dyn Db, file: SourceFile, range: TextRange)
  -> Vec<(String, FixData)>;
  fn compute(&self, db: &dyn Db, file: SourceFile, data: &FixData)
@@ -119,6 +119,7 @@ pub fn code_actions(
  diagnostics: &[Diagnostic],
  shown: &[Diagnostic],
  wanted: &dyn Fn(ActionKind) -> bool,
+ layout: &dyn Fn() -> ImportLayout,
 ) -> Vec<CodeAction>;
 pub fn compute_fix(
  db: &dyn Db,
@@ -136,7 +137,7 @@ Collection in `code_actions`:
 - Collects actions in three phases:
 
 1. **Quick fixes** (`ActionKind::QuickFix`): iterates `diagnostics` in caller order and invokes providers whose `codes` contain `diagnostic.kind`. If a diagnostic yields **exactly one** quick fix, that action is marked `preferred: true` (`REQ-9933`).
-2. **Source actions** (non-quick-fix, non-refactoring): invokes `offer_file(db, file, shown)` for each matching provider.
+2. **Source actions** (non-quick-fix, non-refactoring): invokes `offer_file(db, file, shown, layout)` for each matching provider, where `layout` lazily gives the file's import layout.
 3. **Refactorings** (`ActionKind::is_refactoring`): when `range` is `Some`, invokes `offer_range(db, file, range)` for each matching provider.
 
 - Wraps every provider's `offer`, `offer_file`, and `offer_range` call in `std::panic::catch_unwind` (`REQ-1460`): a `salsa::Cancelled` unwind propagates to cancel the request, while any other panic is logged via `tracing::warn!` and skipped so remaining providers still answer.

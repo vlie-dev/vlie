@@ -405,7 +405,8 @@ pub fn register(router: &mut Router<ServerState>) {
                     wanted(only.as_deref(), kind)
                         && !(automatic && wanted(Some(&["source".to_owned()]), kind))
                 };
-                // Only an eager edit needs the file's format settings.
+                // Only an eager edit and the organize-imports offer need the
+                // file's format settings.
                 let options = std::cell::LazyCell::new(|| format.options());
                 let actions = vlie_service::fixes::code_actions(
                     db,

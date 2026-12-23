@@ -1413,6 +1413,44 @@ async fn will_rename_files_renames_the_type_and_moves_the_package() {
     assert!(user.contains("import r.A"), "{edit}");
 }
 
+/// REQ-3313: the imports a move rewrites in a file follow the layout that
+/// file's nearest `.vlie.toml` sets, so two files that import the moved type
+/// get their blocks in two orders.
+#[tokio::test]
+async fn will_rename_files_orders_each_files_imports_by_its_own_layout() {
+    let user = "package x;\n\nimport p.A;\n\nimport static s.S.s;\n\nclass U { A a; }\n";
+    let files = [
+        ("p/A.java", "package p;\n\npublic class A {}\n"),
+        ("x/U.java", user),
+        (
+            "x/.vlie.toml",
+            "[format.java]\nstatic_imports = \"first\"\n",
+        ),
+        ("y/U.java", &user.replace("package x", "package y")),
+    ];
+    let (mut client, workspace, uris) = session_on(&files, json!({})).await;
+    let old_dir = vlie_lsp::uri::from_path(&workspace.path().join("p")).0;
+    let new_dir = vlie_lsp::uri::from_path(&workspace.path().join("r")).0;
+    let edit = client
+        .request(
+            2,
+            "workspace/willRenameFiles",
+            json!({"files": [{"oldUri": old_dir, "newUri": new_dir}]}),
+        )
+        .await;
+    let ordered = |uri: &str| new_texts(&edit["result"], uri).concat();
+    let first = ordered(&uris[1]);
+    assert!(
+        first.contains("import static s.S.s;\n\nimport r.A;"),
+        "{edit}"
+    );
+    let default = ordered(&uris[3]);
+    assert!(
+        default.contains("import r.A;\n\nimport static s.S.s;"),
+        "{edit}"
+    );
+}
+
 /// Restart the session's server, which indexes the workspace again, and
 /// send `workspace/willRenameFiles` with `params` as id 3 while the client
 /// holds the new index's progress token back, so the request arrives

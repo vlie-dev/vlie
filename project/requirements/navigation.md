@@ -556,10 +556,10 @@ Navigation to a library declaration MUST open a decompiled view or stub file for
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/imports.rs]
 
-In a Java file, an import added by completion or a code action MUST be inserted at its sorted position in the import block: among non-static single-type and on-demand imports in path order, before any static imports, or after the package declaration (or at the top of the file if there is no package declaration) when the file has no imports.
+In a Java file, an import added by completion or a code action MUST be inserted at its sorted position in the import block: among non-static single-type and on-demand imports in path order, before any static imports by default or after them when the file's `static_imports` setting is `"first"` (`REQ-3313`), or after the package declaration (or at the top of the file if there is no package declaration) when the file has no imports.
 
 Appending a non-static import after the last existing import would place it among static imports (for example, inserting `import java.util.List;` after `import static org.junit.Assert.assertEquals;`), forcing a subsequent organize-imports pass to relocate it.

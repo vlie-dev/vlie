@@ -18,8 +18,7 @@ use gen_lsp_types::{
     WillSaveTextDocumentWaitUntilRequest,
 };
 use rowan::TextRange;
-use rustc_hash::FxHashMap;
-use vlie_common::{FileId, IndentStyle, Language};
+use vlie_common::{IndentStyle, Language};
 use vlie_project::{FormatConfigs, FormatOverrides, FormatSection};
 use vlie_service::formatting::{FormatOptions, ImportLayout};
 
@@ -97,44 +96,25 @@ impl FormatRequest {
     }
 }
 
-/// The import layout of every Java and Kotlin file the workspace holds, from
-/// its nearest `.vlie.toml`, for an edit that orders the imports of files no
+/// The import layout of the file at `path` written in `language`, from its
+/// nearest `.vlie.toml`, for an edit that orders the imports of a file no
 /// request names (REQ-3313). The import settings come from `.vlie.toml`
 /// alone, so no `.editorconfig` is read. A malformed `.vlie.toml` is logged
 /// and the file keeps the default layout.
-pub(crate) fn import_layouts(state: &ServerState) -> FxHashMap<FileId, ImportLayout> {
-    state
-        .vfs
-        .all_files()
-        .filter_map(|id| {
-            let path = state.vfs.file_path(id);
-            let language = path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .map_or(Language::Unknown, Language::from_extension);
-            if !matches!(
-                language,
-                Language::Java | Language::Kotlin | Language::KotlinScript
-            ) {
-                return None;
-            }
-            let section = state
-                .format_configs
-                .section_for(path)
-                .unwrap_or_else(|error| {
-                    tracing::warn!(%error, "ordering imports without the malformed .vlie.toml");
-                    Arc::default()
-                });
-            let overrides = section.overrides_for(language);
-            Some((
-                id,
-                ImportLayout::new(
-                    overrides.static_imports.unwrap_or_default(),
-                    overrides.alias_imports.unwrap_or_default(),
-                ),
-            ))
-        })
-        .collect()
+pub(crate) fn import_layout(
+    configs: &FormatConfigs,
+    path: &Path,
+    language: Language,
+) -> ImportLayout {
+    let section = configs.section_for(path).unwrap_or_else(|error| {
+        tracing::warn!(%error, "ordering imports without the malformed .vlie.toml");
+        Arc::default()
+    });
+    let overrides = section.overrides_for(language);
+    ImportLayout::new(
+        overrides.static_imports.unwrap_or_default(),
+        overrides.alias_imports.unwrap_or_default(),
+    )
 }
 
 /// Converts an LSP [`Range`] into a UTF-8 byte [`TextRange`] using the

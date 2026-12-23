@@ -101,7 +101,7 @@ fn unresolved(name: &str, at: u32) -> Diagnostic {
     )
 }
 
-fn unresolved_in(kind: DiagnosticKind, text: &str, name: &str) -> Diagnostic {
+pub(super) fn unresolved_in(kind: DiagnosticKind, text: &str, name: &str) -> Diagnostic {
     let at = text.rfind(name).unwrap();
     Diagnostic::with_args(
         kind,
@@ -110,7 +110,7 @@ fn unresolved_in(kind: DiagnosticKind, text: &str, name: &str) -> Diagnostic {
     )
 }
 
-fn unused(text: &str, statement: &str) -> Diagnostic {
+pub(super) fn unused(text: &str, statement: &str) -> Diagnostic {
     let start = text.find(statement).unwrap();
     Diagnostic::with_args(
         DiagnosticKind::UnusedImport,
@@ -143,7 +143,7 @@ fn source_action(
 }
 
 /// [`source_action`] with the file's import layout set by `options`.
-fn source_action_with(
+pub(super) fn source_action_with(
     db: &TestDb,
     file: SourceFile,
     shown: &[Diagnostic],
@@ -218,48 +218,6 @@ fn organize_imports_is_a_source_action_in_java_and_kotlin() {
     db.seal_workspace();
     let after = source_action(&db, file, &[], ActionKind::OrganizeImports).unwrap();
     assert_eq!(after, "package k\nimport a.A\nimport b.B\nclass K\n");
-}
-
-/// REQ-3313: the organize offer and its edit follow the file's own import
-/// layout, so a block organized under it offers nothing, in Java and Kotlin.
-#[test]
-fn organize_imports_follows_the_files_import_layout() {
-    let organize = |db: &TestDb, file, options: &FormatOptions| {
-        source_action_with(db, file, &[], ActionKind::OrganizeImports, options)
-    };
-    let statics_first = FormatOptions::default().with_imports(ImportLayout::new(
-        vlie_common::StaticImports::First,
-        vlie_common::AliasImports::Sorted,
-    ));
-    let text =
-        "package q;\nimport java.util.List;\n\nimport static a.A.a;\nclass A { List<String> l; }\n";
-    let mut db = TestDb::new();
-    let (file, _) = db.add_java(text);
-    db.seal_workspace();
-    // The default layout is already satisfied; statics-first is not.
-    assert_eq!(organize(&db, file, &FormatOptions::default()), None);
-    let after = organize(&db, file, &statics_first).unwrap();
-    assert_eq!(
-        after,
-        "package q;\nimport static a.A.a;\n\nimport java.util.List;\nclass A { List<String> l; }\n"
-    );
-    let mut db = TestDb::new();
-    let (file, _) = db.add_java(&after);
-    db.seal_workspace();
-    assert_eq!(organize(&db, file, &statics_first), None);
-    assert!(organize(&db, file, &FormatOptions::default()).is_some());
-
-    let aliases_last = FormatOptions::default().with_imports(ImportLayout::new(
-        vlie_common::StaticImports::Last,
-        vlie_common::AliasImports::Last,
-    ));
-    let text = "package k\nimport a.A as Z\nimport b.B\nclass K\n";
-    let mut db = TestDb::new();
-    let (file, _) = db.add_kotlin(text);
-    db.seal_workspace();
-    assert_eq!(organize(&db, file, &FormatOptions::default()), None);
-    let after = organize(&db, file, &aliases_last).unwrap();
-    assert_eq!(after, "package k\nimport b.B\n\nimport a.A as Z\nclass K\n");
 }
 
 /// REQ-9932: fix-all removes the unused import and adds only the

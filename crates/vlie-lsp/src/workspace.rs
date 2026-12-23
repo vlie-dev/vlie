@@ -442,8 +442,8 @@ pub fn register(router: &mut Router<ServerState>) {
                 move |state: &ServerState| {
                     let moves = file_moves(state, &params).unwrap_or_default();
                     let cx = crate::edits::EditContext::of(state);
-                    let layouts = crate::formatting::import_layouts(state);
-                    move |db: &vlie_salsa::VlieDatabase| moved_files_edit(db, &moves, &cx, &layouts)
+                    let configs = state.format_configs.clone();
+                    move |db: &vlie_salsa::VlieDatabase| moved_files_edit(db, &moves, &cx, &configs)
                 },
             )
         })
