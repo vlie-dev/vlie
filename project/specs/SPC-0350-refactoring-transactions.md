@@ -131,6 +131,14 @@ Every producer validates its transaction before returning it, guaranteeing all-o
 
 Keeping transaction validation syntax-only keeps `vlie_service::transaction` simple and decoupled from semantic queries while guaranteeing edits never regress syntax. The trade-off is that a validated transaction can still introduce semantic errors unless prevented by the refactoring producer, so semantic conflict detection (shadowing, name collisions, invalid identifiers) stays in each refactoring producer before edit computation (`REQ-1440`, for example rename conflict and shadowing checks in `SPC-0360`).
 
+### Admission contract (`admit`)
+
+`admit(db, &RefactoringTransaction) -> Result<(), AdmitError>` decides whether a writer on disk may apply a transaction (`REQ-0651`). It is separate from `validate`: an origin is a fact about the workspace, not about syntax, so `validate` stays syntax-only.
+
+`admit` refuses the transaction when an edit, delete or move names a file that `vlie_salsa::source_origin` reports as generated, or when a create targets a path under a generated-source directory or a path that names a library class document (`vlie-lib` path). `AdmitError::NotWritten { path, origin }` names the first such file and its origin (`Generated`, `Library` for a library class's source, or `Decompiled` for a stub rendered from bytecode). A transaction that touches written source only is admitted. The check costs one origin query per touched file.
+
+Every verb that writes to disk, such as the CLI apply path and `vlie fix`, calls `admit` before its writer. An LSP code action returns its edit to the client for the client to apply, so it doesn't call `admit`.
+
 Each proposed transaction re-parses every edited file.
 
 ### LSP `WorkspaceEdit` conversion (`crates/vlie-lsp/src/edits.rs`)

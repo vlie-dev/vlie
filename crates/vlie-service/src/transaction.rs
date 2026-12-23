@@ -111,6 +111,103 @@ impl std::fmt::Display for TransactionError {
 
 impl std::error::Error for TransactionError {}
 
+/// Where a file a transaction touches comes from, when it is not written
+/// source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefusedOrigin {
+    /// A build step regenerates the file ([`vlie_salsa::source_origin`]).
+    Generated,
+    /// A library class's source document.
+    Library,
+    /// A stub rendered from a library class's bytecode.
+    Decompiled,
+}
+
+impl std::fmt::Display for RefusedOrigin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            RefusedOrigin::Generated => "generated",
+            RefusedOrigin::Library => "library",
+            RefusedOrigin::Decompiled => "decompiled",
+        })
+    }
+}
+
+/// Why a transaction can't be written to disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AdmitError {
+    /// An edit, delete, move or create touches a file that is no written
+    /// source.
+    NotWritten {
+        /// The file's path.
+        path: String,
+        /// Why the file is not written source.
+        origin: RefusedOrigin,
+    },
+}
+
+impl std::fmt::Display for AdmitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AdmitError::NotWritten { path, origin } => {
+                write!(f, "{path} is a {origin} file and can't be edited")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AdmitError {}
+
+/// Refuse a transaction that a writer on disk must not apply: one whose edit,
+/// delete, move or create touches a library, decompiled or generated file
+/// (REQ-0651). The error names the first such file. A transaction that
+/// touches written source only is admitted.
+///
+/// Origin is a fact about the workspace, not about syntax, so [`validate`]
+/// doesn't ask it; every verb that writes calls `admit` before its writer. An
+/// LSP code action returns its edit to the client and doesn't call it.
+///
+/// [`validate`]: RefactoringTransaction::validate
+pub fn admit(db: &dyn Db, tx: &RefactoringTransaction) -> Result<(), AdmitError> {
+    let files = tx
+        .file_edits
+        .iter()
+        .map(|edit| edit.file)
+        .chain(tx.deletes.iter().copied())
+        .chain(tx.moves.iter().map(|(file, _)| *file));
+    for file in files {
+        let Some(source) = db.lookup_file(file) else {
+            continue;
+        };
+        if vlie_salsa::source_origin(db, file) == vlie_common::SourceOrigin::Generated {
+            return Err(AdmitError::NotWritten {
+                path: source.path(db).to_string(),
+                origin: RefusedOrigin::Generated,
+            });
+        }
+    }
+    for (path, _) in &tx.creates {
+        if let Some(document) = crate::library::library_document_at(db, path) {
+            let origin = if document.from_source {
+                RefusedOrigin::Library
+            } else {
+                RefusedOrigin::Decompiled
+            };
+            return Err(AdmitError::NotWritten {
+                path: path.clone(),
+                origin,
+            });
+        }
+        if vlie_common::is_generated_source_path(path) {
+            return Err(AdmitError::NotWritten {
+                path: path.clone(),
+                origin: RefusedOrigin::Generated,
+            });
+        }
+    }
+    Ok(())
+}
+
 impl RefactoringTransaction {
     /// An empty transaction titled `label`.
     pub fn new(label: impl Into<SmolStr>) -> Self {
@@ -413,6 +510,59 @@ mod tests {
         assert!(matches!(
             tx.validate(db.db()),
             Err(TransactionError::InvalidTarget(_))
+        ));
+    }
+
+    #[test]
+    fn admit_refuses_generated_java_and_kotlin_and_names_the_file() {
+        let mut db = TestDb::new();
+        let (_, java) = db.add_file_at(
+            "target/generated-sources/annotations/G.java",
+            "class G {}",
+            Language::Java,
+        );
+        let (_, kotlin) = db.add_file_at(
+            "build/generated/ksp/main/kotlin/K.kt",
+            "class K",
+            Language::Kotlin,
+        );
+        let (_, written) = db.add_file_at("src/W.java", "class W {}", Language::Java);
+        db.seal_workspace();
+        for (file, path) in [
+            (java, "target/generated-sources/annotations/G.java"),
+            (kotlin, "build/generated/ksp/main/kotlin/K.kt"),
+        ] {
+            let mut edit = RefactoringTransaction::new("edit");
+            edit.insert(db.db(), file, TextSize::from(0), " ").unwrap();
+            let mut delete = RefactoringTransaction::new("delete");
+            delete.deletes.push(file);
+            let mut moved = RefactoringTransaction::new("move");
+            moved.move_file(file, "Other.kt");
+            for tx in [edit, delete, moved] {
+                let Err(AdmitError::NotWritten {
+                    path: named,
+                    origin,
+                }) = admit(db.db(), &tx)
+                else {
+                    panic!("{path} was admitted");
+                };
+                assert!(named.ends_with(path), "{named}");
+                assert_eq!(origin, RefusedOrigin::Generated);
+            }
+        }
+        let mut tx = RefactoringTransaction::new("edit");
+        tx.insert(db.db(), written, TextSize::from(0), " ").unwrap();
+        assert_eq!(admit(db.db(), &tx), Ok(()));
+        tx.creates.push((
+            "target/generated-sources/N.java".into(),
+            "class N {}".into(),
+        ));
+        assert!(matches!(
+            admit(db.db(), &tx),
+            Err(AdmitError::NotWritten {
+                origin: RefusedOrigin::Generated,
+                ..
+            })
         ));
     }
 
