@@ -12,8 +12,7 @@ use vlie_salsa::{
     Compilation, CompilationId, FileCompilations, ModuleAssignments, SourceFile, TestDb,
 };
 
-use crate::hover::hover;
-use crate::navigation::{Destination, definition};
+use vlie_service::{Destination, definition, hover};
 
 fn at(text: &str, needle: &str) -> TextSize {
     TextSize::from(text.find(needle).unwrap() as u32)
@@ -66,7 +65,13 @@ fn a_private_member_of_another_class_hovers_and_navigates() {
     let (lib_file, _) = db.add_file_at("src/p/Vault.kt", lib, Language::Kotlin);
     let (user_file, _) = db.add_file_at("src/p/Use.kt", user, Language::Kotlin);
     db.seal_workspace();
-    assert_flagged_reference_resolves(&db, (user_file, user), (lib_file, lib), "open", "open");
+    assert_flagged_reference_resolves(
+        &db,
+        (user_file, user),
+        (lib_file, lib),
+        "open",
+        "private fun open(): Int",
+    );
 }
 
 #[test]
@@ -96,5 +101,11 @@ fn an_internal_member_of_another_module_hovers_and_navigates() {
     );
     db.db_mut().set_module_assignments(modules);
     db.seal_workspace();
-    assert_flagged_reference_resolves(&db, (user_file, user), (lib_file, lib), "code", "code");
+    assert_flagged_reference_resolves(
+        &db,
+        (user_file, user),
+        (lib_file, lib),
+        "code",
+        "internal val code: Int",
+    );
 }

@@ -147,8 +147,6 @@ pub use structure::{
 };
 
 #[cfg(test)]
-mod invisible_reference_tests;
-#[cfg(test)]
 mod multiplatform_tests;
 #[cfg(test)]
 mod test_jar;
