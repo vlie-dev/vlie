@@ -68,9 +68,13 @@ enum Status {
     /// Synced, but some nested builds failed, so their modules lack
     /// dependencies.
     PartialSync,
+    /// No error added, but its baseline was recorded in another or an unknown
+    /// environment, so what it fixed is not compared (`REQ-3761`).
+    StaleBaseline,
     /// No error added, and some baseline errors are gone.
     Fixed,
-    /// It reported exactly what its baseline records.
+    /// It reported exactly what its baseline records, which a like
+    /// measurement recorded.
     Clean,
 }
 
@@ -86,6 +90,8 @@ impl Status {
             Self::Unsynced
         } else if !project.failed_builds.is_empty() {
             Self::PartialSync
+        } else if project.baseline_stale.is_some() {
+            Self::StaleBaseline
         } else if project.fixed > 0 {
             Self::Fixed
         } else {
@@ -101,6 +107,7 @@ impl Status {
             Self::NoBaseline => "no baseline",
             Self::Unsynced => "not synced",
             Self::PartialSync => "partly synced",
+            Self::StaleBaseline => "stale baseline",
             Self::Fixed => "fixed errors",
             Self::Clean => "clean",
         }
@@ -279,8 +286,8 @@ fn summary_line(rows: &[Row<'_>]) -> String {
         .count();
     format!(
         "{} of {} project(s) checked: {} clean, {} with fixed errors, {} regressed, {} with no \
-         baseline, {} crashed ({} out of memory), {} not synced, {} partly synced, {} without a \
-         result.",
+         baseline, {} crashed ({} out of memory), {} not synced, {} partly synced, {} with a stale \
+         baseline, {} without a result.",
         rows.len() - count(Status::NoResult),
         rows.len(),
         count(Status::Clean),
@@ -291,6 +298,7 @@ fn summary_line(rows: &[Row<'_>]) -> String {
         out_of_memory,
         count(Status::Unsynced),
         count(Status::PartialSync),
+        count(Status::StaleBaseline),
         count(Status::NoResult),
     )
 }
@@ -796,6 +804,14 @@ mod tests {
             page.contains("baseline is stale: it was recorded on another machine"),
             "{page}"
         );
+
+        // Counted in the summary and marked in the table, not read as clean.
+        let stale = rows(&expected, &measured);
+        assert_eq!(statuses(&stale), [("hikaricp", Status::StaleBaseline)]);
+        assert!(summary_line(&stale).contains("1 with a stale baseline"));
+        assert!(summary_line(&stale).contains("0 clean"));
+        assert!(page.contains("| hikaricp | stale baseline |"), "{page}");
+        assert_eq!(exit_status(&stale), 0, "staleness alone does not fail");
 
         measured[0].added = 1;
         let regressed = rows(&expected, &measured);

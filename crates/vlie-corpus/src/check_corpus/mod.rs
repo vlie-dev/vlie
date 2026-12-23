@@ -226,7 +226,10 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
     let previous = artifact::RunArtifact::previous(&root);
     // Durations, memory and counts from another environment are not estimates
     // or baselines for this one (`REQ-3761`); the merge below keeps them.
-    let environment = environment::Environment::current();
+    let environment = std::env::current_dir()
+        .ok()
+        .and_then(|dir| environment::Environment::detect(&dir));
+    let environment = environment.as_ref();
     let comparable = previous.as_ref().map(|p| p.comparable_with(environment));
 
     // Longest-processing-time-first. With one project dominating the tail, LPT
@@ -252,7 +255,7 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
     }
 
     let jobs = match args.jobs {
-        Some(0) | None => memory_bounded_jobs(comparable.as_ref()),
+        Some(0) | None => memory_bounded_jobs(previous.as_ref()),
         Some(n) => n,
     };
     let total = prepared.len();
@@ -274,7 +277,13 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
             .par_iter()
             .map(|(project, dir)| {
                 let sync_error = sync_errors.get(project.name).map(String::as_str);
-                let report = check_one(&binary, project, dir, &root, args, workers, sync_error);
+                let baseline = baseline::baseline_path(project.name);
+                let prepared = check::Preparation {
+                    sync_error,
+                    environment,
+                    baseline: &baseline,
+                };
+                let report = check_one(&binary, project, dir, &root, args, workers, &prepared);
                 // Progress on stderr, so a long run still says what it is doing
                 // even though the reports themselves are held back for ordering.
                 let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -397,6 +406,8 @@ fn workspace_root() -> PathBuf {
 ///
 /// Without a previous run's measurements there is nothing to derive from, so
 /// this falls back to the core count and the first run teaches the second.
+/// Peak memory is a safety bound, not a comparison, so measurements from any
+/// environment count.
 fn memory_bounded_jobs(previous: Option<&artifact::RunArtifact>) -> usize {
     let cores = available_cores();
     let Some(prev) = previous else { return cores };

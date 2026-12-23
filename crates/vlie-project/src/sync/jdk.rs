@@ -91,6 +91,21 @@ pub(super) fn find(root: &Path, build_tool: BuildTool, options: &SyncOptions) ->
     )
 }
 
+/// The JDK a sync at `root` selects, given `java_home` and `path` as the
+/// environment variables: the one [`find_in`] discovers for a build. `None`
+/// when none is found or discovery ended early.
+#[must_use]
+pub fn selected_jdk_in(
+    root: &Path,
+    java_home: Option<&OsStr>,
+    path: Option<&OsStr>,
+) -> Option<PathBuf> {
+    let options = SyncOptions::new(root.to_path_buf());
+    find_in(root, java_home, path, BuildTool::Gradle, &options)
+        .ok()?
+        .ok()
+}
+
 /// The JDK for `java_home` and `path` as the environment variables: a
 /// `JAVA_HOME` that holds a javac, else the JDK of the `java` on the path,
 /// else the one the `javac` on the path sits in. The `java` is asked in

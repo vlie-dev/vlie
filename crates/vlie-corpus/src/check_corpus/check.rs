@@ -11,8 +11,7 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use super::baseline::{
-    Baseline, BaselineEntry, baseline_path, compare, is_under, load_baseline,
-    load_existing_baseline, write_baseline,
+    Baseline, BaselineEntry, compare, is_under, load_existing_baseline, write_baseline,
 };
 use super::environment::Environment;
 use super::{CheckCorpusArgs, DiagnosticRecord, ProjectReport, artifact, cache, projects, stats};
@@ -191,6 +190,17 @@ fn relativize(file: &str, dir_prefix: &Path) -> String {
         .unwrap_or_else(|| file.to_string())
 }
 
+/// What the serial preparation and the run settled before a project is
+/// checked.
+pub(super) struct Preparation<'a> {
+    /// Why the project's sync failed, when it did.
+    pub(super) sync_error: Option<&'a str>,
+    /// The environment measuring, or `None` when it has no identity.
+    pub(super) environment: Option<&'a Environment>,
+    /// The project's baseline file, which may not exist.
+    pub(super) baseline: &'a Path,
+}
+
 /// Check one project and buffer everything it would have printed.
 ///
 /// Returns the same text, exit-status contributions and baseline side effects as
@@ -202,14 +212,18 @@ pub(super) fn check_one(
     root: &Path,
     args: &CheckCorpusArgs,
     workers: usize,
-    sync_error: Option<&str>,
+    prepared: &Preparation<'_>,
 ) -> Result<ProjectReport> {
+    let Preparation {
+        sync_error,
+        environment,
+        baseline: path,
+    } = *prepared;
     use std::fmt::Write as _;
     let mut out = String::new();
     let mut err = String::new();
     let started = std::time::Instant::now();
 
-    let path = baseline_path(project.name);
     // A model that doesn't load gives `vlie check` no classpath, so the
     // project counts as unsynced.
     let (model, load_error) = match vlie_project::load_project_config(dir) {
@@ -220,6 +234,11 @@ pub(super) fn check_one(
     // leaves a model that is stale, unloadable or missing. It opens the
     // report, so every way out of this function shows it.
     let sync_error = sync_error.map(str::to_owned).or(load_error);
+    // From here the artifact names the combined cause.
+    let prepared = &Preparation {
+        sync_error: sync_error.as_deref(),
+        ..*prepared
+    };
     if let Some(error) = &sync_error {
         let _ = writeln!(out, "  sync or model load failed: {error}");
     }
@@ -240,7 +259,7 @@ pub(super) fn check_one(
     // workspace at all, showing as a false-positive unresolved import even with
     // every real dependency correctly resolved.
     let cache_key = (!args.no_cache && !args.verify_determinism)
-        .then(|| cache::key(binary, dir, &path, project.name, Environment::current()))
+        .then(|| cache::key(binary, dir, path, project.name, environment))
         .flatten();
     let cached = cache_key.as_deref().and_then(|k| cache::load(root, k));
     let cache_hit = cached.is_some();
@@ -301,7 +320,7 @@ pub(super) fn check_one(
                 &run,
                 cache_hit,
                 &failed_builds,
-                sync_error.as_deref(),
+                prepared,
             ),
         });
     }
@@ -336,7 +355,7 @@ pub(super) fn check_one(
             &run,
             cache_hit,
             &failed_builds,
-            sync_error.as_deref(),
+            prepared,
         );
         let _ = writeln!(
             err,
@@ -361,7 +380,7 @@ pub(super) fn check_one(
     if args.update_baseline {
         // Only a missing baseline starts empty; one that exists but doesn't
         // load is an error, so an update never overwrites it.
-        let existing = load_existing_baseline(&path)?;
+        let existing = load_existing_baseline(path)?;
         // Carry the existing not-part-of-the-build exclusions through the
         // recompute, so an excluded diagnostic doesn't come back as an entry.
         let excluded_paths = existing.map(|b| b.excluded_paths).unwrap_or_default();
@@ -375,9 +394,9 @@ pub(super) fn check_one(
         let baseline = Baseline {
             entries,
             excluded_paths,
-            environment: Environment::current().cloned(),
+            environment: environment.cloned(),
         };
-        write_baseline(&path, &baseline)?;
+        write_baseline(path, &baseline)?;
         let _ = writeln!(
             out,
             "Updated baseline: {} error(s), {} code(s)",
@@ -391,7 +410,7 @@ pub(super) fn check_one(
             &run,
             cache_hit,
             &failed_builds,
-            sync_error.as_deref(),
+            prepared,
         );
         apply_stats(&mut artifact, &stats, run.lines, diagnostics.len(), 0);
         return Ok(ProjectReport {
@@ -405,15 +424,16 @@ pub(super) fn check_one(
 
     // A project without a baseline file accepts no error, and says so; it
     // doesn't abort the run, whose other projects still compare.
-    let has_baseline = path.exists();
-    let baseline = match load_baseline(&path) {
-        Ok(baseline) => baseline,
-        Err(e) if !has_baseline => {
-            let _ = writeln!(err, "  {e:#}");
-            Baseline::default()
-        }
-        Err(e) => return Err(e),
-    };
+    let existing = load_existing_baseline(path)?;
+    let has_baseline = existing.is_some();
+    let baseline = existing.unwrap_or_else(|| {
+        let _ = writeln!(
+            err,
+            "  no baseline at {} — run with --update-baseline first",
+            path.display()
+        );
+        Baseline::default()
+    });
     let result = compare(&diagnostics, &baseline);
     let mut regressed = false;
     // A baseline recorded in another or an unknown environment measured a
@@ -421,7 +441,7 @@ pub(super) fn check_one(
     // fixed errors and per-code movement, is withheld. The exact-entry gate
     // above is independent of this: a stale baseline never excuses an error.
     let stale = has_baseline
-        .then(|| staleness(&baseline, Environment::current()))
+        .then(|| staleness(&baseline, environment))
         .flatten();
     if let Some(why) = &stale {
         let _ = writeln!(
@@ -523,7 +543,7 @@ pub(super) fn check_one(
         &run,
         cache_hit,
         &failed_builds,
-        sync_error.as_deref(),
+        prepared,
     );
     apply_stats(
         &mut artifact,
@@ -567,7 +587,7 @@ fn blank_artifact(
     run: &CheckRun,
     cache_hit: bool,
     failed_builds: &[String],
-    sync_error: Option<&str>,
+    prepared: &Preparation<'_>,
 ) -> artifact::ProjectArtifact {
     artifact::ProjectArtifact {
         name: name.to_string(),
@@ -593,11 +613,11 @@ fn blank_artifact(
         added_entries: Vec::new(),
         fixed: 0,
         fixed_entries: Vec::new(),
-        environment: Environment::current().cloned(),
+        environment: prepared.environment.cloned(),
         baseline_stale: None,
         exit_code: run.signal.is_none().then_some(run.exit_code),
         signal: run.signal,
-        sync_error: sync_error.map(str::to_owned),
+        sync_error: prepared.sync_error.map(str::to_owned),
         failed_builds: failed_builds.to_vec(),
     }
 }
@@ -646,14 +666,18 @@ mod tests {
     }
 
     /// Checks the project in `dir` with a stand-in `vlie` that runs `script`,
-    /// after a preparation that ended with `sync_error`.
+    /// after a preparation that ended with `sync_error`, against the baseline
+    /// at `baseline` in `environment`.
     #[cfg(unix)]
-    fn report_of(
+    fn check_with(
         dir: &Path,
         script: &str,
+        update_baseline: bool,
         verify_determinism: bool,
         sync_error: Option<&str>,
-    ) -> ProjectReport {
+        environment: Option<&Environment>,
+        baseline: &Path,
+    ) -> Result<ProjectReport> {
         use std::os::unix::fs::PermissionsExt;
 
         let tools = tempfile::TempDir::new().unwrap();
@@ -661,7 +685,7 @@ mod tests {
         std::fs::write(&binary, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
         let args = CheckCorpusArgs {
-            update_baseline: false,
+            update_baseline,
             project: None,
             language: None,
             verify_determinism,
@@ -675,7 +699,33 @@ mod tests {
             list: false,
         };
         let project = projects::all().next().unwrap();
-        check_one(&binary, project, dir, tools.path(), &args, 1, sync_error).unwrap()
+        let prepared = Preparation {
+            sync_error,
+            environment,
+            baseline,
+        };
+        check_one(&binary, project, dir, tools.path(), &args, 1, &prepared)
+    }
+
+    /// Checks the project in `dir` with no baseline, in no environment.
+    #[cfg(unix)]
+    fn report_of(
+        dir: &Path,
+        script: &str,
+        verify_determinism: bool,
+        sync_error: Option<&str>,
+    ) -> ProjectReport {
+        let none = dir.join("no-baseline.json");
+        check_with(
+            dir,
+            script,
+            false,
+            verify_determinism,
+            sync_error,
+            None,
+            &none,
+        )
+        .unwrap()
     }
 
     /// REQ-7925: a model that doesn't load, and a preparation that failed, are
@@ -717,7 +767,7 @@ mod tests {
     }
 
     /// REQ-3761: a baseline recorded elsewhere, or with no environment, is
-    /// stale, and staleness has no bearing on the exact-entry gate.
+    /// stale.
     #[test]
     fn a_baseline_from_another_or_an_unknown_environment_is_stale() {
         use super::super::environment::tests::env;
@@ -729,16 +779,255 @@ mod tests {
         baseline.environment = Some(here.clone());
         assert_eq!(staleness(&baseline, Some(&here)), None);
         assert!(staleness(&baseline, None).is_some(), "no current identity");
+    }
 
-        // A stale baseline still names exactly its own errors.
-        let error = DiagnosticRecord {
-            file: "A.java".into(),
-            line: 1,
-            code: "J06004".into(),
-            severity: "error".into(),
+    /// A stand-in `vlie` that reports one error, `J06004` at `A.java:3`.
+    #[cfg(unix)]
+    const ONE_ERROR: &str = concat!(
+        r#"echo '{"file":"A.java","code":"J06004","severity":"error","#,
+        r#""range":{"start":{"line":2}}}'; exit 1"#
+    );
+
+    /// A baseline file naming the given `(file, line, code)` entries,
+    /// recorded in `environment`.
+    #[cfg(unix)]
+    fn baseline_file(
+        dir: &Path,
+        entries: &[(&str, u32, &str)],
+        environment: Option<&Environment>,
+    ) -> PathBuf {
+        let baseline = Baseline {
+            entries: entries
+                .iter()
+                .map(|(file, line, code)| BaselineEntry {
+                    file: (*file).to_string(),
+                    line: *line,
+                    code: (*code).to_string(),
+                })
+                .collect(),
+            excluded_paths: Vec::new(),
+            environment: environment.cloned(),
         };
-        baseline.environment = Some(env("ci", "jdk21"));
-        assert_eq!(compare(&[error], &baseline).added.len(), 1);
+        let path = dir.join("baseline.json");
+        write_baseline(&path, &baseline).unwrap();
+        path
+    }
+
+    /// REQ-3761: a stale baseline withholds what only a like measurement can
+    /// say, and still fails an error it doesn't name (REQ-3758, REQ-9708).
+    #[test]
+    #[cfg(unix)]
+    fn a_stale_baseline_withholds_fixed_errors_and_still_gates_new_ones() {
+        use super::super::environment::tests::env;
+        let (here, elsewhere) = (env("laptop", "jdk21"), env("ci", "jdk21"));
+        let project = tempfile::TempDir::new().unwrap();
+        let files = tempfile::TempDir::new().unwrap();
+        let stale = |entries: &[(&str, u32, &str)]| {
+            let path = baseline_file(files.path(), entries, Some(&elsewhere));
+            check_with(
+                project.path(),
+                ONE_ERROR,
+                false,
+                false,
+                None,
+                Some(&here),
+                &path,
+            )
+            .unwrap()
+        };
+
+        // The baseline names the error and one that vanished.
+        let report = stale(&[("A.java", 3, "J06004"), ("B.java", 1, "J06004")]);
+        let a = &report.artifact;
+        assert!(!report.regressed);
+        assert_eq!((a.added, a.fixed), (0, 0), "fixed is withheld");
+        assert!(a.fixed_entries.is_empty());
+        assert!(a.baseline_stale.is_some());
+        assert!(
+            report.stdout.contains("baseline is stale"),
+            "{}",
+            report.stdout
+        );
+        assert!(
+            !report.stdout.contains("no longer reported"),
+            "{}",
+            report.stdout
+        );
+
+        // The baseline doesn't name the error: stale or not, it fails.
+        let report = stale(&[("B.java", 1, "J06004")]);
+        assert!(report.regressed);
+        assert_eq!(report.artifact.added, 1);
+        assert_eq!(report.artifact.added_entries.len(), 1);
+        assert!(report.artifact.baseline_stale.is_some());
+    }
+
+    /// Per-code movement is a comparison, so a stale baseline withholds it.
+    #[test]
+    #[cfg(unix)]
+    fn per_code_movement_is_reported_only_against_a_like_baseline() {
+        use super::super::environment::tests::env;
+        let (here, elsewhere) = (env("laptop", "jdk21"), env("ci", "jdk21"));
+        let project = tempfile::TempDir::new().unwrap();
+        let files = tempfile::TempDir::new().unwrap();
+        // One error of another code was accepted; this run reports J06004.
+        let entries = [("A.java", 3, "J06004"), ("C.java", 1, "J01001")];
+        for (recorded, moved) in [(&here, true), (&elsewhere, false)] {
+            let path = baseline_file(files.path(), &entries, Some(recorded));
+            let report = check_with(
+                project.path(),
+                ONE_ERROR,
+                false,
+                false,
+                None,
+                Some(&here),
+                &path,
+            )
+            .unwrap();
+            assert_eq!(report.stdout.contains("per-code movement:"), moved);
+            assert_eq!(report.stdout.contains("no longer reported"), moved);
+            assert_eq!(report.artifact.fixed, usize::from(moved));
+            assert_eq!(report.artifact.baseline_stale.is_some(), !moved);
+        }
+    }
+
+    /// A matching baseline is not stale, reports what vanished, and stamps
+    /// the artifact with the environment that measured it.
+    #[test]
+    #[cfg(unix)]
+    fn a_matching_baseline_reports_fixed_errors_and_the_artifact_is_stamped() {
+        use super::super::environment::tests::env;
+        let here = env("laptop", "jdk21");
+        let project = tempfile::TempDir::new().unwrap();
+        let files = tempfile::TempDir::new().unwrap();
+        let path = baseline_file(
+            files.path(),
+            &[("A.java", 3, "J06004"), ("B.java", 1, "J06004")],
+            Some(&here),
+        );
+        let report = check_with(
+            project.path(),
+            ONE_ERROR,
+            false,
+            false,
+            None,
+            Some(&here),
+            &path,
+        )
+        .unwrap();
+        let a = &report.artifact;
+        assert_eq!((a.added, a.fixed), (0, 1));
+        assert_eq!(a.baseline_stale, None);
+        assert_eq!(a.environment.as_ref(), Some(&here));
+        assert!(
+            report.stdout.contains("no longer reported"),
+            "{}",
+            report.stdout
+        );
+
+        // A crash and the determinism comparison stamp it too.
+        let none = files.path().join("none.json");
+        for (script, verify) in [("exit 101", false), ("exit 0", true)] {
+            let report = check_with(
+                project.path(),
+                script,
+                false,
+                verify,
+                None,
+                Some(&here),
+                &none,
+            )
+            .unwrap();
+            assert_eq!(report.artifact.environment.as_ref(), Some(&here));
+        }
+        let report = check_with(project.path(), "exit 0", false, false, None, None, &none).unwrap();
+        assert_eq!(
+            report.artifact.environment, None,
+            "unknown is recorded as such"
+        );
+    }
+
+    /// `--update-baseline` stamps the environment, keeps the exclusions, and
+    /// never overwrites a baseline that doesn't load.
+    #[test]
+    #[cfg(unix)]
+    fn update_baseline_stamps_the_environment_and_leaves_an_invalid_file_alone() {
+        use super::super::environment::tests::env;
+        let here = env("laptop", "jdk21");
+        let project = tempfile::TempDir::new().unwrap();
+        let files = tempfile::TempDir::new().unwrap();
+        let path = files.path().join("baseline.json");
+
+        // No file yet: the update starts from an empty baseline.
+        check_with(
+            project.path(),
+            ONE_ERROR,
+            true,
+            false,
+            None,
+            Some(&here),
+            &path,
+        )
+        .unwrap();
+        let written = load_existing_baseline(&path).unwrap().unwrap();
+        assert_eq!(written.environment.as_ref(), Some(&here));
+        assert_eq!(written.entries.len(), 1);
+
+        // Invalid files stay byte for byte.
+        for invalid in [
+            "{ not json".to_string(),
+            r#"{"excluded_paths": [{"prefix": "gen", "reason": "  "}]}"#.to_string(),
+        ] {
+            std::fs::write(&path, &invalid).unwrap();
+            let result = check_with(
+                project.path(),
+                ONE_ERROR,
+                true,
+                false,
+                None,
+                Some(&here),
+                &path,
+            );
+            assert!(result.is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
+        }
+    }
+
+    /// REQ-3753: each run prints every exclusion's drop count, and a prefix
+    /// that matched nothing is reported without failing the run.
+    #[test]
+    #[cfg(unix)]
+    fn each_exclusion_prints_its_drop_count_or_a_stale_notice() {
+        let project = tempfile::TempDir::new().unwrap();
+        let files = tempfile::TempDir::new().unwrap();
+        let path = files.path().join("baseline.json");
+        std::fs::write(
+            &path,
+            r#"{"excluded_paths": [
+                {"prefix": "gen", "reason": "generated by the build"},
+                {"prefix": "gone", "reason": "removed upstream"}]}"#,
+        )
+        .unwrap();
+        let script = concat!(
+            r#"echo '{"file":"gen/G.java","code":"J06004","severity":"error","#,
+            r#""range":{"start":{"line":0}}}'; exit 1"#
+        );
+        let report = check_with(project.path(), script, false, false, None, None, &path).unwrap();
+        assert!(
+            report
+                .stdout
+                .contains("excluded 1 diagnostic(s) under 'gen' — generated by the build"),
+            "{}",
+            report.stdout
+        );
+        assert!(
+            report
+                .stdout
+                .contains("excluded path 'gone' matched no diagnostics"),
+            "{}",
+            report.stdout
+        );
+        assert!(!report.regressed, "a stale prefix does not fail the run");
     }
 
     #[test]

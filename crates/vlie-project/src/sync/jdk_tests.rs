@@ -252,3 +252,28 @@ fn a_hanging_java_ends_with_the_timeout_or_the_cancellation() {
 fn joined(dirs: &[&Path]) -> OsString {
     std::env::join_paths(dirs).expect("fixture")
 }
+
+/// The public discovery the corpus harness fingerprints: `JAVA_HOME` first,
+/// else the path, and nothing when neither names a JDK.
+#[test]
+fn the_selected_jdk_follows_java_home_then_the_path() {
+    let dir = tempfile::tempdir().expect("fixture");
+    let (home, other) = (dir.path().join("home"), dir.path().join("other"));
+    jdk(&home);
+    jdk(&other);
+    let path = OsString::from(other.join("bin"));
+    let selected = |java_home: Option<&OsString>, path: Option<&OsString>| {
+        super::jdk::selected_jdk_in(
+            dir.path(),
+            java_home.map(OsString::as_os_str),
+            path.map(OsString::as_os_str),
+        )
+    };
+    let java_home = OsString::from(&home);
+    assert_eq!(selected(Some(&java_home), Some(&path)), Some(home));
+    assert_eq!(
+        selected(None, Some(&path)).map(|p| p.canonicalize().expect("fixture")),
+        Some(other.canonicalize().expect("fixture"))
+    );
+    assert_eq!(selected(None, Some(&OsString::new())), None);
+}

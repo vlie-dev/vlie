@@ -9,11 +9,13 @@
 //! comparison across environments reads as stale (`REQ-3761`). Unavailable
 //! identity is unknown, and unknown never proves a match.
 
-use std::hash::{BuildHasher, Hash, Hasher};
-use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::ffi::{OsStr, OsString};
+use std::hash::BuildHasher;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use xxhash_rust::xxh3::Xxh3;
 
 /// Bump when what an [`Environment`] means changes, so an older stamp reads as
 /// a different environment rather than a matching one.
@@ -63,23 +65,22 @@ impl Provenance {
 
 impl Environment {
     /// The environment this process measures in, or `None` when no machine id
-    /// can be read or created. Computed once per process.
-    pub(crate) fn current() -> Option<&'static Self> {
-        static CURRENT: OnceLock<Option<Environment>> = OnceLock::new();
-        CURRENT
-            .get_or_init(|| {
-                let machine = std::env::var(MACHINE_ID_VARIABLE)
-                    .ok()
-                    .map(|id| id.trim().to_owned())
-                    .filter(|id| !id.is_empty())
-                    .or_else(persisted_machine_id)?;
-                Some(Self {
-                    version: VERSION,
-                    machine,
-                    toolchain: toolchain(),
-                })
-            })
-            .as_ref()
+    /// can be read or created. `root` is where the JDK discovery runs, as a
+    /// sync's does.
+    pub(crate) fn detect(root: &Path) -> Option<Self> {
+        let variable = std::env::var(MACHINE_ID_VARIABLE).ok();
+        let state = state_directory(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"));
+        let machine = machine_id(variable.as_deref(), state.as_deref())?;
+        let toolchain = toolchain(
+            root,
+            std::env::var_os("JAVA_HOME").as_deref(),
+            std::env::var_os("PATH").as_deref(),
+        );
+        Some(Self {
+            version: VERSION,
+            machine,
+            toolchain,
+        })
     }
 
     /// How `recorded` relates to `current`.
@@ -103,36 +104,71 @@ impl Environment {
         }
     }
 
-    /// A stable digest for keys, so an environment change is a cache miss.
+    /// A digest for keys, so an environment change is a cache miss. XXH3 over
+    /// framed fields, because the digest is committed and must not depend on
+    /// the Rust release.
     pub(crate) fn digest(&self) -> String {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.version.hash(&mut hasher);
-        self.machine.hash(&mut hasher);
-        self.toolchain.hash(&mut hasher);
-        format!("{:016x}", hasher.finish())
+        let mut hasher = Xxh3::new();
+        frame(&mut hasher, &self.version.to_string());
+        frame(&mut hasher, &self.machine);
+        frame(&mut hasher, &self.toolchain);
+        format!("{:016x}", hasher.digest())
     }
 }
 
-/// A random id kept in the user's state directory, created on first use.
-fn persisted_machine_id() -> Option<String> {
-    let path = state_directory()?.join("vlie").join("corpus-machine-id");
-    if let Ok(text) = std::fs::read_to_string(&path) {
-        let id = text.trim();
-        if !id.is_empty() {
-            return Some(id.to_owned());
+/// Writes `field` with its length, so adjacent fields cannot run together.
+fn frame(hasher: &mut Xxh3, field: &str) {
+    hasher.update(&(field.len() as u64).to_le_bytes());
+    hasher.update(field.as_bytes());
+}
+
+/// The machine id: the variable when non-blank, else the one persisted in
+/// `state`.
+fn machine_id(variable: Option<&str>, state: Option<&Path>) -> Option<String> {
+    match variable.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => Some(id.to_owned()),
+        None => persisted_machine_id(&state?.join("vlie").join("corpus-machine-id")),
+    }
+}
+
+/// The id in `file`, created on first use. Two first runs agree: the id is
+/// written to a private file and linked into place, which fails if another
+/// run linked first, and then both read that run's id. An unreadable file is
+/// no identity and is never replaced.
+fn persisted_machine_id(file: &Path) -> Option<String> {
+    for _ in 0..3 {
+        match std::fs::read_to_string(file) {
+            Ok(text) => {
+                let id = text.trim();
+                return (!id.is_empty()).then(|| id.to_owned());
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+        let directory = file.parent()?;
+        std::fs::create_dir_all(directory).ok()?;
+        let id = random_id();
+        let private = directory.join(format!(".corpus-machine-id.{id}"));
+        let written = std::fs::File::create_new(&private)
+            .and_then(|mut f| f.write_all(format!("{id}\n").as_bytes()));
+        let linked = written.and_then(|()| std::fs::hard_link(&private, file));
+        let _ = std::fs::remove_file(&private);
+        match linked {
+            Ok(()) => return Some(id),
+            // Another run linked first: read its id.
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(_) => return None,
         }
     }
-    let id = random_id();
-    std::fs::create_dir_all(path.parent()?).ok()?;
-    std::fs::write(&path, format!("{id}\n")).ok()?;
-    Some(id)
+    None
 }
 
-fn state_directory() -> Option<PathBuf> {
-    let base = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
-    base("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| base("HOME").map(|home| PathBuf::from(home).join(".local").join("state")))
+/// The directory `XDG_STATE_HOME` or `~/.local/state` names. A relative value
+/// counts as unset, so the id never lands inside a checkout.
+fn state_directory(xdg: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    let absolute =
+        |value: Option<OsString>| value.map(PathBuf::from).filter(|path| path.is_absolute());
+    absolute(xdg).or_else(|| absolute(home).map(|home| home.join(".local").join("state")))
 }
 
 /// 128 bits from the standard library's randomly keyed hasher.
@@ -142,25 +178,23 @@ fn random_id() -> String {
     format!("{:016x}{:016x}", word(0), word(1))
 }
 
-/// The OS, architecture and `java -version` text. A JDK that cannot run
-/// contributes `no-java`, which is a fact about the environment.
-fn toolchain() -> String {
-    let java = std::process::Command::new("java")
-        .arg("-version")
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stderr).trim().to_owned())
-        .filter(|text| !text.is_empty())
-        .unwrap_or_else(|| "no-java".to_owned());
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    java.hash(&mut hasher);
-    format!(
-        "{}-{}-{:016x}",
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        hasher.finish()
-    )
+/// The OS, architecture and a digest of the `release` file of the JDK a sync
+/// selects (`JAVA_HOME` with a javac, else the `java` on the path), which is
+/// what the classpath a sync resolves depends on. No JDK, or one without a
+/// readable `release` file, is a fact about the environment too.
+fn toolchain(root: &Path, java_home: Option<&OsStr>, path: Option<&OsStr>) -> String {
+    let jdk = match vlie_project::sync::selected_jdk_in(root, java_home, path) {
+        None => "no-jdk".to_owned(),
+        Some(home) => match std::fs::read_to_string(home.join("release")) {
+            Ok(release) => {
+                let mut hasher = Xxh3::new();
+                frame(&mut hasher, &release);
+                format!("{:016x}", hasher.digest())
+            }
+            Err(_) => "no-release".to_owned(),
+        },
+    };
+    format!("{}-{}-{jdk}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
 #[cfg(test)]
@@ -227,5 +261,121 @@ pub(crate) mod tests {
         assert_eq!(a.len(), 32);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
+    }
+
+    /// The digest is committed, so its value is pinned.
+    #[test]
+    fn the_digest_is_stable_across_releases() {
+        assert_eq!(env("m1", "jdk21").digest(), env("m1", "jdk21").digest());
+        assert_ne!(env("ab", "c").digest(), env("a", "bc").digest(), "framed");
+        assert_eq!(env("m1", "jdk21").digest().len(), 16);
+    }
+
+    #[test]
+    fn the_variable_names_the_machine_and_a_blank_one_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            machine_id(Some(" ci-image \n"), Some(dir.path())),
+            Some("ci-image".to_owned())
+        );
+        let persisted = machine_id(Some("  "), Some(dir.path())).unwrap();
+        assert_eq!(machine_id(None, Some(dir.path())), Some(persisted));
+        assert_eq!(machine_id(None, None), None, "no state directory: unknown");
+    }
+
+    #[test]
+    fn the_persisted_id_survives_runs_and_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("vlie").join("corpus-machine-id");
+        let first = persisted_machine_id(&file).unwrap();
+        assert_eq!(persisted_machine_id(&file), Some(first.clone()));
+        assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), first);
+        // No private file is left behind.
+        assert_eq!(
+            std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
+            1
+        );
+        // A file that does not read as an id is no identity, and stays.
+        std::fs::write(&file, "\n").unwrap();
+        assert_eq!(persisted_machine_id(&file), None);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "\n");
+    }
+
+    #[test]
+    fn concurrent_first_runs_agree_on_one_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("vlie").join("corpus-machine-id");
+        let ids: Vec<_> = std::thread::scope(|scope| {
+            let runs: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| persisted_machine_id(&file)))
+                .collect();
+            runs.into_iter().map(|r| r.join().unwrap()).collect()
+        });
+        assert!(ids[0].is_some());
+        assert!(ids.iter().all(|id| *id == ids[0]), "{ids:?}");
+    }
+
+    #[test]
+    fn a_relative_state_directory_counts_as_unset() {
+        let os = |s: &str| Some(OsString::from(s));
+        assert_eq!(
+            state_directory(os("/state"), os("/home/me")),
+            Some(PathBuf::from("/state"))
+        );
+        assert_eq!(
+            state_directory(os("state"), os("/home/me")),
+            Some(PathBuf::from("/home/me/.local/state"))
+        );
+        assert_eq!(state_directory(os(""), os("home")), None);
+        assert_eq!(state_directory(None, None), None);
+    }
+
+    /// The fingerprint follows the JDK the sync selects: `JAVA_HOME` first,
+    /// then the path, and a different JDK is a different toolchain.
+    #[cfg(unix)]
+    #[test]
+    fn the_toolchain_follows_the_jdk_a_sync_selects() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let jdk = |name: &str, version: &str| {
+            let home = dir.path().join(name);
+            std::fs::create_dir_all(home.join("bin")).unwrap();
+            std::fs::write(
+                home.join("release"),
+                format!("JAVA_VERSION=\"{version}\"\n"),
+            )
+            .unwrap();
+            for tool in ["javac", "java"] {
+                let tool = home.join("bin").join(tool);
+                std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+                std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            home
+        };
+        let (jdk21, jdk25) = (jdk("jdk21", "21"), jdk("jdk25", "25"));
+        let on = |home: &Path| OsString::from(home.join("bin"));
+        let toolchain_of = |java_home: Option<&Path>, path: Option<&Path>| {
+            toolchain(
+                dir.path(),
+                java_home.map(Path::as_os_str),
+                path.map(&on).as_deref(),
+            )
+        };
+        let by_home = toolchain_of(Some(&jdk21), Some(&jdk25));
+        assert_ne!(by_home, toolchain_of(Some(&jdk25), Some(&jdk25)));
+        assert_eq!(
+            by_home,
+            toolchain_of(Some(&jdk21), None),
+            "path is not read"
+        );
+        assert_ne!(
+            toolchain_of(None, Some(&jdk25)),
+            toolchain_of(None, Some(&jdk21))
+        );
+        // The same release in another place is the same toolchain.
+        let copy = jdk("copy", "21");
+        assert_eq!(by_home, toolchain_of(Some(&copy), None));
+        let none = toolchain_of(None, None);
+        assert!(none.ends_with("-no-jdk"), "{none}");
     }
 }

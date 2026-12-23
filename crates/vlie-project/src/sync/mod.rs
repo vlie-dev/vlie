@@ -36,6 +36,7 @@ pub use config::{
 };
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::collect_build_file_hashes;
+pub use jdk::selected_jdk_in;
 pub use options::BuildTool as BuildSystemOverride;
 pub use options::{BuildTool, CaptureMode, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions};
 pub use refinement::ModelViolation;

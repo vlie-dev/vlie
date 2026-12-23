@@ -193,7 +193,7 @@ A corpus project on which `vlie check` panics MUST stay out of the active projec
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: judgement
 - verifier: person
 
@@ -331,10 +331,10 @@ The harness report MUST state for each project whether it was checked with a syn
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
 
-When the `vlie` binary content, project tree, effective config, allowlist and harness-version salt all match an earlier run, the harness SHOULD report that project's result from cache.
+When the `vlie` binary content, project tree, effective config, allowlist, measurement environment and harness-version salt all match an earlier run, the harness SHOULD report that project's result from cache. A machine with no environment identity MUST NOT reuse a cached result.
 
 ## REQ-7033
 

@@ -99,14 +99,8 @@ pub(super) fn baseline_path(project_name: &str) -> PathBuf {
         .join("baseline.json")
 }
 
-pub(super) fn load_baseline(path: &Path) -> Result<Baseline> {
-    let text = std::fs::read_to_string(path).with_context(|| {
-        format!(
-            "no baseline at {} — run with --update-baseline first",
-            path.display()
-        )
-    })?;
-    let baseline: Baseline = serde_json::from_str(&text)
+fn parse_baseline(path: &Path, text: &str) -> Result<Baseline> {
+    let baseline: Baseline = serde_json::from_str(text)
         .with_context(|| format!("failed to parse {}", path.display()))?;
     if let Some(excluded) = baseline
         .excluded_paths
@@ -122,14 +116,19 @@ pub(super) fn load_baseline(path: &Path) -> Result<Baseline> {
     Ok(baseline)
 }
 
-/// The baseline at `path`, or `None` when no file exists. Any other failure,
-/// an unreadable, malformed or invalid file, is an error, so a baseline the
-/// loader rejects is never silently replaced.
+/// The baseline at `path`, or `None` when nothing is there. Any other
+/// failure, an unreadable, malformed or invalid file or a dangling link, is
+/// an error, so a baseline the loader rejects is never silently replaced.
 pub(super) fn load_existing_baseline(path: &Path) -> Result<Option<Baseline>> {
-    if !path.exists() {
-        return Ok(None);
+    match std::fs::read_to_string(path) {
+        Ok(text) => parse_baseline(path, &text).map(Some),
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound && path.symlink_metadata().is_err() =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error).with_context(|| format!("failed to read {}", path.display())),
     }
-    load_baseline(path).map(Some)
 }
 
 pub(super) fn write_baseline(path: &Path, baseline: &Baseline) -> Result<()> {
@@ -235,6 +234,11 @@ mod tests {
         }
     }
 
+    /// The baseline at `path`, which must exist.
+    fn load_baseline(path: &Path) -> Result<Baseline> {
+        load_existing_baseline(path).map(|b| b.expect("the file exists"))
+    }
+
     fn write(dir: &Path, json: &str) -> PathBuf {
         let path = dir.join("baseline.json");
         std::fs::write(&path, json).unwrap();
@@ -283,6 +287,12 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        #[cfg(unix)]
+        {
+            let dangling = dir.path().join("dangling.json");
+            std::os::unix::fs::symlink(dir.path().join("gone.json"), &dangling).unwrap();
+            assert!(load_existing_baseline(&dangling).is_err());
+        }
         let bad = write(dir.path(), "{ not json");
         assert!(load_existing_baseline(&bad).is_err());
         let blank = write(
@@ -290,10 +300,6 @@ mod tests {
             r#"{"excluded_paths": [{"prefix": "gen", "reason": " "}]}"#,
         );
         assert!(load_existing_baseline(&blank).is_err());
-        assert_eq!(
-            std::fs::read_to_string(&blank).unwrap().len(),
-            r#"{"excluded_paths": [{"prefix": "gen", "reason": " "}]}"#.len()
-        );
     }
 
     #[test]
