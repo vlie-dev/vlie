@@ -12,6 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranchesIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin when contains more than one else branch, the syntax analysis MUST report K22002 MultipleElseBranches at each else after the first.
 
@@ -21,6 +22,7 @@ When a Kotlin when contains more than one else branch, the syntax analysis MUST 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLastIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an entry follows an else branch in a Kotlin when, the syntax analysis MUST report K22003 ElseBranchNotLast.
 
@@ -30,6 +32,7 @@ When an entry follows an else branch in a Kotlin when, the syntax analysis MUST 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpressionIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin when with no entries appears in a value-required position, the syntax analysis MUST report K22004 EmptyWhenExpression.
 
@@ -39,6 +42,7 @@ When a Kotlin when with no entries appears in a value-required position, the syn
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubjectIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin when subject variable is a destructuring declaration, the syntax analysis MUST report K22005 DestructuringInWhenSubject.
 

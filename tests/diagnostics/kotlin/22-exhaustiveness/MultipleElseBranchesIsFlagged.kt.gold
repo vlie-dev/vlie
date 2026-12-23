@@ -5,11 +5,9 @@ fun f(x: Int): Int = when (x) {
 //  ^^^^^^^^^ K22003
     else -> 3
 //  ^^^^^^^^^ K22002
-//          ^ K20003
 }
 
 ## Diagnostics
-  (count: 3)
+  (count: 2)
 K22003    KElseBranchNotLast                   An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it.  3:5..3:14     "else -> 2"
 K22002    KMultipleElseBranches                A 'when' can have at most one 'else' branch. Remove the extra 'else'.  5:5..5:14     "else -> 3"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  5:13..5:14    "3"

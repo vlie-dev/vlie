@@ -317,23 +317,9 @@ mod tests {
     }
 
     #[test]
-    fn break_outside_loop_detected() {
-        let diags = check_kotlin("fun f() { break }", BreakOutsideLoop);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KBreakOutsideLoop);
-    }
-
-    #[test]
     fn break_inside_loop_ok() {
         let diags = check_kotlin("fun f() { while (true) { break } }", BreakOutsideLoop);
         assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn continue_outside_loop_detected() {
-        let diags = check_kotlin("fun f() { continue }", ContinueOutsideLoop);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KContinueOutsideLoop);
     }
 
     #[test]

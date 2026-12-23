@@ -1,0 +1,11 @@
+## Source
+fun f() {
+    while (true) {
+        fun g() { break }
+//                ^^^^^ K19001
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K19001    KBreakOutsideLoop                    A 'break' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop.  3:19..3:24    "break"

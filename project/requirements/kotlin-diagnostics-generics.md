@@ -12,7 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInlineIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin type parameter is marked reified and its enclosing function is not inline, the syntax analysis MUST report K09001 ReifiedWithoutInline.
 

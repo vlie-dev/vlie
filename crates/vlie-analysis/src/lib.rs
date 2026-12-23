@@ -205,6 +205,7 @@ fn all_diagnostics_inner(
             !matches!(
                 d.kind,
                 UnreachableStatement
+                    | KUnreachableCode
                     | InitializerCannotCompleteNormally
                     | SwitchExpressionCompletesNormally
                     | SwitchExpressionNoResultExpressions

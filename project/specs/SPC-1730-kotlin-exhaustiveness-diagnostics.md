@@ -10,14 +10,14 @@ states: [REQ-6652, REQ-6653, REQ-6654, REQ-6655, REQ-6656, REQ-6657, REQ-7557]
 
 ## Status
 
-| Metric            | Value                                                                    |
-| ----------------- | ------------------------------------------------------------------------ |
-| Theme             | `22` (`exhaustiveness`, compiler rule)                                   |
-| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`) |
-| Reserved codes    | `0`                                                                      |
-| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                         |
-| Gold fixtures     | `12` (`K22002`–`K22005`: 1 each, `K22006`: 3, `K22007`: 3, plus clean `when` shapes) |
-| Emitting crate    | `vlie-parser` (`analysis/kotlin/when.rs`)                                |
+| Metric            | Value                                                                                                                                                |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `22` (`exhaustiveness`, compiler rule)                                                                                                               |
+| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)                                                                             |
+| Reserved codes    | `0`                                                                                                                                                  |
+| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                     |
+| Gold fixtures     | `12` (`K22002`: 1, `K22003`: 2, `K22004`: 1, `K22005`: 1, `K22006`: 3, `K22007`: 3, 2 clean fixtures; one fixture states both `K22002` and `K22003`) |
+| Emitting crate    | `vlie-parser` (`analysis/kotlin/when.rs`)                                                                                                            |
 
 ## Scope
 
@@ -48,6 +48,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 - **Stage and range**: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on each extra `else` `KT_WHEN_ENTRY`.
 - **Message template**: `"A 'when' can have at most one 'else' branch. Remove the extra 'else'."`
 - **Counterpart**: `kotlinc["ELSE_MISPLACED_IN_WHEN"]`.
+- **Gold fixtures**: `tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranchesIsFlagged.kt`.
 
 ### K22003 ElseBranchNotLast
 
@@ -55,6 +56,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 - **Stage and range**: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the misplaced `else` `KT_WHEN_ENTRY`.
 - **Message template**: `"An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it."`
 - **Counterpart**: `kotlinc["ELSE_MISPLACED_IN_WHEN"]`.
+- **Gold fixtures**: `tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLastIsFlagged.kt` and `MultipleElseBranchesIsFlagged.kt`.
 
 ### K22004 EmptyWhenExpression
 
@@ -62,6 +64,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 - **Stage and range**: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the `KT_WHEN_EXPR`.
 - **Message template**: `"Add at least one branch, or an 'else' branch, to this 'when'."`
 - **Counterpart**: `kotlinc["NO_ELSE_IN_WHEN"]`.
+- **Gold fixtures**: `tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpressionIsFlagged.kt`.
 
 ### K22005 DestructuringInWhenSubject
 
@@ -69,6 +72,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 - **Stage and range**: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the `KT_DESTRUCTURING_DECL`.
 - **Message template**: `"Declare one named subject variable, or destructure the value before the 'when'."`
 - **Counterpart**: `kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"]`.
+- **Gold fixtures**: `tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubjectIsFlagged.kt`.
 
 ### K22006 NoElseInWhen
 

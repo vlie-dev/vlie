@@ -23,14 +23,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                       |
-| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                     |
-| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                              |
-| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                |
-| Gold fixtures     | `31` (`K19001`–`K19003`, `K19007`: 1 each; `K19008`: 2; `K19004`–`K19006`, `K19010`, `K19011`: 3 each; `K19009`: 4) |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)   |
+| Metric            | Value                                                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                                       |
+| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                     |
+| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                              |
+| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                |
+| Gold fixtures     | `37` (`K19001`–`K19006`, `K19010`, `K19011`: 3 each; `K19007`: 1; `K19008`: 2; `K19009`: 4; 6 clean fixtures with no diagnostic) |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)                   |
 
 ## Scope
 
@@ -69,6 +69,7 @@ All ten error codes have default severity `Error` and `K19008` has default sever
 - **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR` node.
 - **Message template**: `"A 'break' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop."`
 - **Counterpart**: `kotlinc["BREAK_OR_CONTINUE_OUTSIDE_A_LOOP"]` in `kind.rs`.
+- **Gold fixtures**: `tests/diagnostics/kotlin/19-control-flow-jumps/BreakOutsideLoopIsFlagged.kt` (no loop), `BreakInLocalFunctionInsideLoopIsFlagged.kt` and `BreakInLocalClassInsideLoopIsFlagged.kt` (a function or class frame resets the loop depth).
 
 #### K19002 ContinueOutsideLoop
 
@@ -76,6 +77,7 @@ All ten error codes have default severity `Error` and `K19008` has default sever
 - **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR` node.
 - **Message template**: `"A 'continue' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop."`
 - **Counterpart**: `kotlinc["BREAK_OR_CONTINUE_OUTSIDE_A_LOOP"]` in `kind.rs`.
+- **Gold fixtures**: `tests/diagnostics/kotlin/19-control-flow-jumps/ContinueOutsideLoopIsFlagged.kt` (no loop), `ContinueInLocalFunctionInsideLoopIsFlagged.kt` and `ContinueInObjectLiteralInsideLoopIsFlagged.kt` (a function or object literal frame resets the loop depth).
 
 ### Returns
 
@@ -85,6 +87,7 @@ All ten error codes have default severity `Error` and `K19008` has default sever
 - **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR` node.
 - **Message template**: `"A 'return' must be inside a function, property accessor, or anonymous function. Remove it, or wrap the code in a function."`
 - **Counterpart**: `kotlinc["RETURN_NOT_ALLOWED"]` in `kind.rs`.
+- **Gold fixtures**: `tests/diagnostics/kotlin/19-control-flow-jumps/ReturnOutsideFunctionIsFlagged.kt` (class body), `ReturnInObjectDeclarationIsFlagged.kt` (object declaration body) and `ReturnInObjectLiteralIsFlagged.kt` (object literal body).
 
 #### K19009 ReturnNotAllowed
 
@@ -127,6 +130,7 @@ All ten error codes have default severity `Error` and `K19008` has default sever
 - **Stage and range**: syntax analysis; anchored on the inner `KT_LABELED_EXPR`'s `KT_NAME` child (or the inner `KT_LABELED_EXPR` range if absent).
 - **Message template**: `"Multiple labels on a single statement are forbidden. Keep at most one label."`
 - **Counterpart**: `kotlinc["MULTIPLE_LABELS_ARE_FORBIDDEN"]` in `kind.rs`.
+- **Gold fixtures**: `tests/diagnostics/kotlin/19-control-flow-jumps/MultipleLabelsIsFlagged.kt`.
 
 #### K19008 DuplicateLabel
 
@@ -135,6 +139,7 @@ All ten error codes have default severity `Error` and `K19008` has default sever
 - **Severity and rationale**: Defaults to `Severity::Warning` (unlike Java's error `J05004`) at the shadowing inner label definition and never emits an `AMBIGUOUS_LABEL` error at label reference sites. Kotlin accepts nested same-name labels as well-formed code where every label reference deterministically binds to the innermost enclosing construct, and `kotlinc` reports only a `LABEL_NAME_CLASH` warning at the inner definition; reporting an error at either site would reject valid Kotlin code. `K19008` escalates to `Severity::Error` (or reference-site reporting is introduced) only if a `kotlinc` release begins rejecting nested same-name labels or reporting an error at the reference site, or if label binding in Vlie stops deterministically selecting the innermost enclosing construct so that a reference becomes genuinely ambiguous.
 - **Message template**: `"duplicate label"`
 - **Counterpart**: `kotlinc["LABEL_NAME_CLASH"]` in `kind.rs`.
+- **Gold fixtures**: `tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabelWarningDoesNotSuppressErrors.kt` and `NestedSameNameLabelWithBreakWarnsAtInnerDefinition.kt` (nested `loop@` labels with `break@loop` warn at the inner definition only).
 
 ### Non-local loop jumps
 

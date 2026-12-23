@@ -83,6 +83,7 @@ Codes `K09001` through `K09017` have severity `Error`, and `K09018` has severity
 - Trigger: a `KT_TYPE_PARAM` carries a `reified` modifier whose nearest `KT_FUN_DECL` ancestor (stopping at class, object, and file boundaries) lacks `inline`; emitted at the `reified` token range. (REQ-6001)
 - Message: `"'reified' type parameter requires 'inline' function"`
 - Emission: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/function.rs`); FIR `REIFIED_TYPE_PARAMETER_NO_INLINE`.
+- Gold fixture: `tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInlineIsFlagged.kt`.
 
 ### K09002 WrongNumberOfTypeArguments
 

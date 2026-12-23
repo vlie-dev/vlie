@@ -951,13 +951,6 @@ mod tests {
     }
 
     #[test]
-    fn reified_without_inline_detected() {
-        let diags = check_kotlin("fun <reified T> f() {}", ReifiedWithoutInline);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KReifiedWithoutInline);
-    }
-
-    #[test]
     fn reified_with_inline_ok() {
         let diags = check_kotlin("inline fun <reified T> f() {}", ReifiedWithoutInline);
         assert!(diags.is_empty());

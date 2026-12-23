@@ -1,0 +1,11 @@
+## Source
+fun f() {
+    while (true) {
+        fun g() { continue }
+//                ^^^^^^^^ K19002
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K19002    KContinueOutsideLoop                 A 'continue' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop.  3:19..3:27    "continue"
