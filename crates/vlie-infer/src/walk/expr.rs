@@ -1039,7 +1039,20 @@ pub(super) fn post_expr<'db>(
                 // it to (`resolve_completely` on an unresolved `Var`
                 // falls back to `Object` only when nothing constrained
                 // it, e.g. an empty `{}`).
-                ctx.table.resolve_completely(elem_var, None, ctx.db)
+                let inferred = ctx.table.resolve_completely(elem_var, None, ctx.db);
+                // A Kotlin literal with no `IntArray` expected is an
+                // `Array<Int>`; `Array(Primitive)` is only a JVM `int[]`.
+                let primitive_expected = matches!(
+                    ctx.current_expected(),
+                    Some(InferTy::Resolved(t))
+                        if crate::kotlin_view::primitive_of_kotlin_array_class(ctx.db, *t).is_some()
+                );
+                if super::flow::is_java(ctx) || primitive_expected {
+                    inferred
+                } else {
+                    crate::kotlin_view::kotlin_class_of_primitive(ctx.db, inferred)
+                        .unwrap_or(inferred)
+                }
             };
             // Each element converts to the component type as in an
             // assignment (JLS 10.6).

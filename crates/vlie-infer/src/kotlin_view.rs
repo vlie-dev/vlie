@@ -81,15 +81,30 @@ pub(crate) fn spread_element<'db>(db: &'db dyn Db, array: Type<'db>) -> Option<T
                     _ => None,
                 };
             }
-            use PrimitiveType::{Boolean, Byte, Char, Double, Float, Int, Long, Short};
-            let primitive = [Boolean, Byte, Short, Int, Long, Float, Double, Char]
-                .into_iter()
-                .find(|p| {
-                    p.kotlin_array_class_name().strip_prefix("kotlin.")
-                        == Some(fqn.class_path[0].as_str())
-                })?;
+            let primitive = primitive_of_kotlin_array_class(db, array)?;
             kotlin_class_of_primitive(db, Type::new_primitive(db, primitive))
         }
         _ => None,
     }
+}
+
+/// The JVM primitive whose Kotlin specialized array class `ty` is,
+/// `int` for `kotlin.IntArray`; `None` for any other type.
+pub(crate) fn primitive_of_kotlin_array_class<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+) -> Option<PrimitiveType> {
+    use PrimitiveType::{Boolean, Byte, Char, Double, Float, Int, Long, Short};
+    let TypeKind::Applied { base, .. } = ty.kind(db) else {
+        return None;
+    };
+    let fqn = base.fqn(db);
+    if fqn.package.as_str() != "kotlin" || fqn.class_path.len() != 1 {
+        return None;
+    }
+    [Boolean, Byte, Short, Int, Long, Float, Double, Char]
+        .into_iter()
+        .find(|p| {
+            p.kotlin_array_class_name().strip_prefix("kotlin.") == Some(fqn.class_path[0].as_str())
+        })
 }

@@ -5559,13 +5559,40 @@ pub(super) fn substitute_type_params<'db>(
     ty: Type<'db>,
     solved: &[Type<'db>],
 ) -> Type<'db> {
-    crate::context::substitute_owner_type_params(
+    let substituted = crate::context::substitute_owner_type_params(
         ctx.db,
         owner,
         ty,
         solved,
         Some(Type::new_error(ctx.db)),
-    )
+    );
+    if super::flow::is_java(ctx) {
+        substituted
+    } else {
+        boxed_generic_array_elements(ctx.db, ty, substituted)
+    }
+}
+
+/// `substituted`, with a type variable's array element that solved to a JVM
+/// primitive read as its Kotlin class: `T[]` with `T := Int` is
+/// `Array<Int>`, and `Array(Primitive)` stays the Kotlin `IntArray` of a
+/// declared `int[]`. `declared` is the type before substitution.
+fn boxed_generic_array_elements<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    declared: Type<'db>,
+    substituted: Type<'db>,
+) -> Type<'db> {
+    let (TypeKind::Array(declared_elem), TypeKind::Array(elem)) =
+        (declared.kind(db), substituted.kind(db))
+    else {
+        return substituted;
+    };
+    let elem = match declared_elem.kind(db) {
+        TypeKind::Array(_) => boxed_generic_array_elements(db, *declared_elem, *elem),
+        TypeKind::Primitive(_) => *elem,
+        _ => crate::kotlin_view::kotlin_class_of_primitive(db, *elem).unwrap_or(*elem),
+    };
+    Type::new(db, TypeKind::Array(elem), substituted.nullability(db))
 }
 
 /// Whether an argument is one [`retype_poly_argument`] re-types against a

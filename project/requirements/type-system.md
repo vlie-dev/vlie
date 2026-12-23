@@ -327,9 +327,9 @@ The type printer MUST display each type kind according to the following Kotlin-s
 | `Error`                   | `<error>`                          | `<error>`                   |
 | `Never`                   | `Nothing`                          | `<never>`                   |
 | `Unit`                    | `Unit`                             | `void`                      |
-| `Primitive` (e.g., `Int`) | `Int`                              | `int`                       |
+| `Primitive` (e.g., `Int`) | `Int` (`kotlin.Int` unshortened)   | `int`                       |
 | `Applied`                 | `List<String>`                     | `List<String>`              |
-| `Array(T)`                | `Array<T>`                         | `T[]`                       |
+| `Array(T)`                | `Array<T>`, `IntArray` for `int[]` | `T[]`                       |
 | `Function`                | `(Int) -> String`                  | `(Int) -> String`           |
 | `TypeParam`               | `T` (declared type parameter name) | `T`                         |
 | `Intersection`            | `A & B`                            | `A & B`                     |
@@ -382,9 +382,9 @@ When display recursion exceeds the printer's maximum depth, measured by nesting 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer/tests.rs]
+- tests: [crates/vlie-infer/src/type_printer/tests.rs, tests/diagnostics/kotlin/08-type-compatibility/PrimitiveArrayPrintsAsKotlinArrayClass.kt]
 
-With short names on, the type printer MUST display an applied type by the last segment of its class path, and with short names off, by its fully qualified name.
+With short names on, the type printer MUST display an applied type by the last segment of its class path, and with short names off, by its fully qualified name. In Kotlin style the same holds for a primitive (`Int`, `kotlin.Int`) and a primitive array (`IntArray`, `kotlin.IntArray`).
 
 ## REQ-2107
 

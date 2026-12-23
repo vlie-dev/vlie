@@ -178,11 +178,12 @@ impl<'db> TypePrinter<'db> {
                 if let (true, TypeKind::Primitive(p)) = (self.use_kotlin_style, elem.kind(self.db))
                 {
                     // Kotlin reads `int[]` as `IntArray`.
-                    out.text(&format!(
-                        "{}{}Array",
-                        self.kotlin_prefix(),
-                        kotlin_primitive(*p)
-                    ));
+                    let class = p.kotlin_array_class_name();
+                    out.text(if self.use_short_names {
+                        class.strip_prefix("kotlin.").unwrap_or(class)
+                    } else {
+                        class
+                    });
                 } else if self.use_kotlin_style {
                     out.text("Array<");
                     self.write_type(out, *elem, depth + 1);
