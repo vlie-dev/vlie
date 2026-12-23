@@ -321,8 +321,13 @@ fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
 }
 
 /// Inference of a body no other body's inference reaches, bounded by an LRU.
-// SAFETY: as for `inference_cyclic`: the output's HIR arena indices are a
-// foreign `la_arena::Idx<T>` holding no database borrow.
+// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
+// retention check for this query's output. The blocker is the HIR ids that
+// key `InferenceResult`'s maps (`ExprId`, `BindingId`, each a
+// `la_arena::Idx<T>`), a foreign type the orphan rule keeps this crate and
+// Salsa from implementing the trait for. An `Idx<T>` is a `u32` plus a
+// `PhantomData<fn() -> T>` with no borrow, and every value is an interned
+// `Type` or `DefId` handle or owned data such as a `Diagnostic`.
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub(crate) fn inference_acyclic<'db>(
     db: &'db dyn Db,
@@ -338,16 +343,12 @@ pub(crate) fn inference_acyclic<'db>(
 /// can't tell its evicted memo from one a panicked cycle head left, and throws
 /// `PropagatedPanic` where no query panicked (REQ-1065, BUG-0854).
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
-// retention check for this query's output. The check cannot be satisfied
-// because the HIR arena indices (`ExprId`, `StmtId`, `BindingId`, `PatId`) are
-// `la_arena::Idx<T>`, a *foreign* type the orphan rule forbids either this
-// crate or Salsa from implementing the trait for. The requirement itself holds:
-// `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>` and holds no `T`, so it
-// carries no database-lifetime borrow at all, and every other field is owned
-// data or an interned handle. This replaces the equivalent
-// `unsafe(non_update_types)` opt-out the pre-0.28 code carried; deriving
-// `SalsaValue` is the preferred form and becomes possible if these indices ever
-// stop being a foreign type.
+// retention check for this query's output. The blocker is the HIR ids that
+// key `InferenceResult`'s maps (`ExprId`, `BindingId`, each a
+// `la_arena::Idx<T>`), a foreign type the orphan rule keeps this crate and
+// Salsa from implementing the trait for. An `Idx<T>` is a `u32` plus a
+// `PhantomData<fn() -> T>` with no borrow, and every value is an interned
+// `Type` or `DefId` handle or owned data such as a `Diagnostic`.
 #[salsa::tracked(
     cycle_initial = infer_body_cycle_initial,
     returns(clone),

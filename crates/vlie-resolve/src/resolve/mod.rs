@@ -1206,7 +1206,24 @@ pub(crate) fn members_over_type_closure_keyed<'db>(
         enforce_visibility,
         keys,
     );
-    member_closure(db, key).iter().cloned().collect()
+    member_closure(db, key)
+        .iter()
+        .map(|m| ResolvedName::Member {
+            owner: m.owner,
+            member_index: m.member_index,
+        })
+        .collect()
+}
+
+/// A member a closure walk keeps: the type that declares it and its index
+/// among that type's members. Every name [`member_closure`] finds is a
+/// member, so the memo holds only these and
+/// [`members_over_type_closure_keyed`] spells each as a
+/// [`ResolvedName::Member`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
+struct ClosureMember<'db> {
+    owner: TypeId<'db>,
+    member_index: u32,
 }
 
 /// One member closure's inputs: the type, the member name, the file the
@@ -1250,13 +1267,8 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget
 /// import map. It evaluates no constant, so the cycle that
 /// `source_field_constant` recovers from, two fields whose initializers
 /// read each other, passes through it only as a completed call.
-// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
-// retention check for this query's output. A `ResolvedName` holds only
-// interned handles (`TypeId`, `FunctionLoc`, `BindingId`) and owned data
-// (`PackageName`, `FileId`, indices), so nothing here borrows from storage a
-// later revision could replace. Backdating runs on its derived `PartialEq`.
-#[salsa::tracked(lru = 1024, returns(clone), unsafe(non_salsa_values))]
-fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[ResolvedName<'db>]> {
+#[salsa::tracked(lru = 1024, returns(clone))]
+fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[ClosureMember<'db>]> {
     let owner = key.owner(db);
     let name = key.name(db).as_str();
     let from_file = key.from_file(db);
@@ -1300,7 +1312,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Reso
     // field, hidden behind a same-named `invocationListeners(...)` method
     // the subclass itself also declares — resolved to nothing at all
     // (J06005 "cannot find method 'iterator'").
-    let mut out: SmallVec<[Option<ResolvedName<'db>>; 1]> = SmallVec::new();
+    let mut out: SmallVec<[Option<ClosureMember<'db>>; 1]> = SmallVec::new();
     // What the walk has claimed of each known shape, one entry per shape;
     // see [`ShapeClaim`].
     let mut claims: rustc_hash::FxHashMap<Shape, ShapeClaim<'db>> =
@@ -1319,8 +1331,9 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Reso
             let claim = claims.entry(shape).or_default();
             if ns == MemberNamespace::Method && !owner_is_interface {
                 claim.by_class = true;
-                if let ResolvedName::Member { member_index, .. } = resolved
-                    && owner_decl.member(db, member_index).is_some_and(|m| {
+                if owner_decl
+                    .member(db, resolved.member_index)
+                    .is_some_and(|m| {
                         !m.modifiers.contains(vlie_def::Modifiers::ABSTRACT)
                             && !m.modifiers.contains(vlie_def::Modifiers::STATIC)
                     })
@@ -1391,7 +1404,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Reso
     let mut level = 0;
     while !frontier.is_empty() {
         // Each entry carries `(ns, sig, resolved, is_interface, is_concrete_class_method)`.
-        let mut level_new: Vec<(MemberNamespace, MemberShape, ResolvedName<'db>, bool, bool)> =
+        let mut level_new: Vec<(MemberNamespace, MemberShape, ClosureMember<'db>, bool, bool)> =
             Vec::new();
         let mut next: Vec<(TypeId<'db>, Substitution, bool)> = Vec::new();
         for (tid, subst, fields_hidden) in frontier {
@@ -1433,9 +1446,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Reso
                 // class: javac's access check fails it for that site, so the
                 // simple name reads on to the enclosing class's field.
                 let mut is_concrete_class_method = false;
-                if let ResolvedName::Member { member_index, .. } = r
-                    && let Some(m) = decl.member(db, member_index)
-                {
+                if let Some(m) = decl.member(db, r.member_index) {
                     if !is_inherited_by(db, owner, tid, &m)
                         || enforce_visibility && m.visibility == vlie_def::Visibility::Private
                     {
@@ -1552,12 +1563,10 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Reso
             let pos = out.len();
             if let Some(shape) = sig {
                 let claim = claims.entry(shape).or_default();
-                if ns == MemberNamespace::Method
-                    && let ResolvedName::Member { owner, .. } = &r
-                {
-                    claim.claimed_by = Some((pos, *owner));
+                if ns == MemberNamespace::Method {
+                    claim.claimed_by = Some((pos, r.owner));
                     if tid_is_interface {
-                        claim.interface_entries.push((pos, *owner));
+                        claim.interface_entries.push((pos, r.owner));
                     }
                 }
                 claim.seen[ns.idx()] = true;
@@ -1851,7 +1860,7 @@ fn type_ref_shape_key(tr: &vlie_def::TypeRef, named: NamedKey<'_>) -> smol_str::
     }
 }
 
-/// Visible `ResolvedName::Member` candidates, each paired with its
+/// Visible member candidates, each paired with its
 /// [`MemberShape`], named `name` declared directly in `owner` (not
 /// inherited), filtered by access from `from_file`/`from_package`. A Kotlin
 /// multi-file facade class declares the members of every part, each a member
@@ -1869,7 +1878,7 @@ fn visible_members_of<'db>(
     enforce_visibility: bool,
     keys: ParamKeys,
     subst: &Substitution,
-) -> SmallVec<[(MemberNamespace, MemberShape, ResolvedName<'db>); 1]> {
+) -> SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]> {
     let mut found = SmallVec::new();
     if matches!(
         owner.origin(db),
@@ -1893,7 +1902,7 @@ fn visible_members_of<'db>(
                 found.push((
                     ns,
                     shape,
-                    ResolvedName::Member {
+                    ClosureMember {
                         owner,
                         member_index: i as u32,
                     },
@@ -1940,7 +1949,7 @@ fn visible_members_of<'db>(
                     (
                         ns,
                         member_signature(db, from_file, part, m, keys, subst),
-                        ResolvedName::Member {
+                        ClosureMember {
                             owner: part,
                             member_index: m.member_index,
                         },

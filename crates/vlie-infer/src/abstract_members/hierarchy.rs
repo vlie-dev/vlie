@@ -19,22 +19,16 @@ pub struct InheritedMethod<'db> {
     /// Member index within the declaration.
     pub index: u32,
     /// Simple method name.
-    // SAFETY: Name owns its string bytes independently of the database.
-    #[salsa_value(unsafe(prove_safe_to_retain_manually))]
     pub name: Name,
     /// Parameter erasures as seen from the root, absent if unresolved.
     pub erasures: Option<Box<[String]>>,
     /// Declared modifiers.
-    // SAFETY: Modifiers is a copyable integer bit set.
-    #[salsa_value(unsafe(prove_safe_to_retain_manually))]
     pub modifiers: Modifiers,
     /// Includes implicit abstraction in interfaces.
     pub is_abstract: bool,
     /// Whether this is a class method.
     pub is_static: bool,
     /// Effective visibility.
-    // SAFETY: Visibility is a fieldless enum with no database references.
-    #[salsa_value(unsafe(prove_safe_to_retain_manually))]
     pub visibility: Visibility,
     /// Whether the last parameter is variable arity.
     pub varargs: bool,

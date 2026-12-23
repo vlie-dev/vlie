@@ -435,7 +435,7 @@ fn edges_of<'db>(db: &'db dyn Db, types: Vec<TypeId<'db>>) -> Arc<[(TypeId<'db>,
 /// Every named workspace type's direct subtypes, by supertype: the reverse
 /// of the item trees' supertype edges. An edit recomputes the edited file's
 /// edges and this join.
-#[salsa::tracked(returns(clone), unsafe(non_salsa_values))]
+#[salsa::tracked(returns(clone))]
 fn workspace_named_subtypes<'db>(db: &'db dyn Db) -> Arc<FxHashMap<TypeId<'db>, Vec<TypeId<'db>>>> {
     let mut index: FxHashMap<TypeId<'db>, Vec<TypeId<'db>>> = FxHashMap::default();
     let files = db

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: salsa
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # Salsa requirements
@@ -111,8 +111,9 @@ After any input mutation, a query result computed incrementally MUST equal the r
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
+- tests: [crates/vlie-salsa/tests/it/salsa_value_guard.rs]
 
 Each use of `unsafe(non_salsa_values)` on a tracked function MUST carry a `// SAFETY:` comment naming the specific blocker that makes the `SalsaValue` derive impossible.
 
@@ -170,8 +171,9 @@ A Cargo build profile of the workspace MUST NOT set `panic = "abort"`.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
+- tests: [crates/vlie-salsa/tests/it/salsa_value_guard.rs]
 
 A value Salsa retains across revisions MUST implement `SalsaValue` unless its type is `'static`.
 
@@ -179,8 +181,9 @@ A value Salsa retains across revisions MUST implement `SalsaValue` unless its ty
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
+- tests: [crates/vlie-salsa/tests/it/salsa_value_guard.rs]
 
 The `vlie-common` crate MUST NOT depend on `salsa`.
 
