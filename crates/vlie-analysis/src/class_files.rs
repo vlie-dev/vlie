@@ -301,7 +301,7 @@ fn type_classes<'db>(db: &'db dyn Db, ty: Type<'db>, found: &mut FxHashSet<TypeI
 
 /// `tid`'s binary name, `java.util.Map$Entry`, which orders a compilation's
 /// class files.
-fn binary_name(db: &dyn Db, tid: TypeId<'_>) -> String {
+pub(crate) fn binary_name(db: &dyn Db, tid: TypeId<'_>) -> String {
     let fqn = tid.fqn(db);
     let classes = fqn.class_path.join("$");
     if fqn.package.is_empty() {

@@ -10,6 +10,11 @@ use super::HirFileCheck;
 mod annotation_values;
 mod anonymous_deprecation;
 mod construction;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the checks that match JDK methods use the table")
+)]
+pub(crate) mod jdk_methods;
 mod preview_use;
 mod synthetic_names;
 mod this_escape;
