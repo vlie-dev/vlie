@@ -22,9 +22,9 @@ Registries such as the Visual Studio Code Marketplace reject SemVer pre-release 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, tools/test-release-workflow.py]
 
 An editor plugin MUST publish a pre-release version (odd minor number) only to a registry channel that explicitly marks it as a pre-release, and MUST publish only stable releases (even minor number) to registries that lack a dedicated pre-release channel.
 
@@ -135,9 +135,9 @@ Editor plugins download the server binaries from those GitHub release assets and
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vim/coc-vlie/test/client.test.ts]
 
 When an editor plugin starts a `vlie` server it didn't ship, from `PATH` or a path override, and the `serverInfo.version` of `initialize` differs from the plugin's own version in its major or minor number, the plugin MUST warn the user once and keep the server running.
 

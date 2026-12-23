@@ -43,6 +43,7 @@ const coc = vi.hoisted(() => {
       ((event: { affectsConfiguration(s: string): boolean }) => void) | undefined,
     setting: undefined as string | undefined,
     download: false,
+    serverVersion: "0.0.1",
   };
   return state;
 });
@@ -54,7 +55,7 @@ vi.mock("coc.nvim", () => {
     stop = vi.fn(() => Promise.resolve());
     start = vi.fn(() => ({ dispose: () => undefined }));
     sendNotification = vi.fn();
-    initializeResult = { serverInfo: { version: "0.0.1" } };
+    initializeResult = { serverInfo: { version: coc.serverVersion } };
     constructor(
       id: string,
       _name: string,
@@ -64,8 +65,9 @@ vi.mock("coc.nvim", () => {
       this.id = id;
       coc.clients.push(this);
     }
+    ready = Promise.resolve();
     onReady() {
-      return Promise.resolve();
+      return this.ready;
     }
   }
   const commandTable: Record<string, (...args: unknown[]) => unknown> = {};
@@ -115,6 +117,7 @@ beforeEach(() => {
   coc.executed.length = 0;
   coc.setting = undefined;
   coc.download = false;
+  coc.serverVersion = "0.0.1";
 });
 
 function context(): { storagePath: string; subscriptions: { dispose(): void }[] } {
@@ -138,6 +141,25 @@ describe("activation", () => {
 
   describe("with a server", () => {
     const stub = resolve(import.meta.dirname, "fixtures/stub-vlie.sh");
+
+    it("warns once about a server of another minor version and keeps it (REQ-9968)", async () => {
+      coc.setting = stub;
+      coc.serverVersion = "0.2.0";
+      await activate(context() as never);
+      await vi.waitFor(() => expect(coc.warnings).toHaveLength(1));
+      expect(coc.warnings[0]).toContain("0.2.0");
+      coc.registered[0]?.["vlie.restartServer"]?.();
+      await vi.waitFor(() => expect(coc.clients[0]?.start).toHaveBeenCalledOnce());
+      expect(coc.warnings).toHaveLength(1);
+      expect(coc.clients).toHaveLength(1);
+    });
+
+    it("says nothing about a server of its own version", async () => {
+      coc.setting = stub;
+      await activate(context() as never);
+      await new Promise((done) => setImmediate(done));
+      expect(coc.warnings).toEqual([]);
+    });
 
     it("starts `vlie lsp` for Java, Kotlin and Kotlin scripts", async () => {
       coc.setting = stub;

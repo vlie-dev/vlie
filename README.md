@@ -98,7 +98,8 @@ indent_width = 4
 - [VS Code](editors/vscode/README.md) has a platform-specific VSIX with the matching
   server inside. Install the VSIX for the workspace host's platform.
 - [Vim](editors/vim/README.md) has the `coc-vlie` extension for coc.nvim
-  (`:CocInstall coc-vlie`) and ALE linters.
+  (`:CocInstall coc-vlie`, naming the version for a pre-release) and ALE
+  linters.
 - [Neovim](editors/neovim/README.md), [Emacs](editors/emacs/README.md),
   [Helix](editors/helix/README.md), and [Sublime Text](editors/sublime/README.md)
   provide source integrations that use a local `vlie` binary.

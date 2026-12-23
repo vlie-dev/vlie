@@ -58,6 +58,12 @@ function! s:HasProblems(buffer) abort
     return !empty(ale#engine#GetLoclist(a:buffer))
 endfunction
 
+" The server's first report holds syntax findings only; the semantic ones
+" follow once it has indexed.
+function! s:HasCode(code, buffer) abort
+    return index(map(copy(ale#engine#GetLoclist(a:buffer)), 'v:val.code'), a:code) >= 0
+endfunction
+
 function! s:Anything(buffer) abort
     return 1
 endfunction
@@ -115,6 +121,47 @@ function! s:Units() abort
     call s:Equal('', ale#vlie#CheckExecutable(l:buffer), 'LSP mode leaves the check linter off')
     call s:Equal('' . g:ale_vlie_executable, ale#vlie#LspExecutable(l:buffer), 'LSP mode runs vlie lsp')
     unlet g:ale_linters
+    let g:ale_linters = {}
+
+    " Every way ALE selects a linter: the LSP linter is on exactly when ALE
+    " itself would run it.
+    for [l:filetype, l:local, l:global, l:on] in [
+    \   ['java', ['vlie_lsp'], {}, 1],
+    \   ['java', ['vlie'], {'java': ['vlie_lsp']}, 0],
+    \   ['java', {'java': ['vlie_lsp']}, {'java': ['vlie']}, 1],
+    \   ['java', {'kotlin': ['vlie']}, {'java': ['vlie_lsp']}, 1],
+    \   ['java', 'all', {'java': ['vlie_lsp']}, 0],
+    \   ['java.spring', v:null, {'java': ['vlie_lsp']}, 1],
+    \   ['java.spring', ['vlie_lsp'], {}, 1],
+    \   ['java', v:null, {}, 0],
+    \]
+        let &filetype = l:filetype
+        let g:ale_linters = l:global
+
+        if l:local isnot v:null
+            let b:ale_linters = l:local
+        endif
+
+        let l:case = string([l:filetype, l:local, l:global])
+        call s:Equal(l:on, !empty(ale#vlie#LspExecutable(l:buffer)), 'LSP linter selection ' . l:case)
+        call s:Equal(!l:on, !empty(ale#vlie#CheckExecutable(l:buffer)), 'check linter selection ' . l:case)
+
+        " With nothing selected ALE runs every linter, and ours stay apart.
+        if type(l:local) isnot v:t_string && (l:local isnot v:null || !empty(l:global))
+            let l:names = map(ale#linter#Get(&filetype), 'v:val.name')
+            call s:Equal(l:on, index(l:names, 'vlie_lsp') >= 0, 'ALE agrees ' . l:case)
+        endif
+
+        unlet! b:ale_linters
+    endfor
+
+    set filetype=java
+    let g:ale_linters = {}
+
+    " The settings ALE forwards are the sections of the server's schema.
+    let l:schema = json_decode(join(readfile(g:vlie_test_root . '/coc-vlie/schema/settings.schema.json'), "\n"))
+    let l:sections = map(keys(l:schema.properties), 'split(v:val, "\\.")[1]')
+    call s:Equal(uniq(sort(l:sections)), sort(ale#vlie#SettingKeys()), 'ALE forwards every server setting')
 
     " Only the schema's settings go to the server.
     let g:ale_vlie_settings = {'sync': 'ask', 'server': {'path': '/x'}, 'formatOnSave': v:true}
@@ -151,8 +198,8 @@ function! s:Check_mode() abort
     " The Kotlin finding sits after "é😀" on its line: byte column, not UTF-16.
     let l:buffer = s:Open('src/main/kotlin/Main.kt', 'kotlin')
     let l:item = ale#engine#GetLoclist(l:buffer)[0]
-    call s:Equal(2, l:item.lnum, 'the Kotlin finding is on line 2')
-    call s:Equal(stridx(getline(2), '"text"') + 1, l:item.col, 'the Kotlin finding starts at its byte column')
+    call s:Equal(4, l:item.lnum, 'the Kotlin finding is on line 4')
+    call s:Equal(stridx(getline(4), 'B()') + 1, l:item.col, 'the Kotlin finding starts at its byte column')
 endfunction
 
 " `vlie lsp` as ALE's language server.
@@ -161,14 +208,14 @@ function! s:Lsp_mode() abort
 
     let l:buffer = s:Open('src/main/java/app/Main.java', 'java')
     call ale#Queue(0, '', l:buffer)
-    let l:done = s:Wait(l:buffer, 90, 's:HasProblems')
+    let l:done = s:Wait(l:buffer, 90, function('s:HasCode', ['J20004']))
     call s:Check(l:done, 'the language server reports Java diagnostics')
     let l:codes = map(copy(ale#engine#GetLoclist(l:buffer)), 'v:val.code')
     call s:Check(index(l:codes, 'J20004') >= 0, 'the Java diagnostics carry the server''s codes', l:codes)
 
     let l:buffer = s:Open('src/main/kotlin/Main.kt', 'kotlin')
     call ale#Queue(0, '', l:buffer)
-    let l:done = s:Wait(l:buffer, 90, 's:HasProblems')
+    let l:done = s:Wait(l:buffer, 90, function('s:HasCode', ['K08001']))
     call s:Check(l:done, 'the language server reports Kotlin diagnostics')
     let l:codes = map(copy(ale#engine#GetLoclist(l:buffer)), 'v:val.code')
     call s:Check(index(l:codes, 'K08001') >= 0, 'the Kotlin diagnostics carry the server''s codes', l:codes)

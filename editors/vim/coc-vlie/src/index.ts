@@ -126,12 +126,12 @@ export async function activate(context: ExtensionContext): Promise<void> {
     }),
   );
 
-  let warned = false;
+  // `onReady` settles once per activation, so the warning shows once: a
+  // restart of the same server doesn't repeat it.
   void client.onReady().then(() => {
     const reported = client.initializeResult?.serverInfo?.version;
     const warning = versionWarning(found, reported, VERSION);
-    if (warning && !warned) {
-      warned = true;
+    if (warning) {
       void window.showWarningMessage(warning);
     }
   });

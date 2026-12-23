@@ -96,13 +96,25 @@ the affected file, rule, or reproduction.
 
 ## Releases
 
-During pre-alpha, GitHub Releases is the distribution channel. Run
+During pre-alpha, GitHub Releases is the distribution channel, and npm carries
+the `coc-vlie` extension. Run
 `python3 tools/release-notes.py prepare` to review the next `0.0.N` and changelog,
 then run it with `--apply` on a clean release branch. Review the manifests,
 lockfiles, and changelog in the release PR. After the PR merges and a full
 manual CI run is green on that exact commit, sign and push `v0.0.N`. The release
-workflow packages the matching server and VSIX files. A manual release workflow
-run produces development artifacts for inspection.
+workflow packages the matching server and VSIX files, then publishes `coc-vlie`
+to npm: a pre-release under the `next` tag, a stable version under `latest`. A
+manual release workflow run produces development artifacts for inspection.
+
+npm authenticates the publishing job by trusted publishing, with no stored
+token. An owner of the `coc-vlie` npm package sets this up once, under the
+package's trusted publisher settings: GitHub Actions, repository
+`vlie-dev/vlie`, workflow `release.yml`, allowed to publish. npm offers those
+settings only for a package that exists, so the package's first version is
+published by hand from an owner's interactive `npm login`. npm also gives a
+package's first version the `latest` tag, whatever tag it was published with,
+so the owner decides which version that is (REQ-6064). Until this is done, the
+`npm-coc-vlie` job fails after the GitHub release is public; rerun it afterward.
 
 Each release asset has a CycloneDX SBOM and signed attestations. After
 downloading a release into one directory with `SHA256SUMS`, run

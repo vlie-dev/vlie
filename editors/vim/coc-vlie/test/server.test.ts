@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type Effects,
@@ -64,7 +64,9 @@ function effects(options: {
         return options.runs[path];
       }
       try {
-        return (await readFile(path, "utf8")).startsWith("#!") ? `vlie ${VERSION}\n` : undefined;
+        const content = await readFile(path, "utf8");
+        const other = /^#!(vlie \S+)$/.exec(content)?.[1];
+        return content.startsWith("#!") ? `${other ?? `vlie ${VERSION}`}\n` : undefined;
       } catch {
         return undefined;
       }
@@ -182,7 +184,28 @@ describe("locateServer", () => {
     const { found, tried } = await locateServer(input({ download: false }), fx);
     expect(found).toBeUndefined();
     expect(fx.downloads).toEqual([]);
-    expect(tried.find((t) => t.source === "release")?.reason).toMatch(/downloads are off/);
+    expect(tried.find((t) => t.source === "release")?.reason).toMatch(
+      /downloads are off|no working cached copy/,
+    );
+  });
+
+  it.each([
+    ["doesn't run", "truncated"],
+    ["is another version", "#!vlie 0.0.2"],
+  ])("replaces a cached binary that %s, once", async (_, content) => {
+    const cached = cachedBinary(storage, VERSION, "linux-x64-glibc");
+    await mkdir(dirname(cached), { recursive: true });
+    await writeFile(cached, content);
+
+    const first = effects({ files: release() });
+    const { found } = await locateServer(input(), first);
+    expect(found).toEqual({ source: "release", path: cached, version: VERSION });
+    expect(first.downloads).toHaveLength(2);
+    await expect(readFile(cached, "utf8")).resolves.toMatch(/^#!\/bin\/sh/);
+
+    const second = effects({ files: release() });
+    await expect(locateServer(input(), second)).resolves.toMatchObject({ found });
+    expect(second.downloads).toEqual([]);
   });
 
   it("reports an unsupported platform and still tries PATH", async () => {

@@ -6,17 +6,22 @@
 # packed coc-vlie in coc.nvim. ALE and coc.nvim are fetched at pinned releases
 # into the repository's target/vim-test/.
 #
-#   test/run.sh <vlie>
+#   test/run.sh <vlie> [<coc-vlie tarball>]
 #
+# Without a tarball the extension is packed from its current build.
 # VLIE_VIM_BIN overrides the `vim` command.
 
 set -euo pipefail
 
-if [ "$#" -ne 1 ]; then
-  echo "usage: $0 <vlie>" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "usage: $0 <vlie> [<coc-vlie tarball>]" >&2
   exit 2
 fi
 vlie=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+tarball=
+if [ "$#" -eq 2 ]; then
+  tarball=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+fi
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cache="$root/../../target/vim-test"
 vim=${VLIE_VIM_BIN:-vim}
@@ -52,6 +57,8 @@ for mode in check lsp; do
 done
 
 echo "coc.nvim"
-rm -f "$cache"/coc-vlie-*.tgz
-tarball=$(cd "$root/coc-vlie" && npm pack --silent --pack-destination "$cache" | tail -n 1)
-VLIE_VIM_BIN="$vim" "$root/test/coc.sh" "$vlie" "$cache/coc-0.0.82" "$cache/$tarball" </dev/null
+if [ -z "$tarball" ]; then
+  rm -f "$cache"/coc-vlie-*.tgz
+  tarball="$cache/$(cd "$root/coc-vlie" && npm pack --silent --pack-destination "$cache" | tail -n 1)"
+fi
+VLIE_VIM_BIN="$vim" "$root/test/coc.sh" "$vlie" "$cache/coc-0.0.82" "$tarball" </dev/null

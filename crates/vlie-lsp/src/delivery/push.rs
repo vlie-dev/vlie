@@ -81,8 +81,17 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
 
 fn compute(db: &VlieDatabase, batch: &Batch) -> Vec<ComputedReport> {
     let plan = batch.plan(db);
-    let reports = vlie_analysis::diagnostics_for(db, &plan.units, &plan.schedule, batch.jobs)
-        .unwrap_or_else(|_| resume_cancellation(db));
+    // Only the stages the startup level supports: a type stage run before
+    // the index and classpath load reports names it can't see yet.
+    let reports = vlie_analysis::diagnostics_for_streaming_at(
+        db,
+        &plan.units,
+        &plan.schedule,
+        batch.jobs,
+        db.availability(),
+        |_, _| {},
+    )
+    .unwrap_or_else(|_| resume_cancellation(db));
     batch
         .targets
         .iter()

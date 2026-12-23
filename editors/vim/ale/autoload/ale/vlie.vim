@@ -48,13 +48,38 @@ function! ale#vlie#FindProjectRoot(buffer) abort
     return fnamemodify(bufname(a:buffer), ':p:h')
 endfunction
 
-function! ale#vlie#LspSelected(buffer) abort
-    let l:linters = ale#Var(a:buffer, 'linters')
-    let l:names = type(l:linters) is v:t_dict
-    \   ? get(l:linters, getbufvar(a:buffer, '&filetype'), [])
-    \   : []
+" The linters selected for one filetype, resolved as ALE resolves them: a
+" buffer-local List, else the buffer-local Dictionary, else the global one.
+" 'all' and ALE's defaults select no linter by name.
+function! s:SelectedNames(buffer, filetype) abort
+    let l:local = getbufvar(a:buffer, 'ale_linters', {})
 
-    return type(l:names) is v:t_list && index(l:names, 'vlie_lsp') >= 0
+    if type(l:local) is v:t_list
+        return l:local
+    endif
+
+    if type(l:local) isnot v:t_dict
+        return []
+    endif
+
+    let l:names = has_key(l:local, a:filetype)
+    \   ? l:local[a:filetype]
+    \   : get(get(g:, 'ale_linters', {}), a:filetype, [])
+
+    return type(l:names) is v:t_list ? l:names : []
+endfunction
+
+" Whether `vlie_lsp` is selected for a Java or Kotlin part of the buffer's
+" filetype, such as `java` in `java.spring`.
+function! ale#vlie#LspSelected(buffer) abort
+    for l:filetype in split(getbufvar(a:buffer, '&filetype'), '\.')
+        if index(['java', 'kotlin'], l:filetype) >= 0
+        \   && index(s:SelectedNames(a:buffer, l:filetype), 'vlie_lsp') >= 0
+            return 1
+        endif
+    endfor
+
+    return 0
 endfunction
 
 " The `vlie` executable for the check linter, or an empty string (ALE then

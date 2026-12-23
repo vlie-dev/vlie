@@ -3,7 +3,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
 import { promisify } from "node:util";
 
@@ -151,21 +151,12 @@ export const realEffects: Effects = {
   extract: extractBinary,
 };
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    await stat(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Downloads the archive for `version` and its `.sha256` sidecar, checks the
  * digest, unpacks only the binary into a scratch directory, checks that it
  * prints `vlie <version>`, and moves the directory into the cache in one
  * rename, so a failure or a second window never leaves a half-written binary.
- * Returns the cached binary's path.
+ * A cached copy that no longer prints that line is replaced. Returns the cached binary's path.
  */
 export async function installRelease(
   storage: string,
@@ -196,12 +187,22 @@ export async function installRelease(
     if (parseVersion(await effects.probe(binary)) !== version) {
       throw new Error(`The binary in ${archive} doesn't print \`vlie ${version}\`.`);
     }
+    const destination = join(parent, platform);
+    const installed = async () => parseVersion(await effects.probe(target)) === version;
     try {
-      await rename(staged, join(parent, platform));
-    } catch (error) {
-      // Another window installed the same release first.
-      if (!(await exists(target))) {
-        throw error;
+      await rename(staged, destination);
+    } catch {
+      // Either another window installed the same release first, or a broken
+      // copy is in the way.
+      if (!(await installed())) {
+        await rm(destination, { recursive: true, force: true });
+        try {
+          await rename(staged, destination);
+        } catch (error) {
+          if (!(await installed())) {
+            throw error;
+          }
+        }
       }
     }
   } finally {
@@ -275,8 +276,10 @@ export async function locateServer(
     });
   } else {
     const cached = cachedBinary(input.storage, input.version, platform);
-    let found =
-      (await effects.probe(cached)) === undefined ? undefined : await attempt("release", cached);
+    // A missing or broken copy is no news: it's installed again below.
+    const version = parseVersion(await effects.probe(cached));
+    let found: Found | undefined =
+      version === input.version ? { source: "release", path: cached, version } : undefined;
     if (!found && input.download) {
       try {
         const path = await installRelease(input.storage, input.version, platform, effects);
@@ -292,7 +295,7 @@ export async function locateServer(
       tried.push({
         source: "release",
         path: cached,
-        reason: "isn't cached, and downloads are off",
+        reason: "has no working cached copy, and downloads are off",
       });
     }
     if (found) {
