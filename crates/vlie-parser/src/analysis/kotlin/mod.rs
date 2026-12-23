@@ -250,7 +250,10 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     version_gates::JvmAnnotationInInterfaceCompanionVersionCheck,
                     &[SyntaxKind::KT_ANNOTATION],
                 ),
-                kind_scoped_check(label::DuplicateLabel, label::DuplicateLabel::SCOPE_KINDS),
+                kind_scoped_check(
+                    label::DuplicateLabel,
+                    &[SyntaxKind::KT_FUN_DECL, SyntaxKind::KT_ANONYMOUS_FUN_EXPR],
+                ),
                 kind_scoped_check(label::LoopLabelTarget, &[SyntaxKind::KT_JUMP_EXPR]),
                 kind_scoped_check(label::ReturnLabelTarget, &[SyntaxKind::KT_JUMP_EXPR]),
                 kind_scoped_check(

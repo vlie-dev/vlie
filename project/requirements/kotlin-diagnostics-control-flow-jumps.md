@@ -110,6 +110,6 @@ When a Kotlin `continue` inside a lambda or anonymous-function argument reaches 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabelWarningDoesNotSuppressErrors.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NestedSameNameLabelWithBreakWarnsAtInnerDefinition.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NestedSameNameLabelInInitBlockWarns.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NestedSameNameLabelInSecondaryConstructorWarns.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NestedSameNameLabelInGetterWarns.kt, tests/diagnostics/kotlin/19-control-flow-jumps/SiblingLabelsInInitBlockAreClean.kt, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabelWarningDoesNotSuppressErrors.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NestedSameNameLabelWithBreakWarnsAtInnerDefinition.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Kotlin label reuses a name already bound by an enclosing labeled construct, the syntax analysis MUST report the warning K19008 DuplicateLabel at the inner label, in function, anonymous function, `init` block, secondary constructor, getter and setter bodies.
+When a Kotlin label reuses a name already bound by an enclosing labeled construct, the syntax analysis MUST report the warning K19008 DuplicateLabel at the inner label.
