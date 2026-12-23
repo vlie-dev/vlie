@@ -107,7 +107,7 @@ pub(super) fn write_repositories_xml(xml: &mut String, repos: &[MavenRepository]
 
 pub(super) fn dependency_list(text: &str) -> Vec<(String, String)> {
     let Ok(line) = regex_lite::Regex::new(concat!(
-        r"^[^:\s]+:[^:\s]+:[^:\s]+:(?:[^:\s]+:)?[^:\s]+:",
+        r"^[^:\s]+:[^:\s]+:([^:\s]+):(?:[^:\s]+:)?[^:\s]+:",
         r"(compile|provided|runtime|test|system):(.+)$",
     )) else {
         return Vec::new();
@@ -115,12 +115,15 @@ pub(super) fn dependency_list(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|l| {
             let captures = line.captures(l.trim())?;
-            let mut file = &captures[2];
+            if !is_classpath_artifact_type(&captures[1]) {
+                return None;
+            }
+            let mut file = &captures[3];
             if let Some(at) = file.find(" -- ") {
                 file = &file[..at];
             }
             let file = file.trim_end_matches(" (optional)").trim();
-            Some((captures[1].to_string(), file.to_string()))
+            Some((captures[2].to_string(), file.to_string()))
         })
         .collect()
 }
@@ -268,25 +271,25 @@ pub(super) fn tree_artifacts(text: &str) -> Vec<TreeArtifact> {
         .collect()
 }
 
-pub(super) fn collect_reactor_managed_dependencies<'a>(
-    reactor: &'a [ReactorProject],
-) -> Vec<&'a PomDependency> {
-    let mut out: Vec<&'a PomDependency> = Vec::new();
-    let mut seen: FxHashSet<(&'a str, &'a str, &'a str, Option<&'a str>)> = FxHashSet::default();
-    for project in reactor {
-        for dep in &project.managed_dependencies {
-            if dep.version.is_empty() || dep.version.contains("${") {
-                continue;
-            }
-            let key = (
-                dep.group.as_str(),
-                dep.artifact.as_str(),
-                dep.kind.as_str(),
-                dep.classifier.as_deref(),
-            );
-            if seen.insert(key) {
-                out.push(dep);
-            }
+/// The versioned `<dependencyManagement>` entries a module's own effective
+/// POM carries, each coordinate once. They pin the versions its transitive
+/// dependencies resolve to, which differ from one module of a reactor to the
+/// next.
+pub(super) fn managed_dependencies_of(project: &ReactorProject) -> Vec<&PomDependency> {
+    let mut out: Vec<&PomDependency> = Vec::new();
+    let mut seen: FxHashSet<(&str, &str, &str, Option<&str>)> = FxHashSet::default();
+    for dep in &project.managed_dependencies {
+        if dep.version.is_empty() || dep.version.contains("${") {
+            continue;
+        }
+        let key = (
+            dep.group.as_str(),
+            dep.artifact.as_str(),
+            dep.kind.as_str(),
+            dep.classifier.as_deref(),
+        );
+        if seen.insert(key) {
+            out.push(dep);
         }
     }
     out
@@ -330,7 +333,6 @@ pub(super) fn write_synthetic_root_pom(
     fallback_dir: &Path,
     child_count: usize,
     repos: &[MavenRepository],
-    managed: &[&PomDependency],
 ) -> bool {
     let mut xml = String::from(
         "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n\
@@ -341,13 +343,6 @@ pub(super) fn write_synthetic_root_pom(
          <packaging>pom</packaging>\n",
     );
     write_repositories_xml(&mut xml, repos);
-    if !managed.is_empty() {
-        xml.push_str("<dependencyManagement><dependencies>\n");
-        for dep in managed {
-            write_dependency_xml(&mut xml, dep);
-        }
-        xml.push_str("</dependencies></dependencyManagement>\n");
-    }
     xml.push_str("<modules>\n");
     for j in 0..child_count {
         let _ = writeln!(xml, "  <module>m{j}</module>");
@@ -360,6 +355,7 @@ pub(super) fn write_synthetic_child_pom(
     fallback_dir: &Path,
     j: usize,
     dep: &PomDependency,
+    managed: &[&PomDependency],
 ) -> bool {
     let dir = fallback_dir.join(format!("m{j}"));
     if std::fs::create_dir_all(&dir).is_err() {
@@ -373,9 +369,16 @@ pub(super) fn write_synthetic_child_pom(
            <artifactId>fallback-reactor</artifactId>\n\
            <version>0</version>\n\
          </parent>\n\
-         <artifactId>m{j}</artifactId>\n\
-         <dependencies>\n"
+         <artifactId>m{j}</artifactId>\n"
     );
+    if !managed.is_empty() {
+        xml.push_str("<dependencyManagement><dependencies>\n");
+        for managed_dep in managed {
+            write_dependency_xml(&mut xml, managed_dep);
+        }
+        xml.push_str("</dependencies></dependencyManagement>\n");
+    }
+    xml.push_str("<dependencies>\n");
     write_dependency_xml(&mut xml, dep);
     xml.push_str("</dependencies>\n</project>\n");
     std::fs::write(dir.join("pom.xml"), xml).is_ok()
@@ -464,6 +467,22 @@ mod tests {
             ]
             .map(|(s, f)| (s.to_string(), f.to_string()))
             .to_vec()
+        );
+    }
+
+    #[test]
+    fn a_dependency_list_leaves_out_a_pom_type_descriptor() {
+        let text = "\nThe following files have been resolved:\n\
+             \x20  com.kohlschutter.junixsocket:junixsocket-core:pom:2.11.1:test:\
+             /m2/junixsocket-core/2.11.1/junixsocket-core-2.11.1.pom\n\
+             \x20  com.kohlschutter.junixsocket:junixsocket-common:jar:2.11.1:test:\
+             /m2/junixsocket-common/2.11.1/junixsocket-common-2.11.1.jar\n";
+        assert_eq!(
+            dependency_list(text),
+            [(
+                "test".to_string(),
+                "/m2/junixsocket-common/2.11.1/junixsocket-common-2.11.1.jar".to_string()
+            )]
         );
     }
 

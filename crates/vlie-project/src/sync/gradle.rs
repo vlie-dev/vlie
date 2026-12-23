@@ -174,6 +174,7 @@ fn extract_model(
     sync_and_merge_buildsrc(root, gradle, script, java_home, options, &mut raw)?;
     drop_kotlin_dsl_roots(&mut raw);
     drop_javac_operands(&mut raw);
+    pin_legacy_source_platform(&mut raw, java_home, &jvms.installed);
     if let Some(error) = failure {
         raw.failed_builds.insert(
             0,
@@ -921,6 +922,40 @@ fn drop_javac_operands(config: &mut ProjectConfig) {
             if let Some(args) = compilation.java_compiler_args.take() {
                 compilation.java_compiler_args = Some(super::maven::drop_operands(args));
             }
+        }
+    }
+}
+
+/// Give a compilation at source level 8 or older, with no `--release` and no
+/// toolchain, the JDK 8 platform a build at that level compiles on.
+///
+/// Such a compilation records the JVM Gradle runs on, which a wrapper's
+/// supported range can push above 8. A platform above 8 lacks `javax.annotation`
+/// and the other Java EE packages JDK 11 removed, so code that compiles on JDK 8
+/// reports them unresolved. Only a compilation that carries the Gradle JVM
+/// changes, and only when a JDK 8 is installed; one the build points at a
+/// toolchain or a forked javac keeps its own home.
+fn pin_legacy_source_platform(config: &mut ProjectConfig, gradle_jvm: &str, installed: &[PathBuf]) {
+    if jdk_feature_version(Path::new(gradle_jvm)).is_none_or(|feature| feature <= 8) {
+        return;
+    }
+    let Some(java8) = installed
+        .iter()
+        .filter(|home| jdk_feature_version(home) == Some(8))
+        .min()
+    else {
+        return;
+    };
+    let java8 = java8.to_string_lossy();
+    for compilation in config
+        .modules
+        .iter_mut()
+        .flat_map(|module| &mut module.compilations)
+    {
+        let legacy_source = compilation.java_release.is_none()
+            && compilation.java_source.is_some_and(|source| source <= 8);
+        if legacy_source && compilation.java_home.as_deref() == Some(gradle_jvm) {
+            compilation.java_home = Some(java8.to_string());
         }
     }
 }
@@ -3325,6 +3360,53 @@ exit 1
         );
         let kept = vec!["-proc:full".to_string(), "p.A".to_string()];
         assert_eq!(args(&config.modules[1]), (kept.clone(), kept));
+    }
+
+    /// A build at source 8 with no toolchain compiles on JDK 8, where
+    /// `javax.annotation` exists, not on the newer JVM Gradle runs on.
+    #[test]
+    fn a_source_8_compilation_on_the_gradle_jvm_takes_the_installed_jdk_8() {
+        let jdks = tempfile::TempDir::new().unwrap();
+        let java8 = fake_jdk(jdks.path(), 8);
+        let java17 = fake_jdk(jdks.path(), 17);
+        let gradle_jvm = java17.to_string_lossy().into_owned();
+        let toolchain = jdks.path().join("toolchain");
+        let compilation = |name: &str, extra: &str, home: &str| {
+            format!(
+                r#"{{"name": "{name}", "source_roots": [], "scopes": [],
+                   "java_home": "{home}" {extra}}}"#
+            )
+        };
+        let json = format!(
+            r#"{{"version": 3, "modules": [{{"id": ":m", "source_roots": [], "compilations": [{}, {}, {}, {}, {}]}}]}}"#,
+            compilation("legacy", r#", "java_source": 8"#, &gradle_jvm),
+            compilation("modern", r#", "java_source": 11"#, &gradle_jvm),
+            compilation("release", r#", "java_release": 8"#, &gradle_jvm),
+            compilation(
+                "toolchain",
+                r#", "java_source": 8"#,
+                &toolchain.to_string_lossy()
+            ),
+            compilation("unset", "", &gradle_jvm),
+        );
+        let mut config: ProjectConfig = serde_json::from_str(&json).unwrap();
+        pin_legacy_source_platform(&mut config, &gradle_jvm, &[java17, java8.clone()]);
+        let homes: Vec<_> = config.modules[0]
+            .compilations
+            .iter()
+            .map(|c| c.java_home.clone().unwrap())
+            .collect();
+        assert_eq!(homes[0], java8.to_string_lossy());
+        assert_eq!(homes[1], gradle_jvm);
+        assert_eq!(homes[2], gradle_jvm);
+        assert_eq!(homes[3], toolchain.to_string_lossy());
+        assert_eq!(homes[4], gradle_jvm);
+
+        pin_legacy_source_platform(&mut config, &gradle_jvm, &[]);
+        assert_eq!(
+            config.modules[0].compilations[1].java_home.as_deref(),
+            Some(gradle_jvm.as_str())
+        );
     }
 
     #[test]

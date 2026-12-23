@@ -715,9 +715,9 @@ Vlie MUST report every violation of the sealed-hierarchy rules of JLS 8.1.1.2, 8
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/pom_tests.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery.rs, crates/vlie-project/src/sync/maven/version.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/maven/unpacked.rs, crates/vlie-project/src/sync/nested/ownership_tests.rs, crates/vlie-project/src/sync/nested/wire.rs]
+- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/pom_tests.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery.rs, crates/vlie-project/src/sync/maven/effective.rs, crates/vlie-project/src/sync/maven/effective_tests.rs, crates/vlie-project/src/sync/maven/tree.rs, crates/vlie-project/src/sync/maven/version.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/maven/unpacked.rs, crates/vlie-project/src/sync/nested/ownership_tests.rs, crates/vlie-project/src/sync/nested/wire.rs]
 
-`vlie sync` MUST give each module the project's default build compiles the same source roots and compile classpath that build uses for it, including dependencies selected by a classifier or a test-jar type, the dependencies a `pom`-type dependency declares, and the compile-scope transitives of a `provided` dependency.
+`vlie sync` MUST give each module the project's default build compiles the same source roots and compile classpath that build uses for it, including dependencies selected by a classifier or a test-jar type, the dependencies a `pom`-type dependency declares, and the compile-scope transitives of a `provided` dependency, each resolved at the version the declaring module's own dependency management pins.
 
 A dependency the build resolves and sync drops turns every use of it into an unresolved-name Error on code that compiles: error-prone's `org.safere` dependency and netty's classifier-selected QUIC artifact show it.
 
@@ -1191,11 +1191,11 @@ A run that compiles 300 files named `Example1.java` and gives each of javac's di
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries.rs, crates/vlie-oracle/src/oracle/project.rs, crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven.rs]
 
-The model `vlie sync` writes MUST give each compilation the home of the Java Development Kit (JDK) whose javac the build compiles it with, where the build picks one: a Gradle compile task's `javaCompiler` (or, without a toolchain, the active fork's executable or Java home, falling back to the running JVM), the Maven compiler plugin's `jdkToolchain` for its `default-compile` or `default-testCompile` execution or for the plugin, or the JDK `maven-toolchains-plugin` selects, matched against `~/.m2/toolchains.xml` as Maven matches a version requirement.
+The model `vlie sync` writes MUST give each compilation the home of the Java Development Kit (JDK) whose javac the build compiles it with, where the build picks one: a Gradle compile task's `javaCompiler` (or, without a toolchain, the active fork's executable or Java home, falling back to the running JVM), the Maven compiler plugin's `jdkToolchain` for its `default-compile` or `default-testCompile` execution or for the plugin, or the JDK `maven-toolchains-plugin` selects, matched against `~/.m2/toolchains.xml` as Maven matches a version requirement. A Gradle compilation at source level 8 or older with no `--release`, toolchain or fork takes an installed JDK 8 in place of a newer JVM running Gradle, because the Java EE packages JDK 11 removed, such as `javax.annotation`, exist only on the platform of JDK 8.
 
 error-prone compiles `check_api` with JDK 21's javac, in which `Types.SignatureGenerator` is a static class, and the comparison, which compiled it with javac 25 against JDK 25's classes, where the class is inner, reported 2,750 setup lines.
 

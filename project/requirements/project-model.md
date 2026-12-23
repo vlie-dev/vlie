@@ -555,7 +555,7 @@ Compiling a module without annotation processors produces nothing that Vlie's pr
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs]
+- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/maven/effective_tests.rs]
 
 `vlie sync` MUST read a Maven project's effective POM and the compile and test classpaths of every module in one Maven run, and where that run writes no classpath for a module, in one more Maven run that starts no lifecycle phase.
 
