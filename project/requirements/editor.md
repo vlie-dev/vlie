@@ -82,8 +82,9 @@ The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files, provide Tre
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [editors/vim/coc-vlie/test/client.test.ts, editors/vim/coc-vlie/test/server.test.ts, editors/vim/test/coc.vim, editors/vim/test/ale.vim]
 
 Vim users SHOULD be able to install Vlie with `:CocInstall coc-vlie` and use it through ALE with a documented configuration.
 

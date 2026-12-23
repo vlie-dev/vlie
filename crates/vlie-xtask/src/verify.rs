@@ -18,7 +18,7 @@
 //!   --check`, workspace `clippy`, `alloc-stats` feature check, full workspace
 //!   tests, full `layers`, full `diagnostics` + `pipeline` + `edit::`,
 //!   `doc -D warnings`, doctests, `vlie` binary build, `cargo deny` when
-//!   dependencies changed, `ci:grammars`/`ci:vscode` when changed, and
+//!   dependencies changed, `ci:grammars`/`ci:vscode`/`ci:clients`/`ci:vim` when changed, and
 //!   Markdown checks).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -236,6 +236,7 @@ struct ChangeScope {
     run_deny: bool,
     run_grammars: bool,
     run_vscode: bool,
+    run_vim: bool,
     run_clients: bool,
     changed_markdown: Vec<String>,
 }
@@ -276,6 +277,7 @@ impl ChangeScope {
         let mut run_grammars = !git_available;
         let mut run_vscode = !git_available;
         let mut run_clients = !git_available;
+        let mut run_vim = !git_available;
         let mut changed_markdown = Vec::new();
 
         for path in &files {
@@ -338,6 +340,18 @@ impl ChangeScope {
                 )
             {
                 run_clients = true;
+            }
+            if path.starts_with("editors/vim/")
+                || matches!(
+                    path.as_str(),
+                    "mise.toml"
+                        | ".github/workflows/vim.yml"
+                        | ".github/workflows/release.yml"
+                        | "project/specs/SPC-0880-editor-integrations.md"
+                        | "project/specs/SPC-0886-vim-integration.md"
+                )
+            {
+                run_vim = true;
             }
             if path.ends_with(".ungram")
                 || path.starts_with("crates/vlie-common/src/syntax_kind/")
@@ -444,6 +458,7 @@ impl ChangeScope {
             run_deny,
             run_grammars,
             run_vscode,
+            run_vim,
             run_clients,
             changed_markdown,
         }
@@ -699,7 +714,7 @@ fn missing_tools(
         ("cargo-deny", scope.run_deny),
         (
             "mise",
-            push && (scope.run_grammars || scope.run_vscode || scope.run_clients),
+            push && (scope.run_grammars || scope.run_vscode || scope.run_clients || scope.run_vim),
         ),
         ("markdownlint-cli2", markdown),
         ("prettier", markdown),
@@ -1123,6 +1138,12 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
     {
         failed = true;
     }
+    if tier == Tier::Push
+        && scope.run_vim
+        && !runner.run_cmd("ci:vim", "mise", &strs(&["run", "ci:vim"]), &[], false)?
+    {
+        failed = true;
+    }
 
     // 11. Markdown checks
     if tier == Tier::Push || (tier == Tier::Commit && !scope.changed_markdown.is_empty()) {
@@ -1394,6 +1415,23 @@ mod tests {
             true,
         );
         assert!(release_scope.run_vscode);
+    }
+
+    #[test]
+    fn maps_vim_and_contract_edits_to_the_vim_check() {
+        let graph = sample_graph();
+        let classify = |path: &str| ChangeScope::classify(&graph, vec![path.to_owned()], true);
+        for path in [
+            "editors/vim/ale/autoload/ale/vlie.vim",
+            "editors/vim/coc-vlie/package.json",
+            "project/specs/SPC-0886-vim-integration.md",
+            ".github/workflows/vim.yml",
+            ".github/workflows/release.yml",
+        ] {
+            assert!(classify(path).run_vim, "{path}");
+        }
+        assert!(!classify("crates/vlie-lsp/src/server.rs").run_vim);
+        assert!(!classify("editors/vscode/package.json").run_vim);
     }
 
     #[test]

@@ -1,0 +1,138 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+import {
+  commands,
+  type ExtensionContext,
+  LanguageClient,
+  type LanguageClientOptions,
+  services,
+  type ServerOptions,
+  window,
+  workspace,
+} from "coc.nvim";
+import { arch, platform } from "node:os";
+import manifest from "../package.json" with { type: "json" };
+import { parseShowReferences, syncArguments } from "./commands.ts";
+import {
+  type Libc,
+  locateServer,
+  missingServerMessage,
+  serverEnv,
+  versionWarning,
+} from "./server.ts";
+import { initializationOptions, serverSection } from "./settings.ts";
+
+const VERSION = manifest.version;
+
+function libc(): Libc | undefined {
+  if (process.platform !== "linux") {
+    return undefined;
+  }
+  const report = process.report?.getReport() as { header?: { glibcVersionRuntime?: string } };
+  return report?.header?.glibcVersionRuntime ? "glibc" : "musl";
+}
+
+function readSection(resource?: string): Record<string, unknown> {
+  const config = workspace.getConfiguration("vlie", resource);
+  return serverSection((key) => {
+    const name = key.slice("vlie.".length);
+    return { value: config.get(name), globalValue: config.inspect(name)?.globalValue };
+  });
+}
+
+export async function activate(context: ExtensionContext): Promise<void> {
+  const config = workspace.getConfiguration("vlie");
+  if (!config.get<boolean>("enable", true)) {
+    return;
+  }
+  // A project's own settings file can't redirect the server to another binary.
+  const setting = config.inspect<string>("server.path")?.globalValue;
+  const environment = config.inspect<Record<string, string>>("server.env")?.globalValue;
+  const { found, tried } = await locateServer({
+    setting,
+    version: VERSION,
+    download: config.get<boolean>("server.download", true),
+    storage: context.storagePath,
+    platform: platform(),
+    arch: arch(),
+    libc: libc(),
+    envPath: process.env["PATH"],
+  });
+  if (!found) {
+    void window.showErrorMessage(missingServerMessage(tried, VERSION));
+    return;
+  }
+  const output = window.createOutputChannel("vlie");
+  context.subscriptions.push(output);
+
+  const serverOptions: ServerOptions = {
+    command: found.path,
+    args: ["lsp"],
+    options: { env: serverEnv(process.env, environment) },
+  };
+  const clientOptions: LanguageClientOptions = {
+    documentSelector: [
+      { language: "java" },
+      { language: "kotlin" },
+      { scheme: "file", pattern: "**/*.kts" },
+    ],
+    outputChannel: output,
+    initializationOptions: initializationOptions(config.get("telemetry")),
+    middleware: {
+      workspace: {
+        configuration: (params) =>
+          params.items.map((item) => (item.section === "vlie" ? readSection(item.scopeUri) : null)),
+      },
+      executeCommand: async (command, args, next) => {
+        if (command === "vlie.showReferences") {
+          const references = parseShowReferences(args);
+          if (references) {
+            await commands.executeCommand(
+              "editor.action.showReferences",
+              references.uri,
+              references.position,
+              references.locations,
+            );
+          }
+          return undefined;
+        }
+        if (command === "vlie.sync") {
+          const document = await workspace.document;
+          return (await next(command, syncArguments(args, document?.uri))) as unknown;
+        }
+        return (await next(command, args)) as unknown;
+      },
+    },
+  };
+  const client = new LanguageClient("vlie", "Vlie", serverOptions, clientOptions);
+
+  // coc.nvim's `restart` starts again without stopping the old connection.
+  const restart = async (): Promise<void> => {
+    await client.stop();
+    context.subscriptions.push(client.start());
+  };
+
+  context.subscriptions.push(
+    services.registLanguageClient(client),
+    commands.registerCommand("vlie.restartServer", () => void restart()),
+    commands.registerCommand("vlie.showOutput", () => output.show()),
+    workspace.onDidChangeConfiguration((event) => {
+      if (client.started && event.affectsConfiguration("vlie")) {
+        client.sendNotification("workspace/didChangeConfiguration", {
+          settings: { vlie: readSection() },
+        });
+      }
+    }),
+  );
+
+  let warned = false;
+  void client.onReady().then(() => {
+    const reported = client.initializeResult?.serverInfo?.version;
+    const warning = versionWarning(found, reported, VERSION);
+    if (warning && !warned) {
+      warned = true;
+      void window.showWarningMessage(warning);
+    }
+  });
+}

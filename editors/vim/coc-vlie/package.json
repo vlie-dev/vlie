@@ -1,0 +1,161 @@
+{
+  "name": "coc-vlie",
+  "version": "0.0.1",
+  "description": "Java and Kotlin from the Vlie language server, with no JVM, for coc.nvim.",
+  "license": "Apache-2.0",
+  "keywords": [
+    "coc.nvim",
+    "vim",
+    "java",
+    "kotlin",
+    "vlie"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vlie-dev/vlie",
+    "directory": "editors/vim/coc-vlie"
+  },
+  "engines": {
+    "coc": "^0.0.82"
+  },
+  "files": [
+    "lib/index.js",
+    "LICENSE",
+    "README.md"
+  ],
+  "main": "lib/index.js",
+  "activationEvents": [
+    "onLanguage:java",
+    "onLanguage:kotlin",
+    "onCommand:vlie.sync",
+    "onCommand:vlie.restart",
+    "onCommand:vlie.openBuildFile"
+  ],
+  "contributes": {
+    "rootPatterns": [
+      {
+        "filetype": "java",
+        "patterns": [
+          ".vlie.toml",
+          "settings.gradle.kts",
+          "settings.gradle",
+          "pom.xml",
+          "build.gradle.kts",
+          "build.gradle",
+          ".git"
+        ]
+      },
+      {
+        "filetype": "kotlin",
+        "patterns": [
+          ".vlie.toml",
+          "settings.gradle.kts",
+          "settings.gradle",
+          "pom.xml",
+          "build.gradle.kts",
+          "build.gradle",
+          ".git"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "vlie.restartServer",
+        "title": "Vlie: Restart Server"
+      },
+      {
+        "command": "vlie.showOutput",
+        "title": "Vlie: Show Output"
+      },
+      {
+        "command": "vlie.sync",
+        "title": "Vlie: Sync"
+      },
+      {
+        "command": "vlie.restart",
+        "title": "Vlie: Re-index"
+      },
+      {
+        "command": "vlie.openBuildFile",
+        "title": "Vlie: Open Build File"
+      }
+    ],
+    "configuration": {
+      "type": "object",
+      "title": "Vlie",
+      "properties": {
+        "vlie.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the Vlie server for Java and Kotlin files."
+        },
+        "vlie.server.path": {
+          "type": "string",
+          "default": "",
+          "description": "The vlie binary to start, read from your user settings only. When empty, the extension uses the v<version> release it downloads and verifies, then vlie on PATH."
+        },
+        "vlie.server.download": {
+          "type": "boolean",
+          "default": true,
+          "description": "Download the release that matches this extension's version when no copy is cached. The download is checked against the release's SHA-256 file."
+        },
+        "vlie.server.env": {
+          "type": "object",
+          "default": {},
+          "description": "Environment variables the server starts with, read from your user settings only (for example VLIE_LOG or JAVA_HOME)."
+        },
+        "vlie.formatOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Format the document automatically before saving via textDocument/willSaveWaitUntil."
+        },
+        "vlie.inlayHints.parameterNames": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the parameter name before a literal or null argument, as an inlay hint."
+        },
+        "vlie.inlayHints.types": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the inferred type of a declaration that writes none, as an inlay hint."
+        },
+        "vlie.sync": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "automatic"
+          ],
+          "default": "ask",
+          "description": "What a changed build file does: \"ask\" asks before running the build tool to sync the project model, and \"automatic\" syncs at once. Set \"automatic\" only for a workspace you trust, because a sync runs its build."
+        },
+        "vlie.telemetry": {
+          "type": "boolean",
+          "default": false,
+          "description": "Send the editor telemetry events, such as how many files indexing read and how long it took."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=cjs --target=node20 --external:coc.nvim --outfile=lib/index.js",
+    "prepublishOnly": "npm run build -- --minify",
+    "format": "prettier --check .",
+    "lint": "eslint --max-warnings 0 .",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "check-package": "node scripts/check-package.mts",
+    "settings": "node scripts/settings.mts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^26.6.11",
+    "coc.nvim": "0.0.82",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,231 @@
+" SPDX-FileCopyrightText: 2026 Vlie Development Team
+" SPDX-License-Identifier: Apache-2.0
+"
+" Description: Vlie for ALE. The `vlie` linter runs `vlie check` when a file is
+" saved, and the `vlie_lsp` linter runs `vlie lsp` over stdio. They are
+" alternatives: when `g:ale_linters` selects `vlie_lsp` for a filetype, the
+" check linter stands down, so a buffer never has both.
+
+call ale#Set('vlie_executable', 'vlie')
+call ale#Set('vlie_check_options', '')
+call ale#Set('vlie_settings', {})
+call ale#Set('vlie_telemetry', 0)
+
+" The files that mark a project's root, nearest first.
+let s:root_markers = [
+\   '.vlie.toml',
+\   'settings.gradle.kts',
+\   'settings.gradle',
+\   'build.gradle.kts',
+\   'build.gradle',
+\   'pom.xml',
+\]
+
+" The server's settings, from the server's own schema (`vlie lsp
+" --settings-schema`); keys outside it are not forwarded.
+let s:server_settings = [
+\   'telemetry',
+\   'sync',
+\   'inlayHints',
+\   'formatOnSave',
+\]
+
+function! ale#vlie#FindProjectRoot(buffer) abort
+    for l:marker in s:root_markers
+        let l:path = ale#path#FindNearestFile(a:buffer, l:marker)
+
+        if !empty(l:path)
+            return fnamemodify(l:path, ':h')
+        endif
+    endfor
+
+    let l:git = ale#path#FindNearestFileOrDirectory(a:buffer, '.git')
+
+    if !empty(l:git)
+        return fnamemodify(l:git, ':h')
+    endif
+
+    return fnamemodify(bufname(a:buffer), ':p:h')
+endfunction
+
+function! ale#vlie#LspSelected(buffer) abort
+    let l:linters = ale#Var(a:buffer, 'linters')
+    let l:names = type(l:linters) is v:t_dict
+    \   ? get(l:linters, getbufvar(a:buffer, '&filetype'), [])
+    \   : []
+
+    return type(l:names) is v:t_list && index(l:names, 'vlie_lsp') >= 0
+endfunction
+
+" The `vlie` executable for the check linter, or an empty string (ALE then
+" skips the linter) when the `vlie_lsp` linter is the one selected.
+function! ale#vlie#CheckExecutable(buffer) abort
+    return ale#vlie#LspSelected(a:buffer)
+    \   ? ''
+    \   : ale#Var(a:buffer, 'vlie_executable')
+endfunction
+
+" The `vlie` executable for the LSP linter, or an empty string unless
+" `g:ale_linters` selects `vlie_lsp` for the buffer's filetype.
+function! ale#vlie#LspExecutable(buffer) abort
+    return ale#vlie#LspSelected(a:buffer)
+    \   ? ale#Var(a:buffer, 'vlie_executable')
+    \   : ''
+endfunction
+
+function! ale#vlie#CheckCommand(buffer) abort
+    let l:root = ale#vlie#FindProjectRoot(a:buffer)
+
+    return ale#command#CdString(l:root)
+    \   . '%e check --format json --quiet'
+    \   . ale#Pad(ale#Var(a:buffer, 'vlie_check_options'))
+    \   . ' ' . ale#Escape(l:root)
+endfunction
+
+" The 0-based byte index of a 0-based UTF-16 column in a line. A column past
+" the end of the line is the line's length.
+function! ale#vlie#ByteIndex(text, utf16) abort
+    let l:units = 0
+    let l:bytes = 0
+
+    for l:char in split(a:text, '\zs')
+        if l:units >= a:utf16
+            break
+        endif
+
+        let l:units += char2nr(l:char) > 0xFFFF ? 2 : 1
+        let l:bytes += strlen(l:char)
+    endfor
+
+    return l:bytes
+endfunction
+
+function! s:Severity(severity) abort
+    if a:severity is# 'error'
+        return 'E'
+    endif
+
+    if a:severity is# 'warning'
+        return 'W'
+    endif
+
+    return 'I'
+endfunction
+
+function! s:BufferLine(buffer, lnum) abort
+    let l:lines = getbufline(a:buffer, a:lnum)
+
+    return empty(l:lines) ? '' : l:lines[0]
+endfunction
+
+" Whether a record's project-relative file is the buffer's file.
+function! s:IsBuffer(buffer, root, file) abort
+    let l:path = ale#path#Simplify(fnamemodify(bufname(a:buffer), ':p'))
+    let l:record = ale#path#Simplify(ale#path#GetAbsPath(a:root, a:file))
+
+    return l:path is# l:record
+endfunction
+
+" Turns `vlie check --format json` into ALE problems for one buffer: NDJSON
+" records of 0-based lines and UTF-16 columns become 1-based lines and byte
+" columns. A line that isn't a record is the command's own error text, shown
+" once at the top of the file.
+function! ale#vlie#Handle(buffer, lines) abort
+    let l:root = ale#vlie#FindProjectRoot(a:buffer)
+    let l:problems = []
+    let l:failure = ''
+
+    for l:line in a:lines
+        if empty(trim(l:line))
+            continue
+        endif
+
+        try
+            let l:record = json_decode(l:line)
+        catch
+            let l:record = 0
+        endtry
+
+        if type(l:record) isnot v:t_dict || !has_key(l:record, 'range')
+            if empty(l:failure)
+                let l:failure = trim(l:line)
+            endif
+
+            continue
+        endif
+
+        if !s:IsBuffer(a:buffer, l:root, l:record.file)
+            continue
+        endif
+
+        let l:start = l:record.range.start
+        let l:end = l:record.range.end
+        let l:lnum = l:start.line + 1
+        let l:end_lnum = l:end.line + 1
+        let l:col = ale#vlie#ByteIndex(s:BufferLine(a:buffer, l:lnum), l:start.character) + 1
+        " ALE's end column is inclusive and the range's end is exclusive.
+        let l:end_col = ale#vlie#ByteIndex(s:BufferLine(a:buffer, l:end_lnum), l:end.character)
+
+        call add(l:problems, {
+        \   'lnum': l:lnum,
+        \   'col': l:col,
+        \   'end_lnum': l:end_lnum,
+        \   'end_col': max([l:end_col, l:end_lnum == l:lnum ? l:col : 1]),
+        \   'type': s:Severity(l:record.severity),
+        \   'code': l:record.code,
+        \   'text': l:record.message,
+        \})
+    endfor
+
+    if empty(l:problems) && !empty(l:failure)
+        return [{'lnum': 1, 'col': 1, 'type': 'E', 'text': 'vlie check: ' . l:failure}]
+    endif
+
+    return l:problems
+endfunction
+
+function! ale#vlie#InitializationOptions(buffer) abort
+    return {'telemetry': ale#Var(a:buffer, 'vlie_telemetry') ? v:true : v:false}
+endfunction
+
+" The `vlie` settings section the server reads from workspace configuration:
+" the keys of `g:ale_vlie_settings` that the server's schema defines.
+function! ale#vlie#LspConfig(buffer) abort
+    let l:settings = ale#Var(a:buffer, 'vlie_settings')
+    let l:section = {}
+
+    for l:key in s:server_settings
+        if has_key(l:settings, l:key)
+            let l:section[l:key] = l:settings[l:key]
+        endif
+    endfor
+
+    return {'vlie': l:section}
+endfunction
+
+function! ale#vlie#SettingKeys() abort
+    return copy(s:server_settings)
+endfunction
+
+" Defines the two linters for a filetype.
+function! ale#vlie#Define(filetype) abort
+    call ale#linter#Define(a:filetype, {
+    \   'name': 'vlie',
+    \   'executable': function('ale#vlie#CheckExecutable'),
+    \   'command': function('ale#vlie#CheckCommand'),
+    \   'callback': 'ale#vlie#Handle',
+    \   'lint_file': 1,
+    \   'output_stream': 'both',
+    \})
+
+    call ale#linter#Define(a:filetype, {
+    \   'name': 'vlie_lsp',
+    \   'lsp': 'stdio',
+    \   'executable': function('ale#vlie#LspExecutable'),
+    \   'command': '%e lsp',
+    \   'language': a:filetype,
+    \   'project_root': function('ale#vlie#FindProjectRoot'),
+    \   'initialization_options': function('ale#vlie#InitializationOptions'),
+    \   'lsp_config': function('ale#vlie#LspConfig'),
+    \})
+endfunction

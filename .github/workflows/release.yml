@@ -56,7 +56,8 @@ jobs:
             echo "::error::version $version isn't a plain X.Y.Z"
             exit 1
           fi
-          for manifest in editors/vscode/package.json editors/sublime/package.json grammars/package.json; do
+          for manifest in editors/vscode/package.json editors/vim/coc-vlie/package.json \
+            editors/sublime/package.json grammars/package.json; do
             test "$(jq -r .version "$manifest")" = "$version" || {
               echo "::error::$manifest does not carry workspace version $version"
               exit 1
@@ -914,3 +915,58 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
             --dir "$RUNNER_TEMP/published" --pattern 'vlie-*' --pattern SHA256SUMS
           tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/published" "$GITHUB_REPOSITORY"
+
+  # Publishes coc-vlie after the release it downloads its server from is
+  # public. coc.nvim installs `latest` and can't select another dist-tag, so a
+  # pre-release (0.0.N or an odd minor) takes `latest` only until npm holds a
+  # stable version, and goes under `next` after that.
+  npm-coc-vlie:
+    name: Publish coc-vlie
+    needs: [meta, release]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: editors/vim/coc-vlie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          registry-url: https://registry.npmjs.org
+      - name: Build and test the package
+        run: |
+          npm ci
+          npm exec -- tsc --noEmit
+          npm exec -- vitest run
+          npm run build -- --minify
+          npm run -s check-package
+          npm run -s settings -- --check
+          npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          # A retried run finds the version already there.
+          if [ "$(npm view "coc-vlie@$VERSION" version 2>/dev/null || true)" = "$VERSION" ]; then
+            echo "coc-vlie@$VERSION is already published." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          is_stable='(test("^0\\.0\\.") | not) and (split(".")[1] | tonumber % 2 == 0)'
+          tag=latest
+          if ! jq -en --arg v "$VERSION" "\$v | $is_stable" >/dev/null; then
+            # A package npm doesn't hold yet has no versions.
+            published=$(npm view coc-vlie versions --json 2>/dev/null) || published='[]'
+            if jq -e "[.] | flatten | any(.[]; strings | $is_stable)" <<< "$published" >/dev/null; then
+              tag=next
+            fi
+          fi
+          npm publish "$RUNNER_TEMP/coc-vlie-$VERSION.tgz" --tag "$tag" --access public --provenance

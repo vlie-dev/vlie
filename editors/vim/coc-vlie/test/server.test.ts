@@ -1,0 +1,248 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  type Effects,
+  type LookupInput,
+  archiveName,
+  archivePlatform,
+  cachedBinary,
+  differsInMajorOrMinor,
+  installRelease,
+  locateServer,
+  missingServerMessage,
+  parseChecksum,
+  releaseUrl,
+  serverEnv,
+  verifyChecksum,
+  versionWarning,
+} from "../src/server.ts";
+
+const VERSION = "0.0.1";
+const ARCHIVE = archiveName(VERSION, "linux-x64-glibc");
+
+let storage: string;
+beforeEach(async () => {
+  storage = await mkdtemp(join(tmpdir(), "coc-vlie-"));
+});
+afterEach(async () => {
+  await rm(storage, { recursive: true, force: true });
+});
+
+function input(overrides: Partial<LookupInput> = {}): LookupInput {
+  return {
+    setting: undefined,
+    version: VERSION,
+    download: true,
+    storage,
+    platform: "linux",
+    arch: "x64",
+    libc: "glibc",
+    envPath: "/usr/bin:/opt/bin",
+    ...overrides,
+  };
+}
+
+/** Effects over a map of runnable binaries and downloadable files. */
+function effects(options: {
+  runs?: Record<string, string>;
+  files?: Record<string, Uint8Array | string>;
+}): Effects & { downloads: string[]; probed: string[] } {
+  const downloads: string[] = [];
+  const probed: string[] = [];
+  return {
+    downloads,
+    probed,
+    async probe(path) {
+      probed.push(path);
+      if (options.runs?.[path] !== undefined) {
+        return options.runs[path];
+      }
+      try {
+        return (await readFile(path, "utf8")).startsWith("#!") ? `vlie ${VERSION}\n` : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    download(url) {
+      downloads.push(url);
+      const body = options.files?.[url];
+      if (body === undefined) {
+        return Promise.reject(new Error(`GET ${url} answered 404.`));
+      }
+      return Promise.resolve(typeof body === "string" ? new TextEncoder().encode(body) : body);
+    },
+    async extract(_archive, file, into) {
+      await writeFile(join(into, file), "#!/bin/sh\necho vlie\n");
+    },
+  };
+}
+
+function release(bytes = "archive bytes"): Record<string, string> {
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  return {
+    [releaseUrl(VERSION, ARCHIVE)]: bytes,
+    [releaseUrl(VERSION, `${ARCHIVE}.sha256`)]: `${digest}  ${ARCHIVE}\n`,
+  };
+}
+
+describe("release archives", () => {
+  it("maps each supported platform to the release's archive name", () => {
+    expect(archivePlatform("linux", "x64", "glibc")).toBe("linux-x64-glibc");
+    expect(archivePlatform("linux", "arm64", "musl")).toBe("linux-arm64-musl");
+    expect(archivePlatform("darwin", "arm64", undefined)).toBe("darwin-arm64");
+    expect(archivePlatform("win32", "x64", undefined)).toBe("win32-x64");
+    expect(archiveName("1.2.3", "win32-arm64")).toBe("vlie-1.2.3-win32-arm64.zip");
+    expect(archiveName("1.2.3", "darwin-x64")).toBe("vlie-1.2.3-darwin-x64.tar.gz");
+  });
+
+  it("has no archive for other platforms or architectures", () => {
+    expect(archivePlatform("freebsd", "x64", undefined)).toBeUndefined();
+    expect(archivePlatform("linux", "ia32", "glibc")).toBeUndefined();
+  });
+
+  it("names the release by its tag, never the latest", () => {
+    expect(releaseUrl("1.2.3", "x.tar.gz")).toBe(
+      "https://github.com/vlie-dev/vlie/releases/download/v1.2.3/x.tar.gz",
+    );
+  });
+
+  it("reads a digest from a sha256sum sidecar", () => {
+    const digest = "a".repeat(64);
+    expect(parseChecksum(`${digest}  a.tar.gz\n`, "a.tar.gz")).toBe(digest);
+    expect(parseChecksum(`${digest} *a.tar.gz\n`, "a.tar.gz")).toBe(digest);
+    expect(parseChecksum(`${digest}  b.tar.gz\n`, "a.tar.gz")).toBeUndefined();
+  });
+
+  it("refuses bytes whose digest differs", () => {
+    const sidecar = `${"0".repeat(64)}  a.tar.gz\n`;
+    expect(() => verifyChecksum(new Uint8Array([1]), sidecar, "a.tar.gz")).toThrow(/SHA-256/);
+    expect(() => verifyChecksum(new Uint8Array([1]), "", "a.tar.gz")).toThrow(/no digest/);
+  });
+});
+
+describe("locateServer", () => {
+  it("prefers the user's path over everything", async () => {
+    const fx = effects({ runs: { "/mine/vlie": "vlie 9.9.9\n" }, files: release() });
+    const { found } = await locateServer(input({ setting: "/mine/vlie" }), fx);
+    expect(found).toEqual({ source: "setting", path: "/mine/vlie", version: "9.9.9" });
+    expect(fx.downloads).toEqual([]);
+  });
+
+  it("skips a setting that doesn't run and names it", async () => {
+    const fx = effects({ files: release() });
+    const { found, tried } = await locateServer(input({ setting: "/nope/vlie" }), fx);
+    expect(tried[0]).toEqual({ source: "setting", path: "/nope/vlie", reason: "doesn't run" });
+    expect(found?.source).toBe("release");
+  });
+
+  it("downloads the matching release, verifies it, and caches it", async () => {
+    const fx = effects({ files: release() });
+    const { found } = await locateServer(input(), fx);
+    const cached = cachedBinary(storage, VERSION, "linux-x64-glibc");
+    expect(found).toEqual({ source: "release", path: cached, version: VERSION });
+    expect(fx.downloads).toEqual([
+      releaseUrl(VERSION, ARCHIVE),
+      releaseUrl(VERSION, `${ARCHIVE}.sha256`),
+    ]);
+    expect((await stat(cached)).mode & 0o111).not.toBe(0);
+  });
+
+  it("uses the cache offline, without downloading", async () => {
+    await locateServer(input(), effects({ files: release() }));
+    const offline = effects({});
+    const { found } = await locateServer(input(), offline);
+    expect(found?.source).toBe("release");
+    expect(offline.downloads).toEqual([]);
+  });
+
+  it("falls back to PATH when the release can't be fetched", async () => {
+    const fx = effects({ runs: { "/opt/bin/vlie": `vlie ${VERSION}\n` } });
+    const { found, tried } = await locateServer(input(), fx);
+    expect(found).toEqual({ source: "path", path: "/opt/bin/vlie", version: VERSION });
+    expect(tried.find((t) => t.source === "release")?.reason).toMatch(/404/);
+  });
+
+  it("never installs a release whose checksum differs", async () => {
+    const files = release();
+    files[releaseUrl(VERSION, `${ARCHIVE}.sha256`)] = `${"f".repeat(64)}  ${ARCHIVE}\n`;
+    const { found, tried } = await locateServer(input(), effects({ files }));
+    expect(found).toBeUndefined();
+    expect(tried.find((t) => t.source === "release")?.reason).toMatch(/SHA-256/);
+    await expect(readdir(join(storage, "server", VERSION))).resolves.toEqual([]);
+  });
+
+  it("downloads nothing when downloads are off", async () => {
+    const fx = effects({ files: release() });
+    const { found, tried } = await locateServer(input({ download: false }), fx);
+    expect(found).toBeUndefined();
+    expect(fx.downloads).toEqual([]);
+    expect(tried.find((t) => t.source === "release")?.reason).toMatch(/downloads are off/);
+  });
+
+  it("reports an unsupported platform and still tries PATH", async () => {
+    const fx = effects({ runs: { "/usr/bin/vlie": `vlie ${VERSION}\n` } });
+    const { found, tried } = await locateServer(input({ platform: "freebsd" }), fx);
+    expect(found?.source).toBe("path");
+    expect(tried[0]?.reason).toMatch(/no archive for freebsd x64/);
+  });
+
+  it("skips a binary that doesn't print its version line", async () => {
+    const fx = effects({ runs: { "/usr/bin/vlie": "something else\n" } });
+    const { found, tried } = await locateServer(input({ download: false }), fx);
+    expect(found).toBeUndefined();
+    expect(tried.find((t) => t.path === "/usr/bin/vlie")?.reason).toMatch(/doesn't print/);
+  });
+
+  it("finds nothing and lists every place searched", async () => {
+    const { found, tried } = await locateServer(input({ setting: "/x/vlie" }), effects({}));
+    expect(found).toBeUndefined();
+    const message = missingServerMessage(tried, VERSION);
+    expect(message).toContain("/x/vlie");
+    expect(message).toContain("/usr/bin/vlie");
+    expect(message).toContain(`releases/tag/v${VERSION}`);
+  });
+});
+
+describe("installRelease", () => {
+  it("rejects a binary of another version and leaves nothing cached", async () => {
+    const fx = effects({ files: release() });
+    fx.probe = () => Promise.resolve("vlie 0.0.2\n");
+    await expect(installRelease(storage, VERSION, "linux-x64-glibc", fx)).rejects.toThrow(
+      /doesn't print/,
+    );
+    await expect(stat(cachedBinary(storage, VERSION, "linux-x64-glibc"))).rejects.toThrow();
+    await expect(readdir(join(storage, "server", VERSION))).resolves.toEqual([]);
+  });
+});
+
+describe("version warning", () => {
+  it("compares only major and minor", () => {
+    expect(differsInMajorOrMinor("0.2.1", "0.2.9")).toBe(false);
+    expect(differsInMajorOrMinor("0.2.1", "0.4.0")).toBe(true);
+    expect(differsInMajorOrMinor("junk", "0.2.1")).toBe(true);
+  });
+
+  it("warns for an unbundled server of another minor, and not for the release", () => {
+    const own = "0.2.0";
+    expect(versionWarning({ source: "path", path: "/p" }, "0.4.0", own)).toMatch(/0\.4\.0/);
+    expect(versionWarning({ source: "setting", path: "/p" }, undefined, own)).toMatch(/none/);
+    expect(versionWarning({ source: "path", path: "/p" }, "0.2.5", own)).toBeUndefined();
+    expect(versionWarning({ source: "release", path: "/p" }, "0.4.0", own)).toBeUndefined();
+  });
+});
+
+describe("serverEnv", () => {
+  it("adds string entries to the editor's environment and ignores the rest", () => {
+    expect(serverEnv({ A: "1" }, { VLIE_LOG: "debug", N: 3 })).toEqual({
+      A: "1",
+      VLIE_LOG: "debug",
+    });
+    expect(serverEnv({ A: "1" }, ["x"])).toEqual({ A: "1" });
+  });
+});

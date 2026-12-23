@@ -1,0 +1,16 @@
+# coc-vlie
+
+Java and Kotlin from the [Vlie](https://github.com/vlie-dev/vlie) language
+server, with no JVM, for [coc.nvim](https://github.com/neoclide/coc.nvim).
+
+```vim
+:CocInstall coc-vlie
+```
+
+The extension starts `vlie lsp` for Java and Kotlin files. It looks for the
+server in this order: your `vlie.server.path` setting, the release of this
+exact version (downloaded once from GitHub, checked against its SHA-256 file
+and cached), then `vlie` on `PATH`.
+
+See [editors/vim/README.md](https://github.com/vlie-dev/vlie/blob/main/editors/vim/README.md)
+for the settings, commands, trust and the ALE alternative.
