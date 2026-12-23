@@ -584,9 +584,9 @@ fn symbol_at_slot(db: &dyn Db, (file, slot): (FileId, usize)) -> Option<FileSymb
 /// The declarations in `scope` whose names match `query` in any letter
 /// case, the best 256 of them, best first: exact, then prefix,
 /// camel-case humps, substring, subsequence, and last a workspace name
-/// within two edits (REQ-8600, REQ-1316). A classpath class, which
-/// [`SearchScope::WorkspaceAndDeps`] adds, matches as a subsequence or
-/// better.
+/// within two edits (REQ-8600, REQ-1316). A classpath type or public or
+/// protected member, which [`SearchScope::WorkspaceAndDeps`] adds, matches
+/// as a subsequence or better.
 pub fn workspace_symbols(db: &dyn Db, query: &str, scope: &SearchScope) -> Vec<FoundSymbol> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return Vec::new();
@@ -1273,6 +1273,40 @@ mod tests {
                 .iter()
                 .all(|found| matches!(found, FoundSymbol::Workspace(_)))
         );
+    }
+
+    /// Replacing the classpath's archive on the same database drops the old
+    /// archive's symbols from the next answer and brings in the new one's.
+    #[test]
+    fn a_changed_classpath_changes_the_library_symbols() {
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+        let entry = |name: &str| {
+            let path = fixtures.join(name);
+            let hash = *vlie_common::ContentHash::of_file(&path).unwrap().as_bytes();
+            vlie_salsa::JarEntry::new(path, hash)
+        };
+        let mut db = TestDb::new();
+        db.seal_workspace();
+        let use_archive = |db: &mut TestDb, name: &str| {
+            let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry(name)].into());
+            db.db_mut().set_classpath(classpath);
+        };
+        let library = |db: &TestDb, query: &str| -> Vec<SmolStr> {
+            workspace_symbols(db.db(), query, &SearchScope::WorkspaceAndDeps)
+                .into_iter()
+                .filter_map(|found| match found {
+                    FoundSymbol::Library(symbol) => Some(symbol.fqn),
+                    FoundSymbol::Workspace(_) => None,
+                })
+                .collect()
+        };
+        use_archive(&mut db, "java-fixtures.jar");
+        assert!(library(&db, "Gauge").contains(&"com.example.Gauge".into()));
+        assert!(library(&db, "DataPoint").is_empty());
+        use_archive(&mut db, "kotlin-fixtures.jar");
+        assert!(library(&db, "Gauge").is_empty());
+        assert!(library(&db, "DataPoint").contains(&"com.example.DataPoint".into()));
     }
 
     #[test]

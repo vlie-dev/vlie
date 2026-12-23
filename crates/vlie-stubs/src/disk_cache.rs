@@ -23,7 +23,6 @@ use vlie_store::{Store, Table};
 use crate::class_stub::ClassStub;
 use crate::jar::JarClassIndex;
 use crate::jdk_modules::ModuleDescriptor;
-use crate::library_symbols::LibrarySymbolIndex;
 
 // The value format of the `stubs` table. Bump it when the archived
 // `ClassStub` layout changes so entries from older layouts are skipped.
@@ -116,11 +115,6 @@ pub(crate) const CACHE_FORMAT_VERSION: u32 = 63;
 // 58: an index holds the source sets of a composite metadata archive.
 const DECL_INDEX_FORMAT_VERSION: u32 = 58;
 
-/// The layout of the archive symbol indexes in `decl_index`. It is part of
-/// each index's key, so it changes only with the declarations an index
-/// holds or the way it stores them.
-const LIBRARY_SYMBOL_SCHEMA_VERSION: u32 = 1;
-
 /// Error type for cache operations.
 #[derive(Debug, thiserror::Error)]
 pub enum CacheError {
@@ -148,7 +142,7 @@ fn ready_stores() -> &'static Mutex<FxHashMap<PathBuf, Arc<Store>>> {
 /// format and each table version's use), so only code outside every Salsa
 /// query calls it: [`open_stub_cache`], the stub cache's writer thread, and
 /// the cache's maintenance calls (REQ-3114).
-fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheError> {
+pub(crate) fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheError> {
     // The map holds only stores that finished their version checks, so a
     // thread that unwinds during initialization leaves every entry valid.
     let mut ready = ready_stores().lock();
@@ -166,7 +160,7 @@ fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheError> {
 /// `None`. A read inside a Salsa query goes through it, so the read neither
 /// opens nor writes the store; a store no one opened yet reads as empty, and
 /// the writer thread opens it with its first write.
-fn opened_library_store(cache_dir: &Path) -> Option<Arc<Store>> {
+pub(crate) fn opened_library_store(cache_dir: &Path) -> Option<Arc<Store>> {
     ready_stores().lock().get(cache_dir).cloned()
 }
 
@@ -263,21 +257,6 @@ pub(crate) fn read_archive_index(hash: &[u8; 16], release: Option<u16>) -> Optio
     store.get(Table::DeclIndex, &archive_index_key(hash, release))
 }
 
-/// The cached symbol index of the archive with this content, target release
-/// and source set, once its FST and the runs it names check out.
-pub(crate) fn read_archive_symbols(
-    hash: &[u8; 16],
-    release: Option<u16>,
-    source_set: Option<&str>,
-) -> Option<LibrarySymbolIndex> {
-    let store = opened_library_store(&default_cache_dir(None))?;
-    let index: LibrarySymbolIndex = store.get(
-        Table::DeclIndex,
-        &archive_symbols_key(hash, release, source_set),
-    )?;
-    index.verified()
-}
-
 /// The cached JDK module descriptors with `fingerprint` in the cache under
 /// `cache_dir`.
 pub(crate) fn read_jdk_module_descriptors(
@@ -321,35 +300,12 @@ pub(crate) fn write_archive_indexes(
     Ok(())
 }
 
-/// Write one archive's symbol index to the shared user cache in one
-/// transaction (REQ-3114). An index of content a classpath scan retired is
-/// skipped.
-pub(crate) fn write_archive_symbols(
-    hash: &[u8; 16],
-    release: Option<u16>,
-    source_set: Option<&str>,
-    index: &LibrarySymbolIndex,
-) -> Result<(), CacheError> {
-    let store = open_library_store(&default_cache_dir(None))?;
-    store.write(|w| {
-        if !w.archive_retired(hash)? {
-            w.put(
-                Table::DeclIndex,
-                &archive_symbols_key(hash, release, source_set),
-                index,
-            )?;
-        }
-        Ok(())
-    })?;
-    Ok(())
-}
-
 /// The `stubs` key of one class: its archive's hash, then its dotted name.
 fn stub_key(jar_hash: &[u8; 16], fqn: &str) -> Vec<u8> {
     vlie_store::archive_key(jar_hash, fqn)
 }
 
-fn archive_index_key(hash: &[u8; 16], release: Option<u16>) -> Vec<u8> {
+pub(crate) fn archive_index_key(hash: &[u8; 16], release: Option<u16>) -> Vec<u8> {
     archive_index_key_of(hash, release, INDEX_SCHEMA_VERSION, CACHE_FORMAT_VERSION)
 }
 
@@ -369,51 +325,6 @@ fn archive_index_key_of(
     }
     key.extend_from_slice(&index_schema.to_be_bytes());
     key.extend_from_slice(&stub_format.to_be_bytes());
-    key
-}
-
-fn archive_symbols_key(hash: &[u8; 16], release: Option<u16>, source_set: Option<&str>) -> Vec<u8> {
-    archive_symbols_key_of(
-        hash,
-        release,
-        source_set,
-        [
-            LIBRARY_SYMBOL_SCHEMA_VERSION,
-            INDEX_SCHEMA_VERSION,
-            CACHE_FORMAT_VERSION,
-        ],
-    )
-}
-
-/// [`archive_symbols_key`] for the `versions` of the symbol schema, the
-/// class index schema and the stub format. The content hash leads, as in the
-/// class index's key, so retiring an archive deletes both by prefix. A
-/// marker follows, which no class index key holds at its length, then the
-/// versions, so an index of another build's layout is never read back, then
-/// the release and the source set, each behind a presence byte so none runs
-/// into another.
-fn archive_symbols_key_of(
-    hash: &[u8; 16],
-    release: Option<u16>,
-    source_set: Option<&str>,
-    versions: [u32; 3],
-) -> Vec<u8> {
-    let mut key = hash.to_vec();
-    key.extend_from_slice(b"symbols\0");
-    for version in versions {
-        key.extend_from_slice(&version.to_be_bytes());
-    }
-    match release {
-        Some(release) => {
-            key.push(1);
-            key.extend_from_slice(&release.to_be_bytes());
-        }
-        None => key.push(0),
-    }
-    if let Some(source_set) = source_set {
-        key.push(1);
-        key.extend_from_slice(source_set.as_bytes());
-    }
     key
 }
 
@@ -526,84 +437,6 @@ mod tests {
         assert!(key.starts_with(&[1; 16]));
     }
 
-    /// REQ-3526: a symbol index is under its own key, which follows each
-    /// layout version, the release and the source set, and which the class
-    /// index's key never equals.
-    #[test]
-    fn an_archive_symbols_key_follows_every_layout_input() {
-        let versions = [
-            LIBRARY_SYMBOL_SCHEMA_VERSION,
-            INDEX_SCHEMA_VERSION,
-            CACHE_FORMAT_VERSION,
-        ];
-        let key = archive_symbols_key(&[1; 16], Some(8), None);
-        assert_eq!(
-            key,
-            archive_symbols_key_of(&[1; 16], Some(8), None, versions)
-        );
-        for at in 0..versions.len() {
-            let mut older = versions;
-            older[at] -= 1;
-            assert_ne!(key, archive_symbols_key_of(&[1; 16], Some(8), None, older));
-        }
-        let others = [
-            archive_symbols_key(&[1; 16], None, None),
-            archive_symbols_key(&[1; 16], Some(9), None),
-            archive_symbols_key(&[1; 16], Some(8), Some("commonMain")),
-            archive_symbols_key(&[1; 16], None, Some("commonMain")),
-            archive_symbols_key(&[2; 16], Some(8), None),
-        ];
-        for other in &others {
-            assert_ne!(&key, other);
-        }
-        assert!(key.starts_with(&[1; 16]));
-        assert_ne!(key, archive_index_key(&[1; 16], Some(8)));
-    }
-
-    /// REQ-1322, REQ-7432: a symbol index of an archive reaches the shared
-    /// cache once, and its retired archive takes it along.
-    #[test]
-    fn a_symbol_index_is_cached_by_archive_content() {
-        use std::io::Write;
-
-        let db = vlie_salsa::VlieDatabase::new();
-        let tmp = TempDir::new().unwrap();
-        let path = tmp.path().join("lib.jar");
-        // A class name no earlier run filed, so no entry in the shared cache
-        // answers the first read.
-        let name = tmp.path().file_name().unwrap().to_string_lossy();
-        let name = name.trim_start_matches('.').replace(['-', '.'], "_");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        zip.start_file(
-            format!("p/Sym{name}.class"),
-            zip::write::SimpleFileOptions::default(),
-        )
-        .unwrap();
-        zip.write_all(b"class").unwrap();
-        zip.finish().unwrap();
-        let hash = *vlie_common::ContentHash::of_file(&path).unwrap().as_bytes();
-        open_stub_cache();
-        assert!(read_archive_symbols(&hash, None, None).is_none());
-
-        let entry = vlie_salsa::JarEntry::new(path, hash);
-        let built = crate::jar_symbol_index(&db, entry.jar_id(&db));
-        assert_eq!(
-            built
-                .entries()
-                .iter()
-                .map(|e| e.qualified_name())
-                .collect::<Vec<_>>(),
-            [format!("p.Sym{name}")]
-        );
-        crate::flush_stub_cache();
-        assert_eq!(
-            read_archive_symbols(&hash, None, None).as_ref(),
-            Some(&*built)
-        );
-        assert!(read_archive_symbols(&hash, Some(8), None).is_none());
-        assert!(read_archive_symbols(&hash, None, Some("commonMain")).is_none());
-    }
-
     #[test]
     fn identical_archives_share_a_persisted_release_index() {
         use std::io::Write;
@@ -655,6 +488,11 @@ mod tests {
                             Table::DeclIndex,
                             &archive_index_key(&hash, release),
                             &JarClassIndex::default(),
+                        )?;
+                        w.put(
+                            Table::DeclIndex,
+                            &crate::symbol_cache::archive_symbols_key(&hash, release, None),
+                            &crate::library_symbols::LibrarySymbolIndex::default(),
                         )
                     })
                     .unwrap();
@@ -668,6 +506,15 @@ mod tests {
                 assert_eq!(
                     store
                         .get::<JarClassIndex>(Table::DeclIndex, &archive_index_key(&hash, release))
+                        .is_some(),
+                    stub
+                );
+                assert_eq!(
+                    store
+                        .get::<crate::library_symbols::LibrarySymbolIndex>(
+                            Table::DeclIndex,
+                            &crate::symbol_cache::archive_symbols_key(&hash, release, None),
+                        )
                         .is_some(),
                     stub
                 );

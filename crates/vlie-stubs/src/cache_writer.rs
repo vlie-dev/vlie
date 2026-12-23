@@ -24,6 +24,7 @@ use crate::disk_cache;
 use crate::jar::JarClassIndex;
 use crate::jdk_modules::ModuleDescriptor;
 use crate::library_symbols::LibrarySymbolIndex;
+use crate::symbol_cache::{ArchiveSymbols, write_archive_symbols};
 
 /// The most stubs one write transaction commits, so a reader of another
 /// process never waits behind one long transaction.
@@ -210,16 +211,7 @@ fn run(receive: &Receiver<Message>) {
         }
         commit(writes);
         commit_indexes(&indexes);
-        for write in symbols {
-            if let Err(e) = disk_cache::write_archive_symbols(
-                &write.hash,
-                write.release,
-                write.source_set.as_deref(),
-                &write.index,
-            ) {
-                tracing::debug!("archive symbol index cache write error: {e}");
-            }
-        }
+        commit_symbols(&symbols);
         for write in descriptor_writes {
             if let Err(e) = disk_cache::write_jdk_module_descriptors(
                 write.fingerprint,
@@ -261,6 +253,25 @@ fn commit_indexes(indexes: &[IndexWrite]) {
         .collect();
     if let Err(e) = disk_cache::write_archive_indexes(&indexes) {
         tracing::debug!("archive index cache write error: {e}");
+    }
+}
+
+/// Commit `symbols` to the shared user cache in one transaction.
+fn commit_symbols(symbols: &[SymbolsWrite]) {
+    if symbols.is_empty() {
+        return;
+    }
+    let archives: Vec<_> = symbols
+        .iter()
+        .map(|w| ArchiveSymbols {
+            hash: w.hash,
+            release: w.release,
+            source_set: w.source_set.as_deref(),
+            index: &w.index,
+        })
+        .collect();
+    if let Err(e) = write_archive_symbols(&archives) {
+        tracing::debug!("archive symbol index cache write error: {e}");
     }
 }
 

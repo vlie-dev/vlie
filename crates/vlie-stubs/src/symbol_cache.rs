@@ -1,0 +1,285 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The archive symbol indexes in the shared library cache (SPC-0270,
+//! REQ-1322, REQ-7432): each archive's [`LibrarySymbolIndex`] is one value of
+//! the `decl_index` table, beside the archive's class index, keyed by the
+//! archive's content, target release and source set. The content hash leads
+//! the key, so retiring an archive deletes its symbol indexes with its stubs
+//! and class indexes.
+
+use vlie_store::{Table, Writer};
+
+use crate::disk_cache::{
+    CACHE_FORMAT_VERSION, CacheError, default_cache_dir, open_library_store, opened_library_store,
+};
+use crate::library_symbols::LibrarySymbolIndex;
+use crate::queries::INDEX_SCHEMA_VERSION;
+
+/// The layout of the archive symbol indexes in `decl_index`. It is part of
+/// each index's key, so it changes only with the declarations an index
+/// holds or the way it stores them.
+// 1: types, and members with their kinds.
+pub(crate) const LIBRARY_SYMBOL_SCHEMA_VERSION: u32 = 1;
+
+/// One archive's symbol index to store: the archive's content hash, target
+/// release and source set, and the index built from it.
+pub(crate) struct ArchiveSymbols<'a> {
+    pub(crate) hash: [u8; 16],
+    pub(crate) release: Option<u16>,
+    pub(crate) source_set: Option<&'a str>,
+    pub(crate) index: &'a LibrarySymbolIndex,
+}
+
+/// The cached symbol index of the archive with this content, target release
+/// and source set, once its FST and the runs it names check out.
+pub(crate) fn read_archive_symbols(
+    hash: &[u8; 16],
+    release: Option<u16>,
+    source_set: Option<&str>,
+) -> Option<LibrarySymbolIndex> {
+    let store = opened_library_store(&default_cache_dir(None))?;
+    let index: LibrarySymbolIndex = store.get(
+        Table::DeclIndex,
+        &archive_symbols_key(hash, release, source_set),
+    )?;
+    index.verified()
+}
+
+/// Write every one of `archives` to the shared user cache in one transaction
+/// (REQ-3114). An index of content a classpath scan retired is skipped.
+pub(crate) fn write_archive_symbols(archives: &[ArchiveSymbols<'_>]) -> Result<(), CacheError> {
+    let store = open_library_store(&default_cache_dir(None))?;
+    store.write(|w| put_archive_symbols(w, archives))?;
+    Ok(())
+}
+
+fn put_archive_symbols(
+    w: &mut Writer<'_, '_>,
+    archives: &[ArchiveSymbols<'_>],
+) -> Result<(), vlie_store::StoreError> {
+    for archive in archives {
+        if !w.archive_retired(&archive.hash)? {
+            w.put(
+                Table::DeclIndex,
+                &archive_symbols_key(&archive.hash, archive.release, archive.source_set),
+                archive.index,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn archive_symbols_key(
+    hash: &[u8; 16],
+    release: Option<u16>,
+    source_set: Option<&str>,
+) -> Vec<u8> {
+    archive_symbols_key_of(
+        hash,
+        release,
+        source_set,
+        [
+            LIBRARY_SYMBOL_SCHEMA_VERSION,
+            INDEX_SCHEMA_VERSION,
+            CACHE_FORMAT_VERSION,
+        ],
+    )
+}
+
+/// [`archive_symbols_key`] for the `versions` of the symbol schema, the
+/// class index schema and the stub format. The content hash leads, as in the
+/// class index's key, so retiring an archive deletes both by prefix. A
+/// marker follows, which no class index key holds at its length, then the
+/// versions, so an index of another build's layout is never read back, then
+/// the release and the source set, each behind a presence byte so none runs
+/// into another.
+fn archive_symbols_key_of(
+    hash: &[u8; 16],
+    release: Option<u16>,
+    source_set: Option<&str>,
+    versions: [u32; 3],
+) -> Vec<u8> {
+    let mut key = hash.to_vec();
+    key.extend_from_slice(b"symbols\0");
+    for version in versions {
+        key.extend_from_slice(&version.to_be_bytes());
+    }
+    match release {
+        Some(release) => {
+            key.push(1);
+            key.extend_from_slice(&release.to_be_bytes());
+        }
+        None => key.push(0),
+    }
+    if let Some(source_set) = source_set {
+        key.push(1);
+        key.extend_from_slice(source_set.as_bytes());
+    }
+    key
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    /// REQ-3526: a stored symbol index of another layout would decode into
+    /// wrong data, so its layout is pinned: a change to an entry, a kind or
+    /// the index that leaves the schema version alone fails here.
+    #[test]
+    fn wire_snapshot() {
+        use crate::library_symbols::{LibrarySymbolEntry, LibrarySymbolKind as Kind};
+        let kinds = [
+            Kind::Class,
+            Kind::Interface,
+            Kind::Enum,
+            Kind::Record,
+            Kind::Annotation,
+            Kind::Object,
+            Kind::Method,
+            Kind::Field,
+            Kind::Property,
+            Kind::EnumConstant,
+        ];
+        let index = LibrarySymbolIndex::from_entries(
+            kinds
+                .into_iter()
+                .map(|kind| LibrarySymbolEntry {
+                    name: "Name".into(),
+                    container: "p.Outer".into(),
+                    kind,
+                })
+                .collect(),
+        );
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&index).unwrap();
+        assert_eq!(
+            (
+                LIBRARY_SYMBOL_SCHEMA_VERSION,
+                xxhash_rust::xxh3::xxh3_64(&bytes)
+            ),
+            (1, 4_833_967_776_686_384_578)
+        );
+    }
+
+    /// REQ-3526: a symbol index is under its own key, which follows each
+    /// layout version, the release and the source set, and which the class
+    /// index's key never equals.
+    #[test]
+    fn a_key_follows_every_layout_input() {
+        let versions = [
+            LIBRARY_SYMBOL_SCHEMA_VERSION,
+            INDEX_SCHEMA_VERSION,
+            CACHE_FORMAT_VERSION,
+        ];
+        let key = archive_symbols_key(&[1; 16], Some(8), None);
+        assert_eq!(
+            key,
+            archive_symbols_key_of(&[1; 16], Some(8), None, versions)
+        );
+        for at in 0..versions.len() {
+            let mut older = versions;
+            older[at] -= 1;
+            assert_ne!(key, archive_symbols_key_of(&[1; 16], Some(8), None, older));
+        }
+        let others = [
+            archive_symbols_key(&[1; 16], None, None),
+            archive_symbols_key(&[1; 16], Some(9), None),
+            archive_symbols_key(&[1; 16], Some(8), Some("commonMain")),
+            archive_symbols_key(&[1; 16], None, Some("commonMain")),
+            archive_symbols_key(&[2; 16], Some(8), None),
+        ];
+        for other in &others {
+            assert_ne!(&key, other);
+        }
+        assert!(key.starts_with(&[1; 16]));
+        assert_ne!(key, crate::disk_cache::archive_index_key(&[1; 16], Some(8)));
+    }
+
+    /// REQ-1322, REQ-7432: an archive's symbol index reaches the shared
+    /// cache, an empty one too, and is read back for its release and source
+    /// set alone.
+    #[test]
+    fn an_index_is_cached_by_archive_content() {
+        use std::io::Write;
+
+        let db = vlie_salsa::VlieDatabase::new();
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("lib.jar");
+        // A class name no earlier run filed, so no entry in the shared cache
+        // answers the first read.
+        let name = tmp.path().file_name().unwrap().to_string_lossy();
+        let name = name.trim_start_matches('.').replace(['-', '.'], "_");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        zip.start_file(
+            format!("p/Sym{name}.class"),
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"class").unwrap();
+        zip.finish().unwrap();
+        let hash = *vlie_common::ContentHash::of_file(&path).unwrap().as_bytes();
+        crate::open_stub_cache();
+        assert!(read_archive_symbols(&hash, None, None).is_none());
+
+        let entry = vlie_salsa::JarEntry::new(path, hash);
+        let built = crate::jar_symbol_index(&db, entry.jar_id(&db));
+        assert_eq!(
+            built
+                .entries()
+                .iter()
+                .map(|e| e.qualified_name())
+                .collect::<Vec<_>>(),
+            [format!("p.Sym{name}")]
+        );
+        crate::flush_stub_cache();
+        assert_eq!(
+            read_archive_symbols(&hash, None, None).as_ref(),
+            Some(&*built)
+        );
+        assert!(read_archive_symbols(&hash, Some(8), None).is_none());
+        assert!(read_archive_symbols(&hash, None, Some("commonMain")).is_none());
+    }
+
+    /// REQ-1322: replacing an archive retires its symbol indexes, at every
+    /// release and source set, with its other entries, and a write that
+    /// arrives after the retirement is dropped.
+    #[test]
+    fn retiring_an_archive_drops_its_symbol_indexes() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path();
+        let store = open_library_store(dir).unwrap();
+        let entry = |hash| vlie_salsa::JarEntry::new(dir.join("a"), [hash; 16]);
+        crate::disk_cache::record_archives(dir, &[entry(1)]).unwrap();
+        let index = LibrarySymbolIndex::default();
+        let variants = [(None, None), (Some(8), None), (None, Some("commonMain"))];
+        let write = |hash: u8| {
+            let archives: Vec<_> = variants
+                .iter()
+                .map(|&(release, source_set)| ArchiveSymbols {
+                    hash: [hash; 16],
+                    release,
+                    source_set,
+                    index: &index,
+                })
+                .collect();
+            store.write(|w| put_archive_symbols(w, &archives)).unwrap();
+        };
+        let present = |hash: u8| {
+            variants.iter().all(|&(release, source_set)| {
+                store
+                    .get::<LibrarySymbolIndex>(
+                        Table::DeclIndex,
+                        &archive_symbols_key(&[hash; 16], release, source_set),
+                    )
+                    .is_some()
+            })
+        };
+        write(1);
+        assert!(present(1));
+        crate::disk_cache::record_archives(dir, &[entry(2)]).unwrap();
+        assert!(!present(1));
+        write(1);
+        assert!(!present(1));
+    }
+}

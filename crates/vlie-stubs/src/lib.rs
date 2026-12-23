@@ -30,6 +30,7 @@ mod prefetch;
 mod proprietary;
 mod queries;
 mod signature;
+mod symbol_cache;
 mod timing;
 
 /// Core data model for bytecode stubs.

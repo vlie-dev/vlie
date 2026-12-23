@@ -219,10 +219,21 @@ fn library_index_survives_a_restart() {
         let jar = vlie_salsa::JarEntry::new(archive, *fingerprint.as_bytes());
         // A class directory of `LIBRARY_CLASSES` classes stands for the rest
         // of a large classpath.
-        let classes = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join("classes");
-        let classes_hash = vlie_common::ContentHash::of_classpath_entry(&classes).unwrap();
-        let directory = vlie_salsa::JarEntry::new(classes, *classes_hash.as_bytes());
-        let input = vlie_salsa::ClasspathInput::new(db.db(), vec![jar, directory].into());
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap());
+        let directory = |name: &str| {
+            let path = home.join(name);
+            let hash = vlie_common::ContentHash::of_classpath_entry(&path).unwrap();
+            vlie_salsa::JarEntry::new(path, *hash.as_bytes())
+        };
+        // The archives that offer nothing, with no class and with the JDK's
+        // internal packages alone, are stored as the empty indexes they are.
+        let classpath = vec![
+            jar,
+            directory("classes"),
+            directory("classless"),
+            directory("internal"),
+        ];
+        let input = vlie_salsa::ClasspathInput::new(db.db(), classpath.into());
         db.db_mut().set_classpath(input);
         let matches = workspace_symbols(db.db(), "Gauge", &SearchScope::WorkspaceAndDeps);
         assert!(
@@ -269,6 +280,9 @@ fn library_index_survives_a_restart() {
         std::fs::create_dir_all(&package).unwrap();
         std::fs::write(package.join(format!("Library{n}.class")), []).unwrap();
     }
+    std::fs::create_dir_all(dir.path().join("classless")).unwrap();
+    std::fs::create_dir_all(dir.path().join("internal/sun")).unwrap();
+    std::fs::write(dir.path().join("internal/sun/Hidden.class"), []).unwrap();
     for phase in ["cold", "warm"] {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "library_index_survives_a_restart"])

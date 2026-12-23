@@ -18,8 +18,8 @@ pub enum SearchScope {
     #[default]
     Workspace,
     /// The workspace's files and the classpath's dependencies: their
-    /// classes for a symbol search, and the sources attached to their
-    /// archives for a text search.
+    /// types and their public and protected members for a symbol search,
+    /// and the sources attached to their archives for a text search.
     WorkspaceAndDeps,
     /// The workspace's files under one directory, such as a module's source
     /// root, given as the path the workspace records files by.

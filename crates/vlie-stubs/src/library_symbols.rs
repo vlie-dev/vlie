@@ -88,7 +88,8 @@ pub struct LibrarySymbolEntry {
     /// The declared simple name.
     pub name: SmolStr,
     /// The names around it as source spells them, dotted: the package and
-    /// enclosing classes of a type, the owning class of a member.
+    /// enclosing classes of a type, the owning class of a member, and for a
+    /// top-level Kotlin declaration of a multi-file facade the facade.
     pub container: SmolStr,
     /// What it declares.
     pub kind: LibrarySymbolKind,
@@ -187,7 +188,7 @@ fn type_kind(stub: &ClassStub) -> LibrarySymbolKind {
 /// The entries one class contributes: itself, unless a facade, and its
 /// public and protected members. A constructor is left out, since its class
 /// names it, and so is a synthetic member.
-fn class_entries(
+pub(crate) fn class_entries(
     name: &LibraryClassName,
     stub: Option<&ClassStub>,
     out: &mut Vec<LibrarySymbolEntry>,
@@ -197,7 +198,18 @@ fn class_entries(
             .strip_suffix(name.simple.as_str())
             .map_or("", |rest| rest.trim_end_matches('.')),
     );
-    if !name.facade {
+    // A part of a multi-file facade holds the top-level declarations source
+    // names through the facade, so a part is no type and its members have
+    // the facade's name around them.
+    let part_of = stub
+        .and_then(|stub| stub.kotlin_info.as_ref())
+        .and_then(|info| info.multifile_facade.clone());
+    let facade = name.facade
+        || part_of.is_some()
+        || stub
+            .and_then(|stub| stub.kotlin_info.as_ref())
+            .is_some_and(|info| info.is_file_facade);
+    if !facade {
         out.push(LibrarySymbolEntry {
             name: name.simple.clone(),
             container,
@@ -206,6 +218,13 @@ fn class_entries(
     }
     let Some(stub) = stub else {
         return;
+    };
+    // The built-ins' synthetic facade is no class source names; its
+    // declarations belong to the package.
+    let owner = if name.simple.starts_with("__") {
+        name.package.clone()
+    } else {
+        name.fqn.clone()
     };
     for member in &stub.members {
         if !matches!(
@@ -224,7 +243,7 @@ fn class_entries(
         };
         out.push(LibrarySymbolEntry {
             name: member.name.clone(),
-            container: name.fqn.clone(),
+            container: part_of.clone().unwrap_or_else(|| owner.clone()),
             kind,
         });
     }
@@ -261,6 +280,7 @@ impl std::fmt::Debug for LibrarySymbolIndex {
 impl LibrarySymbolIndex {
     /// The index of `classes`, each a class's names with its stub when one
     /// could be read.
+    #[cfg(test)]
     pub(crate) fn build<'a>(
         classes: impl IntoIterator<Item = (LibraryClassName, Option<&'a ClassStub>)>,
     ) -> Self {
@@ -271,7 +291,7 @@ impl LibrarySymbolIndex {
         Self::from_entries(entries)
     }
 
-    fn from_entries(entries: Vec<LibrarySymbolEntry>) -> Self {
+    pub(crate) fn from_entries(entries: Vec<LibrarySymbolEntry>) -> Self {
         let mut keyed: Vec<(String, LibrarySymbolEntry)> = entries
             .into_iter()
             .map(|entry| (entry.name.to_lowercase(), entry))
@@ -456,6 +476,93 @@ mod tests {
         assert!(kinds.contains(&("put", LibrarySymbolKind::Method)));
         assert!(LibrarySymbolKind::Class.is_type());
         assert!(!LibrarySymbolKind::Method.is_type());
+    }
+
+    /// A protected member takes part with a public one, the kinds of a
+    /// class stub give the kinds of its entry, and a part of a multi-file
+    /// facade is no type, its members named through the facade.
+    #[test]
+    fn protected_members_and_every_type_kind_take_part() {
+        use crate::class_stub::KotlinClassInfo;
+        let mut owner = ClassStub::new("p.Owner".into());
+        owner.members = vec![
+            member(
+                "guard",
+                MemberKind::Method {
+                    is_static: false,
+                    is_default: false,
+                    is_vararg: false,
+                },
+                Visibility::Protected,
+            ),
+            member(
+                "flag",
+                MemberKind::Field {
+                    is_static: false,
+                    is_volatile: false,
+                },
+                Visibility::Public,
+            ),
+            member("RED", MemberKind::EnumConstant, Visibility::Public),
+        ];
+        let kinded = |fqn: &str, kind: ClassKind| {
+            let mut stub = ClassStub::new(fqn.into());
+            stub.kind = kind;
+            stub
+        };
+        let (interface, enumeration, annotation, object) = (
+            kinded("p.I", ClassKind::Interface),
+            kinded("p.E", ClassKind::Enum),
+            kinded("p.A", ClassKind::Annotation),
+            kinded("p.O", ClassKind::Object),
+        );
+        let mut part = ClassStub::new("p.ListsKt__ListsKt".into());
+        part.kotlin_info = Some(KotlinClassInfo {
+            multifile_facade: Some("p.ListsKt".into()),
+            ..Default::default()
+        });
+        part.members = vec![member(
+            "listOf",
+            MemberKind::Method {
+                is_static: true,
+                is_default: false,
+                is_vararg: false,
+            },
+            Visibility::Public,
+        )];
+        let index = LibrarySymbolIndex::build([
+            (library_class_name("p.Owner").unwrap(), Some(&owner)),
+            (library_class_name("p.I").unwrap(), Some(&interface)),
+            (library_class_name("p.E").unwrap(), Some(&enumeration)),
+            (library_class_name("p.A").unwrap(), Some(&annotation)),
+            (library_class_name("p.O").unwrap(), Some(&object)),
+            (
+                library_class_name("p.ListsKt__ListsKt").unwrap(),
+                Some(&part),
+            ),
+        ]);
+        let found: Vec<_> = index
+            .entries()
+            .iter()
+            .map(|e| (e.qualified_name().to_string(), e.kind))
+            .collect();
+        use LibrarySymbolKind as K;
+        for (name, kind) in [
+            ("p.Owner.guard", K::Method),
+            ("p.Owner.flag", K::Field),
+            ("p.Owner.RED", K::EnumConstant),
+            ("p.I", K::Interface),
+            ("p.E", K::Enum),
+            ("p.A", K::Annotation),
+            ("p.O", K::Object),
+            ("p.ListsKt.listOf", K::Method),
+        ] {
+            assert!(
+                found.contains(&(name.to_string(), kind)),
+                "{name}: {found:?}"
+            );
+        }
+        assert!(found.iter().all(|(name, _)| !name.contains("__")));
     }
 
     #[test]

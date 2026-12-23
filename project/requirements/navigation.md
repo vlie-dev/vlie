@@ -72,7 +72,7 @@ A warm start that reuses persisted library indexes SHOULD complete in under 2 s.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlie-stubs/src/disk_cache.rs, crates/vlie-stubs/src/library_symbols.rs, crates/vlie-service/tests/scale.rs]
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlie-stubs/src/disk_cache.rs, crates/vlie-stubs/src/library_symbols.rs, crates/vlie-stubs/src/symbol_cache.rs, crates/vlie-stubs/tests/it/library_symbols.rs, crates/vlie-service/tests/scale.rs]
 
 Library declaration indexes MUST be persisted on disk keyed by JAR content hash, so a cold start does not rebuild them.
 
@@ -460,7 +460,7 @@ Find-references SHOULD narrow the files it resolves to those whose identifiers c
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-service/tests/scale.rs, crates/vlie-service/src/workspace_symbols.rs, crates/vlie-stubs/src/disk_cache.rs]
+- tests: [crates/vlie-service/tests/scale.rs, crates/vlie-service/src/workspace_symbols.rs, crates/vlie-stubs/src/disk_cache.rs, crates/vlie-stubs/src/symbol_cache.rs, crates/vlie-stubs/tests/it/library_symbols.rs]
 
 Symbol indexes built for classpath archives MUST survive a server restart, so that a warm start does not rebuild them.
 
