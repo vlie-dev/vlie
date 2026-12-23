@@ -427,11 +427,11 @@ Every Java and Kotlin composite `SyntaxKind` variant MUST carry a doc comment.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-common/src/syntax_kind/tests.rs]
 
-Java composite node kinds MUST lie in the range 0x1000 to 0x10FF and Kotlin composite node kinds, prefixed `KT_`, in the range starting at 0x2000, so a range test identifies the language of a node.
+Java composite node kinds MUST lie in the range 0x1000 to 0x1FFF and Kotlin composite node kinds, prefixed `KT_`, in the range 0x2000 to 0x2FFF, so a range test identifies the language of a node.
 
 ## REQ-8055
 
