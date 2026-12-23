@@ -185,24 +185,10 @@ pub(super) fn receiver_class<'db>(
     if let Some(tid) = unlowered::labeled_this_class(db, file, receiver) {
         return Some(Receiver::Value(tid));
     }
-    let end = receiver.text_range().end();
-    // A source map range can start at the trivia before the expression.
-    let start = receiver
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .find(|t| !t.kind().is_trivia())
-        .map_or(receiver.text_range().start(), |t| t.text_range().start());
-    let core = TextRange::new(start, end);
+    let core = core_range(receiver);
     let bodies = crate::cursor_scope::bodies_at(db, file, receiver);
     for &func in &bodies {
-        let body = vlie_hir::function_body(db, func);
-        let found = body
-            .source_map
-            .expr_map
-            .iter()
-            .filter(|(ptr, _)| ptr.range.end() == end && ptr.range.contains_range(core))
-            .min_by_key(|(ptr, _)| ptr.range.len());
-        let Some((_, &expr)) = found else {
+        let Some(expr) = lowered_expr(db, func, core) else {
             continue;
         };
 
@@ -232,6 +218,50 @@ pub(super) fn receiver_class<'db>(
         return package(db, receiver);
     }
     unlowered::receiver_class(db, file, receiver, core, &bodies, kotlin)
+}
+
+/// The source range of `receiver` without the trivia before it, which a
+/// source map range can start at.
+fn core_range(receiver: &SyntaxNode) -> TextRange {
+    let start = receiver
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .find(|t| !t.kind().is_trivia())
+        .map_or(receiver.text_range().start(), |t| t.text_range().start());
+    TextRange::new(start, receiver.text_range().end())
+}
+
+/// The lowered expression of `func` the receiver at `core` is.
+fn lowered_expr<'db>(
+    db: &'db dyn Db,
+    func: vlie_hir::FunctionLoc<'db>,
+    core: TextRange,
+) -> Option<vlie_hir::ExprId<'db>> {
+    let body = vlie_hir::function_body(db, func);
+    body.source_map
+        .expr_map
+        .iter()
+        .filter(|(ptr, _)| ptr.range.end() == core.end() && ptr.range.contains_range(core))
+        .min_by_key(|(ptr, _)| ptr.range.len())
+        .map(|(_, &expr)| expr)
+}
+
+/// Whether the inferred type of the lowered `receiver` admits `null`, or
+/// `None` where it has no inferred type.
+pub(super) fn receiver_admits_null(
+    db: &dyn Db,
+    file: SourceFile,
+    receiver: &SyntaxNode,
+) -> Option<bool> {
+    let core = core_range(receiver);
+    crate::cursor_scope::bodies_at(db, file, receiver)
+        .into_iter()
+        .find_map(|func| {
+            let expr = lowered_expr(db, func, core)?;
+            let inference = vlie_infer::inference(db, func);
+            let ty = inference.expr_types.get(expr)?;
+            Some(super::postfix::admits_null(ty.nullability(db)))
+        })
 }
 
 /// [`Receiver::Package`] when the dotted names of `receiver` name a

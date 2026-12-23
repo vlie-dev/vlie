@@ -661,7 +661,7 @@ When a configuration change alters the folding ranges of open documents, the LSP
 - revised: 2026-12-19
 - verification: behavioural
 
-`textDocument/inlineCompletion` MUST return, as inline text, the candidate that `textDocument/completion` ranks first at the same position.
+`textDocument/inlineCompletion` MUST return, as inline text, the candidate that `textDocument/completion` ranks first at the same position, leaving out the postfix templates, which rewrite more than the typed prefix.
 
 Vlie has no model that writes multi-token suggestions, so the inline suggestion is the ranked completion the user would otherwise pick from a list. That is the default I chose.
 

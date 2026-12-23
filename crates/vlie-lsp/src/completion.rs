@@ -4,7 +4,9 @@
 //! Completion, adapted from `vlie-service` (SPC-0300).
 //!
 //! Each item replaces the typed prefix through a text edit and carries its
-//! import as an additional edit. Its [`ResolveData`] names the symbol it
+//! import as an additional edit. A postfix template also deletes the
+//! expression before its dot through an additional edit, so its text edit
+//! stays on the cursor's line and matches its filter text. Its [`ResolveData`] names the symbol it
 //! inserts, or a local's declaration in the same text, so
 //! `completionItem/resolve` fills the documentation lazily, in the
 //! requesting document's language.
@@ -43,6 +45,7 @@ fn kind(kind: CompletionKind) -> CompletionItemKind {
         CompletionKind::EnumMember => CompletionItemKind::EnumMember,
         CompletionKind::Module => CompletionItemKind::Module,
         CompletionKind::Keyword => CompletionItemKind::Keyword,
+        CompletionKind::Snippet => CompletionItemKind::Snippet,
     }
 }
 
@@ -157,6 +160,17 @@ pub fn register(router: &mut Router<ServerState>) {
                         }
                         None => None,
                     };
+                    // A template also deletes the expression it wraps.
+                    let mut edits = import.unwrap_or_default();
+                    if let Some(removed) = item.remove {
+                        edits.insert(
+                            0,
+                            TextEdit {
+                                range: text.range(removed),
+                                new_text: String::new(),
+                            },
+                        );
+                    }
                     // A local's declaration is in this text; any other
                     // item is named by its symbol.
                     let local = item
@@ -196,7 +210,7 @@ pub fn register(router: &mut Router<ServerState>) {
                             range: replace,
                             new_text,
                         })),
-                        additional_text_edits: import,
+                        additional_text_edits: (!edits.is_empty()).then_some(edits),
                         command: accepted,
                         data,
                         ..CompletionItem::default()
@@ -606,6 +620,61 @@ mod tests {
             json!(ErrorCode::INVALID_PARAMS.0),
             "{language}"
         );
+    }
+
+    /// REQ-9340: a postfix template's text edit replaces the typed prefix and an
+    /// additional edit deletes the expression and the dot, and inline completion
+    /// never suggests one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_postfix_template_replaces_the_expression_before_the_dot() {
+        let mut wire = Wire::serve(|_| {});
+        wire.initialize_full(json!({})).await;
+        let text = "fun f(flag: Boolean) {\n    flag.re\n}\n";
+        open(&mut wire, "file:///comp/P.kt", "kotlin", text).await;
+        wire.wait_for_usage_collection().await;
+        let params = json!({"textDocument": {"uri": "file:///comp/P.kt"}, "position": after(text, "flag.re")});
+
+        wire.send_request(1, "textDocument/completion", params.clone())
+            .await;
+        let answer = wire.response(1).await;
+        let items = answer["result"]["items"].as_array().expect("an item list");
+        let template = items
+            .iter()
+            .find(|item| item["label"] == "return")
+            .unwrap_or_else(|| panic!("no return template: {answer}"));
+        assert_eq!(template["kind"], json!(15), "{template}");
+        // The text edit stays on the typed prefix, which the filter text
+        // matches, and a second edit deletes the expression and its dot.
+        assert_eq!(template["filterText"], "return", "{template}");
+        let edit = &template["textEdit"];
+        assert_eq!(edit["range"]["start"], after(text, "flag."), "{edit}");
+        assert_eq!(edit["range"]["end"], after(text, "flag.re"), "{edit}");
+        assert!(
+            edit["newText"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("return flag"))
+        );
+        let removal = &template["additionalTextEdits"];
+        assert_eq!(removal.as_array().map(Vec::len), Some(1), "{template}");
+        assert_eq!(
+            removal[0]["range"]["start"],
+            at(text, "flag.re"),
+            "{removal}"
+        );
+        assert_eq!(
+            removal[0]["range"]["end"],
+            after(text, "flag."),
+            "{removal}"
+        );
+        assert_eq!(removal[0]["newText"], "", "{removal}");
+
+        let mut inline = params;
+        inline["context"] = json!({"triggerKind": 1});
+        wire.send_request(2, "textDocument/inlineCompletion", inline)
+            .await;
+        let inline = wire.response(2).await;
+        let suggested = inline["result"][0]["insertText"].as_str();
+        assert!(suggested.is_none_or(|t| !t.contains("flag")), "{inline}");
     }
 
     /// REQ-1355: two spellings of one document's URI, `file:///` and

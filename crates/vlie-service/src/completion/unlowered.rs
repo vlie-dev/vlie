@@ -567,13 +567,18 @@ class KtTracker(timer: Timer, gauge: Gauge) : BaseTracker(), IMetricsTracker {
                         expected.iter().all(|member| names.contains(member)),
                         "{label}: expected {expected:?} in {names:?}"
                     );
+                    // The postfix templates after `this.` aren't members.
                     assert!(
-                        found.items.iter().all(|item| matches!(
-                            item.kind,
-                            CompletionKind::Field
-                                | CompletionKind::Method
-                                | CompletionKind::Property
-                        )),
+                        found
+                            .items
+                            .iter()
+                            .filter(|item| item.kind != CompletionKind::Snippet)
+                            .all(|item| matches!(
+                                item.kind,
+                                CompletionKind::Field
+                                    | CompletionKind::Method
+                                    | CompletionKind::Property
+                            )),
                         "{label}: unexpected non-member in {:?}",
                         found.items
                     );

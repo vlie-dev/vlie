@@ -39,6 +39,7 @@ states:
     REQ-9332,
     REQ-9334,
     REQ-9338,
+    REQ-9340,
   ]
 ---
 
@@ -165,6 +166,22 @@ A keyword carries base score `0` and gains its group's band, so a keyword the ty
 
 At a statement start (`statement_start`), matching `JAVA_STATEMENT_KEYWORDS` or `KOTLIN_STATEMENT_KEYWORDS` are partitioned ahead of the `LIMIT = 100` cap without boosting their score and then re-sorted among the remaining `LIMIT - required.len` items so classpath types cannot push them out (`REQ-9318`).
 
+### Postfix templates
+
+After `.` on a Kotlin value expression (`Members` with `statics == Some(false)`; not `?.`, not a type name, not Java), completion offers seven `CompletionKind::Snippet` items after the members (`REQ-9340`). Each replaces the typed prefix with the template text, and `CompletionItem::remove` records the receiver expression and the dot, which end where the prefix starts and which accepting the item also deletes, so the text edit stays on the cursor's line however many lines the receiver spans. The receiver's text is the expression written before the dot, ending on the dot's line. `super` is no expression, so it gets no template.
+
+| Label    | Offered for                                                                                                                                     | Snippet                                        |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `let`    | any expression                                                                                                                                  | `expr.let { $0 }`                              |
+| `also`   | any expression                                                                                                                                  | `expr.also { $0 }`                             |
+| `apply`  | any expression                                                                                                                                  | `expr.apply { $0 }`                            |
+| `if`     | a `kotlin.Boolean` that is not nullable                                                                                                         | `if (expr) {` newline, `$0`, `}`               |
+| `for`    | a non-nullable value whose class declares or inherits `operator fun iterator()`, or is or extends an array, `Iterator`, `Map` or `CharSequence` | `for (${1:item} in expr) {` newline, `$0`, `}` |
+| `val`    | any expression                                                                                                                                  | `val ${1:name} = expr$0`                       |
+| `return` | any expression                                                                                                                                  | `return expr$0`                                |
+
+The receiver text escapes `\`, `$` and `}` as snippet text. A client without snippet support receives the same text with no tab stops in `insert`. The typed prefix keeps the templates `name_score` matches. The items score from `-1000` downward, below every member score, join the reserved items, with the statement keywords at a statement start, so the `LIMIT` cut keeps them, and are skipped by `inline_suggestion`, because inline text replaces only the typed prefix. The receiver's nullability comes from its inferred type; a receiver with no inferred type counts as nullable, so it gets neither `if` nor `for`.
+
 ### Expected type and scoring
 
 `expected_type` uses the surrounding syntax and the requesting file’s class view.
@@ -227,7 +244,7 @@ Completion boosts symbols frequently used in the workspace without collecting ex
 - For clients without that capability, `textDocument/completion` computes `import_transaction` eagerly and drops any candidate whose transaction fails.
 - Deferring `additionalTextEdits` to `completionItem/resolve` avoids computing `import_transaction` eagerly for thousands of unimported candidates, which would dominate the 50 ms completion budget.
 - **Snippets and documentation**:
-- Each item replaces the `replace` range via `TextEdit`. When the client advertises `snippetSupport`, `method_snippet` emits one named tab stop per parameter plus a trailing `$0` (`name(${1:param1}, ${2:param2})$0` or `name`), satisfying `REQ-8776`. A tab stop reads the parameter's name, and a parameter no name is known for reads its type (`Gauge.builder(${1:String}, ${2:T}, ${3:ToDoubleFunction<T>})`), never `argN` (`REQ-8706`). A library member's names come from the class file, else from the attached source archive, as `SPC-0310` describes.
+- Each item replaces the `replace` range via `TextEdit`; a postfix template also deletes its `remove` range through an additional edit, and its filter text stays its label. When the client advertises `snippetSupport`, `method_snippet` emits one named tab stop per parameter plus a trailing `$0` (`name(${1:param1}, ${2:param2})$0` or `name`), satisfying `REQ-8776`. A tab stop reads the parameter's name, and a parameter no name is known for reads its type (`Gauge.builder(${1:String}, ${2:T}, ${3:ToDoubleFunction<T>})`), never `argN` (`REQ-8706`). A library member's names come from the class file, else from the attached source archive, as `SPC-0310` describes.
 - `completionItem/resolve` renders documentation lazily from `ResolveData`: by `SymbolId` for types and members (valid across document edits), or by declaration offset for locals only when the document's content hash still matches.
 - **Capability downgrading**: both `textDocument/completion` and `completionItem/resolve` pass through `CapabilityFilter::apply`.
 
@@ -239,9 +256,10 @@ Each `textDocument/completion` request copies the list's boosts before it runs. 
 
 ### Inline completion
 
-`textDocument/inlineCompletion` registers at `AvailabilityLevel::FullSemantic`. The handler re-ranks `vlie_service::completion` with the session recency boosts and picks its suggestion through `vlie_service::inline_suggestion`, which `vlie_service::inline_completion` also uses on the unboosted list, so after an accept it suggests the candidate `textDocument/completion` ranks first (`REQ-9836`). Inline completion reuses completion's top-ranked candidate rather than a statistical multi-token model because guessed suggestions would violate Vlie's zero-false-positive guarantee. It returns the first-ranked candidate from `completion` as inline text over `replace`, and returns `None` when:
+`textDocument/inlineCompletion` registers at `AvailabilityLevel::FullSemantic`. The handler re-ranks `vlie_service::completion` with the session recency boosts and picks its suggestion through `vlie_service::inline_suggestion`, which `vlie_service::inline_completion` also uses on the unboosted list, so after an accept it suggests the candidate `textDocument/completion` ranks first (`REQ-9836`). Inline completion reuses completion's top-ranked candidate rather than a statistical multi-token model because guessed suggestions would violate Vlie's zero-false-positive guarantee. It returns the first-ranked candidate from `completion`, skipping postfix templates because inline text replaces only the typed prefix, as inline text over `replace`, and returns `None` when:
 
 - no prefix has been typed (`replace` is empty),
+- only postfix templates match,
 - the top two candidates tie in score, where a candidate's locality band is part of its score, or
 - the top candidate requires an import (`item.import.is_some`).
 

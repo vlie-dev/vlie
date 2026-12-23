@@ -38,6 +38,7 @@ use crate::symbol::SymbolId;
 
 mod cursor;
 mod members;
+mod postfix;
 mod receiver;
 mod syntax;
 mod unlowered;
@@ -73,6 +74,8 @@ pub enum CompletionKind {
     Module,
     /// A keyword.
     Keyword,
+    /// A template that rewrites the expression before the cursor.
+    Snippet,
 }
 
 /// One completion candidate.
@@ -100,6 +103,10 @@ pub struct CompletionItem {
     /// The type or member the candidate names, for its usage counts and its
     /// lazy documentation (ADR-0455).
     pub symbol: Option<SymbolId>,
+    /// The text before the typed prefix that accepting the item deletes, for
+    /// a postfix template that rewrites the expression and the dot it
+    /// follows (REQ-9340). It ends where `Completions::replace` starts.
+    pub remove: Option<TextRange>,
     /// The rank, higher first.
     pub score: i32,
 }
@@ -109,7 +116,8 @@ pub struct CompletionItem {
 pub struct Completions {
     /// The candidates, best first.
     pub items: Vec<CompletionItem>,
-    /// The typed prefix every item replaces.
+    /// The typed prefix every item replaces; a postfix template also deletes
+    /// its item's `remove` range before it.
     pub replace: TextRange,
     /// Whether more candidates matched than the list holds, so typing more
     /// should ask again.
@@ -232,7 +240,9 @@ pub fn inline_suggestion(found: Completions) -> Option<InlineSuggestion> {
     if found.replace.is_empty() {
         return None;
     }
-    let mut ranked = found.items.into_iter();
+    // A template rewrites more than the typed prefix, which inline text
+    // can't.
+    let mut ranked = found.items.into_iter().filter(|i| i.remove.is_none());
     let first = ranked.next()?;
     if ranked
         .next()
@@ -402,7 +412,37 @@ pub fn completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completion
     // cap cuts (REQ-9318), in their rank among the rest.
     let start =
         matches!(context, Context::Name) && statement_start(before.as_ref(), replace.start());
-    let (required, ranked) = rank_candidates(gathered, start, kotlin);
+    let (mut required, ranked) = rank_candidates(gathered, start, kotlin);
+    // The postfix templates rank after every member, and stay whatever the
+    // cap cuts (REQ-9340).
+    if let (
+        Context::Members {
+            owner,
+            statics: false,
+        },
+        Some(dot),
+    ) = (&context, before.as_ref())
+        && kotlin
+        && dot.text() == "."
+        && let Some(receiver) = receiver_before(dot)
+        && receiver.kind() != SyntaxKind::KT_SUPER_EXPR
+    {
+        let subject = postfix::Subject {
+            owner: *owner,
+            // A receiver with no inferred type may be null, so `if` and
+            // `for` wait for a known type.
+            nullable: receiver::receiver_admits_null(db, file, &receiver).unwrap_or(true),
+        };
+        required.extend(postfix::items(
+            &site,
+            source,
+            dot,
+            &receiver,
+            &subject,
+            replace.start(),
+            |label| name_score(label, &prefix, &lowered).is_some(),
+        ));
+    }
     let room = LIMIT - required.len();
     let annotations = matches!(context, Context::Annotation);
     // A classpath type the file can't name, or after `@` one that isn't an
@@ -472,7 +512,8 @@ fn rank_candidates(
     (required, rest)
 }
 
-/// Restore the reserved keywords in rank order within the result limit.
+/// Restore the reserved items, the statement keywords of a statement start
+/// and the postfix templates, in rank order within the result limit.
 fn capped(mut items: Vec<CompletionItem>, required: Vec<CompletionItem>) -> Vec<CompletionItem> {
     items.truncate(LIMIT - required.len());
     if !required.is_empty() {
@@ -1099,6 +1140,7 @@ fn member_item<'db>(
             .any(|a| a.simple_name_is("Deprecated")),
         target,
         symbol: id,
+        remove: None,
         score: 0,
     })
 }
@@ -1234,6 +1276,7 @@ fn types(
                 key: type_key(&symbol_package, &fqn),
                 archive: None,
             }),
+            remove: None,
             score,
         });
     }
@@ -1261,6 +1304,7 @@ fn types(
             deprecated: false,
             target: None,
             symbol: SymbolId::of_classpath_name(db, fqn),
+            remove: None,
             score,
         });
     }
@@ -1407,6 +1451,7 @@ fn simple_item(label: String, kind: CompletionKind) -> CompletionItem {
         deprecated: false,
         target: None,
         symbol: None,
+        remove: None,
         score: 0,
     }
 }
@@ -1640,6 +1685,7 @@ fn locals<'db>(
             deprecated: false,
             target: def_target(db, &symbol),
             symbol: None,
+            remove: None,
             score: 50 + expected::type_match(&site.access, ty, site.expected),
         });
     }
