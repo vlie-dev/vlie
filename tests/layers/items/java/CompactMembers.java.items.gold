@@ -166,6 +166,7 @@ ItemTree {
                                                     qualifier_args: [],
                                                     nullable: NotNull,
                                                 },
+                                                nullable: Unknown,
                                             },
                                         ),
                                         receiver_type: None,

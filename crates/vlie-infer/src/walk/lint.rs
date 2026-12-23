@@ -1381,7 +1381,7 @@ fn has_type_arguments(t: &vlie_def::TypeRef) -> bool {
             qualifier_args,
             ..
         } => !type_args.is_empty() || qualifier_args.iter().any(|a| !a.is_empty()),
-        vlie_def::TypeRef::Array { element } => has_type_arguments(element),
+        vlie_def::TypeRef::Array { element, .. } => has_type_arguments(element),
         _ => false,
     }
 }
@@ -1399,7 +1399,7 @@ fn names_variable(t: &vlie_def::TypeRef, variables: &[vlie_def::Name]) -> bool {
                 || type_args.iter().any(|a| names_variable(a, variables))
         }
         T::TypeVariable { name, .. } => variables.contains(name),
-        T::Array { element } => names_variable(element, variables),
+        T::Array { element, .. } => names_variable(element, variables),
         T::Wildcard {
             bound: Some((_, b)),
         } => names_variable(b, variables),

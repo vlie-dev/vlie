@@ -1174,9 +1174,14 @@ pub(crate) fn type_ref_text(ty: &TypeRef, kotlin: bool) -> String {
             }
             out
         }
-        TypeRef::Array { element } => {
+        TypeRef::Array { element, nullable } => {
             if kotlin {
-                format!("Array<{}>", type_ref_text(element, kotlin))
+                let suffix = if *nullable == vlie_types::Nullability::Nullable {
+                    "?"
+                } else {
+                    ""
+                };
+                format!("Array<{}>{suffix}", type_ref_text(element, kotlin))
             } else {
                 format!("{}[]", type_ref_text(element, kotlin))
             }
@@ -1270,6 +1275,22 @@ mod tests {
     use vlie_salsa::TestDb;
 
     use super::*;
+
+    #[test]
+    fn kotlin_hover_signature_marks_nullable_arrays() {
+        use vlie_types::Nullability;
+
+        for (nullable, expected) in [
+            (Nullability::Nullable, "Array<String>?"),
+            (Nullability::Unknown, "Array<String>"),
+        ] {
+            let ty = TypeRef::Array {
+                element: Box::new(TypeRef::named([], vlie_def::Name::new("String"))),
+                nullable,
+            };
+            assert_eq!(type_ref_text(&ty, true), expected);
+        }
+    }
 
     fn at(text: &str, needle: &str, nth: usize) -> TextSize {
         TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)

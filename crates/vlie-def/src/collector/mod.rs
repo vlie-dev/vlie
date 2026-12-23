@@ -507,7 +507,7 @@ mod tests {
                 }
                 out + &annotated_shape(inner)
             }
-            TypeRef::Array { element } => format!("array({})", annotated_shape(element)),
+            TypeRef::Array { element, .. } => format!("array({})", annotated_shape(element)),
             TypeRef::Wildcard {
                 bound: Some((kind, bound)),
             } => format!("? {kind:?} {}", annotated_shape(bound)),
@@ -825,6 +825,73 @@ mod tests {
             names,
             [vec![(vec![], "Delegate"), (vec!["A"], "B")], vec![]]
         );
+    }
+
+    #[test]
+    fn java_record_component_declaration_nullability() {
+        use vlie_types::Nullability;
+
+        let tree = java_tree(
+            "record Person(@Nullable String nickname, @NonNull String name,
+                           @example.Nullable String[] unresolved,
+                           @javax.annotation.Nullable String @A ... aliases) {}",
+        );
+        let Item::Class(cls) = &tree.items[0] else {
+            panic!()
+        };
+        let [nickname, name, unresolved, aliases] = cls.record_components.as_ref() else {
+            panic!("expected four record components")
+        };
+        assert!(matches!(
+            nickname.type_ref,
+            TypeRef::Named {
+                nullable: Nullability::Nullable,
+                ..
+            }
+        ));
+        assert!(matches!(
+            name.type_ref,
+            TypeRef::Named {
+                nullable: Nullability::NotNull,
+                ..
+            }
+        ));
+        assert!(matches!(
+            &unresolved.type_ref,
+            TypeRef::Array { element, nullable: Nullability::Unknown }
+                if matches!(element.as_ref(), TypeRef::Named { nullable: Nullability::Unknown, .. })
+        ));
+        assert!(aliases.modifiers.contains(Modifiers::VARARG));
+        assert_eq!(annotated_shape(&aliases.type_ref), "@A^0 array(String)");
+        assert!(matches!(
+            aliases.type_ref.unannotated(),
+            TypeRef::Array { element, nullable: Nullability::Nullable }
+                if matches!(element.as_ref(), TypeRef::Named { nullable: Nullability::Unknown, .. })
+        ));
+
+        let constructor = cls
+            .members
+            .iter()
+            .find_map(|member| match member {
+                MemberItem::Constructor(constructor) => Some(constructor),
+                _ => None,
+            })
+            .expect("expected the implicit canonical constructor");
+        assert_eq!(constructor.params, cls.record_components);
+
+        for component in &cls.record_components {
+            assert!(cls.members.iter().any(|member| matches!(
+                member,
+                MemberItem::Field(field)
+                    if field.name == component.name && field.type_ref == component.type_ref
+            )));
+            assert!(cls.members.iter().any(|member| matches!(
+                member,
+                MemberItem::Method(method)
+                    if method.name == component.name
+                    && method.return_type.as_ref() == Some(&component.type_ref)
+            )));
+        }
     }
 
     #[test]

@@ -2034,7 +2034,7 @@ fn type_ref_shape_key(tr: &vlie_def::TypeRef, named: NamedKey<'_>) -> smol_str::
         // A primitive keys by its keyword, which no class can be named, so
         // `put(long, long)` and `put(Long, Long)` are two shapes.
         TypeRef::Primitive(p) => smol_str::SmolStr::new(format!("{p:?}").to_lowercase()),
-        TypeRef::Array { element } => {
+        TypeRef::Array { element, .. } => {
             smol_str::SmolStr::new(format!("[{}", type_ref_shape_key(element, named)))
         }
         TypeRef::Function { .. } => smol_str::SmolStr::new("<fn>"),

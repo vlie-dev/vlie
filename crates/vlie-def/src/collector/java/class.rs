@@ -179,6 +179,7 @@ pub(super) fn java_record_component(node: &SyntaxNode) -> ParamItem {
     // modifier list around them, so `@Delegate List<String> names` is
     // annotated as the field and accessor it declares are (JLS 8.10.3).
     let annotations = java_annotations(node);
+    let type_ref = types::apply_declaration_nullability(type_ref, &annotations, node);
     ParamItem {
         name,
         type_ref,
@@ -197,7 +198,7 @@ pub(super) fn java_record_component(node: &SyntaxNode) -> ParamItem {
 fn same_canonical_param_type(a: &TypeRef, b: &TypeRef) -> bool {
     match (a.unannotated(), b.unannotated()) {
         (TypeRef::Primitive(pa), TypeRef::Primitive(pb)) => pa == pb,
-        (TypeRef::Array { element: ea }, TypeRef::Array { element: eb }) => {
+        (TypeRef::Array { element: ea, .. }, TypeRef::Array { element: eb, .. }) => {
             same_canonical_param_type(ea, eb)
         }
         (
@@ -363,6 +364,7 @@ pub(crate) fn synthesize_enum_members(
             type_params: Box::new([]),
             params: Box::new([]),
             return_type: Some(TypeRef::Array {
+                nullable: vlie_types::Nullability::Unknown,
                 element: Box::new(self_type.clone()),
             }),
             receiver_type: None,
@@ -600,7 +602,7 @@ pub(crate) fn collect_method(
         .filter(|_| !m.returns_void())
         .map(|t| types::java_type_ref(t.syntax()))
         .map(|t| types::java_trailing_dimensions(t, node))
-        .map(|t| types::apply_declaration_nullability(t, &annotations));
+        .map(|t| types::apply_declaration_nullability(t, &annotations, node));
     // The method body is a BLOCK; a diet parse's skipped body is a BLOCK_STUB.
     let has_body =
         m.body().is_some() || node.children().any(|c| c.kind() == SyntaxKind::BLOCK_STUB);
@@ -687,7 +689,6 @@ pub(crate) fn collect_fields(
     let type_ref = type_node
         .as_ref()
         .map(types::java_type_ref)
-        .map(|t| types::apply_declaration_nullability(t, &annotations))
         .unwrap_or(TypeRef::Error);
 
     let Some(type_end) = type_node.map(|n| n.text_range().end()) else {
@@ -739,10 +740,14 @@ pub(crate) fn collect_fields(
             name,
             visibility,
             modifiers,
-            type_ref: match &declarator {
-                Some(node) => types::java_trailing_dimensions(type_ref.clone(), node),
-                None => type_ref.clone(),
-            },
+            type_ref: types::apply_declaration_nullability(
+                match &declarator {
+                    Some(node) => types::java_trailing_dimensions(type_ref.clone(), node),
+                    None => type_ref.clone(),
+                },
+                &annotations,
+                node,
+            ),
             annotations: annotations.clone(),
             has_initializer,
         })
@@ -839,11 +844,7 @@ pub(super) fn java_param(node: &SyntaxNode) -> ParamItem {
         modifiers |= Modifiers::VARARG;
         type_ref = array;
     }
-    // A declaration annotation's nullness is the parameter's, the array a
-    // varargs or C-style parameter declares included, as `@NonNull T[] xs`
-    // gives it: an element that took it made `Permission[]` no argument for
-    // `@NonNull Permission... xs`.
-    let type_ref = types::apply_declaration_nullability(type_ref, &annotations);
+    let type_ref = types::apply_declaration_nullability(type_ref, &annotations, node);
     let name = java_name_or_error(node);
     ParamItem {
         name,

@@ -38,6 +38,7 @@ ItemTree {
                             element: Primitive(
                                 Int,
                             ),
+                            nullable: Unknown,
                         },
                         has_default: false,
                         annotations: [],
@@ -66,6 +67,7 @@ ItemTree {
                                         element: Primitive(
                                             Int,
                                         ),
+                                        nullable: Unknown,
                                     },
                                     has_default: false,
                                     annotations: [],
@@ -94,6 +96,7 @@ ItemTree {
                                 element: Primitive(
                                     Int,
                                 ),
+                                nullable: Unknown,
                             },
                             annotations: [],
                             has_initializer: false,
@@ -118,6 +121,7 @@ ItemTree {
                                     element: Primitive(
                                         Int,
                                     ),
+                                    nullable: Unknown,
                                 },
                             ),
                             receiver_type: None,

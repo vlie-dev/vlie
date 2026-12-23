@@ -361,7 +361,7 @@ fn canon_type_ref(
             };
             Some(format!("{base}<{}>{nul}", args.join(",")))
         }
-        TypeRef::Array { element } => Some(format!("[{}]", canon_type_ref(element, cx, at)?)),
+        TypeRef::Array { element, .. } => Some(format!("[{}]", canon_type_ref(element, cx, at)?)),
         TypeRef::Primitive(p) => Some(format!("p:{p:?}")),
         TypeRef::Annotated { inner, .. } => canon_type_ref(inner, cx, at),
         TypeRef::DefinitelyNonNull(inner) => {

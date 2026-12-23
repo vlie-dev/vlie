@@ -1084,7 +1084,7 @@ fn type_ref_text(type_ref: &TypeRef) -> String {
             text
         }
         TypeRef::Primitive(p) => format!("{p:?}").to_lowercase(),
-        TypeRef::Array { element } => format!("{}[]", type_ref_text(element)),
+        TypeRef::Array { element, .. } => format!("{}[]", type_ref_text(element)),
         TypeRef::Wildcard { bound: None } => "?".to_string(),
         TypeRef::Wildcard {
             bound: Some((direction, bound)),
@@ -1128,7 +1128,7 @@ fn resolved_type_key(
             Some(format!("{:?}<{}>", base.fqn(cx.db()), args.join(",")))
         }
         TypeRef::Primitive(p) => Some(format!("p:{p:?}")),
-        TypeRef::Array { element } => {
+        TypeRef::Array { element, .. } => {
             Some(format!("[{}", resolved_type_key(cx, class, element, vars)?))
         }
         TypeRef::Wildcard { bound: None } => Some("?".to_string()),

@@ -86,7 +86,7 @@ At `OpenFilesParsed`, signature help searches the file's item tree for construct
 - Constructors render as `<SimpleName>(<params>)`.
 - Methods render as `fun <name>(<params>): <Ret>` in Kotlin or `<Ret> <name>(<params>)` in Java with parameter names when the library records them, in its class file or its attached source archive, and with the parameter's type alone otherwise.
 - Fields and properties render as `val <name>: <Type>` in Kotlin or `<Type> <name>` in Java.
-- In Kotlin rendering, `type_ref_text` appends `?` for `Nullability::Nullable`, renders `Nullability::Platform` without `!`, and renders array types as `Array<Element>`.
+- In Kotlin rendering, `type_ref_text` appends `?` for `Nullability::Nullable`, renders `Nullability::Unknown` without `!`, and renders array types as `Array<Element>` with a trailing `?` for a nullable array.
 - Library declarations return `None` for documentation.
 - **`DefKind::Package`** renders `package` and the qualified name. **`DefKind::TypeParam`** shows the type parameter declaration, including written bounds, or the recorded name when source is unavailable.
 

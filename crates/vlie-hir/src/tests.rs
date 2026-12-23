@@ -1259,7 +1259,7 @@ fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() 
             e,
             Expr::ClassLiteral(TypeRef::Annotated { annotations, inner, .. })
                 if annotations[0].name.as_str() == "A"
-                    && matches!(&**inner, TypeRef::Array { element }
+                    && matches!(&**inner, TypeRef::Array { element, .. }
                         if matches!(element.as_ref(), TypeRef::Primitive(PrimitiveType::Int)))
         )
     });
@@ -1272,7 +1272,7 @@ fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() 
             e,
             Expr::ClassLiteral(TypeRef::Annotated { annotations, inner, .. })
                 if annotations[0].name.as_str() == "A"
-                    && matches!(&**inner, TypeRef::Array { element }
+                    && matches!(&**inner, TypeRef::Array { element, .. }
                         if matches!(element.as_ref(), TypeRef::Named { name, .. } if name.as_str() == "C"))
         )
     });

@@ -247,6 +247,34 @@ fn always_plugin(body: &str) -> Arc<[ExtensionSource]> {
 }
 
 #[test]
+fn a_plugin_can_restate_a_nullable_array_field_type() {
+    let mut db = TestDb::new();
+    let (file, _) =
+        db.add_java("@q.Gen class C { @javax.annotation.Nullable String[] values = {}; }");
+    let body =
+        "    return [modify(slot = cls.fields[0].slot, type = cls.fields[0].type, final = True)]";
+    set(&mut db, always_plugin(body), &[], &[]);
+    let decls = java_declarations(db.db(), file);
+    let MemberItem::Field(field) = &class(&decls.tree, "C").members[0] else {
+        panic!("expected the original field")
+    };
+    assert!(matches!(
+        field.type_ref,
+        TypeRef::Array {
+            nullable: vlie_types::Nullability::Nullable,
+            ..
+        }
+    ));
+    assert!(field.has_initializer);
+    assert!(field.modifiers.contains(Modifiers::FINAL));
+    assert!(
+        !decls
+            .facts_of(&ItemLoc::top_level(0))
+            .any(|fact| { matches!(fact, ClassFact::RetypedField { .. }) })
+    );
+}
+
+#[test]
 fn a_plugin_changes_modifiers_in_place_and_states_facts() {
     let mut db = TestDb::new();
     let (file, _) =

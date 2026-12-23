@@ -1,0 +1,439 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+record AnnotatedRecord(@Nullable String nickname, @javax.annotation.Nonnull String... aliases) {}
+
+class AnnotatedFields {
+    @javax.annotation.Nullable String single, array[];
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "AnnotatedRecord",
+                    ),
+                ),
+                kind: Record,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [
+                    ParamItem {
+                        name: Name(
+                            "nickname",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "String",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: Nullable,
+                        },
+                        has_default: false,
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "Nullable",
+                                ),
+                                qualifier: None,
+                                arguments: [],
+                                use_site: None,
+                            },
+                        ],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                    ParamItem {
+                        name: Name(
+                            "aliases",
+                        ),
+                        type_ref: Array {
+                            element: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "String",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: Unknown,
+                            },
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "Nonnull",
+                                ),
+                                qualifier: Some(
+                                    [
+                                        Name(
+                                            "javax",
+                                        ),
+                                        Name(
+                                            "annotation",
+                                        ),
+                                    ],
+                                ),
+                                arguments: [],
+                                use_site: None,
+                            },
+                        ],
+                        modifiers: Modifiers(
+                            131072,
+                        ),
+                    },
+                ],
+                members: [
+                    Constructor(
+                        ConstructorItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "nickname",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "String",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Nullable,
+                                    },
+                                    has_default: false,
+                                    annotations: [
+                                        Annotation {
+                                            name: Name(
+                                                "Nullable",
+                                            ),
+                                            qualifier: None,
+                                            arguments: [],
+                                            use_site: None,
+                                        },
+                                    ],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                                ParamItem {
+                                    name: Name(
+                                        "aliases",
+                                    ),
+                                    type_ref: Array {
+                                        element: Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "String",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: Unknown,
+                                        },
+                                        nullable: NotNull,
+                                    },
+                                    has_default: false,
+                                    annotations: [
+                                        Annotation {
+                                            name: Name(
+                                                "Nonnull",
+                                            ),
+                                            qualifier: Some(
+                                                [
+                                                    Name(
+                                                        "javax",
+                                                    ),
+                                                    Name(
+                                                        "annotation",
+                                                    ),
+                                                ],
+                                            ),
+                                            arguments: [],
+                                            use_site: None,
+                                        },
+                                    ],
+                                    modifiers: Modifiers(
+                                        131072,
+                                    ),
+                                },
+                            ],
+                            annotations: [],
+                            throws: [],
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "nickname",
+                            ),
+                            visibility: Private,
+                            modifiers: Modifiers(
+                                2,
+                            ),
+                            type_ref: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "String",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: Nullable,
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "aliases",
+                            ),
+                            visibility: Private,
+                            modifiers: Modifiers(
+                                2,
+                            ),
+                            type_ref: Array {
+                                element: Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "String",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                                nullable: NotNull,
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "nickname",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "String",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Nullable,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "aliases",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Array {
+                                    element: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "String",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    nullable: NotNull,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Some(
+                    Name(
+                        "AnnotatedFields",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "single",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "String",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: Nullable,
+                            },
+                            annotations: [
+                                Annotation {
+                                    name: Name(
+                                        "Nullable",
+                                    ),
+                                    qualifier: Some(
+                                        [
+                                            Name(
+                                                "javax",
+                                            ),
+                                            Name(
+                                                "annotation",
+                                            ),
+                                        ],
+                                    ),
+                                    arguments: [],
+                                    use_site: None,
+                                },
+                            ],
+                            has_initializer: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "array",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Array {
+                                element: Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "String",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                                nullable: Nullable,
+                            },
+                            annotations: [
+                                Annotation {
+                                    name: Name(
+                                        "Nullable",
+                                    ),
+                                    qualifier: Some(
+                                        [
+                                            Name(
+                                                "javax",
+                                            ),
+                                            Name(
+                                                "annotation",
+                                            ),
+                                        ],
+                                    ),
+                                    arguments: [],
+                                    use_site: None,
+                                },
+                            ],
+                            has_initializer: false,
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -150,10 +150,10 @@ Body {
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 75..92, kind: DECLARATOR })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [Name("java"), Name("util"), Name("function")], name: Name("IntFunction"), type_args: [Array { element: Named { qualifier: [], name: Name("Class"), type_args: [Wildcard { bound: None }], qualifier_args: [], nullable: Unknown } }], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 75..92, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [Name("java"), Name("util"), Name("function")], name: Name("IntFunction"), type_args: [Array { element: Named { qualifier: [], name: Name("Class"), type_args: [Wildcard { bound: None }], qualifier_args: [], nullable: Unknown }, nullable: Unknown }], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 75..92, kind: DECLARATOR })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::MethodRef(type_ref: Some(Array { element: Named { qualifier: [], name: Name("Class"), type_args: [], qualifier_args: [], nullable: Unknown } }), method: "new") @Some(CstPtr { range: 79..92, kind: METHOD_REF_EXPR })
+    Idx::<Expr<'_>>(0) = Expr::MethodRef(type_ref: Some(Array { element: Named { qualifier: [], name: Name("Class"), type_args: [], qualifier_args: [], nullable: Unknown }, nullable: Unknown }), method: "new") @Some(CstPtr { range: 79..92, kind: METHOD_REF_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 22..99, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(1))

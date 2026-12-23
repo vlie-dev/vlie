@@ -260,7 +260,7 @@ fn type_ref_classes<'db>(
         }
         TypeRef::Annotated { inner: element, .. }
         | TypeRef::DefinitelyNonNull(element)
-        | TypeRef::Array { element } => type_ref_classes(db, owner, element, found),
+        | TypeRef::Array { element, .. } => type_ref_classes(db, owner, element, found),
         TypeRef::Wildcard {
             bound: Some((_, bound)),
         } => type_ref_classes(db, owner, bound, found),

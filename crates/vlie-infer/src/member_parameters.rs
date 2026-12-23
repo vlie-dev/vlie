@@ -713,7 +713,9 @@ impl<'db> Eraser<'_, 'db> {
     fn erase_ref(&self, r: &TypeRef, depth: u8) -> Option<String> {
         match r.unannotated() {
             TypeRef::Primitive(p) => Some(format!("{p:?}")),
-            TypeRef::Array { element } => Some(format!("{}[]", self.erase_ref(element, depth)?)),
+            TypeRef::Array { element, .. } => {
+                Some(format!("{}[]", self.erase_ref(element, depth)?))
+            }
             TypeRef::TypeVariable { name, .. } => self.erase_variable(name.as_str(), depth)?,
             TypeRef::Named {
                 qualifier,

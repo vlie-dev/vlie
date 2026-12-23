@@ -60,9 +60,10 @@ fn type_value<'v>(heap: Heap<'v>, ty: &Type) -> Value<'v> {
             ("kind", str_value(heap, "primitive")),
             ("name", str_value(heap, name)),
         ])),
-        Type::Array(element) => heap.alloc(AllocStruct([
+        Type::Array { element, nullable } => heap.alloc(AllocStruct([
             ("kind", str_value(heap, "array")),
             ("element", type_value(heap, element)),
+            ("nullable", str_value(heap, nullable.as_str())),
         ])),
         Type::Wildcard { bound } => {
             let (bound_name, bound_type) = match bound {
@@ -499,10 +500,22 @@ fn type_of(value: Value<'_>, depth: usize) -> Result<Type, String> {
                 Err(format!("`{name}` is no primitive type"))
             }
         }
-        "array" => Ok(Type::Array(Box::new(type_of(
-            field(value, "element", "an array type")?,
-            depth + 1,
-        )?))),
+        "array" => {
+            let element = type_of(field(value, "element", "an array type")?, depth + 1)?;
+            let nullable = match field(value, "nullable", "an array type") {
+                Ok(value) => {
+                    let name = string(value, "an array type's nullable")?;
+                    Nullness::parse(&name)
+                        .ok_or_else(|| format!("nullable `{name}` is no nullness"))?
+                }
+                // Arrays returned by older plugins have only an element.
+                Err(_) => Nullness::Unknown,
+            };
+            Ok(Type::Array {
+                element: Box::new(element),
+                nullable,
+            })
+        }
         "wildcard" => {
             let bound = field(value, "bound", "a wildcard")?;
             if bound.is_none() {

@@ -100,7 +100,7 @@ fn element_type<'db>(
 ) -> ElementType<'db> {
     match type_ref.unannotated() {
         TypeRef::Primitive(p) => ElementType::Primitive(*p),
-        TypeRef::Array { element } => {
+        TypeRef::Array { element, .. } => {
             ElementType::Array(Box::new(element_type(cx, owner, element)))
         }
         TypeRef::Named { .. } => {
@@ -1468,7 +1468,7 @@ fn type_text(type_ref: &TypeRef) -> String {
     match type_ref.unannotated() {
         TypeRef::Primitive(p) => format!("{p:?}").to_lowercase(),
         TypeRef::Named { name, .. } => name.as_str().to_string(),
-        TypeRef::Array { element } => format!("{}[]", type_text(element)),
+        TypeRef::Array { element, .. } => format!("{}[]", type_text(element)),
         _ => "its element type".to_string(),
     }
 }
@@ -1476,7 +1476,7 @@ fn type_text(type_ref: &TypeRef) -> String {
 /// The component type of an array element type, as written.
 fn component_text(type_ref: &TypeRef) -> String {
     match type_ref.unannotated() {
-        TypeRef::Array { element } => type_text(element),
+        TypeRef::Array { element, .. } => type_text(element),
         other => type_text(other),
     }
 }

@@ -902,6 +902,7 @@ impl Projector<'_> {
                 // JVM parameter is the array `int...`, as Java declares one.
                 p.type_ref = if p.modifiers.contains(Modifiers::VARARG) {
                     TypeRef::Array {
+                        nullable: vlie_types::Nullability::Unknown,
                         element: Box::new(mapped),
                     }
                 } else {
@@ -1173,6 +1174,7 @@ impl<'a> TypeMapper<'a> {
                 }
                 if let Some(primitive) = primitive_array(&kotlin) {
                     return TypeRef::Array {
+                        nullable: vlie_types::Nullability::Unknown,
                         element: Box::new(TypeRef::Primitive(primitive)),
                     };
                 }
@@ -1185,6 +1187,7 @@ impl<'a> TypeMapper<'a> {
                     }
                     "kotlin.Array" => match type_args.first() {
                         Some(element) => TypeRef::Array {
+                            nullable: vlie_types::Nullability::Unknown,
                             element: Box::new(self.map(&unvaried(element), Position::Reference)),
                         },
                         None => TypeRef::Error,
@@ -1218,7 +1221,8 @@ impl<'a> TypeMapper<'a> {
                 let class = format!("Function{}", args.len() - 1);
                 java_named(&["kotlin", "jvm", "functions"], &class, args, *nullable)
             }
-            TypeRef::Array { element } => TypeRef::Array {
+            TypeRef::Array { element, nullable } => TypeRef::Array {
+                nullable: *nullable,
                 element: Box::new(self.map(element, Position::Reference)),
             },
             TypeRef::Wildcard { bound } => TypeRef::Wildcard {

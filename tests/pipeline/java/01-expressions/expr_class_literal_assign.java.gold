@@ -204,7 +204,7 @@ Body {
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Named { qualifier: [], name: Name("StoreClass"), type_args: [], qualifier_args: [], nullable: Unknown }) @Some(CstPtr { range: 61..78, kind: CLASS_LITERAL_EXPR })
     Idx::<Expr<'_>>(1) = Expr::ClassLiteral(Primitive(Int)) @Some(CstPtr { range: 99..109, kind: CLASS_LITERAL_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::ClassLiteral(Array { element: Primitive(Int) }) @Some(CstPtr { range: 130..142, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::ClassLiteral(Array { element: Primitive(Int), nullable: Unknown }) @Some(CstPtr { range: 130..142, kind: CLASS_LITERAL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 39..149, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(3))

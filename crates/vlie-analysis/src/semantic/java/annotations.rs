@@ -1459,7 +1459,7 @@ fn container_shape_fault<'db>(
         return Some(ContainerFault::NoValue);
     };
     let returns_array_of_repeated = match value.return_type.as_ref().map(TypeRef::unannotated) {
-        Some(TypeRef::Array { element }) => {
+        Some(TypeRef::Array { element, .. }) => {
             crate::semantic::common::resolve_in_owner(cx, container.tid, element) == Some(repeated)
         }
         _ => false,

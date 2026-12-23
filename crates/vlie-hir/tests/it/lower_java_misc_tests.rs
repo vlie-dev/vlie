@@ -88,7 +88,7 @@ fn a_java_body_keeps_its_type_use_annotations() {
     assert_eq!(annotations(cast.unwrap()), ["A"]);
     let (creation, element) = made.unwrap();
     assert_eq!(annotations(element), ["C"]);
-    let vlie_def::TypeRef::Array { element: inner } = element.unannotated() else {
+    let vlie_def::TypeRef::Array { element: inner, .. } = element.unannotated() else {
         panic!("the unsized dimension belongs to the element type");
     };
     assert_eq!(annotations(inner), ["A"]);

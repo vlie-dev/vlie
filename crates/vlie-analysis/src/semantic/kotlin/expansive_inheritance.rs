@@ -103,7 +103,7 @@ fn contains_param(ty: &TypeRef, name: &str) -> Option<bool> {
         }
         TypeRef::Annotated { inner: element, .. }
         | TypeRef::DefinitelyNonNull(element)
-        | TypeRef::Array { element } => contains_param(element, name).map(|_| true),
+        | TypeRef::Array { element, .. } => contains_param(element, name).map(|_| true),
         TypeRef::Function {
             context,
             receiver,
@@ -155,7 +155,7 @@ fn find_self_references<'a>(ty: &'a TypeRef, self_name: &str, out: &mut Vec<&'a 
         }
         TypeRef::Annotated { inner: element, .. }
         | TypeRef::DefinitelyNonNull(element)
-        | TypeRef::Array { element } => find_self_references(element, self_name, out),
+        | TypeRef::Array { element, .. } => find_self_references(element, self_name, out),
         TypeRef::Function {
             context,
             receiver,

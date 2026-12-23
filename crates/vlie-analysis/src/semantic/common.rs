@@ -177,7 +177,7 @@ pub(super) fn erasure_key(
             resolve_in_owner(cx, owner, type_ref).map(|t| format!("n:{:?}", t.fqn(cx.db())))
         }
         TypeRef::Primitive(p) => Some(format!("p:{p:?}")),
-        TypeRef::Array { element } => Some(format!("[{}]", erasure_key(cx, element, owner)?)),
+        TypeRef::Array { element, .. } => Some(format!("[{}]", erasure_key(cx, element, owner)?)),
         _ => None,
     }
 }

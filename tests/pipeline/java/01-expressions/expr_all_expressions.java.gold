@@ -1778,7 +1778,7 @@ Body {
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 1035..1065, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Array { element: Primitive(Int) }, init: Some(Idx::<Expr<'_>>(6)), mut: true) @Some(CstPtr { range: 1080..1105, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Array { element: Primitive(Int), nullable: Unknown }, init: Some(Idx::<Expr<'_>>(6)), mut: true) @Some(CstPtr { range: 1080..1105, kind: DECLARATOR })
     Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(8)), mut: true) @Some(CstPtr { range: 1121..1138, kind: DECLARATOR })
     Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(10)), mut: true) @Some(CstPtr { range: 1151..1163, kind: DECLARATOR })
   ]
@@ -1789,7 +1789,7 @@ Body {
     Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 1099..1101, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 1102..1104, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(5) = Expr::ArrayInit(None, [Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(3), Idx::<Expr<'_>>(4)]) @Some(CstPtr { range: 1096..1105, kind: ARRAY_INIT_EXPR })
-    Idx::<Expr<'_>>(6) = Expr::ArrayNew(Array { element: Primitive(Int) }, [], Some(Idx::<Expr<'_>>(5))) @Some(CstPtr { range: 1086..1105, kind: NEW_ARRAY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::ArrayNew(Array { element: Primitive(Int), nullable: Unknown }, [], Some(Idx::<Expr<'_>>(5))) @Some(CstPtr { range: 1086..1105, kind: NEW_ARRAY_EXPR })
     Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["obj"] }) @Some(CstPtr { range: 1134..1138, kind: NAME_EXPR })
     Idx::<Expr<'_>>(8) = Expr::Cast(Idx::<Expr<'_>>(7), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 1125..1138, kind: CAST_EXPR })
     Idx::<Expr<'_>>(9) = Expr::Path(Path { segments: ["d"] }) @Some(CstPtr { range: 1161..1163, kind: NAME_EXPR })
