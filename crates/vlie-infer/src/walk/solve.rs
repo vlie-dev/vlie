@@ -1876,9 +1876,10 @@ fn close<'db>(
 /// native `TypeKind::Function` — and `param` a functional interface.
 ///
 /// JLS §18.2.1 reduces a lambda against a functional interface through the
-/// interface's function type; an explicitly typed lambda records its own type
-/// as a `Function`, and so does every Kotlin lambda, so without this step the
-/// pair has no common shape and the variables in the interface's return
+/// interface's function type; an explicitly typed Java lambda records its own
+/// type as a `Function`, and so does a Kotlin lambda whose expected type is
+/// no functional interface of its arity, so without this step the pair has no
+/// common shape and the variables in the interface's return
 /// position (`<R> map(MyFunc<T, R>)`'s `R`) get no bound at all. The
 /// interface's own type arguments, placeholders included, are substituted into
 /// the function type, so `reduce` sees the callee's variables where they were.

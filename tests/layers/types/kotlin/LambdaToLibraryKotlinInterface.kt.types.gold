@@ -1,0 +1,33 @@
+## Source
+import kotlin.properties.ReadOnlyProperty
+import kotlin.reflect.KProperty
+
+// Kotlin interfaces read from the standard library's class files: a lambda
+// converts to the `fun interface` `ReadOnlyProperty`, and stays a function
+// against `Comparable` and `Iterable`, declared without `fun`, which kotlinc
+// rejects though each has one abstract method.
+fun funInterface() {
+    val property: ReadOnlyProperty<Any?, Int> = { thisRef: Any?, prop: KProperty<*> -> 1 }
+}
+
+fun withoutFun() {
+    val order: Comparable<Int> = { other: Int -> 0 }
+    val numbers: Iterable<Int> = { listOf(1).iterator() }
+}
+
+## Inference: funInterface
+  460..462    " 1"                  Literal             Int
+  460..462    " 1"                  Block               Int
+  421..464    " { thisRef: Any?, prop: KProperty<*> -> 1 }"  Lambda              ReadOnlyProperty<Any?, Int>
+  371..466    " {"                  Block               Unit
+
+## Inference: withoutFun
+  535..537    " 0"                  Literal             Int
+  535..537    " 0"                  Block               Int
+  519..539    " { other: Int -> 0 }"  Lambda              (Int) -> Int
+  582..583    "1"                   Literal             Int
+  574..584    " listOf(1)"          Call                List<Int>
+  574..595    " listOf(1).iterator()"  Call                Iterator<Int>
+  574..595    " listOf(1).iterator()"  Block               Iterator<Int>
+  572..597    " { listOf(1).iterator() }"  Lambda              () -> Iterator<Int>
+  484..599    " {"                  Block               Unit

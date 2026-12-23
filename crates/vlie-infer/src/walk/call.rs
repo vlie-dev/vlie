@@ -4732,14 +4732,7 @@ fn declares_function(ctx: &InferenceContext<'_>, kotlin_type: TypeId<'_>, name: 
 
 /// Whether `owner` is declared in Java, in source or on the classpath.
 fn owner_is_java(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
-    match owner.origin(ctx.db) {
-        DeclOrigin::Source(file) => ctx
-            .db
-            .lookup_file(file)
-            .is_some_and(|sf| sf.language(ctx.db) == vlie_salsa::Language::Java),
-        DeclOrigin::Bytecode => !ctx.type_decl(owner).is_kotlin_class(ctx.db),
-        _ => false,
-    }
+    vlie_def::declaring_language(ctx.db, ctx.view, owner) == Some(vlie_salsa::Language::Java)
 }
 
 /// The type of the call `method_name(args)` on a receiver whose members are

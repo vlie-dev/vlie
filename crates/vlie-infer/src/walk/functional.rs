@@ -43,6 +43,9 @@ pub(crate) struct FunctionType<'db> {
 pub(crate) enum NotFunctional<'db> {
     /// A class, an enum, a record or an annotation interface.
     NotInterface,
+    /// An interface the language of the converted code admits no lambda of:
+    /// to Kotlin, a Kotlin interface declared without `fun`.
+    NotFunInterface,
     /// An interface with no abstract method.
     NoAbstracts,
     /// An interface with abstract methods of more than one signature.
@@ -63,6 +66,19 @@ pub(crate) enum Descriptor<'db> {
     /// A type whose declaration or members can't be read, so nothing may be
     /// concluded from it.
     Unknown,
+}
+
+/// Whether `ty` is an interface that no lambda or callable reference of the
+/// body's language implements, its abstract methods whatever they are: to
+/// Kotlin, a Kotlin interface declared without `fun` (`SamRule::Kotlin`).
+/// Unlike an interface whose members can't be read, this is known.
+pub(crate) fn takes_no_lambda<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> bool {
+    matches!(
+        ty.kind(ctx.db),
+        TypeKind::Applied { base, .. }
+            if functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule())
+                == Some(FunctionalShape::NotFunInterface)
+    )
 }
 
 /// The function type of `ty` when it is a functional interface (JLS 9.8,
@@ -108,10 +124,13 @@ pub(crate) fn descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Des
                     generic: false,
                 });
             }
-            match functional_shape(ctx.db, ctx.view, *base) {
+            match functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule()) {
                 None => Descriptor::Unknown,
                 Some(FunctionalShape::NotInterface) => {
                     Descriptor::NotFunctional(NotFunctional::NotInterface)
+                }
+                Some(FunctionalShape::NotFunInterface) => {
+                    Descriptor::NotFunctional(NotFunctional::NotFunInterface)
                 }
                 Some(FunctionalShape::NoAbstracts) => {
                     Descriptor::NotFunctional(NotFunctional::NoAbstracts)
@@ -161,7 +180,7 @@ fn intersection_descriptor<'db>(
         if part.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject) {
             continue;
         }
-        let shape = functional_shape(ctx.db, ctx.view, *base);
+        let shape = functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule());
         if shape == Some(FunctionalShape::NotInterface) {
             return Descriptor::NotFunctional(NotFunctional::IntersectionComponent(part));
         }
@@ -189,6 +208,9 @@ fn intersection_descriptor<'db>(
                 }
             }
             Descriptor::NotFunctional(NotFunctional::NoAbstracts) => {}
+            Descriptor::NotFunctional(NotFunctional::NotFunInterface) => {
+                return Descriptor::NotFunctional(NotFunctional::NotFunInterface);
+            }
             Descriptor::NotFunctional(_) => several = true,
             Descriptor::Unknown => return Descriptor::Unknown,
         }
@@ -417,7 +439,9 @@ fn report_not_functional<'db>(
 ) {
     use vlie_common::DiagnosticKind as K;
     let (kind, shown) = match reason {
-        NotFunctional::NotInterface => (K::NotAFunctionalInterface, target),
+        NotFunctional::NotInterface | NotFunctional::NotFunInterface => {
+            (K::NotAFunctionalInterface, target)
+        }
         NotFunctional::NoAbstracts => (K::FunctionalInterfaceWithoutAbstractMethod, target),
         NotFunctional::SeveralAbstracts => {
             (K::FunctionalInterfaceWithSeveralAbstractMethods, target)

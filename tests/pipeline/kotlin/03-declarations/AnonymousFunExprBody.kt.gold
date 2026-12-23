@@ -304,7 +304,7 @@ Scopes {
   105..111    " x + 1"              BinaryOp            Int
   91..111     " fun(x: Int) = x + 1"  Lambda              (Int) -> Int
   143..146    " 42"                 Literal             Int
-  135..146    " fun() = 42"         Lambda              () -> <error>
+  135..146    " fun() = 42"         Lambda              () -> Int
   10..148     " {"                  Block               Unit
 
 ## FileImportMap

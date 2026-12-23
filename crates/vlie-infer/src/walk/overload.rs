@@ -676,12 +676,19 @@ fn names_type_variable<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool {
 /// Whether `ty` is a class, enum or record type, an array or a primitive,
 /// none of which is a functional interface, so no lambda or method
 /// reference is potentially compatible with it (JLS 15.12.2.1): `coldest(int)`
-/// is no candidate for `coldest(stream -> ...)`. Java only.
+/// is no candidate for `coldest(stream -> ...)`. Java only, apart from an
+/// interface the body's language never converts a lambda to: Kotlin's
+/// `value(p: Handler)` is no candidate for `value { v -> v.length }` when
+/// `Handler` is a Kotlin interface declared without `fun`, which leaves its
+/// `value(p: (String) -> Int)` overload, as kotlinc picks.
 fn is_never_functional<'db>(
     ctx: &InferenceContext<'db>,
     ty: Type<'db>,
     own_owner: Option<TypeId<'db>>,
 ) -> bool {
+    if super::functional::takes_no_lambda(ty, ctx) {
+        return true;
+    }
     if !super::flow::is_java(ctx) {
         return false;
     }

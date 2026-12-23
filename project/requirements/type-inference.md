@@ -867,8 +867,9 @@ A lambda argument MUST be potentially applicable only to a functional-interface 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-infer/src/subtype_checker/tests.rs, tests/layers/types/kotlin/SamConversion.kt]
 
 When deciding whether an interface is functional, an abstract method that overrides a public method of `Object` MUST NOT count, so `Comparator` is functional (JLS 9.8).
 
@@ -1415,8 +1416,9 @@ Java overload resolution MUST treat a `T...` parameter as variadic and a `T[]` p
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/layers/types/kotlin/SamConversion.kt, tests/layers/types/java/LambdaToKotlinInterfaceWithoutFun.java, tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt]
 
 SAM conversion MUST type the converted lambda as the SAM interface type, for any interface with exactly one abstract method.
 

@@ -825,6 +825,27 @@ fn kotlin_sites_record_every_implicit_it_of_a_lambda() {
     assert_eq!(its, [true, true, false]);
 }
 
+/// Only a lambda literal written without a parameter list may take the
+/// implicit parameter: an explicit empty list, a written parameter and an
+/// anonymous `fun` don't.
+#[test]
+fn kotlin_sites_record_lambdas_without_a_parameter_list() {
+    let source = "fun f() { val a = { true }; val b = { -> true }; val c = { x: Int -> x }; val d = fun() = 1 }";
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), func);
+    let sites = body_sites(db.db(), func);
+    let lambdas: Vec<bool> = bwsm
+        .body
+        .exprs
+        .iter()
+        .filter(|(_, e)| matches!(e, Expr::Lambda { .. }))
+        .map(|(id, _)| sites.kotlin.implicit_parameter_lambdas.contains(&id))
+        .collect();
+    assert_eq!(lambdas, [true, false, false, false]);
+}
+
 /// A Kotlin class's initialization body carries its sites too, because
 /// inference walks a property's delegate over it: a qualified delegate
 /// receiver is classified from them.

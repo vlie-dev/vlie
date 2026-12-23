@@ -2574,9 +2574,10 @@ fn member_signature_direct<'db>(
 /// Infer a lambda body while tracking lambda nesting, so `return` statements
 /// inside it are not checked against the enclosing method's return type
 /// (a `return` in a lambda returns from the lambda).
-/// The type a Java lambda's result has where it informs a variable of the
+/// The type a lambda's result has where it informs a variable of the
 /// function type's result: a numeric literal's standalone type, `int` for
-/// `p -> 1` (JLS 15.28), which the inference boxes, so `ss.map(p -> 1)`
+/// Java's `p -> 1` (JLS 15.28) and `Int` for Kotlin's `{ p: Int -> 1 }`,
+/// which the inference boxes, so `ss.map(p -> 1)`
 /// is a `Stream<Integer>` and not a stream of nothing known. Only the slot
 /// a postponed or unknown variable holds is refined from it; a proper
 /// result still checks the literal against itself, constant narrowing
@@ -2588,6 +2589,36 @@ fn standalone_result<'db>(ctx: &InferenceContext<'db>, ty: InferTy<'db>) -> Infe
         | InferTy::FloatLiteral
         | InferTy::DoubleLiteral => InferTy::Resolved(super::overload::arg_type(ctx, &ty)),
         other => other,
+    }
+}
+
+/// The type a Kotlin lambda's numeric literal result `literal` has against
+/// the function type's expected result `expected`: that type when the
+/// literal fits it, `Long` for `{ 1 }` passed as a `() -> Long`, as Case B
+/// gives it, and else the Kotlin class of the literal's own type, `Int` for
+/// `{ other: Int -> 0 }`, the class a written `Int` names. (A Java literal
+/// result has its own type, [`standalone_result`].)
+fn kotlin_literal_result<'db>(
+    ctx: &mut InferenceContext<'db>,
+    literal: InferTy<'db>,
+    expected: Option<Type<'db>>,
+) -> Type<'db> {
+    let db = ctx.db;
+    let expected = expected.map(|t| {
+        let primitive = crate::kotlin_view::primitive_of_kotlin_class(db, t)
+            .map_or(t, |p| Type::new_primitive(db, p));
+        (t, primitive)
+    });
+    let own = ctx.table.resolve_completely(
+        literal,
+        expected
+            .map(|(_, primitive)| InferTy::Resolved(primitive))
+            .as_ref(),
+        db,
+    );
+    match expected {
+        Some((t, primitive)) if own == primitive => t,
+        _ => crate::kotlin_view::kotlin_class_of_primitive(db, own).unwrap_or(own),
     }
 }
 
@@ -3082,10 +3113,18 @@ pub(super) fn schedule_lambda<'db>(
     // exact shape a zero-parameter builder lambda (`buildList { add(x) }`)
     // takes. Bind it into `lambda_receiver_scopes` so a bare call in the
     // body can resolve against it (see that field's doc comment).
-    let expected_recv = ctx
+    let expected_function = ctx
         .current_expected()
-        .and_then(|e| extract_function_type(e, ctx))
-        .and_then(|(recv, _, _, _)| recv);
+        .and_then(|e| extract_function_type(e, ctx));
+    // A Kotlin lambda literal is `suspend` when its expected function type
+    // is; an anonymous `fun` never is, so `fun() = 1` mismatches a
+    // `suspend () -> Int`, as kotlinc reports.
+    let expected_suspend = expected_function
+        .as_ref()
+        .is_some_and(|(_, _, _, suspend)| *suspend)
+        && !super::flow::is_java(ctx)
+        && !is_kotlin_local_function(ctx, expr_id);
+    let expected_recv = expected_function.and_then(|(recv, _, _, _)| recv);
     if let Some(recv) = expected_recv
         && let Some(scope_idx) = ctx.bwsm.scopes.expr_scopes.get(&body).copied()
     {
@@ -3131,16 +3170,22 @@ pub(super) fn schedule_lambda<'db>(
         if let Some(target) = expected_ret_for_postponed {
             ctx.lambda_targets.insert(expr_id, target);
         }
-        ctx.lambda_depth += 1;
-        ctx.lambda_frames.push((
-            expr_id,
-            LambdaFrame::Explicit {
+        // A Kotlin lambda converted to a functional interface has that
+        // interface's type, whether its parameters are written or it has none,
+        // as Case B gives one whose parameters the interface types: `{ }`
+        // passed for a Java `Runnable` is a `Runnable`.
+        let frame = match kotlin_sam_target(ctx, expr_id, params.len()) {
+            Some((target, ret)) => LambdaFrame::Sam { target, ret },
+            None => LambdaFrame::Explicit {
                 receiver: expected_recv,
                 params: param_tys,
                 declared_ret: ret_expected.clone(),
                 postponed_target: expected_ret_for_postponed,
+                suspend: expected_suspend,
             },
-        ));
+        };
+        ctx.lambda_depth += 1;
+        ctx.lambda_frames.push((expr_id, frame));
         let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
         begin_lambda_body(ctx, expr_id, body, in_place);
         push_post(stack, PostStep::Expr(expr_id));
@@ -3222,6 +3267,33 @@ pub(super) fn schedule_lambda<'db>(
     ctx.in_progress.record_expr(expr_id, var);
 }
 
+/// The functional interface the Kotlin lambda `lambda`, with `arity` written
+/// parameters, converts to, with its function type's result: the expected
+/// type, when it is an interface Kotlin admits whose one abstract method
+/// takes as many parameters, or one parameter for a lambda written without a
+/// parameter list, which takes it as `it` (`{ it.isEmpty() }`, `{ true }`).
+/// `None` in Java, whose lambda Case A types by its own rule.
+fn kotlin_sam_target<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    arity: usize,
+) -> Option<(Type<'db>, Type<'db>)> {
+    if super::flow::is_java(ctx) {
+        return None;
+    }
+    let &InferTy::Resolved(expected) = ctx.current_expected()? else {
+        return None;
+    };
+    let (params, ret) = extract_sam_signature(expected, ctx)?;
+    let implicit_it = arity == 0
+        && params.len() == 1
+        && ctx
+            .kotlin_sites()
+            .implicit_parameter_lambdas
+            .contains(&lambda);
+    (params.len() == arity || implicit_it).then_some((expected, ret))
+}
+
 /// A lambda's step once its body is typed: leave the lambda and record its
 /// type from the frame [`schedule_lambda`] pushed for it.
 pub(super) fn post_lambda<'db>(
@@ -3252,11 +3324,12 @@ pub(super) fn post_lambda<'db>(
             receiver,
             declared_ret,
             postponed_target,
+            suspend,
         } => {
-            let body_ty = if super::flow::is_java(ctx) {
-                standalone_result(ctx, body_ty)
-            } else {
-                body_ty
+            let body_ty = match body_ty {
+                InferTy::Resolved(_) | InferTy::Var(_) => body_ty,
+                literal if super::flow::is_java(ctx) => standalone_result(ctx, literal),
+                literal => InferTy::Resolved(kotlin_literal_result(ctx, literal, postponed_target)),
             };
             if let Some(expected_ret) = postponed_target
                 && let InferTy::Resolved(actual_ret) = body_ty
@@ -3278,7 +3351,7 @@ pub(super) fn post_lambda<'db>(
                     receiver,
                     params: params.into_boxed_slice(),
                     ret: ret_ty,
-                    suspend: false,
+                    suspend,
                 },
                 Nullability::NotNull,
             )
@@ -4129,14 +4202,18 @@ fn potentially_applicable<'db>(
     args: &[ExprId<'db>],
 ) -> bool {
     let params = &candidate.params;
+    // An interface Kotlin converts no lambda to, one declared without `fun`,
+    // takes none either: `value(p: Handler)` leaves `value { v -> .. }` to a
+    // `value(p: (String) -> Int)` beside it, whose parameter then types `v`.
     let takes_functional_args = args.iter().enumerate().all(|(i, a)| {
         !matches!(
             ctx.bwsm.body.exprs[*a],
             Expr::Lambda { .. } | Expr::MethodRef { .. }
-        ) || match params.get(i).map(|p| p.kind(ctx.db)) {
-            Some(TypeKind::Primitive(_)) => false,
-            Some(TypeKind::Array(_)) => i + 1 >= params.len(),
-            _ => true,
+        ) || match params.get(i) {
+            Some(p) if matches!(p.kind(ctx.db), TypeKind::Primitive(_)) => false,
+            Some(p) if matches!(p.kind(ctx.db), TypeKind::Array(_)) => i + 1 >= params.len(),
+            Some(p) => !super::functional::takes_no_lambda(*p, ctx),
+            None => true,
         }
     });
     if !takes_functional_args {

@@ -2,7 +2,7 @@
 id: SPC-0510
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-2050,
@@ -59,6 +59,7 @@ It is a child of `SPC-0500`. Kotlin/JVM mapped-type identity (`vlie_def::same_ma
 ## Boundary
 
 - `SubtypeChecker`, `is_functional_interface`, `parameterized_supertypes`, and `castability` live in `vlie-infer`.
+- **SAM rule (`subtype_checker/functional.rs`)**: `SamRule::{Java, Kotlin}` names the language whose rule decides which interfaces a lambda or method reference converts to. `SamRule::of(language)` gives `Kotlin` for a Kotlin source or script and `Java` otherwise. `functional_shape` and `functional_arity` take the rule. `SamRule::Java` admits every `DeclKind::Interface` and `DeclKind::FunInterface` (JLS 9.8). `SamRule::Kotlin` admits a `DeclKind::FunInterface`, an interface whose `vlie_def::declaring_language` is Java (Java source, or a class file without `@kotlin.Metadata`, sealed or not), an interface of unknown or non-Kotlin origin, and Kotlin's function-type classes `kotlin.FunctionN` and `kotlin.jvm.functions.FunctionN`, which Kotlin reads as function types. Any other Kotlin-declared interface has the shape `FunctionalShape::NotFunInterface`. `is_functional_interface` and the `overloads` lint's `descriptor_arity` use `SamRule::Java`. A `SubtypeChecker` uses `SamRule::Java` until `with_sam_rule` sets another.
 - **Per-compilation class view**: Every `SubtypeChecker` and `parameterized_supertypes` call is parameterized by the compilation's `ClassViewKey` so library class hierarchies, type parameters, and bounds come from the classpath copy that compilation reads. `InferenceSession`, `InferenceTable`, `TypeRefinementMap`, `MemberParameters`, `castability`, `override_return_substitutable`, `identity`, `direct_supertypes`, erasure helpers, and enclosing-type helpers also carry or take the body's `ClassViewKey` so reductions, LUBs, narrowings, casts, and overrides read the same library copies as the walk.
 - **Memoization boundaries**:
 - **Supertype memoization.** `parameterized_supertypes` calls the tracked `supertypes_in_view` with the type and the key selected by `ClassViewKey::for_walk`. The cycle-safe `view_matters` query joins `ViewDependence` across the class and its ancestors, including parents unique to later copies. `None` shares a pooled walk, `Copies` shares a walk by the relevant archives and their visible search order, and `Compilation` retains the caller's compilation when workspace visibility affects resolution. Each key preserves the Kotlin source view (SPC-0720, SPC-0740).
@@ -77,6 +78,7 @@ pub struct SubtypeChecker<'db> {
  for_cast: bool,
  distinct_rigid: bool,
  strict: bool,
+ sam_rule: SamRule,
 }
 
 impl<'db> SubtypeChecker<'db> {
@@ -85,6 +87,7 @@ impl<'db> SubtypeChecker<'db> {
  pub fn with_rigid(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>, rigid: impl Into<Arc<FxHashSet<TypeId<'db>>>>) -> Self;
  pub fn with_distinct_rigid(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>, rigid: impl Into<Arc<FxHashSet<TypeId<'db>>>>) -> Self;
  pub fn strict(self) -> Self;
+ pub fn with_sam_rule(self, rule: SamRule) -> Self;
 
  pub fn is_subtype(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool;
  pub fn is_subtype_or_primitive_widening(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool;
@@ -170,7 +173,7 @@ impl<'db> SubtypeChecker<'db> {
 | 4b          | Kotlin built-in primitive identity (`Primitive(Int)` <-> `Applied(kotlin.Int)`)                                                                                                                                                                                                                                                                               | None.                                                                                                                                                             |
 | 5           | Platform coercion (`Unknown(T) -> NotNull(T)`, excluding `Never`)                                                                                                                                                                                                                                                                                             | Kotlin emits configurable `K46001 KPlatformTypeCoercion` in inference (`walk/flow.rs`, `walk/expr.rs`, `walk/overload.rs`); Java emits none (REQ-2003, REQ-9743). |
 | 6           | Raw type coercion (JLS §5.1.9): parameterized -> raw supertype (`ArrayList<String> -> List`) and raw -> parameterized in non-strict subtyping                                                                                                                                                                                                                 | Java emits configurable `J09011 UncheckedAssignment` (and `J09012`–`J09021` unchecked lints) in `walk/lint.rs` (REQ-2056, REQ-8478).                              |
-| 7           | SAM conversion: `Function` -> `Interface`/`FunInterface` with exactly one abstract method matching `params.len` (`functional_arity` / `functional_shape`, JLS §9.8/§9.9, excluding `Object` methods `equals(Object)`/`hashCode`/`toString` and merging override-equivalent signatures; admits `DeclKind::Interface` regardless of source language) (REQ-2058) | None.                                                                                                                                                             |
+| 7           | SAM conversion: `Function` -> `Interface`/`FunInterface` with one abstract method matching `params.len` (`functional_arity` / `functional_shape`, JLS §9.8/§9.9, excluding `Object` methods `equals(Object)`/`hashCode`/`toString`, merging override-equivalent signatures), admitted by `SamRule` (for Kotlin a `fun`, Java or function-type one) (REQ-2058) | None.                                                                                                                                                             |
 
 **Constant expression narrowing (JLS §5.2, §15.28)**: Checked in Java assignment contexts (`walk/flow.rs::check_java_conversion`, REQ-2057, REQ-8476) because `SubtypeChecker` sees only `Type`s and not expression values. Both direct/negated integer literals (`narrowing_literal_fits`) and general compile-time constant expressions of type `byte`, `short`, `char`, or `int` evaluated via `vlie_resolve::constant::constant_value` narrow to `byte`, `short`, or `char` (and box to `Byte`, `Short`, or `Character`) when `Constant::fits(target)` holds; out-of-range values report `LossyConversion` (`J08002`).
 

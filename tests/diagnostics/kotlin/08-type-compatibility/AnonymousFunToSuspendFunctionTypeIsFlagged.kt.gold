@@ -1,0 +1,10 @@
+## Source
+// An anonymous function is never `suspend`, whatever its expected type.
+fun f() {
+    val suspended: suspend () -> Int = fun() = 1
+                                    // ^^^^^^^^^^ K08001 anonymous-fun-to-suspend-function-type
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'suspend () -> Int', actual '() -> Int'. Convert the value, or change the declared type.  3:40..3:49    "fun() = 1"

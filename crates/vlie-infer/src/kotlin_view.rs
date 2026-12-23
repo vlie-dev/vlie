@@ -40,6 +40,30 @@ pub(crate) fn kotlin_class_of_primitive<'db>(db: &'db dyn Db, ty: Type<'db>) -> 
     ))
 }
 
+/// The JVM primitive the Kotlin class `ty` stands for, `int` for
+/// `kotlin.Int`, whatever `ty`'s nullability; `None` for any other type.
+pub(crate) fn primitive_of_kotlin_class<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+) -> Option<PrimitiveType> {
+    use vlie_salsa::WellKnownType as W;
+    let TypeKind::Applied { base, .. } = ty.kind(db) else {
+        return None;
+    };
+    [
+        (W::KotlinBoolean, PrimitiveType::Boolean),
+        (W::KotlinByte, PrimitiveType::Byte),
+        (W::KotlinShort, PrimitiveType::Short),
+        (W::KotlinInt, PrimitiveType::Int),
+        (W::KotlinLong, PrimitiveType::Long),
+        (W::KotlinFloat, PrimitiveType::Float),
+        (W::KotlinDouble, PrimitiveType::Double),
+        (W::KotlinChar, PrimitiveType::Char),
+    ]
+    .into_iter()
+    .find_map(|(class, primitive)| base.is(db, class).then_some(primitive))
+}
+
 /// Returns the element supplied by a spread of a Kotlin or JVM array.
 pub(crate) fn spread_element<'db>(db: &'db dyn Db, array: Type<'db>) -> Option<Type<'db>> {
     match array.kind(db) {

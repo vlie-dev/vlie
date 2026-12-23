@@ -187,6 +187,9 @@ pub(crate) enum LambdaFrame<'db> {
         declared_ret: Option<InferTy<'db>>,
         /// The expected return type a postponed binding is recorded against.
         postponed_target: Option<Type<'db>>,
+        /// Whether the expected function type is `suspend`, which a Kotlin
+        /// lambda literal takes from it.
+        suspend: bool,
     },
     /// The parameter types come from an expected function type.
     FunctionType {
@@ -199,7 +202,10 @@ pub(crate) enum LambdaFrame<'db> {
         /// Whether the expected function type is a `suspend` one.
         suspend: bool,
     },
-    /// The parameter types come from an expected functional interface.
+    /// The lambda converts to an expected functional interface, whose type
+    /// it records: its parameter types come from the interface, or, for a
+    /// Kotlin lambda whose parameter types are written or that has none,
+    /// from what is written.
     Sam {
         /// The functional interface type.
         target: Type<'db>,
@@ -605,6 +611,12 @@ impl<'db> InferenceContext<'db> {
     /// library class from the copy its classpath gives first (ADR-0571).
     pub(crate) fn type_decl(&self, tid: TypeId<'_>) -> Arc<vlie_def::TypeDecl> {
         vlie_def::type_decl_in(self.db, self.view, tid)
+    }
+
+    /// The rule deciding which interfaces a lambda or method reference of
+    /// this body converts to: that of the language the body is written in.
+    pub(crate) fn sam_rule(&self) -> crate::subtype_checker::SamRule {
+        crate::subtype_checker::SamRule::of(self.file_import_map.language)
     }
 
     /// The modifiers of the method at `member_index` of `owner`, read from
