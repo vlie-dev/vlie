@@ -27,6 +27,7 @@
 
 mod divzero;
 mod java;
+mod kotlin;
 
 use std::sync::Arc;
 
@@ -294,6 +295,7 @@ fn run_checks_on_body(
 pub fn builtin_hir_checks(language: Language) -> &'static [&'static dyn HirCheck] {
     match language {
         Language::Java => &[&divzero::DivisionByZero],
+        Language::Kotlin | Language::KotlinScript => kotlin::body_checks(),
         _ => &[],
     }
 }

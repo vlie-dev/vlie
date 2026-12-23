@@ -602,6 +602,21 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             Language::Java,
             "package test;\n\nclass Maths {\n    int run(int x) {\n        return x / 0;\n    }\n}\n",
         )],
+        DiagnosticKind::KDivisionByZero => &[(
+            "test/maths.kt",
+            Language::Kotlin,
+            "package test\n\nfun run(x: Int): Int {\n    return x / 0\n}\n",
+        )],
+        DiagnosticKind::KEmptyRange => &[(
+            "test/range.kt",
+            Language::Kotlin,
+            "package test\n\nfun run(): Any {\n    return 10..1\n}\n",
+        )],
+        DiagnosticKind::KTrimMarginBlankPrefix => &[(
+            "test/margin.kt",
+            Language::Kotlin,
+            "package test\n\nfun run(text: String): String {\n    return text.trimMargin(\" \")\n}\n",
+        )],
         DiagnosticKind::MissingSerialVersionUid | DiagnosticKind::InvalidSerialVersionUid => &[
             (
                 "java/io/Serializable.java",

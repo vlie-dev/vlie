@@ -125,6 +125,14 @@ pub fn kotlinc_extra_warnings<S: AsRef<str>>(args: &[S]) -> bool {
     args.iter().any(|arg| arg.as_ref() == "-Wextra")
 }
 
+/// Whether kotlinc's arguments `args` carry `-Xuse-fir-experimental-checkers`,
+/// which turns on the experimental checkers, the ones behind
+/// `DiagnosticKind::kotlinc_experimental_checker`.
+pub fn kotlinc_experimental_checkers<S: AsRef<str>>(args: &[S]) -> bool {
+    args.iter()
+        .any(|arg| arg.as_ref() == "-Xuse-fir-experimental-checkers")
+}
+
 /// The Kotlin language features a compilation turns on or off: by name, as
 /// kotlinc's `-XXLanguage:+Feature` and `-XXLanguage:-Feature` do, or by an
 /// opt-in flag such as `-Xwhen-guards`, for the features of
@@ -253,6 +261,13 @@ mod tests {
         assert!(kotlinc_extra_warnings(&["-progressive", "-Wextra"]));
         assert!(!kotlinc_extra_warnings(&["-Xwextra", "-Wextra=1"]));
         assert!(!kotlinc_extra_warnings::<&str>(&[]));
+        assert!(kotlinc_experimental_checkers(&[
+            "-Xuse-fir-experimental-checkers"
+        ]));
+        assert!(!kotlinc_experimental_checkers(&["-Wextra"]));
+        assert!(!kotlinc_extra_warnings(&[
+            "-Xuse-fir-experimental-checkers"
+        ]));
     }
 
     /// An opt-in flag enables its feature below the release that makes it

@@ -1,0 +1,15 @@
+## Source
+//! tests: K32002 unsuppressed-sibling
+//! options: -Xuse-fir-experimental-checkers
+fun use(value: Any?) {}
+
+fun hidden() {
+    @Suppress("EMPTY_RANGE")
+    val a = 10..1
+    use(a)
+    use(10..1) //~ K32002 unsuppressed-sibling
+}
+
+## Diagnostics
+  (count: 1)
+K32002    KEmptyRange                          This range is empty, so a loop over it never runs and no value is in it. Check its bounds.  9:9..9:14     "10..1"

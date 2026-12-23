@@ -55,7 +55,7 @@ pub use kmp::{
 };
 pub use kotlin_features::{
     KOTLIN_FEATURES, KotlinFeature, KotlinFeatureKind, KotlinFeatures, kotlin_feature,
-    kotlinc_extra_warnings,
+    kotlinc_experimental_checkers, kotlinc_extra_warnings,
 };
 pub use kotlin_testdata::{
     KotlinTestBundle, KotlinTestDirectives, KotlinTestFile, KotlinTestModule, KotlinTestSection,

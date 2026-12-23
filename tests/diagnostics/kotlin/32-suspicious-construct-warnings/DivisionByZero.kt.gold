@@ -1,0 +1,88 @@
+## Source
+fun use(value: Any?) {}
+
+fun integral(x: Int, y: Long, b: Byte, u: UInt, nx: Int?) {
+    use(x / 0) //~ K32001 integral-literal-zero
+    use(y / 0L) //~ K32001 integral-literal-zero
+    use(b / 0) //~ K32001 integral-literal-zero
+    use(u / 0u) //~ K32001 integral-literal-zero
+    use(2 * (1 / 0)) //~ K32001 integral-literal-zero
+    use(x / +0) //~ K32001 integral-literal-zero
+    use(x / -0) //~ K32001 integral-literal-zero
+    use(x / 0x0) //~ K32001 integral-literal-zero
+}
+
+fun floating(d: Double, f: Float, x: Int) {
+    use(d / 0) //~ K32001 floating-point-operand
+    use(1.0 / 0) //~ K32001 floating-point-operand
+    use(x / 0.0) //~ K32001 floating-point-operand
+    use(f / 0.0f) //~ K32001 floating-point-operand
+}
+
+fun calls(x: Int, nx: Int?) {
+    use(x.div(0)) //~ K32001 explicit-call
+    use(nx?.div(0)) //~ K32001 safe-call
+}
+
+fun compound(x: Int) {
+    var n = x
+    n /= 0 //~ K32001 compound-assignment
+    use(n)
+}
+
+val topLevel = 1 / 0 //~ K32001 declaration-body
+
+class Holder {
+    val property = 1 / 0 //~ K32001 declaration-body
+    val getter: Int
+        get() = 1 / 0 //~ K32001 declaration-body
+    fun withDefault(value: Int = 1 / 0) = value //~ K32001 declaration-body
+
+    class Nested {
+        fun run() = 1 / 0 //~ K32001 declaration-body
+    }
+
+    companion object {
+        fun run() = 1 / 0 //~ K32001 declaration-body
+    }
+}
+
+fun members() {
+    class Local {
+        fun g(a: Int) = a / 0 //~ K32001 declaration-body
+    }
+    val literal = object {
+        fun h(a: Int) = a / 0 //~ K32001 declaration-body
+    }
+}
+
+fun overflow() {
+    use(1 / 99999999999999999999) //~ K00016
+}
+
+## Diagnostics
+  (count: 24)
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  4:9..4:14     "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  5:9..5:15     "y / 0L"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  6:9..6:14     "b / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  7:9..7:15     "u / 0u"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  8:14..8:19    "1 / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  9:9..9:15     "x / +0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  10:9..10:15   "x / -0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  11:9..11:16   "x / 0x0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  15:9..15:14   "d / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  16:9..16:16   "1.0 / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  17:9..17:16   "x / 0.0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  18:9..18:17   "f / 0.0f"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  22:9..22:17   "x.div(0)"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  23:9..23:19   "nx?.div(0)"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  28:5..28:11   "n /= 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  32:16..32:21  "1 / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  35:20..35:25  "1 / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  37:17..37:22  "1 / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  38:34..38:39  "1 / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  41:21..41:26  "1 / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  45:21..45:26  "1 / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  51:25..51:30  "a / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  54:25..54:30  "a / 0"
+K00016    KIntegerOverflow                     integer number too large                            59:13..59:33  "99999999999999999999"

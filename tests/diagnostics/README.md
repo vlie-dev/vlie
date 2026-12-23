@@ -96,7 +96,8 @@ The fixture can also open with `//!` header lines:
   `J50002`. Separate codes with commas or spaces. For a code with a javac
   lint category, use `//! xlint:` instead; for the Kotlin warnings kotlinc
   reports only under `-Wextra` (`K29001` to `K29004`), use
-  `//! options: -Wextra`.
+  `//! options: -Wextra`, and `//! options: -Xuse-fir-experimental-checkers`
+  for `K32002`.
 - In Kotlin fixtures, place `// MODULE: app -> lib` after the file marker
   for an ordinary dependency. Use `friend:lib` for direct friend access or
   `refines:lib` for source-set refinement in the dependency list.

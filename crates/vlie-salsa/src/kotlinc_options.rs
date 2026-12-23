@@ -43,6 +43,10 @@ pub struct KotlincOptions {
     /// and `-nowarn` does not silence every warning: the warnings kotlinc
     /// reports only under `-Wextra` run.
     pub extra_warnings: bool,
+    /// Whether `-Xuse-fir-experimental-checkers` turns on the warnings only
+    /// kotlinc's experimental checkers report, and `-nowarn` does not
+    /// silence them.
+    pub experimental_checkers: bool,
     /// Whether `-nowarn` silences kotlinc's warnings.
     pub nowarn: bool,
     /// Whether named context parameters are opted in.
@@ -67,6 +71,8 @@ impl KotlincOptions {
             raw_args: args.to_vec(),
             language_features,
             extra_warnings: vlie_common::kotlinc_extra_warnings(args)
+                && !args.iter().any(|arg| arg == "-nowarn"),
+            experimental_checkers: vlie_common::kotlinc_experimental_checkers(args)
                 && !args.iter().any(|arg| arg == "-nowarn"),
             nowarn: args.iter().any(|arg| arg == "-nowarn"),
             context_parameters: language_features.explicitly_enabled("ContextParameters"),
@@ -269,6 +275,9 @@ mod tests {
         // kotlinc prints no warning under `-nowarn`, `-Wextra` included.
         let silenced = KotlincOptions::parse(&["-Wextra".into(), "-nowarn".into()]);
         assert!(silenced.nowarn && !silenced.extra_warnings);
+        let experimental = KotlincOptions::parse(&["-Xuse-fir-experimental-checkers".into()]);
+        assert!(experimental.experimental_checkers && !experimental.extra_warnings);
+        assert!(!KotlincOptions::parse(&["-Wextra".into()]).experimental_checkers);
     }
 
     #[test]

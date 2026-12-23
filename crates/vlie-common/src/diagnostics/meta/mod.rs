@@ -46,6 +46,14 @@ impl DiagnosticKind {
         )
     }
 
+    /// Returns whether kotlinc reports this warning only through its
+    /// experimental checkers (`-Xuse-fir-experimental-checkers`), so a module
+    /// whose compiler arguments carry that flag runs the check at its default
+    /// level while every other module leaves it off.
+    pub fn kotlinc_experimental_checker(self) -> bool {
+        matches!(self, Self::KEmptyRange)
+    }
+
     /// Returns the language whose source this diagnostic is about, from its
     /// code's letter: `J` for Java and `K` for Kotlin, a script included.
     pub fn language(self) -> crate::Language {

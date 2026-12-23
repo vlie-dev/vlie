@@ -603,10 +603,12 @@ impl GoldWriter {
             }
         }
         let force_preview = javac.hidden.force_preview;
-        // `-Wextra` among the Kotlin arguments reaches the checks through the
-        // file's compilation, as a synced module's does.
-        let kotlinc = vlie_common::kotlinc_extra_warnings(&header.kotlin_args)
-            .then(|| std::sync::Arc::new(vlie_salsa::KotlincOptions::parse(&header.kotlin_args)));
+        // `-Wextra` or `-Xuse-fir-experimental-checkers` among the Kotlin
+        // arguments reaches the checks through the file's compilation, as a
+        // synced module's does.
+        let kotlinc = (vlie_common::kotlinc_extra_warnings(&header.kotlin_args)
+            || vlie_common::kotlinc_experimental_checkers(&header.kotlin_args))
+        .then(|| std::sync::Arc::new(vlie_salsa::KotlincOptions::parse(&header.kotlin_args)));
         let options = vlie_salsa::CompilerOptions::new(
             db.db(),
             by_module,

@@ -1180,6 +1180,15 @@ diagnostics! {
     /// The initializer of a Kotlin local that every path assigns again
     /// before reading it (SPC-1929).
     KVariableInitializerIsRedundant = "K29004" => kotlinc["VARIABLE_INITIALIZER_IS_REDUNDANT"], "The initializer of '{0}' is never read: '{0}' is assigned again before any read. Remove the initializer.", level = Warning, tag = Unnecessary, default = off;
+    /// An integral division or remainder whose divisor is a literal zero,
+    /// which throws `ArithmeticException` whenever it runs (SPC-1932).
+    KDivisionByZero = "K32001" => kotlinc["DIVISION_BY_ZERO"], "This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.", level = Warning;
+    /// A range whose literal bounds make it empty, which kotlinc reports under
+    /// `-Xuse-fir-experimental-checkers` (SPC-1932).
+    KEmptyRange = "K32002" => kotlinc["EMPTY_RANGE"], "This range is empty, so a loop over it never runs and no value is in it. Check its bounds.", level = Warning, default = off;
+    /// A `trimMargin` call whose margin prefix is a blank string literal
+    /// (SPC-1932).
+    KTrimMarginBlankPrefix = "K32003" => kotlinc["TRIM_MARGIN_BLANK_PREFIX"], "The prefix of trimMargin must not be blank. Pass a non-blank prefix.", level = Warning;
 
     // Version-gated language features (#227) — see
     // project/specs/SPC-0180-target-language-versions.md.

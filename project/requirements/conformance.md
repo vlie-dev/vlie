@@ -319,11 +319,11 @@ A javac 25 warning key is in scope when its condition can be decided from the so
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable.kt]
+- tests: [crates/vlie-workspace/src/bootstrap.rs, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_default_off.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_wextra_alone.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix.kt]
 
-When kotlinc reports an in-scope warning on a line of a Kotlin source file, Vlie MUST be able to report a warning-level diagnostic on that line, enabled by default exactly when kotlinc reports that warning without an opt-in compiler flag, and enabled for a module whose compiler arguments carry the flag that opts in (`-Wextra`).
+When kotlinc reports an in-scope warning on a line of a Kotlin source file, Vlie MUST be able to report a warning-level diagnostic on that line, enabled by default exactly when kotlinc reports that warning without an opt-in compiler flag, and enabled for a module whose compiler arguments carry the flag that opts in (`-Wextra`, or `-Xuse-fir-experimental-checkers` for a warning only kotlinc's experimental checkers report).
 
 ## REQ-9722
 
