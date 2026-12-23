@@ -165,6 +165,11 @@ enum Commands {
         #[arg(long)]
         diff: bool,
 
+        /// Organize each file's imports before formatting it: remove unused
+        /// and duplicate imports and order the rest.
+        #[arg(long)]
+        organize_imports: bool,
+
         /// Bypass any format cache and reformat every target file.
         #[arg(long)]
         no_cache: bool,
@@ -968,6 +973,7 @@ fn run() -> i32 {
             paths,
             check,
             diff,
+            organize_imports,
             no_cache,
             changed_since,
             stdin,
@@ -978,6 +984,7 @@ fn run() -> i32 {
                 paths,
                 check,
                 diff,
+                organize_imports,
                 no_cache,
                 changed_since,
                 stdin,

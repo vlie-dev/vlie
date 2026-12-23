@@ -776,6 +776,73 @@ fn fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff() {
     assert_eq!(check_clean.status.code(), Some(0));
 }
 
+/// REQ-6221, REQ-9931: `vlie fmt --organize-imports` removes an unused
+/// import and orders the rest in Java files, and orders and deduplicates a
+/// Kotlin file's imports. `--check` exits 1 and `--diff` shows the change,
+/// and a second run changes nothing.
+#[test]
+fn fmt_organize_imports_organizes_then_formats_java_and_kotlin() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let write = |name: &str, text: &str| {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    for name in ["Alpha", "Beta", "Dead"] {
+        write(
+            &format!("p/{name}.java"),
+            &format!("package p;\n\npublic class {name} {{}}\n"),
+        );
+    }
+    write("a/A.kt", "package a\n\nclass A\n");
+    write("b/B.kt", "package b\n\nclass B\n");
+    let java = write(
+        "q/User.java",
+        "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass User {\n    Alpha a;\n    Beta b;\n}\n",
+    );
+    let kotlin = write(
+        "k/Use.kt",
+        "package k\n\nimport b.B\nimport a.A\nimport b.B\n\nclass Use(val a: A, val b: B)\n",
+    );
+    let run = |args: &[&str]| {
+        Command::new(crate::vlie_bin())
+            .arg("fmt")
+            .args(args)
+            .arg(root)
+            .output()
+            .expect("failed to run vlie fmt")
+    };
+
+    let plain = run(&["--check"]);
+    assert_eq!(plain.status.code(), Some(0), "{plain:?}");
+    let check = run(&["--check", "--organize-imports"]);
+    assert_eq!(check.status.code(), Some(1), "{check:?}");
+    let diff = run(&["--diff", "--organize-imports"]);
+    let diff = String::from_utf8_lossy(&diff.stdout);
+    assert!(diff.contains("-import p.Dead;"), "{diff}");
+    assert!(
+        diff.contains("User.java") && diff.contains("Use.kt"),
+        "{diff}"
+    );
+    assert!(std::fs::read_to_string(&java).unwrap().contains("p.Dead"));
+
+    let organized = run(&["--organize-imports"]);
+    assert_eq!(organized.status.code(), Some(0), "{organized:?}");
+    assert_eq!(
+        std::fs::read_to_string(&java).unwrap(),
+        "package q;\n\nimport p.Alpha;\nimport p.Beta;\n\nclass User {\n    Alpha a;\n    Beta b;\n}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&kotlin).unwrap(),
+        "package k\n\nimport a.A\nimport b.B\n\nclass Use(val a: A, val b: B)\n"
+    );
+
+    let again = run(&["--check", "--organize-imports"]);
+    assert_eq!(again.status.code(), Some(0), "{again:?}");
+}
+
 /// REQ-8851, REQ-3203: `vlie fmt --stdin --language <lang>` formats stdin to
 /// stdout and exits 2 on invalid arguments or missing language.
 #[test]

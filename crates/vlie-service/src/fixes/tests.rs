@@ -220,6 +220,38 @@ fn organize_imports_is_a_source_action_in_java_and_kotlin() {
     assert_eq!(after, "package k\nimport a.A\nimport b.B\nclass K\n");
 }
 
+/// REQ-9931: organizing removes the unused imports of a file with no
+/// unresolved name and keeps them in one with an unresolved name, which it
+/// still orders, and `organized_text` is `None` for an organized block.
+#[test]
+fn organize_keeps_unused_imports_of_a_file_with_an_unresolved_name() {
+    let text = "package q;\nimport java.util.Map;\nimport java.io.File;\nclass A { Map<String, String> m; Missing x; }\n";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+    let options = FormatOptions::default();
+    let unused = unused(text, "import java.io.File;");
+    let missing = unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Missing");
+
+    let after = super::organized_text(db.db(), file, std::slice::from_ref(&unused), &options);
+    assert_eq!(
+        after.as_deref(),
+        Some("package q;\nimport java.util.Map;\nclass A { Map<String, String> m; Missing x; }\n")
+    );
+    let after = super::organized_text(db.db(), file, &[unused, missing], &options);
+    assert_eq!(
+        after.as_deref(),
+        Some(
+            "package q;\nimport java.io.File;\nimport java.util.Map;\nclass A { Map<String, String> m; Missing x; }\n"
+        )
+    );
+    let mut db = TestDb::new();
+    let (file, _) =
+        db.add_java("package q;\nimport java.io.File;\nimport java.util.Map;\nclass A {}\n");
+    db.seal_workspace();
+    assert_eq!(super::organized_text(db.db(), file, &[], &options), None);
+}
+
 /// REQ-9932: fix-all removes the unused import and adds only the
 /// one-candidate import, in one edit, in Java and Kotlin.
 #[test]

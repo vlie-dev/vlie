@@ -30,6 +30,9 @@ pub struct FmtOptions {
     pub check: bool,
     /// Print unified diffs of changes to stdout without modifying files on disk.
     pub diff: bool,
+    /// Organize each file's imports before formatting it: remove the unused
+    /// and duplicate imports and order the rest (`REQ-9931`).
+    pub organize_imports: bool,
     /// Bypass the format cache (`REQ-8216`). `vlie fmt` keeps no cache, so
     /// every run formats every target and the flag changes nothing.
     pub no_cache: bool,
@@ -121,7 +124,8 @@ pub fn run_fmt<R: std::io::Read>(
     let mut db = VlieDatabase::new();
     let mut vfs = Vfs::new();
     let mut warnings = Vec::new();
-    let mut targets = discover_targets(&raw_paths, &mut db, &mut vfs, &mut warnings)?;
+    let mut roots = Vec::new();
+    let mut targets = discover_targets(&raw_paths, &mut db, &mut vfs, &mut warnings, &mut roots)?;
 
     if let Some(git_ref) = &options.changed_since {
         let base_dir = first_directory(&raw_paths);
@@ -130,6 +134,24 @@ pub fn run_fmt<R: std::io::Read>(
             let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
             changed.contains(&canon)
         });
+    }
+
+    if options.organize_imports {
+        // Resolving imports needs the classpath and full semantics, which a
+        // plain formatting run doesn't load.
+        let scanned = vlie_workspace::bootstrap_classpath_roots(&mut db, &roots);
+        for warning in &scanned {
+            warnings.push(warning.to_string());
+        }
+        // The project's `[lint]` table decides what `vlie check` reports, not
+        // what organizing removes, so the analysis runs with the defaults and
+        // reports every severity, the unused imports among them.
+        let diagnostics = vlie_workspace::diagnostics_config(
+            &db,
+            &vlie_project::Config::default(),
+            Some(vlie_common::Severity::Hint),
+        );
+        db.set_diagnostics_config(diagnostics);
     }
 
     let configs = FormatConfigs::default();
@@ -151,8 +173,13 @@ pub fn run_fmt<R: std::io::Read>(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        let printed =
-            vlie_formatter::format_source_at(file_name, &content.text, language, &fmt_opts)?;
+        let organized = if options.organize_imports {
+            organize_imports(&db, &vfs, &path, &content.text, &fmt_opts)
+        } else {
+            None
+        };
+        let source = organized.as_deref().unwrap_or(&content.text);
+        let printed = vlie_formatter::format_source_at(file_name, source, language, &fmt_opts)?;
         if printed.code == content.text {
             continue;
         }
@@ -180,6 +207,28 @@ pub fn run_fmt<R: std::io::Read>(
         0
     };
     Ok(outcome)
+}
+
+/// `text` with the import block of the file at `path` organized, or `None`
+/// when the block is organized already or the file isn't organized: a file
+/// that doesn't parse is skipped, as formatting skips it, and one with an
+/// unresolved name keeps its unused imports (`REQ-9931`).
+fn organize_imports(
+    db: &VlieDatabase,
+    vfs: &Vfs,
+    path: &Path,
+    text: &str,
+    options: &FormatOptions,
+) -> Option<String> {
+    let id = vfs.lookup(&Vfs::canonical_path(path))?;
+    let file = db.lookup_file(id)?;
+    if file.content(db).as_ref() != text
+        || !vlie_parser::queries::parser_diagnostics(db, file).is_empty()
+    {
+        return None;
+    }
+    let shown = vlie_analysis::all_diagnostics(db, file);
+    vlie_service::fixes::organized_text(db, file, &shown, options)
 }
 
 /// Resolves the formatter options of a file from its nearest `.vlie.toml`
@@ -254,6 +303,11 @@ fn run_stdin<R: std::io::Read>(
             ));
         }
     };
+    if options.organize_imports {
+        return Err(FmtError::Usage(
+            "--organize-imports cannot be combined with --stdin".to_owned(),
+        ));
+    }
     let mut input = String::new();
     reader
         .read_to_string(&mut input)
@@ -327,6 +381,7 @@ fn discover_targets(
     db: &mut VlieDatabase,
     vfs: &mut Vfs,
     warnings: &mut Vec<String>,
+    roots: &mut Vec<PathBuf>,
 ) -> Result<Vec<(PathBuf, Language)>, FmtError> {
     let mut seen = FxHashSet::default();
     let mut directories = FxHashSet::default();
@@ -348,6 +403,7 @@ fn discover_targets(
             if directories.insert(dir.to_path_buf()) {
                 let root = owning_project(dir).unwrap_or(&fallback);
                 if projects.insert(root.to_path_buf()) {
+                    roots.push(root.to_path_buf());
                     let report = vlie_workspace::bootstrap_workspace(db, vfs, root);
                     tracing::debug!(files = report.files_indexed.len(), root = %root.display(),
                         "populated the workspace before formatting");
@@ -581,7 +637,14 @@ mod tests {
         };
         let mut db = VlieDatabase::new();
         let mut vfs = Vfs::new();
-        let targets = discover_targets(&opts.paths, &mut db, &mut vfs, &mut Vec::new()).unwrap();
+        let targets = discover_targets(
+            &opts.paths,
+            &mut db,
+            &mut vfs,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
         assert_eq!(targets, [(file.clone(), Language::Java)]);
         let id = vfs.lookup(&sibling).unwrap();
         assert!(db.workspace().unwrap().files(&db).contains(&id));

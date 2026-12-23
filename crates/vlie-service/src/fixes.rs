@@ -390,6 +390,41 @@ fn unused_imports(shown: &[Diagnostic]) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// The unused imports organizing may remove. A file with an unresolved name
+/// keeps every import, because the import that would resolve the name may be
+/// the one the file lost, and the analysis can't tell it from an unused one.
+fn removable_imports(shown: &[Diagnostic]) -> Vec<(u32, u32)> {
+    if shown.iter().any(|d| AddImport.codes().contains(&d.kind)) {
+        return Vec::new();
+    }
+    unused_imports(shown)
+}
+
+/// The text of `file` with its import block organized, laid out by
+/// `options`, or `None` when the block is organized already or the file
+/// can't be organized. `shown` holds the diagnostics of `file` (REQ-9931).
+pub fn organized_text(
+    db: &dyn Db,
+    file: SourceFile,
+    shown: &[Diagnostic],
+    options: &FormatOptions,
+) -> Option<String> {
+    let layout = || options.imports;
+    let actions = code_actions(
+        db,
+        file,
+        None,
+        &[],
+        shown,
+        &|kind| kind == ActionKind::OrganizeImports,
+        &layout,
+    );
+    let action = actions.first()?;
+    let transaction = compute_fix(db, file, &action.data, options).ok()?;
+    let edits = &transaction.file_edits.first()?.edits;
+    Some(crate::transaction::apply(file.content(db), edits))
+}
+
 /// The indices, in `block`, of the imports at `ranges`.
 fn indices(block: &ImportBlock, ranges: &[(u32, u32)]) -> Vec<usize> {
     ranges
@@ -598,7 +633,7 @@ impl FixProvider for OrganizeImports {
         layout: &dyn Fn() -> ImportLayout,
     ) -> Vec<(String, FixData)> {
         let block = ImportBlock::of(db, file);
-        let remove = unused_imports(shown);
+        let remove = removable_imports(shown);
         // An organized block offers nothing, because an editor runs this on
         // every save.
         match block.organize(file.content(db), &indices(&block, &remove), layout()) {
