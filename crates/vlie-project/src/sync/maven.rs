@@ -148,7 +148,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
     let mut recovered = reactor_classpaths(&mvn, root, &reactor, generate, &local, options)?;
     options.check_cancelled()?;
     let toolchains = Toolchains::read();
-    let host = HostJdk::find();
+    let host = HostJdk::find(root, options)?;
     compile_processors(
         &mvn,
         root,

@@ -44,8 +44,30 @@ pub(super) fn run(
     tool: BuildTool,
     options: &super::SyncOptions,
 ) -> Result<Output, SyncError> {
+    let Some(output) = run_timed(command, options)? else {
+        return Err(SyncError::Timeout {
+            tool,
+            after: options.timeout,
+        });
+    };
+    if !output.status.success() && found_no_jvm(&output) {
+        return Err(SyncError::NoJvm);
+    }
+    Ok(output)
+}
+
+/// Run `command` to completion as [`run`] does, or give `None` once it is
+/// killed for running past the sync's timeout.
+///
+/// # Errors
+///
+/// [`SyncError::Cancelled`] when the sync is canceled and
+/// [`SyncError::IoError`] when the command couldn't be started or waited on.
+pub(super) fn run_timed(
+    command: &mut Command,
+    options: &super::SyncOptions,
+) -> Result<Option<Output>, SyncError> {
     options.check_cancelled()?;
-    let timeout = options.timeout;
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -53,15 +75,12 @@ pub(super) fn run(
         .spawn()?;
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
-    let status = match wait_until(&mut child, Instant::now() + timeout, options) {
+    let status = match wait_until(&mut child, Instant::now() + options.timeout, options) {
         Ok(Some(status)) => status,
         result => {
             child.kill().ok();
             child.wait().ok();
-            return Err(result.err().unwrap_or(SyncError::Timeout {
-                tool,
-                after: timeout,
-            }));
+            return result.map(|_| None);
         }
     };
     let output = Output {
@@ -69,10 +88,7 @@ pub(super) fn run(
         stdout: collect(stdout),
         stderr: collect(stderr),
     };
-    if !output.status.success() && found_no_jvm(&output) {
-        return Err(SyncError::NoJvm);
-    }
-    Ok(output)
+    Ok(Some(output))
 }
 
 /// The exit status of `child` once it exits, or `None` when it is still

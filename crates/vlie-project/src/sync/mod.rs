@@ -9,6 +9,11 @@ mod config;
 mod gradle;
 mod hashes;
 mod inputs;
+mod jdk;
+#[cfg(all(test, unix))]
+mod jdk_sync_tests;
+#[cfg(all(test, unix))]
+mod jdk_tests;
 mod maven;
 mod nested;
 mod options;
@@ -390,7 +395,7 @@ fn run_sync(
     if build_system == BuildSystem::Unknown {
         return Err(SyncError::NoBuild);
     }
-    let (options, uncaptured) = with_capture(options);
+    let (options, uncaptured) = with_capture(options, build_system)?;
     for _ in 0..MAX_SYNC_ATTEMPTS {
         let mut flight = InFlight::starting();
         let built = build_model(
@@ -457,16 +462,25 @@ fn run_sync(
 /// `options` with the capture kit the sync's compiles run with, so what the
 /// build's javac reports reaches the model (ADR-0592), and the reason the
 /// compiles run uncaptured when no kit could be built.
-fn with_capture(options: &SyncOptions) -> (SyncOptions, Option<String>) {
+fn with_capture(
+    options: &SyncOptions,
+    build_system: BuildSystem,
+) -> Result<(SyncOptions, Option<String>), SyncError> {
     let mut options = options.clone();
     let mut uncaptured = None;
     if options.capture.is_none() {
-        options.capture = match capture_java_home() {
-            None => {
-                uncaptured = Some("no JDK was found to build the capture plugin".to_string());
+        let build_tool = match build_system {
+            BuildSystem::Maven => BuildTool::Maven,
+            _ => BuildTool::Gradle,
+        };
+        options.capture = match jdk::find(&options.project_dir, build_tool, &options)? {
+            Err(miss) => {
+                uncaptured = Some(format!(
+                    "no JDK was found to build the capture plugin: {miss}"
+                ));
                 None
             }
-            Some(home) => capture::CaptureKit::prepare(&home).or_else(|| {
+            Ok(home) => capture::CaptureKit::prepare(&home).or_else(|| {
                 uncaptured = Some(format!(
                     "the capture plugin didn't build with the JDK at {}",
                     home.display()
@@ -475,7 +489,7 @@ fn with_capture(options: &SyncOptions) -> (SyncOptions, Option<String>) {
             }),
         };
     }
-    (options, uncaptured)
+    Ok((options, uncaptured))
 }
 
 /// One build root a sync's model is read from, the outermost or a nested
@@ -735,23 +749,6 @@ pub(super) fn build_nested_model(
     let lock = Some(acquire_sync_lock(root)?);
     ensure_workspace_trusted(root, options, build_tool_display(build_system, None))?;
     build_model(root, options, build_system, None, lock, flight)
-}
-
-/// The JDK the build runs on, which builds the capture plugin and whose
-/// javac the capture's wrapper runs: `JAVA_HOME`, or the one whose `javac`
-/// is on the path, as Maven and Gradle themselves pick it.
-fn capture_java_home() -> Option<PathBuf> {
-    let has_javac = |home: &PathBuf| {
-        let bin = home.join("bin");
-        bin.join("javac").exists() || bin.join("javac.exe").exists()
-    };
-    std::env::var_os("JAVA_HOME")
-        .map(PathBuf::from)
-        .filter(has_javac)
-        .or_else(|| {
-            let javac = which::which("javac").ok()?.canonicalize().ok()?;
-            Some(javac.parent()?.parent()?.to_path_buf())
-        })
 }
 
 /// The tool that syncs the build at `root`: the one `named` on the command
