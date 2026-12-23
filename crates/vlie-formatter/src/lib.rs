@@ -28,15 +28,7 @@ use thiserror::Error;
 use vlie_common::Language;
 use vlie_parser::{ParseMode, SyntaxNode};
 
-/// Indentation character style for formatted output.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub enum IndentStyle {
-    /// Indent with ASCII spaces (`' '`).
-    #[default]
-    Spaces,
-    /// Indent with ASCII tabs (`'\t'`).
-    Tabs,
-}
+pub use vlie_common::IndentStyle;
 
 /// Formatting options controlling indentation and line breaking (`REQ-8208`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -60,6 +52,16 @@ impl Default for FormatOptions {
 }
 
 impl FormatOptions {
+    /// Builds options from the three layout settings.
+    #[must_use]
+    pub const fn new(indent_style: IndentStyle, indent_width: u8, line_width: u16) -> Self {
+        Self {
+            indent_style,
+            indent_width,
+            line_width,
+        }
+    }
+
     /// Returns one indentation unit (`"\t"` for tabs, or `indent_width` spaces).
     pub fn indent_unit(&self) -> String {
         match self.indent_style {

@@ -1373,3 +1373,271 @@ fn interrupt(child: &std::process::Child) {
     let sent = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) };
     assert_ne!(sent, 0, "sending Ctrl+Break to the watch process failed");
 }
+
+/// Lays out a mixed Java/Kotlin project whose `.vlie.toml` sets a different
+/// indentation per language and whose `.editorconfig` sets properties for
+/// both, as `fmt_applies_language_tables_and_editorconfig_per_file` and the
+/// format error test read it.
+fn write_mixed_format_project(root: &std::path::Path) {
+    let src = root.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[format.java]\nindent_width = 2\n\n[format.kotlin]\nindent_width = 3\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".editorconfig"),
+        "root = true\n\n[*]\nindent_size = 8\nmax_line_length = 60\n\n[*.kts]\nindent_size = 5\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("A.java"),
+        "class A{ // keep\nvoid f(){int x=1; /* inline */}}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("B.kt"),
+        "class B{ // keep\nfun f(){val x=1 /* inline */}}\n",
+    )
+    .unwrap();
+    std::fs::write(src.join("build.kts"), "fun f(){println(1) // keep\n}\n").unwrap();
+    // Wraps at the 60 columns `.editorconfig` sets and `.vlie.toml` leaves open.
+    std::fs::write(
+        src.join("W.java"),
+        "class W{void f(){call(alphaaaaaaaa,betaaaaaaaaa,gammaaaaaaaa,deltaaaaaaaaa);}}\n",
+    )
+    .unwrap();
+}
+
+/// REQ-8872, REQ-3308: `vlie fmt` resolves settings per file. Each
+/// language table overrides indentation independently, `.kts` scripts follow
+/// the Kotlin table, `.vlie.toml` beats `.editorconfig`, `.editorconfig`
+/// supplies what `.vlie.toml` leaves unset, comments survive, and a second
+/// run changes nothing.
+#[test]
+fn fmt_applies_language_tables_and_editorconfig_per_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    write_mixed_format_project(root);
+
+    let run = |flag: &str| {
+        Command::new(crate::vlie_bin())
+            .args(["fmt", flag, root.to_str().unwrap()])
+            .output()
+            .expect("failed to run vlie fmt")
+    };
+    let formatted = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie fmt");
+    assert_eq!(formatted.status.code(), Some(0));
+    let read = |name: &str| std::fs::read_to_string(root.join("src").join(name)).unwrap();
+
+    let java = read("A.java");
+    assert!(java.contains("\n  void f() {\n    int x = 1;"), "{java}");
+    assert!(java.contains("class A { // keep"), "{java}");
+    assert!(java.contains("/* inline */"), "{java}");
+    let kotlin = read("B.kt");
+    assert!(
+        kotlin.contains("\n   fun f() {\n      val x = 1"),
+        "{kotlin}"
+    );
+    assert!(
+        kotlin.contains("// keep") && kotlin.contains("/* inline */"),
+        "{kotlin}"
+    );
+    let script = read("build.kts");
+    assert!(script.contains("{\n   println(1)"), "{script}");
+    assert!(script.contains("// keep"), "{script}");
+    assert_eq!(
+        read("W.java"),
+        "class W {\n  void f() {\n    call(\n      alphaaaaaaaa,\n      betaaaaaaaaa,\n      gammaaaaaaaa,\n      deltaaaaaaaaa\n    );\n  }\n}\n"
+    );
+
+    assert_eq!(run("--check").status.code(), Some(0), "second run is clean");
+}
+
+/// REQ-8872: a language table holding `use_editorconfig`, or an invalid
+/// value, makes `vlie fmt` exit `2` and name the key; without `.vlie.toml`
+/// the defaults apply (four spaces).
+#[test]
+fn fmt_reports_invalid_format_settings_and_falls_back_to_defaults() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::write(root.join("A.java"), "class A{int x;}\n").unwrap();
+
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[format.kotlin]\nuse_editorconfig = false\n",
+    )
+    .unwrap();
+    let rejected = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(rejected.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(
+        stderr.contains("[format.kotlin].use_editorconfig"),
+        "{stderr}"
+    );
+
+    std::fs::write(root.join(".vlie.toml"), "[format]\nindent_width = 99\n").unwrap();
+    let invalid = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("[format].indent_width"));
+    assert_eq!(
+        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        "class A{int x;}\n"
+    );
+
+    std::fs::write(root.join(".vlie.toml"), "[format\n").unwrap();
+    let malformed = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(malformed.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&malformed.stderr);
+    assert_eq!(stderr.matches("TOML parse error").count(), 1, "{stderr}");
+
+    std::fs::remove_file(root.join(".vlie.toml")).unwrap();
+    let defaults = Command::new(crate::vlie_bin())
+        .args(["fmt", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(defaults.status.code(), Some(0));
+    assert_eq!(
+        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        "class A {\n    int x;\n}\n"
+    );
+}
+
+fn vlie_fmt(dir: &std::path::Path, args: &[&str], stdin: Option<&str>) -> std::process::Output {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new(crate::vlie_bin())
+        .arg("fmt")
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn vlie fmt");
+    let mut input = child.stdin.take().unwrap();
+    if let Some(text) = stdin {
+        input.write_all(text.as_bytes()).unwrap();
+    }
+    drop(input);
+    child.wait_with_output().unwrap()
+}
+
+/// REQ-8872: each file takes the settings of its nearest `.vlie.toml`, so a
+/// nested project differs from its parent. The language-server test
+/// `formatting_resolves_the_nearest_config_per_file` formats the same layout.
+#[test]
+fn fmt_resolves_the_nearest_config_per_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("pkg")).unwrap();
+    std::fs::write(root.join(".vlie.toml"), "[format]\nindent_width = 3\n").unwrap();
+    std::fs::write(root.join("pkg/.vlie.toml"), "[format]\nindent_width = 2\n").unwrap();
+    let source = "class A{void f(){int x=1;}}\n";
+    std::fs::write(root.join("A.java"), source).unwrap();
+    std::fs::write(root.join("pkg/B.java"), source).unwrap();
+    assert_eq!(vlie_fmt(root, &["."], None).status.code(), Some(0));
+    let formatted =
+        |pad: &str| format!("class A {{\n{pad}void f() {{\n{pad}{pad}int x = 1;\n{pad}}}\n}}\n");
+    assert_eq!(
+        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        formatted("   ")
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("pkg/B.java")).unwrap(),
+        formatted("  ")
+    );
+}
+
+/// REQ-8872: a `..` operand names a file of the sibling project, so that
+/// project's `.vlie.toml` (or, without one, its `.editorconfig`) applies and
+/// the current directory's does not.
+#[test]
+fn fmt_resolves_settings_for_parent_directory_operands() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    for dir in ["proj", "other", "other2"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    std::fs::write(root.join("proj/.vlie.toml"), "[format]\nindent_width = 2\n").unwrap();
+    std::fs::write(root.join("proj/.editorconfig"), "[*]\nindent_size = 2\n").unwrap();
+    std::fs::write(
+        root.join("other2/.editorconfig"),
+        "root = true\n[*]\nindent_size = 3\n",
+    )
+    .unwrap();
+    let source = "class A{int x;}\n";
+    std::fs::write(root.join("other/A.java"), source).unwrap();
+    std::fs::write(root.join("other2/A.java"), source).unwrap();
+    let out = vlie_fmt(
+        &root.join("proj"),
+        &["../other/A.java", "../other2/A.java"],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("other/A.java")).unwrap(),
+        "class A {\n    int x;\n}\n",
+        "no config of its own: the defaults, not proj's two spaces"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("other2/A.java")).unwrap(),
+        "class A {\n   int x;\n}\n",
+        "the sibling's .editorconfig, not proj's"
+    );
+}
+
+/// REQ-8872: standard input resolves `.vlie.toml` and `.editorconfig` from
+/// the working directory, with the Kotlin table for `kotlin` and `kts`.
+#[test]
+fn fmt_stdin_uses_the_working_directory_settings() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[format.java]\nindent_width = 2\n[format.kotlin]\nindent_width = 3\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".editorconfig"),
+        "root = true\n[*]\nindent_size = 8\n",
+    )
+    .unwrap();
+    let run = |language: &str, text: &str| {
+        let out = vlie_fmt(root, &["--stdin", "--language", language], Some(text));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(run("java", "class A{int x;}\n"), "class A {\n  int x;\n}\n");
+    assert_eq!(
+        run("kotlin", "class K{val x=1}\n"),
+        "class K {\n   val x = 1\n}\n"
+    );
+    assert_eq!(
+        run("kts", "fun f(){println(1)}\n"),
+        "fun f() {\n   println(1)\n}\n"
+    );
+}

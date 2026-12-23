@@ -81,6 +81,7 @@ For a configurable diagnostic, severity resolution MUST apply the most specific 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs]
 
 When `.vlie.toml` and `.editorconfig` both set a formatting property, the `.vlie.toml` value MUST win.
 
@@ -123,3 +124,23 @@ When `[project]` sets `java_version` or `kotlin_version`, that value MUST become
 - tests: [crates/vlie-common/src/counters.rs]
 
 A diagnostic that configuration disables MUST NOT reach an output formatter, and a diagnostic whose severity configuration overrides is displayed at its resolved severity.
+
+## REQ-3313
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs]
+
+`.vlie.toml` MUST accept a shared `[format]` table and `[format.java]` and `[format.kotlin]` language tables with `indent_style`, `indent_width`, and `line_width`. The formatter MUST resolve each file's settings, per property, from the built-in defaults, the editor's request options, `.editorconfig`, `[format]`, and the file's language table, each layer overriding the previous one, with `.kts` scripts using `[format.kotlin]`. A project without the tables MUST keep the default layout.
+
+## REQ-3314
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs]
+
+A `[format]` value that is not of the documented type or range, and `use_editorconfig` inside a language table, MUST be a configuration error that names the table and key; `vlie fmt` MUST exit `2` and the language server MUST log a warning and format that file as if `.vlie.toml` set nothing until the file is fixed.

@@ -16,6 +16,7 @@ use std::process::Command;
 use rustc_hash::FxHashSet;
 use vlie_common::Language;
 use vlie_formatter::FormatOptions;
+use vlie_project::{ConfigError, FormatConfigs, FormatOverrides};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::{FileLanguage, Vfs};
 
@@ -70,6 +71,10 @@ pub enum FmtError {
     /// Error invoking `git` for `--changed-since`.
     #[error("git error: {0}")]
     Git(String),
+    /// The nearest `.vlie.toml` of a file is malformed. The message already
+    /// carries the parser's cause, so the error reports no separate source.
+    #[error("{0}")]
+    Config(ConfigError),
     /// Formatter rejected the file's language.
     #[error("formatting failed")]
     Format(#[from] vlie_formatter::FormatError),
@@ -114,7 +119,7 @@ pub fn run_fmt<R: std::io::Read>(
         });
     }
 
-    let fmt_opts = FormatOptions::default();
+    let configs = FormatConfigs::default();
     let mut outcome = FmtOutcome {
         files_checked: targets.len(),
         ..FmtOutcome::default()
@@ -127,6 +132,7 @@ pub fn run_fmt<R: std::io::Read>(
             source,
         };
         let content = vfs.read_for_edit(&path).map_err(io_error)?;
+        let fmt_opts = options_for(&configs, &path, language)?;
         let printed = vlie_formatter::format_source(&content.text, language, &fmt_opts)?;
         if printed.code == content.text {
             continue;
@@ -157,6 +163,23 @@ pub fn run_fmt<R: std::io::Read>(
     Ok(outcome)
 }
 
+/// Resolves the formatter options of a file from its nearest `.vlie.toml`
+/// and `.editorconfig`, as the language server does (`REQ-8872`).
+fn options_for(
+    configs: &FormatConfigs,
+    path: &Path,
+    language: Language,
+) -> Result<FormatOptions, FmtError> {
+    let settings = configs
+        .resolve(language, path, FormatOverrides::default())
+        .map_err(FmtError::Config)?;
+    Ok(FormatOptions::new(
+        settings.indent_style,
+        settings.indent_width,
+        settings.line_width,
+    ))
+}
+
 fn run_stdin<R: std::io::Read>(
     options: &FmtOptions,
     reader: &mut R,
@@ -185,7 +208,19 @@ fn run_stdin<R: std::io::Read>(
             source,
         })?;
 
-    let printed = vlie_formatter::format_source(&input, language, &FormatOptions::default())?;
+    // Standard input has no path: resolve it as a file of that language in
+    // the working directory, so the nearest `.vlie.toml` and `.editorconfig`
+    // of that directory apply.
+    let extension = match language {
+        Language::Java => "java",
+        Language::KotlinScript => "kts",
+        _ => "kt",
+    };
+    let notional = std::env::current_dir()
+        .unwrap_or_default()
+        .join(format!("stdin.{extension}"));
+    let fmt_opts = options_for(&FormatConfigs::default(), &notional, language)?;
+    let printed = vlie_formatter::format_source(&input, language, &fmt_opts)?;
     let changed = printed.code != input;
     let mut stdout = String::new();
     if options.diff {

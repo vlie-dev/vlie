@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-3300,
@@ -17,6 +17,8 @@ states:
     REQ-3310,
     REQ-3311,
     REQ-3312,
+    REQ-3313,
+    REQ-3314,
     REQ-7423,
     REQ-8853,
     REQ-8872,
@@ -30,10 +32,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), and `[extensions]` (`enable`, `disable`) are parsed and applied.                                                                                                                                |
-| Owning modules | `crates/vlie-project/src/config.rs` (Salsa-free parser and lookup), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied.                                                                                                                                                                                                                                      |
+| Owning modules | `crates/vlie-project/src/config.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
@@ -66,9 +68,11 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 | `DiagnosticsConfig`    | Set on `db` (`db.set_diagnostics_config`) so stages skip disabled checks, and applied during collection | Set on `db` and on `Delivery` (`install_diagnostics_config`): stages skip disabled checks, and delivery resolves each level                             |
 | `[analysis]` tuning    | Applies `jobs`, `memo_scale`, and `diet_trees`                                                          | Uses `jobs` for push batches and workspace pulls. `idle.rs` applies `memo_scale` to memo capacities and `diet_trees` to the closed-file diet CST cache. |
 
+`vlie fmt` (`src/fmt.rs`) is a third consumer of the `[format]` tables only. It reads no `--config` and no `PROJECT_DIR`: each source file takes the nearest `.vlie.toml` found upward from the file's own directory, so files of different projects in one run, and files of a nested project, get their own settings. A malformed `.vlie.toml` ends the run with exit `2` (`REQ-3314`). `vlie lsp` resolves the `[format]` tables of each document the same way, independent of the first-folder configuration above and of whether indexing has finished (`FormatConfigs`).
+
 ### Tables and keys
 
-All keys use snake\_case (`serde` field names). The deserialization structs in `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`, `RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`) intentionally omit `#[serde(deny_unknown_fields)]`, relying on serde's default ignore behavior so unrecognized tables and keys (including hyphenated spellings such as `memo-scale`) load without error (`REQ-3303`).
+All keys use snake\_case (`serde` field names). The deserialization structs in `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`, `RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`, `RawFormatTable`) intentionally omit `#[serde(deny_unknown_fields)]`, relying on serde's default ignore behavior so unrecognized tables and keys (including hyphenated spellings such as `memo-scale`) load without error (`REQ-3303`).
 
 #### `[project]`
 
@@ -108,6 +112,44 @@ The four severity words match LSP's `DiagnosticSeverity` levels (`SPC-0230`). `"
 
 Each ID in `enable` and `disable` must be 1–64 ASCII characters consisting only of lowercase letters, digits, `-`, and `_`, or loading fails with `ConfigError::InvalidExtensionId`.
 
+#### `[format]`
+
+`[format]` holds settings shared by Java and Kotlin. `[format.java]` and `[format.kotlin]` override them for one language, and `.kts` scripts use `[format.kotlin]`. Each key is optional and an omitted key leaves the lower layer's value in force (`REQ-3313`).
+
+| Key                | Type               | Default   | Behavior                                                                                                       |
+| ------------------ | ------------------ | --------- | -------------------------------------------------------------------------------------------------------------- |
+| `indent_style`     | `"space"`, `"tab"` | `"space"` | Indentation character. Allowed in all three tables.                                                            |
+| `indent_width`     | integer `1`–`16`   | `4`       | Columns per indentation level; with tabs, the width that measures a tab. Allowed in all three tables.          |
+| `line_width`       | integer `40`–`400` | `120`     | Target maximum line width in columns. Allowed in all three tables.                                             |
+| `use_editorconfig` | `bool`             | `true`    | `false` ignores every `.editorconfig`. Allowed only in `[format]`; a language table that holds it is rejected. |
+
+Settings matrix: every exposed key is shared, with a per-language override, and none is limited to one language. Brace placement, continuation indentation, wrapping style, annotation placement, call-chain wrapping, lambda layout, `trim_trailing_whitespace`, and `insert_final_newline` are fixed by the canonical layout, because the formatter has one output for each syntax tree (`SPC-0340`). Import grouping, alias placement, star-import thresholds, and Kotlin trailing commas are not configurable. Collapsing imports into a star import, and grouping imports by whether a package belongs to the project, need semantic information (the names a package exports, the packages the project declares) that the formatter does not have, so no formatter option can offer them. Import order and alias placement belong to organize imports (`SPC-0370`), which the formatter does not reorder, and the formatter has no trailing-comma rule.
+
+**Resolution (`vlie_project::FormatConfigs::resolve`, `REQ-3313`, `REQ-3308`, `REQ-8872`).** The effective settings of a file come from these layers, each property taken from the highest layer that sets it:
+
+1. Built-in defaults (four spaces, 120 columns).
+2. Editor-supplied options: the `tabSize` and `insertSpaces` of an LSP formatting request. `vlie fmt` and `textDocument/willSaveWaitUntil` supply none.
+3. `.editorconfig` properties `indent_style`, `indent_size`, `tab_width`, and `max_line_length`, unless `use_editorconfig = false`. Every `.editorconfig` from the file's directory upward applies until one with `root = true`; sections match the file path by EditorConfig glob (`*` and `?` stop at `/`, `**` matches any string including `/`, `[seq]`, `[!seq]`, `{a,b}` alternatives, and `{n1..n2}` integer ranges of at most 1024 values), and a nearer file or a later section wins. `unset` removes an inherited value. `indent_size = tab` and tab indentation without `indent_size` use `tab_width`. A value the formatter cannot use (out of range, `off`, unrecognized) is ignored.
+4. `[format]`.
+5. The file's language table.
+
+`.vlie.toml` therefore wins over `.editorconfig`, and a project that sets a property gets the same layout from `vlie fmt`, `textDocument/formatting`, range and on-type formatting, and format-on-save, for every file: the nearest `.vlie.toml` is found per file after removing `.` and `..` components from its path, in any workspace folder and before indexing ends. `FormatConfigs` keeps each parsed `.vlie.toml` and reads it again when its modification time or length changes, so an edit applies to the next request without a restart. Where a project sets no property, `vlie fmt` uses the default and an editor request uses its own `tabSize` and `insertSpaces`, and format-on-save carries no editor options. Edits that code actions generate are normalized with the built-in defaults. A malformed `.vlie.toml` stops `vlie fmt` (exit `2`); `vlie lsp` logs a warning and formats that file as if `.vlie.toml` set nothing.
+
+A project without these tables, or without a `.vlie.toml`, formats with the defaults, except that its `.editorconfig` files apply.
+
+```toml
+# Mixed Java/Kotlin project: 2 spaces for Java, 4 for Kotlin and .kts scripts,
+# one shared line width.
+[format]
+line_width = 100
+
+[format.java]
+indent_width = 2
+
+[format.kotlin]
+indent_width = 4
+```
+
 ### Severity resolution
 
 `vlie_common::SeverityOverrides::resolve_in(kind, base, origin)` (`crates/vlie-common/src/diagnostics/severity.rs`; `resolve` is the written-file case), invoked through `vlie_salsa::DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)` with `base` from `vlie_salsa::diagnostic_level` and `origin` from `vlie_salsa::source_origin`, resolves each diagnostic's effective severity in the following evaluation order:
@@ -133,5 +175,6 @@ A diagnostic resolved to `None` is dropped before formatting (`REQ-3312`), and e
 - Unknown category slug in `[lint.categories]` (`ConfigError::UnknownCategory`) or invalid category setting (`ConfigError::InvalidCategorySetting`).
 - Invalid value in `[lint.rules]` (`ConfigError::InvalidRuleSetting`).
 - Invalid extension ID in `[extensions].enable` or `[extensions].disable` (`ConfigError::InvalidExtensionId`).
+- Invalid `[format]`, `[format.java]`, or `[format.kotlin]` value (an `indent_style` other than `"space"` or `"tab"`, or an integer outside its range, `FormatConfigError::InvalidValue`) and `use_editorconfig` inside a language table (`FormatConfigError::SharedOnlyKey`), each naming the table and key.
 
 Invalid values on known keys fail loading because running with a partially understood configuration is worse than halting (`vlie check` exits `2`; `vlie lsp` warns once and falls back to `Config::default`). Unknown top-level tables and unknown keys inside known tables are silently ignored (`REQ-3303`) rather than warned on, avoiding JSON-Schema-grade validation or a two-pass `toml::Value` check. A typo in a table or key name (such as `[formt]` or `memo-scale`) is therefore silently ignored too. `.vlie.toml` carries no schema-version field.

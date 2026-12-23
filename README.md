@@ -77,6 +77,22 @@ Run `vlie fmt --check` to verify formatting or `vlie check --format sarif` to ex
 diagnostics. See the [CLI specification](project/specs/SPC-0750-cli-command-surface.md)
 for options and exit codes.
 
+`vlie fmt` and the editor format each file with the same settings. Set them in the
+`[format]` table of `.vlie.toml`, with `[format.java]` and `[format.kotlin]` for one
+language (`.kts` scripts follow Kotlin), or in `.editorconfig`; `.vlie.toml` wins. See
+the [configuration reference](project/specs/SPC-0770-vlie-toml-configuration.md).
+
+```toml
+[format]
+line_width = 100
+
+[format.java]
+indent_width = 2
+
+[format.kotlin]
+indent_width = 4
+```
+
 ## Editor integrations
 
 - [VS Code](editors/vscode/README.md) has a platform-specific VSIX with the matching
