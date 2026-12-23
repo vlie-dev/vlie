@@ -28,7 +28,7 @@ states:
 | Field                | Value                                                                                                                                                                            |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                      |
-| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                            |
+| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                 |
 | Related crates       | `vlie-def` (`persist.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`) |
 
 ## Scope
