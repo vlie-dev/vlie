@@ -1,0 +1,16 @@
+## Source
+// Near miss: `before` is assigned before the `return`, so reading it in the
+// dead code after the `return` is no uninitialized read.
+fun use(value: Int) {}
+
+fun readAssignedInDeadCode(): Int {
+    val before: Int
+    before = 1
+    return before
+    use(before)
+ // ^ K20003
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  9:5..9:16     "use(before)"

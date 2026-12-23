@@ -29,8 +29,8 @@ use vlie_hir::{
 };
 
 use crate::cfg::{
-    BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_predecessors,
-    empty_block,
+    BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_dead_predecessors,
+    compute_predecessors, empty_block,
 };
 
 /// Build a control-flow graph for `body`.
@@ -59,8 +59,12 @@ pub fn cfg<'db>(
     ))
 }
 
-/// Kotlin retains assignment facts at a jump when checking dead statements
-/// after it. Java instead uses the vacuous state from JLS 16.
+/// The graph of a Kotlin body: [`cfg`]'s lowering, with a dead edge
+/// ([`BasicBlock::dead_successor`](crate::BasicBlock::dead_successor)) from
+/// each block a jump ends to the dead code that follows it, so the
+/// assignment analyses check that code from the state the jump leaves, as
+/// kotlinc does. A Java graph has none: its dead code starts from the
+/// vacuous state of JLS 16.
 pub(crate) fn kotlin_cfg<'db>(
     body: &Body<'db>,
     scopes: &BodyScopes<'db>,
@@ -179,12 +183,13 @@ struct CfgBuilder<'a, 'db> {
     /// See [`Cfg::lambda_body`].
     lambda_body: bool,
     kotlin: Option<KotlinFlow<'a, 'db>>,
-    recovery_sources: FxHashMap<BasicBlockId<'db>, Box<[BasicBlockId<'db>]>>,
 }
 
 struct KotlinFlow<'a, 'db> {
-    /// Exit blocks of a diverging Kotlin statement, including both branches
-    /// of an `if` when neither one falls through.
+    /// The blocks jumps ended in a statement list that hasn't completed
+    /// normally since, both branches of an `if` included when neither one
+    /// falls through. The dead block lowered next takes each as a dead
+    /// predecessor.
     jumps: Vec<BasicBlockId<'db>>,
     /// Whether the compound assignment, `binding op= value`, writes a new
     /// value to `binding`, rather than mutating the value it holds through
@@ -227,7 +232,6 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             nested: Vec::new(),
             lambda_body: false,
             kotlin: None,
-            recovery_sources: FxHashMap::default(),
         }
     }
 
@@ -246,6 +250,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     fn finish(self) -> Cfg<'db> {
         let predecessors = compute_predecessors(&self.blocks);
+        let dead_predecessors = compute_dead_predecessors(&self.blocks);
 
         // All arena bindings are tracked locals (parameters, `let`/`var`,
         // pattern, and catch bindings). The dense index is arena order.
@@ -272,7 +277,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             entry: self.entry,
             exit: self.exit,
             predecessors,
-            recovery_sources: self.recovery_sources,
+            dead_predecessors,
             expr_block_map: self.expr_block_map,
             expr_copy_blocks: self.expr_copy_blocks,
             locals: locals.into_boxed_slice(),
@@ -914,11 +919,14 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
+    /// A fresh block for the dead code after a divergence, in a Kotlin graph
+    /// the dead successor of every jump recorded since `start`.
     fn dead_block(&mut self, start: usize) -> BasicBlockId<'db> {
         let block = self.new_block();
         if let Some(flow) = &mut self.kotlin {
-            self.recovery_sources
-                .insert(block, flow.jumps.drain(start..).collect());
+            for jump in flow.jumps.drain(start..) {
+                self.blocks[jump].dead_successor = Some(block);
+            }
         }
         block
     }

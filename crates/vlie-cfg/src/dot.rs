@@ -70,6 +70,9 @@ fn render_block(out: &mut String, id: BasicBlockId<'_>, block: &BasicBlock<'_>) 
     if let Some(h) = block.exception {
         let _ = writeln!(out, "    exc -> bb{}", block_index(h));
     }
+    if let Some(d) = block.dead_successor {
+        let _ = writeln!(out, "    dead -> bb{}", block_index(d));
+    }
 }
 
 impl<'db> Cfg<'db> {
@@ -106,6 +109,15 @@ impl<'db> Cfg<'db> {
         for (id, block) in self.blocks.iter() {
             for succ in block.successors() {
                 let _ = writeln!(out, "  bb{} -> bb{};", block_index(id), block_index(succ));
+            }
+            // A dead edge carries assignment facts, not control.
+            if let Some(d) = block.dead_successor {
+                let _ = writeln!(
+                    out,
+                    "  bb{} -> bb{} [style=dashed];",
+                    block_index(id),
+                    block_index(d)
+                );
             }
         }
         out.push_str("}\n");

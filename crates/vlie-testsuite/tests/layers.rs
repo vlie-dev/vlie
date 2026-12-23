@@ -88,17 +88,32 @@ fn render_flow(writer: &GoldWriter) -> String {
     functions
         .iter()
         .map(|(label, function)| {
-            let body = vlie_hir::function_body(db.db(), *function);
-            let constants = vlie_resolve::constant::body_constants(db.db(), *function);
-            let exhaustive = match writer.primary_language() {
+            let graph = match writer.primary_language() {
                 Language::Java => {
+                    let body = vlie_hir::function_body(db.db(), *function);
+                    let constants = vlie_resolve::constant::body_constants(db.db(), *function);
                     let infer = vlie_infer::inference(db.db(), *function);
                     let view = vlie_def::ClassViewKey::of_file(db.db(), function.file(db.db()));
-                    vlie_cfg::expected_exhaustive_switches(db.db(), view, &body.body, &infer)
+                    let exhaustive =
+                        vlie_cfg::expected_exhaustive_switches(db.db(), view, &body.body, &infer);
+                    vlie_cfg::cfg(&body.body, &body.scopes, &constants, &exhaustive)
                 }
-                _ => Default::default(),
+                // The Kotlin builder the flow diagnostics run, with its dead
+                // edges; a declaration with no body has the `entry -> exit`
+                // graph.
+                _ => match vlie_cfg::FlowBody::prepare(db.db(), *function) {
+                    Some(flow) => flow.graph(),
+                    None => {
+                        let body = vlie_hir::function_body(db.db(), *function);
+                        vlie_cfg::cfg(
+                            &body.body,
+                            &body.scopes,
+                            &Default::default(),
+                            &Default::default(),
+                        )
+                    }
+                },
             };
-            let graph = vlie_cfg::cfg(&body.body, &body.scopes, &constants, &exhaustive);
             format!("\n## CFG ({label})\n{}", graph.display())
         })
         .collect()

@@ -142,16 +142,16 @@ A full-pipeline gold under `tests/pipeline/` renders `## Source`, `## Diagnostic
 
 Each layer owns one gold tree under `tests/layers/<layer>/<lang>/` and runs through the combined `crates/vlie-testsuite/tests/layers.rs` binary via `vlie_gold::layer::layer_trials(layer, dump, render)` with no crate-local loader or database setup (`REQ-9407`, `REQ-9418`, `REQ-9421`). Sidecars are named `<Name>.<lang>.<dump>.gold` and hold `## Source` followed by that layer's dump alone:
 
-| Layer      | Exercised crate | Trial prefix (`<dump>::`) | Dump suffix (`<dump>`) | Rendered content                                     |
-| ---------- | --------------- | ------------------------- | ---------------------- | ---------------------------------------------------- |
-| `lexer`    | `vlie-parser`   | `lexer::`                 | `lexer`                | Token stream per embedded file                       |
-| `cst`      | `vlie-parser`   | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file           |
-| `items`    | `vlie-def`      | `items::`                 | `items`                | `ItemTree` debug dump per embedded file              |
-| `items`    | `vlie-hir`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file |
-| `resolve`  | `vlie-resolve`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, and `VisibleNames`    |
-| `types`    | `vlie-infer`    | `types::`                 | `types`                | Inferred expression types per function               |
-| `flow`     | `vlie-cfg`      | `flow::`                  | `flow`                 | Control-flow graph per function                      |
-| `semantic` | `vlie-analysis` | `semantic::`              | `semantic`             | `semantic_diagnostics` output alone                  |
+| Layer      | Exercised crate | Trial prefix (`<dump>::`) | Dump suffix (`<dump>`) | Rendered content                                                                                                                                                                                            |
+| ---------- | --------------- | ------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lexer`    | `vlie-parser`   | `lexer::`                 | `lexer`                | Token stream per embedded file                                                                                                                                                                              |
+| `cst`      | `vlie-parser`   | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file                                                                                                                                                                  |
+| `items`    | `vlie-def`      | `items::`                 | `items`                | `ItemTree` debug dump per embedded file                                                                                                                                                                     |
+| `items`    | `vlie-hir`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file                                                                                                                                                        |
+| `resolve`  | `vlie-resolve`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, and `VisibleNames`                                                                                                                                                           |
+| `types`    | `vlie-infer`    | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                      |
+| `flow`     | `vlie-cfg`      | `flow::`                  | `flow`                 | Control-flow graph per function, as `Cfg::display` prints it: a Java graph from `vlie_cfg::cfg`, a Kotlin one from the Kotlin builder the flow diagnostics run (`FlowBody::graph`), its dead edges included |
+| `semantic` | `vlie-analysis` | `semantic::`              | `semantic`             | `semantic_diagnostics` output alone                                                                                                                                                                         |
 
 #### Multi-file project golds
 

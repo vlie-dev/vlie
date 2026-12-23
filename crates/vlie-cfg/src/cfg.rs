@@ -6,8 +6,10 @@
 //! The CFG is built from a typed HIR [`Body`](vlie_hir::Body) by
 //! [`cfg()`](crate::builder::cfg). Blocks live in an
 //! [`Arena`](la_arena::Arena); edges are implicit in each block's
-//! [`Terminator`]. There is no `petgraph` dependency — traversal helpers
-//! ([`Cfg::rpo`], [`Cfg::po`]) operate directly on the arena.
+//! [`Terminator`] and exception handler. A Kotlin graph also has dead edges,
+//! [`BasicBlock::dead_successor`], which carry assignment facts past a jump
+//! and are no control flow. There is no `petgraph` dependency — traversal
+//! helpers ([`Cfg::rpo`], [`Cfg::po`]) operate directly on the arena.
 
 use la_arena::{Arena, ArenaMap};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -34,9 +36,10 @@ pub struct Cfg<'db> {
     pub exit: BasicBlockId<'db>,
     /// Precomputed predecessor lists, one entry per block.
     pub predecessors: ArenaMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 2]>>,
-    /// Kotlin assignment states carried past a jump for checking the next
-    /// dead statement. These sources are never control-flow edges.
-    pub(crate) recovery_sources: FxHashMap<BasicBlockId<'db>, Box<[BasicBlockId<'db>]>>,
+    /// The dead predecessors of each block a dead edge ends at, the blocks
+    /// whose [`BasicBlock::dead_successor`] it is, in arena order. A block
+    /// with no dead predecessor has no entry.
+    pub dead_predecessors: FxHashMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 1]>>,
     /// Maps each lowered [`ExprId`] to the block it was lowered into. Used by
     /// reachability to attribute unreachable expressions to source ranges.
     pub expr_block_map: FxHashMap<ExprId<'db>, BasicBlockId<'db>>,
@@ -102,6 +105,17 @@ pub struct BasicBlock<'db> {
     /// handler meets the state before the `try` with every state inside it
     /// (JLS 16.2.15).
     pub exception: Option<BasicBlockId<'db>>,
+    /// The dead block after the jump (`return`, `throw`, `break`,
+    /// `continue`) that ends this block, in a Kotlin graph: the code that
+    /// follows the jump in the source, which control never reaches. The
+    /// edge carries the block's end state, the state the jump leaves, into
+    /// the dead code, as kotlinc's graph keeps it. It is no control flow:
+    /// [`BasicBlock::successors`], reachability, liveness and dominance
+    /// ignore it, and only an analysis that
+    /// [follows dead edges](crate::Analysis::follows_dead_edges) reads it.
+    /// A Java graph has none, its dead code starting from the vacuous state
+    /// of JLS 16.
+    pub dead_successor: Option<BasicBlockId<'db>>,
 }
 
 impl<'db> BasicBlock<'db> {
@@ -113,6 +127,7 @@ impl<'db> BasicBlock<'db> {
             // keeps `Unreachable` genuinely has no outgoing edge.
             terminator: Terminator::Unreachable,
             exception,
+            dead_successor: None,
         }
     }
 
@@ -242,6 +257,15 @@ impl<'db> Cfg<'db> {
             .unwrap_or(&[])
     }
 
+    /// The dead predecessors of `block`: the blocks whose jump it follows,
+    /// along a [dead edge](BasicBlock::dead_successor).
+    pub fn dead_predecessors(&self, block: BasicBlockId<'db>) -> &[BasicBlockId<'db>] {
+        self.dead_predecessors
+            .get(&block)
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
+    }
+
     /// Successors of `block`.
     pub fn successors(&self, block: BasicBlockId<'db>) -> SmallVec<[BasicBlockId<'db>; 4]> {
         self.blocks[block].successors()
@@ -359,6 +383,22 @@ pub(crate) fn compute_predecessors<'db>(
             {
                 list.push(id);
             }
+        }
+    }
+    preds
+}
+
+/// The dead predecessors of every block a dead edge ends at, as
+/// [`Cfg::dead_predecessors`] holds them. Called by the builder once the
+/// graph is complete.
+pub(crate) fn compute_dead_predecessors<'db>(
+    blocks: &Arena<BasicBlock<'db>>,
+) -> FxHashMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 1]>> {
+    let mut preds: FxHashMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 1]>> =
+        FxHashMap::default();
+    for (id, block) in blocks.iter() {
+        if let Some(dead) = block.dead_successor {
+            preds.entry(dead).or_default().push(id);
         }
     }
     preds

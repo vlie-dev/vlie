@@ -1,0 +1,63 @@
+## Source
+fun use(value: Int) {}
+
+fun afterReturn(): Int {
+    val before: Int
+    return 1
+    use(before)
+}
+
+fun afterEveryArmJumps(flag: Boolean): Int {
+    val x: Int
+    when (flag) {
+        true -> return 0
+        else -> return 1
+    }
+    return x
+}
+
+## CFG (use)
+entry=bb0 exit=bb1 locals=1
+bb0:
+    goto bb1
+bb1:
+    unreachable
+
+## CFG (afterReturn)
+entry=bb0 exit=bb1 locals=1
+bb0:
+    declare v0
+    expr e0
+    return
+    dead -> bb2
+bb1:
+    unreachable
+bb2:
+    read v0
+    expr e3
+    goto bb1
+
+## CFG (afterEveryArmJumps)
+entry=bb0 exit=bb1 locals=2
+bb0:
+    declare v1
+    read v0
+    goto bb2
+bb1:
+    unreachable
+bb2:
+    expr e1
+    switch -> bb4, default bb3
+bb3:
+    switch -> bb5
+bb4:
+    expr e2
+    return
+    dead -> bb6
+bb5:
+    expr e4
+    return
+    dead -> bb6
+bb6:
+    read v1
+    return

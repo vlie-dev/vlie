@@ -1,0 +1,50 @@
+## Source
+// Dead code after `throw`, `break` and `continue` starts from the state each
+// jump left: a local assigned before the jump reads as assigned, one left
+// unassigned does not, and a `val` assigned before it cannot be reassigned.
+fun use(value: Int) {}
+
+fun afterThrow(failure: Throwable): Int {
+    val missing: Int
+    val set: Int = 1
+    throw failure
+    use(set)
+ // ^ K20003
+    use(missing)
+ //     ^ K21001
+}
+
+fun afterBreak(flag: Boolean) {
+    while (flag) {
+        val missing: Int
+        val set: Int
+        set = 1
+        break
+        use(set)
+     // ^ K20003
+        set = 2
+     // ^ K21002
+        use(missing)
+     //     ^ K21001
+    }
+}
+
+fun afterContinue(flag: Boolean) {
+    while (flag) {
+        val missing: Int
+        continue
+        use(missing)
+     // ^ K20003
+     //     ^ K21001
+    }
+}
+
+## Diagnostics
+  (count: 7)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  10:5..10:13   "use(set)"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  12:9..12:16   "missing"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  22:9..22:17   "use(set)"
+K21002    KValReassignment                     'set' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  24:9..24:16   "set = 2"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  26:13..26:20  "missing"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  35:9..35:21   "use(missing)"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  35:13..35:20  "missing"

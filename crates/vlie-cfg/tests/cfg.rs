@@ -446,11 +446,13 @@ fn disconnected_cycle_propagates_in_both_directions() {
             ops: [CfgOp::Declare(x)].into_iter().collect(),
             terminator: Terminator::Unreachable,
             exception: None,
+            dead_successor: None,
         });
         let read = cfg.blocks.alloc(BasicBlock {
             ops: [CfgOp::Read(x, expr)].into_iter().collect(),
             terminator: Terminator::Goto(declare),
             exception: None,
+            dead_successor: None,
         });
         cfg.blocks[declare].terminator = Terminator::Goto(read);
         cfg.predecessors
@@ -572,6 +574,248 @@ fn a_break_in_a_when_leaves_the_enclosing_loop() {
     );
     assert!(!codes.contains(&"K20003"), "{codes:?}");
     assert!(!codes.contains(&"K20001"), "{codes:?}");
+}
+
+// ── Dead edges after Kotlin jumps ──────────────────────────────────────────
+
+/// The Kotlin graph the flow diagnostics build for the first function whose
+/// label ends with `name`, and its body.
+fn with_kotlin_graph<R>(
+    src: &str,
+    name: &str,
+    f: impl for<'db> FnOnce(&BodyWithSourceMap<'db>, &Cfg<'db>) -> R,
+) -> R {
+    let (db, sf) = TestDb::single_kotlin(src);
+    let funcs = collect_kotlin_functions(&db, sf);
+    let (_, func) = funcs
+        .iter()
+        .find(|(l, _)| l.ends_with(name))
+        .unwrap_or_else(|| {
+            let labels: Vec<_> = funcs.iter().map(|(l, _)| l.as_str()).collect();
+            panic!("function `{name}` not found in {labels:?}")
+        });
+    let graph = FlowBody::prepare(db.db(), *func)
+        .expect("the function has a body")
+        .graph();
+    let body = vlie_hir::function_body(db.db(), *func);
+    f(&body, &graph)
+}
+
+/// The blocks with a dead successor, each with it.
+fn dead_edges<'db>(cfg: &Cfg<'db>) -> Vec<(BasicBlockId<'db>, BasicBlockId<'db>)> {
+    cfg.blocks
+        .iter()
+        .filter_map(|(id, block)| block.dead_successor.map(|dead| (id, dead)))
+        .collect()
+}
+
+#[test]
+fn a_kotlin_return_has_a_dead_edge_to_the_code_after_it() {
+    with_kotlin_graph(
+        "fun use(value: Int) {}\nfun f(): Int { val before: Int; return 1; use(before) }",
+        "f",
+        |_, cfg| {
+            let edges = dead_edges(cfg);
+            let [(jump, dead)] = edges.as_slice() else {
+                panic!("one dead edge expected: {edges:?}");
+            };
+            assert_eq!(cfg.dead_predecessors(*dead), [*jump]);
+            // The edge is no control flow: the dead block has no
+            // predecessor, the jump doesn't lead to it, and the entry
+            // doesn't reach it.
+            assert!(cfg.predecessors(*dead).is_empty());
+            assert!(!cfg.successors(*jump).contains(dead));
+            assert!(!reachable_blocks(cfg).contains(dead));
+            assert!(!cfg.traversal().is_reachable(*dead));
+            assert!(unreachable_blocks(cfg).contains(dead));
+            assert!(
+                cfg.display()
+                    .contains(&format!("dead -> bb{}", dead.into_raw().into_u32()))
+            );
+        },
+    );
+}
+
+#[test]
+fn every_jump_before_dead_code_feeds_it_a_dead_edge() {
+    // Both arms of the `when` return, so the dead `return x` has the end of
+    // each arm as a dead predecessor.
+    with_kotlin_graph(
+        "fun f(b: Boolean): Int { val x: Int; when (b) { true -> return 0\n else -> return 1 }; return x }",
+        "f",
+        |_, cfg| {
+            let edges = dead_edges(cfg);
+            assert_eq!(edges.len(), 2, "{edges:?}");
+            let dead = edges[0].1;
+            assert_eq!(edges[1].1, dead);
+            assert_eq!(cfg.dead_predecessors(dead), [edges[0].0, edges[1].0]);
+        },
+    );
+}
+
+#[test]
+fn kotlin_throw_break_and_continue_have_dead_edges() {
+    for (name, expected) in [("afterThrow", 1), ("afterBreak", 1), ("afterContinue", 1)] {
+        with_kotlin_graph(
+            "fun use(value: Int) {}\n\
+             fun afterThrow(e: Throwable) { val a: Int; throw e; use(a) }\n\
+             fun afterBreak(c: Boolean) { while (c) { val a: Int; break; use(a) } }\n\
+             fun afterContinue(c: Boolean) { while (c) { val a: Int; continue; use(a) } }",
+            name,
+            |_, cfg| assert_eq!(dead_edges(cfg).len(), expected, "{name}"),
+        );
+    }
+}
+
+#[test]
+fn a_jump_with_nothing_after_it_has_no_dead_edge() {
+    with_kotlin_graph(
+        "fun f(c: Boolean): Int { if (c) return 1; return 2 }",
+        "f",
+        |_, cfg| {
+            assert!(dead_edges(cfg).is_empty());
+            assert!(cfg.dead_predecessors.is_empty());
+        },
+    );
+}
+
+#[test]
+fn a_java_graph_has_no_dead_edge() {
+    // Java's dead code starts from the vacuous state of JLS 16, so its graph
+    // records none.
+    with_java(
+        "class C { void f(boolean c) { int v; if (c) { return; } else { throw null; } v++; }",
+        ".f",
+        |bwsm| {
+            let cfg = cfg_of(bwsm);
+            assert!(!unreachable_blocks(&cfg).is_empty());
+            assert!(dead_edges(&cfg).is_empty());
+            assert!(cfg.dead_predecessors.is_empty());
+        },
+    );
+}
+
+/// Definite assignment that doesn't follow dead edges.
+struct DefiniteAssignmentWithoutDeadEdges(DefiniteAssignment);
+
+impl<'db> Analysis<'db> for DefiniteAssignmentWithoutDeadEdges {
+    type State = BitSet;
+    const DIRECTION: Direction = Direction::Forward;
+
+    fn initial_state(&self, cfg: &Cfg<'db>) -> BitSet {
+        self.0.initial_state(cfg)
+    }
+
+    fn bottom(&self, cfg: &Cfg<'db>) -> BitSet {
+        self.0.bottom(cfg)
+    }
+
+    fn merge(&self, a: &BitSet, b: &BitSet) -> BitSet {
+        self.0.merge(a, b)
+    }
+
+    fn transfer(
+        &self,
+        block: &BasicBlock<'db>,
+        state: &mut BitSet,
+        handler: Option<&BitSet>,
+        cfg: &Cfg<'db>,
+    ) {
+        self.0.transfer(block, state, handler, cfg);
+    }
+}
+
+#[test]
+fn only_an_analysis_that_follows_dead_edges_reads_them() {
+    with_kotlin_graph(
+        "fun use(value: Int) {}\nfun f(): Int { val set: Int = 1; val missing: Int; return 1; use(missing) }",
+        "f",
+        |bwsm, cfg| {
+            let bit = |name: &str| {
+                let (binding, _) = bwsm
+                    .body
+                    .bindings
+                    .iter()
+                    .find(|(_, b)| b.name.as_str() == name)
+                    .expect("binding");
+                cfg.local_idx(binding).expect("tracked local")
+            };
+            let (set, missing) = (bit("set"), bit("missing"));
+            let [(jump, dead)] = dead_edges(cfg)[..] else {
+                panic!("one dead edge expected");
+            };
+            // Definite assignment starts the dead code from the state the
+            // `return` leaves.
+            let follows = solve(&DefiniteAssignment::new(cfg), cfg);
+            assert_eq!(follows.block_entry[dead], follows.block_exit[jump]);
+            assert!(follows.block_entry[dead].contains(set));
+            assert!(!follows.block_entry[dead].contains(missing));
+            // An analysis that doesn't follow them starts it from bottom,
+            // where every local is assigned.
+            let vacuous = solve(
+                &DefiniteAssignmentWithoutDeadEdges(DefiniteAssignment::new(cfg)),
+                cfg,
+            );
+            assert_eq!(
+                vacuous.block_entry[dead],
+                BitSet::new_full(cfg.num_locals())
+            );
+            assert_eq!(vacuous.block_exit[jump], follows.block_exit[jump]);
+        },
+    );
+}
+
+#[test]
+fn liveness_ignores_dead_edges() {
+    // The dead read of `a` doesn't make `a` live at the `return` before it:
+    // liveness reads no dead edge.
+    with_kotlin_graph(
+        "fun use(value: Int) {}\nfun f(): Int { val a: Int = 1; return 1; use(a) }",
+        "f",
+        |_, cfg| {
+            let [(jump, dead)] = dead_edges(cfg)[..] else {
+                panic!("one dead edge expected");
+            };
+            // `a` is the body's one local.
+            assert_eq!(cfg.num_locals(), 1);
+            let a = 0;
+            let live = solve(&Liveness::new(cfg), cfg);
+            assert!(live.block_entry[dead].contains(a));
+            assert!(!live.block_exit[jump].contains(a));
+        },
+    );
+}
+
+#[test]
+fn a_val_assigned_before_a_jump_is_assigned_in_the_dead_code_first_pass_included() {
+    // The dead `y = 2` follows a `return` that left `y` assigned, without a
+    // loop in between, so it's classified as a write to a `val` that might
+    // already hold its value, as a live one is.
+    with_kotlin_graph(
+        "fun f(): Int { val y: Int; y = 1; return y; y = 2 }",
+        "f",
+        |bwsm, cfg| {
+            let found = final_write_violations(cfg, |b| !bwsm.body.bindings[b].is_mutable);
+            let [write] = found.as_slice() else {
+                panic!("one violation expected: {found:?}");
+            };
+            assert_eq!(write.violation, FinalViolation::MightAlreadyBeAssigned);
+        },
+    );
+}
+
+#[test]
+fn a_val_assigned_only_in_dead_code_is_assigned_once() {
+    // Near miss: the `return` leaves `y` unassigned, so its one dead write
+    // assigns it and reassigns nothing.
+    with_kotlin_graph(
+        "fun f(): Int { val y: Int; return 1; y = 2 }",
+        "f",
+        |bwsm, cfg| {
+            assert!(final_write_violations(cfg, |b| !bwsm.body.bindings[b].is_mutable).is_empty());
+            assert!(definite_assignment(cfg).errors.is_empty());
+        },
+    );
 }
 
 #[test]
