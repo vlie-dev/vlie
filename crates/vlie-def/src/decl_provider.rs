@@ -2157,6 +2157,19 @@ pub fn same_mapped_type<'db>(
     da != db_ && jvm_mapped_name(&da, platform) == jvm_mapped_name(&db_, platform)
 }
 
+/// Whether `id` is the Kotlin class of a JVM mapped-type pair, such as
+/// `kotlin.collections.List` or `kotlin.collections.MutableList`, rather than
+/// the JVM class both map to (`java.util.List`) or a class with no mapping.
+/// See [`jvm_mapped_name`].
+pub fn is_kotlin_mapped_type<'db>(
+    db: &'db dyn Db,
+    platform: vlie_common::TargetPlatform,
+    id: TypeId<'db>,
+) -> bool {
+    let name = dotted(&id.fqn(db));
+    jvm_mapped_name(&name, platform) != name
+}
+
 fn dotted(fqn: &FqName) -> String {
     if fqn.package.is_empty() {
         fqn.class_path.join(".")

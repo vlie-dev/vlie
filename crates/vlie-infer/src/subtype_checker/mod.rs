@@ -34,10 +34,11 @@ use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 /// variance. A `class Producer<out T>` makes every bare (invariant-written)
 /// argument behave covariantly, and `class Consumer<in T>` contravariantly, so a
 /// bare argument in such a position is lifted to the matching projection before
-/// the pairwise variance check. Arguments that already carry a use-site
+/// the pairwise variance check, and before the constraint reducer's
+/// containment under subtyping. Arguments that already carry a use-site
 /// projection, star projections, and invariant declarations are returned
 /// unchanged.
-fn promote_by_declared_variance<'db>(
+pub(crate) fn promote_by_declared_variance<'db>(
     declared: Option<Variance>,
     arg: &TypeArg<'db>,
 ) -> TypeArg<'db> {
@@ -45,6 +46,29 @@ fn promote_by_declared_variance<'db>(
         (Some(Variance::Covariant), TypeArg::Invariant(t)) => TypeArg::Covariant(*t),
         (Some(Variance::Contravariant), TypeArg::Invariant(t)) => TypeArg::Contravariant(*t),
         _ => arg.clone(),
+    }
+}
+
+/// The class whose type parameters' declaration-site variance governs the
+/// argument-wise comparison of `sub <: sup`, two parameterizations of one class
+/// or of the two classes of a JVM mapped-type pair
+/// ([`vlie_def::same_mapped_type`]).
+///
+/// The supertype's parameters decide containment, so a `MutableList<Cat>` and
+/// a `java.util.List<Cat>` are each a `List<Animal>` under
+/// `kotlin.collections.List<out E>`. The JVM class of a pair declares no
+/// variance, so when it is the supertype the subtype's class governs instead,
+/// and a Kotlin `List<Cat>` stays an argument for a `java.util.List<Animal>`.
+pub(crate) fn variance_owner<'db>(
+    db: &'db dyn Db,
+    platform: vlie_common::TargetPlatform,
+    sub: TypeId<'db>,
+    sup: TypeId<'db>,
+) -> TypeId<'db> {
+    if sub != sup && !vlie_def::is_kotlin_mapped_type(db, platform, sup) {
+        sub
+    } else {
+        sup
     }
 }
 
@@ -659,7 +683,8 @@ impl<'db> SubtypeChecker<'db> {
                 b_base,
             )
         {
-            return source_is_raw || self.check_type_args_compatible(a_base, a_args, b_args);
+            return source_is_raw
+                || self.check_type_args_compatible(a_base, b_base, a_args, b_args);
         }
 
         // Walk the supertype chain of A. A `?` keeps its parameter's declared
@@ -692,7 +717,7 @@ impl<'db> SubtypeChecker<'db> {
                         *base,
                         b_base,
                     ))
-                && (source_is_raw || self.check_type_args_compatible(*base, args, b_args))
+                && (source_is_raw || self.check_type_args_compatible(*base, b_base, args, b_args))
             {
                 return true;
             }
@@ -703,14 +728,18 @@ impl<'db> SubtypeChecker<'db> {
 
     /// Check that type arguments are compatible per variance rules.
     ///
-    /// `base` is the (shared) declaration whose type parameters carry the
-    /// declaration-site variance. Each side's use-site argument is first promoted
-    /// by that declared variance ([`promote_by_declared_variance`]) so that, e.g.,
-    /// `Producer<Cat> <: Producer<Animal>` holds for `class Producer<out T>` even
-    /// though both arguments are written invariantly.
+    /// `base` is the subtype's class and `sup_base` the supertype's: the same
+    /// class, or the two classes of a JVM mapped-type pair. Each side's
+    /// use-site argument is first promoted by the declared variance of
+    /// [`variance_owner`]'s class ([`promote_by_declared_variance`]) so that,
+    /// e.g., `Producer<Cat> <: Producer<Animal>` holds for
+    /// `class Producer<out T>` even though both arguments are written
+    /// invariantly, and `MutableList<Cat> <: List<Animal>` holds under
+    /// `List<out E>`.
     fn check_type_args_compatible(
         &mut self,
         base: TypeId<'db>,
+        sup_base: TypeId<'db>,
         sub_args: &[TypeArg<'db>],
         sup_args: &[TypeArg<'db>],
     ) -> bool {
@@ -733,7 +762,12 @@ impl<'db> SubtypeChecker<'db> {
             return false;
         }
 
-        let declared = vlie_hir::class_type_params(self.db, self.view, base);
+        let platform = self.view.target_platform(self.db);
+        let declared = vlie_hir::class_type_params(
+            self.db,
+            self.view,
+            variance_owner(self.db, platform, base, sup_base),
+        );
         sub_args.iter().zip(sup_args.iter()).enumerate().all(|(i, (sub_raw, sup_raw))| {
             let decl_variance = declared.get(i).map(|tp| tp.variance);
             let sub_owned = promote_by_declared_variance(decl_variance, sub_raw);
@@ -1089,7 +1123,8 @@ impl<'db> SubtypeChecker<'db> {
                 _ => true,
             };
             return outers_equal
-                && (a_args.is_empty() || self.check_type_args_compatible(*a_base, a_args, b_args));
+                && (a_args.is_empty()
+                    || self.check_type_args_compatible(*a_base, *b_base, a_args, b_args));
         }
         if let (TypeKind::Array(a_elem), TypeKind::Array(b_elem)) = (&a_kind, &b_kind) {
             return self.invariant_arg_compatible(*a_elem, *b_elem);

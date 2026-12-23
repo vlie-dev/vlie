@@ -142,15 +142,8 @@ pub fn resolve_callee_in_body<'db>(
             supertypes,
         );
     }
-    let callable = lookup::Lookup {
-        db,
-        func,
-        body,
-        scope,
-        imports: file_import_map,
-        mode: lookup::Mode::JavaCallee,
-    }
-    .resolve(name, supertypes);
+    let callable =
+        resolve_callable_in_body(db, file_import_map, func, body, scope, name, supertypes);
     if !callable.is_empty() {
         return callable;
     }
@@ -164,6 +157,33 @@ pub fn resolve_callee_in_body<'db>(
         Namespace::Value,
         supertypes,
     )
+}
+
+/// Resolve `name` to the functions, methods and constructors in scope at
+/// `scope`, layer by layer as [`resolve_name_in_body`] does, where a variable
+/// of the name neither answers nor ends the walk.
+///
+/// Java's callee lookup ([`resolve_callee_in_body`]) and a Kotlin call with
+/// an explicit receiver whose same-named value can't take that receiver
+/// (`xs.first()` beside a parameter `first: Int`) both resolve this way.
+pub fn resolve_callable_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::Callable,
+    }
+    .resolve(name, supertypes)
 }
 
 /// Like [`resolve_name_in_body`], but does not filter candidates by visibility.

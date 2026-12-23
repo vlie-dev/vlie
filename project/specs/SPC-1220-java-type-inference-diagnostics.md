@@ -2,7 +2,7 @@
 id: SPC-1220
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states:
   [
     REQ-6031,
@@ -216,6 +216,8 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J10002` | `joined-call-beside-unknown-argument`                          | near miss: micronaut's `traceBeanCollection(type, qualifier, registrations.stream().map(BeanRegistration::getBean).collect(Collectors.toList()))`: a nested call whose own argument is unknown still joins, and what it doesn't know bounds nothing                                        |
 | `J10002` | `conflict-through-a-variable-bound`                            | `m("s", li)` for `<T, U extends T> m(U, List<T>)` and a `List<Integer>`: the bounds conflict only through `U <: T`, javac's `incompatible.bounds` (JLS 18.3.1, REQ-5849); near miss: a `List<Object>`                                                                                      |
 | `J10002` | `nested-call-resolved-eagerly`                                 | near miss: `take(pick(a, b))` with an `ArrayList<String>` and an `ArrayList<Integer>`, whose lower bounds JLS 18.5.2.1 resolves before `take` meets them, and `long x = pick(1, 2)` (REQ-5845)                                                                                             |
+| `J10002` | `kotlin-declared-variance`                                     | `pass(cats, animals)`, `keep(cats, animal)` and `pick(number, decimal)` over a Kotlin `Producer<out T>`, `Consumer<in T>` and the standard library's `Pair<out A, out B>`: javac reads their parameters as invariant, so each argument pins `T` to its own class                           |
+| `J10002` | `kotlin-declared-variance-is-invariant`                        | near miss: `id(consumerOfAnimal, cat)` for `<T> Consumer<T> id(Consumer<T>, T)` over a Kotlin `Consumer<in T>` infers `T = Animal` from the consumer, as javac does                                                                                                                        |
 | `J10003` | `block-lambda-returning-a-literal-solves-its-result`           | near miss: a block lambda's `return 21;` bounds the result variable by `Integer`, the boxed type of the literal                                                                                                                                                                            |
 | `J10003` | `intersection-bounded-type-variable-argument`                  | near miss: a class type variable bounded by `Future<Integer> & Settable<Integer>` meets a method type variable with the same intersection bound, reaching each component through its own bounds (JLS 4.10.2)                                                                               |
 | `J10003` | `generic-method-of-a-raw-type`                                 | near miss: `<U extends T> void put(U u)` called through a raw `Box` with a `String` and through a raw `Outer.In` with a `1`, the method erased whole, so no type variable is inferred (JLS 4.8)                                                                                            |

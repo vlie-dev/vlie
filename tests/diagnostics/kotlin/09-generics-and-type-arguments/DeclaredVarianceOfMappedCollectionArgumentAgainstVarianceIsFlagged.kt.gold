@@ -1,0 +1,18 @@
+## Source
+open class Animal
+class Cat : Animal()
+
+fun takeMutableAnimals(animals: MutableList<Animal>) {}
+fun takeByAnimal(names: Map<Animal, String>) {}
+
+fun f(cats: MutableList<Cat>, namesByCat: MutableMap<Cat, String>) {
+    takeMutableAnimals(cats)
+ // ^^^^^^^^^^^^^^^^^^^^^^^^ K11003
+    takeByAnimal(namesByCat)
+ // ^^^^^^^^^^^^^^^^^^^^^^^^ K11003
+}
+
+## Diagnostics
+  (count: 2)
+K11003    KInapplicableCandidate               None of the candidates for 'takeMutableAnimals' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  8:5..8:29     "takeMutableAnimals(cats)"
+K11003    KInapplicableCandidate               None of the candidates for 'takeByAnimal' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  10:5..10:29   "takeByAnimal(namesByCat)"

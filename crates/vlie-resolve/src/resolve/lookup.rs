@@ -29,14 +29,16 @@ type Answers<'db> = FxHashMap<SmolStr, Answer<'db>>;
 pub(super) enum Mode {
     Visible(Namespace),
     Any(Namespace),
-    JavaCallee,
+    /// Only the functions, methods and constructors of the name, at every
+    /// layer: a variable neither answers nor ends the walk.
+    Callable,
 }
 
 impl Mode {
     fn namespace(self) -> Namespace {
         match self {
             Self::Visible(ns) | Self::Any(ns) => ns,
-            Self::JavaCallee => Namespace::Value,
+            Self::Callable => Namespace::Value,
         }
     }
 
@@ -200,7 +202,7 @@ impl<'db> Lookup<'_, 'db> {
 
     // JLS 6.5.7.1 separates method lookup from variables at every layer.
     fn keep(&self, candidates: Names<'db>) -> Names<'db> {
-        if self.mode == Mode::JavaCallee {
+        if self.mode == Mode::Callable {
             shared::filter_callable(self.db, self.imports.file, candidates)
         } else if self.mode.namespace() != Namespace::Type
             && self.imports.language == Language::Java
@@ -216,7 +218,7 @@ impl<'db> Lookup<'_, 'db> {
         let scopes = &self.body.scopes;
         let mut conditional = false;
         if ns != Namespace::Type
-            && self.mode != Mode::JavaCallee
+            && self.mode != Mode::Callable
             && let Some((declaring, binding)) = scopes.bindings_named(self.scope, name).next()
         {
             if scopes.scopes[declaring].introduced_by.is_none() {

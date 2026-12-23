@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-5851,
@@ -127,7 +127,7 @@ Taken together, the codes in this theme report unresolved references at callees,
 
 ### K06007 FunctionExpected
 
-- Trigger: a call's callee resolves to a value (local, parameter, property, or field) whose type is not invokable. A type is invokable when it is a structural function type, when it or any supertype declares `invoke`, or when an `invoke` member or `operator fun T.invoke` extension is visible. It fires only when the whole supertype closure is known; an unsolved inference variable, type parameter, or intersection is not flagged. (REQ-5857)
+- Trigger: a call's callee resolves to a value (local, parameter, property, or field) whose type is not invokable. A type is invokable when it is a structural function type, when it or any supertype declares `invoke`, or when an `invoke` member or `operator fun T.invoke` extension is visible. It fires only when the whole supertype closure is known; an unsolved inference variable, type parameter, or intersection is not flagged. A call with an explicit receiver (`xs.first()`) takes a value as its callee only when the value can take the receiver: when the innermost scope that declares the name offers only values of a function type without a receiver, or of a type with no `invoke`, the call resolves against the functions of the name in scope (`resolve_callable_in_body`), so a parameter `first: Int` neither answers nor hides the standard library's `first` extension. Only when no function of the name is in scope does such a value stay the callee and report `K06007`. (REQ-5857)
 - Message: `"Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke' operator is found. Remove the call parentheses, or provide an 'invoke' operator."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR `FUNCTION_EXPECTED`.
 

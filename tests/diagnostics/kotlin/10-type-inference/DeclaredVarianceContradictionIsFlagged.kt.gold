@@ -1,0 +1,20 @@
+## Source
+open class Animal
+class Cat : Animal()
+class Dog : Animal()
+
+class Producer<out T>(val value: T)
+class Consumer<in T> {
+    fun take(value: T) {}
+}
+
+fun <X> pass(from: Producer<X>, to: Consumer<X>) {}
+
+fun f(cat: Producer<Cat>, dog: Consumer<Dog>) {
+    pass(cat, dog)
+ // ^^^^^^^^^^^^^^ K10004
+}
+
+## Diagnostics
+  (count: 1)
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  13:5..13:19   "pass(cat, dog)"

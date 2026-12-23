@@ -1,0 +1,13 @@
+//! expect: none
+// A value that can't take the call's receiver neither answers `xs.first()`
+// nor hides the standard library's `first` extension further out, while a
+// value of extension-function type is still the callee.
+fun list(first: Int, xs: List<String>): String = xs.first()
+
+fun set(first: Int, xs: Set<String>): String = xs.first()
+
+fun keys(first: String, xs: Map<String, Int>): String = xs.keys.first()
+
+fun lambda(first: (Int) -> Int, xs: List<String>): String = xs.first()
+
+fun extension(length: String.() -> Int): Int = "text".length()
