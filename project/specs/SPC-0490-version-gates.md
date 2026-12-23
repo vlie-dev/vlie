@@ -126,6 +126,7 @@ Kotlin gates compare the resolved `KotlinVersion` against the feature's stable `
 - **Boundary unit tests**: Every version-gated check carries unit tests on both sides of its version threshold using `check_java_with_version` and `check_kotlin_with_version` (`crates/vlie-parser/src/analysis/mod.rs:757-801`).
 - **Gold fixtures**: Java version gates (`J27001`–`J27014`) carry gold fixtures under `tests/diagnostics/java/27-version-gates/` at both rejecting and accepting target levels. Kotlin version gates (`K27001`–`K27011`) carry boundary unit tests in `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and a rejecting and an accepting gold fixture each under `tests/diagnostics/kotlin/27-version-gates/` (`SPC-1780`).
 - **Default-target fixture rule**: Default-target fixtures run at `JavaVersion::LATEST` and `KotlinVersion::LATEST`, so any gate whose threshold exceeds `LATEST` fires unconditionally on default fixtures unless `LATEST` advances or fixtures explicitly override the target version.
+- **Name-based destructuring**: `LanguageFeature::NameBasedDestructuring` (`val (name = a) = ...`, since Kotlin 2.5) has no gate while `KotlinVersion::LATEST` is 2.4; the syntax parses without a version diagnostic at every target.
 
 ## Failure paths
 
