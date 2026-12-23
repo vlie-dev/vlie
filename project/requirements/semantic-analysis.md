@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # Semantic Analysis requirements
@@ -80,8 +80,9 @@ The analysis driver MUST produce identical reports for every `Jobs` setting, ser
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-resolve/src/constant.rs]
 
 A semantic phase MUST NOT panic or abort analysis on any input, including partially broken code.
 

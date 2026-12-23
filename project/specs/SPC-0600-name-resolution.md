@@ -260,6 +260,13 @@ pub struct FileImportMap<'db> {
 
 - **Pattern-scope completion (`completion.rs`)**: For a Java `Pattern` scope opened after an `if` or loop, lowering records a `PatternIntroduction` (`IntroductionRule::If { abrupt, normal }` or `IntroductionRule::Loop(loop_expr)` plus enclosing `labeled` statements). `completion::can_complete_normally` and `completion::introduction_in_force` live in `vlie-resolve` as plain (non-Salsa) functions backed by `constant::OnDemandConstants` because `vlie-cfg` sits above `vlie-resolve` and `vlie-infer` (`SPC-0100`) and `body_constants` resolves every name in a body, so calling `body_constants` from a Salsa query inside name resolution would cycle. Every consumer walking `BodyScopes` directly (flow analysis, inference walks, and `J05005`/`J05011` redeclaration checks) reads `completion::scopes_in_force` or checks `completion::introduction_in_force` so pattern variables whose introducing statement does not keep them in scope are never observed.
 - **Compile-time constant evaluation (`constant.rs`)**: The JLS 15.29 constant evaluator (`body_constants`, `constants_of_body`, `OnDemandConstants`) lives in `vlie-resolve` below both `vlie-cfg` and `vlie-infer` because a constant expression's type follows from literals and declared types of constant variables alone, requiring no `InferenceResult` (`REQ-2700`) and keeping flow folding (`REQ-9729`) and typing narrowing/switch-label folding (`REQ-9780`) in exact agreement. It folds literals, operators, casts to primitive or `String`, conditionals, and constant variables (`final` locals, source fields, and bytecode `ConstantValue`), and recovers cyclic field-initializer dependencies as non-constant (`None`).
+
+  The Java evaluator (`constant/java.rs`) walks expression IDs in post-order on a
+  heap worklist. Both body-wide and on-demand evaluation use the same memoized
+  traversal, including dependencies on local initializers. An expression in
+  progress is provisionally non-constant, so cycles within the body terminate.
+  Expression nesting adds worklist entries without consuming native stack frames
+  or imposing an evaluator depth limit.
 - **Kotlin constant evaluation (`constant/kotlin.rs`)**: The value of a Kotlin expression comes from its HIR and name resolution: literals and string templates, `const val` properties read at their declared type, the operators and members of the built-in types that kotlinc evaluates at compile time, and the companion constants of the numeric types, such as `Int.MAX_VALUE`. An expression of an unsigned type has no value.
 - **Kotlin package classifiers (`package_class`)**: A qualified name such as `lib.Name` reaches the class the package declares, or the class a `typealias` of the package stands for.
 

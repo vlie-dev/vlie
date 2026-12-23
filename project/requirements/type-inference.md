@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-22
+revised: 2026-12-23
 ---
 
 # Type Inference requirements
@@ -30,8 +30,9 @@ Type inference MUST run per function as a Salsa-tracked query that produces an `
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
+- tests: [crates/vlie-resolve/src/constant.rs]
 
 The body walk MUST NOT track expression-nesting depth on the native stack.
 

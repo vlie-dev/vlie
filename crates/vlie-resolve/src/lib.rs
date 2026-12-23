@@ -35,6 +35,12 @@
 //!   convention.rs — ConventionName, the method names constructs call by convention
 //!   unresolved_type.rs — the diagnostic for a signature type that names nothing
 //! ```
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Deep Java string concatenation folds on a default test stack | property over generated input | REQ-1200, REQ-2202 | `constant::tests::folds_ten_thousand_left_nested_string_operands` |
 
 pub mod completion;
 pub mod constant;
