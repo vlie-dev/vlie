@@ -1169,12 +1169,13 @@ diagnostics! {
     /// left the `-Xnested-type-aliases` opt-in and became stable).
     KNestedTypeAliasBelowMinVersion = "K27009" => kotlinc["UNSUPPORTED_FEATURE"], "A 'typealias' declared inside a class, interface, or object requires Kotlin 2.3+. Set 'languageVersion' to 2.3 or higher, or move the typealias to the top level.";
     /// A trailing comma before the closing delimiter of a parameter, argument,
-    /// type, destructuring, index, or `when`-condition list appears below
+    /// type, destructuring, index, context, collection-literal, lambda-parameter,
+    /// or `when`-condition list appears below
     /// its minimum target version (1.4, where trailing commas became stable).
     KTrailingCommaBelowMinVersion = "K27010" => kotlinc["UNSUPPORTED_FEATURE"], "A trailing comma requires Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or remove the comma before the closing delimiter.";
     /// A multi-dollar interpolation prefix (`$$"..."`) appears below its
     /// minimum target version (2.2, where multi-dollar interpolation became
-    /// stable).
+    /// stable) without `-Xmulti-dollar-interpolation`.
     KMultiDollarInterpolationBelowMinVersion = "K27011" => kotlinc["UNSUPPORTED_FEATURE"], "Multi-dollar string interpolation requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or use a single-dollar string template.";
 
     // Kotlin Exceptions — inference by-product

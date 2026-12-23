@@ -576,6 +576,7 @@ impl TrailingCommaVersionCheck {
         SyntaxKind::KT_DESTRUCTURING_DECL,
         SyntaxKind::KT_INDEX_EXPR,
         SyntaxKind::KT_CONTEXT_RECEIVER_LIST,
+        SyntaxKind::KT_COLLECTION_LITERAL_EXPR,
         SyntaxKind::KT_WHEN_ENTRY,
     ];
 }
@@ -707,7 +708,9 @@ impl SyntaxCheck for MultiDollarInterpolationVersionCheck {
         out: &mut Vec<Diagnostic>,
     ) {
         if node.kind() != SyntaxKind::KT_STRING_TEMPLATE_EXPR
-            || context.kotlin_version() >= KotlinVersion::V2_2
+            || context
+                .target_versions()
+                .kotlin_feature_enabled("MultiDollarInterpolation")
         {
             return;
         }
@@ -1063,6 +1066,8 @@ mod tests {
             "val l = { a: Int, -> a }",
             "val (p, q,) = pair",
             "val i = arr[1, 2,]",
+            "@N([1, 2,]) class K",
+            "context(a: A,) fun c() {}",
             "val w = when (x) { 1, 2, -> 3 else -> 4 }",
             "val t: (Int, Int,) -> Unit = g",
             "@A(1,) class D",
@@ -1133,6 +1138,14 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn multi_dollar_admitted_by_opt_in_below_2_2() {
+        let mut versions = kotlin(2, 1);
+        versions.kotlin_features =
+            vlie_common::KotlinFeatures::from_compiler_args(&["-Xmulti-dollar-interpolation"]);
+        assert!(multi_dollar("val s = $$\"a$$b\"", versions).is_empty());
     }
 
     #[test]

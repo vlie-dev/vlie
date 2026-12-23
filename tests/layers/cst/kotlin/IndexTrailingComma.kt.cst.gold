@@ -1,0 +1,52 @@
+## Source
+val items = listOf(1, 2)
+val first = items[0, 1,]
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "items"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "listOf"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        KT_VALUE_ARG
+          KT_LITERAL_EXPR
+            INT_LITERAL "1"
+        COMMA ","
+        KT_VALUE_ARG
+          KT_LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "2"
+        R_PAREN ")"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "first"
+    WHITESPACE " "
+    EQ "="
+    KT_INDEX_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "items"
+      L_BRACKET "["
+      KT_LITERAL_EXPR
+        INT_LITERAL "0"
+      COMMA ","
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+      COMMA ","
+      R_BRACKET "]"
+  NEWLINE "\n"

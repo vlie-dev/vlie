@@ -1,0 +1,8 @@
+## Source
+//! language-version: 1.3
+//! options: -Xcontext-parameters
+context(s: String,) fun describe() {} //~ K27010 trailing-comma-below-1-4
+
+## Diagnostics
+  (count: 1)
+K27010    KTrailingCommaBelowMinVersion        A trailing comma requires Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or remove the comma before the closing delimiter.  3:18..3:19    ","

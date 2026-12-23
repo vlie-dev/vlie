@@ -96,7 +96,7 @@ Java restricted-identifier release warnings (`crates/vlie-parser/src/analysis/ja
 
 ### Kotlin version gates (`REQ-7220`, `REQ-7655`, `REQ-8170`, `REQ-9414`)
 
-Kotlin gates compare the resolved `KotlinVersion` against the feature's stable `sinceVersion` (`REQ-7220`), and admit a construct below it when the file's kotlinc arguments opt into the feature: `-Xwhen-guards` (`WhenGuards`), `-Xnested-type-aliases` (`NestedTypeAliases`), `-Xcontext-parameters` for a context list naming its parameters (`ContextParameters`), `-Xcontext-receivers` for a list of bare receiver types (`ContextReceivers`), or `-XXLanguage:+Feature` for any of them. Kotlin features whose `sinceVersion` is null (`ContextReceivers`, `LocalTypeAliases`, `FullValueClasses`) have no gate of their own; shared syntax shapes gate at the stable feature's release (for example, `KT_CONTEXT_RECEIVER_LIST` gates at 2.4 for `ContextParameters`, `REQ-7655`). Whenever `JavaVersion::LATEST` or `KotlinVersion::LATEST` advances, gates sitting at `LATEST` are re-checked for newly eligible features.
+Kotlin gates compare the resolved `KotlinVersion` against the feature's stable `sinceVersion` (`REQ-7220`), and admit a construct below it when the file's kotlinc arguments opt into the feature: `-Xwhen-guards` (`WhenGuards`), `-Xnested-type-aliases` (`NestedTypeAliases`), `-Xmulti-dollar-interpolation` (`MultiDollarInterpolation`), `-Xcontext-parameters` for a context list naming its parameters (`ContextParameters`), `-Xcontext-receivers` for a list of bare receiver types (`ContextReceivers`), or `-XXLanguage:+Feature` for any of them. Kotlin features whose `sinceVersion` is null (`ContextReceivers`, `LocalTypeAliases`, `FullValueClasses`) have no gate of their own; shared syntax shapes gate at the stable feature's release (for example, `KT_CONTEXT_RECEIVER_LIST` gates at 2.4 for `ContextParameters`, `REQ-7655`). Whenever `JavaVersion::LATEST` or `KotlinVersion::LATEST` advances, gates sitting at `LATEST` are re-checked for newly eligible features.
 
 | Code   | Name                                    | Trigger node / shape                               | Fires when target is                     | Req        |
 | ------ | --------------------------------------- | -------------------------------------------------- | ---------------------------------------- | ---------- |
@@ -109,8 +109,8 @@ Kotlin gates compare the resolved `KotlinVersion` against the feature's stable `
 | K27007 | `KDefinitelyNonNullTypeBelowMinVersion` | `KT_DEFINITELY_NON_NULL_TYPE`                      | Kotlin < 1.7                             | `REQ-6857` |
 | K27008 | `KRangeUntilOperatorBelowMinVersion`    | `KT_RANGE_EXPR` with a `RANGE_UNTIL` token (`..<`) | Kotlin < 1.8                             | `REQ-6858` |
 | K27009 | `KNestedTypeAliasBelowMinVersion`       | `KT_TYPEALIAS_DECL` under `KT_CLASS_BODY`          | Kotlin < 2.3, no `-Xnested-type-aliases` | `REQ-6859` |
-| K27010 | `KTrailingCommaBelowMinVersion`         | trailing `COMMA` in a parameter, argument, type, destructuring, index, lambda, or `when`-condition list | Kotlin < 1.4 | `REQ-6862` |
-| K27011 | `KMultiDollarInterpolationBelowMinVersion` | `INTERPOLATION_PREFIX` under `KT_STRING_TEMPLATE_EXPR` | Kotlin < 2.2 | `REQ-6863` |
+| K27010 | `KTrailingCommaBelowMinVersion`         | trailing `COMMA` in a parameter, argument, type, destructuring, index, context, collection-literal, lambda, or `when`-condition list | Kotlin < 1.4 | `REQ-6862` |
+| K27011 | `KMultiDollarInterpolationBelowMinVersion` | `INTERPOLATION_PREFIX` under `KT_STRING_TEMPLATE_EXPR` | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `REQ-6863` |
 
 `CompanionObjectInInvalidContext` (`K14002`) has no version condition and accepts companion objects inside interfaces at every Kotlin target (`REQ-6252`).
 

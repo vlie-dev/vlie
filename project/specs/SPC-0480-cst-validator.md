@@ -36,7 +36,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                             |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 53 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 63 built-in Kotlin checks (including 7 version-gate checks) |
+| Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 53 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 65 built-in Kotlin checks (including 9 version-gate checks) |
 | Owning crate   | `vlie-parser` (`crates/vlie-parser/src/analysis/mod.rs`, `analysis/java/`, `analysis/kotlin/`)                                                                                                                                                            |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0470` (parse queries), `SPC-0180` (target language versions), `SPC-0240` (diagnostic composition), `SPC-1000` (Java diagnostics catalog), `SPC-1500` (Kotlin diagnostics catalog)                |
 
@@ -135,7 +135,7 @@ Note: orphaned `catch`/`finally`/`else`/`case`/`default` and not-a-statement exp
 
 ### Built-in Kotlin checks (`analysis/kotlin/mod.rs`)
 
-`kotlin::all_checks` registers **63** checks (`REQ-8149`):
+`kotlin::all_checks` registers **65** checks (`REQ-8149`):
 
 - **Modifiers and declarations**: `ModifierListCheck` (`K02009`–`K02011`), `PropertyDeclCheck` (`K02012`–`K02017`, `K02019`), `GetterWithExplicitParameters` (`K02018`), `FunDeclCheck` (`K02020`–`K02022`), `MultipleVarargParameters` (`K02023`), `ReifiedWithoutInline` (`K09001`), `VarianceOnTypeParameter`, `LocalVariableWithTypeParameters`, `DefaultValueInOverride`, `ValOrVarOnParameter`, `InlineParameterModifierWithoutInline`.
 - **Classes, objects, enums, data/value/annotation/fun interfaces** (23 checks in `class_object`): `MultipleCompanionObjects` (`K14001`), `ObjectDeclCheck` (`K14002`), `InitBlockContextCheck` (`K24001`), `ClassDeclCheck` (`K14003`, `K14004`), `ConstructorInObjectOrInterface`, `DataClassInvalidParameter`, `DataClassOwnMemberConflict`, the four `FunInterface*` checks, `TypeParametersInEnum`, `TypeParametersInObject`, `AnnotationClassMember`, `AnnotationClassSupertype`, `LocalAnnotationClass`, `LocalValueClass`, `InnerValueClass`, the three `ValueClass*` checks, `NonPrivateOrProtectedConstructorInSealed`, `NonPrivateConstructorInEnum`, `DelegationSuperCallInEnumConstructor`, `SupertypeInitializedWithoutPrimaryConstructor`, `EnumEntryConstructorArityMismatch`.

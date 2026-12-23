@@ -102,9 +102,9 @@ When a Kotlin typealias is declared inside a class, interface, or object body wh
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaAtStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaNearMiss.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaAtStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaNearMiss.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaContextBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaContextAtStable.kt, tests/diagnostics/kotlin/27-version-gates/IndexTrailingComma.kt, tests/layers/cst/kotlin/IndexTrailingComma.kt]
 
-When a Kotlin trailing comma appears before the closing delimiter of an argument, parameter, type-argument, type-parameter, destructuring, index, context, lambda-parameter, or `when`-condition list while the target language version is below 1.4, the syntax analysis MUST report K27010 TrailingCommaBelowMinVersion once at the comma.
+When a Kotlin trailing comma appears before the closing delimiter of an argument, parameter, type-argument, type-parameter, destructuring, index, context, collection-literal, lambda-parameter, or `when`-condition list while the target language version is below 1.4, the syntax analysis MUST report K27010 TrailingCommaBelowMinVersion once at the comma.
 
 ## REQ-6863
 
@@ -112,6 +112,6 @@ When a Kotlin trailing comma appears before the closing delimiter of an argument
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationAtStable.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationAtStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationOptIn.kt]
 
-When a Kotlin string carries a multi-dollar interpolation prefix (`$$"..."`) while the target language version is below 2.2, the syntax analysis MUST report K27011 MultiDollarInterpolationBelowMinVersion once at the prefix.
+When a Kotlin string carries a multi-dollar interpolation prefix (`$$"..."`) while the target language version is below 2.2 and the file's Kotlin compiler options do not enable `-Xmulti-dollar-interpolation`, the syntax analysis MUST report K27011 MultiDollarInterpolationBelowMinVersion once at the prefix.

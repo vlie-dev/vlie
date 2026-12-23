@@ -62,6 +62,12 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         opt_in_flag: Some("-Xcontext-parameters"),
     },
     KotlinFeature {
+        name: "MultiDollarInterpolation",
+        since: Some(KotlinVersion::V2_2),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xmulti-dollar-interpolation"),
+    },
+    KotlinFeature {
         name: "ContextReceivers",
         since: None,
         kind: KotlinFeatureKind::Language,
