@@ -29,11 +29,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                         |
-| -------------------- | ----------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                   |
-| Owning crate         | `vlie-workspace` (`bootstrap.rs`, `config.rs`, `extensions.rs`, `changes.rs`) |
-| Related crates       | `vlie-project`, `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                     |
+| Field                | Value                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------ |
+| Implementation state | Implemented                                                                                      |
+| Owning crate         | `vlie-workspace` (`bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`) |
+| Related crates       | `vlie-project`, `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                        |
 
 ## Scope
 
@@ -137,10 +137,19 @@ Gold fixtures specify explicit module assignments via a `// MODULE: <id>` direct
 1. **Workspace JDK**: Opens the detected JDK's `ct.sym` at the synced project's target release when available, or falls back to the detected JDK runtime image (`jrt` / `modules`).
 2. **Per-compilation `--release` views**: Loads additional `ct.sym` release views named by individual compilations. `ct.sym` views are never wired as `--system`.
 3. **Alternate toolchain JDKs**: For a compilation without `--release` whose toolchain specifies a JDK home of a different feature version than the detected JDK, `scan_classpath` attempts to open that JDK's runtime image first. When `check_jdk_readable` fails, `toolchain_platform` returns an `UnreadableToolchain { home: PathBuf, reason: String }` warning (deduplicated per toolchain `home`, printed as `warning: ...` by `vlie check`, and logged via `tracing::warn!` by `vlie lsp`) and falls back in order to the detected JDK's `ct.sym` at the compilation's `-source` level, else at the toolchain JDK's own `jdk_feature_version(home)`, else to the detected JDK's runtime image — never silently producing an empty platform or aborting bootstrap (REQ-6038, REQ-6039).
-4. **Libraries and patches**: Adds the Kotlin standard library, resolved dependency JARs (with `.with_sources` source JAR associations), unanalyzed module outputs, and `--patch-module` archive files (archive files only, resolved against the module directory via `patch_archives`). Each multi-release dependency or patch has one entry per distinct release its readers request. The release is the compilation's `--release` or, in its absence, the feature version of its toolchain JDK or detected host. Plain archives and class directories share one entry with `release: None` (SPC-0740).
+4. **Libraries and patches**: Adds the Kotlin standard library, resolved dependency JARs (with `.with_sources` source JAR associations), unanalyzed module outputs, and `--patch-module` archive files (archive files only, resolved against the module directory via `patch_archives`). Each multi-release dependency or patch has one entry per distinct release its readers request. The release is the compilation's `--release` or, in its absence, the feature version of its toolchain JDK or detected host. Plain archives and class directories share one entry with `release: None` (SPC-0740). A Kotlin Multiplatform composite metadata archive has one entry per source set it holds, most specific first, each with the same path and content hash (SPC-0730).
+
+### Kotlin Multiplatform metadata dependencies
+
+`kmp_metadata::kmp_source_sets` records, in `vlie_salsa::Compilation::kmp_source_sets`, the source sets of each composite metadata archive on a compilation's classpath that the compilation reads, most specific first. Only a compilation whose target is common records them. A platform compilation compiles against the platform artifacts its build resolves, and a composite archive declares none of them, so the platform compilation reads none of the archive's source sets.
+
+- **Depending platforms**: The platform compilations of a common compilation are the module's compilations that the project model marks `kmp_default_source_set` (SPC-0160), whose target is not common, and whose `kmp_depends_on` closure holds the common compilation. Only the default source set of a target compilation, such as `jvmMain`, `jsMain` or `androidDebug`, resolves dependencies of its own; a source set the build links into several compilations, such as `androidMain` under every Android variant, or an intermediate source set such as `jvmAndAndroidMain`, is not one. A visited set bounds the walk.
+- **Visible source sets**: Each archive's dependency record gives the library's `group:module`. For each depending platform, the variants its `kmp_variants` record names for that library feed `ProjectStructure::visible_source_sets` (SPC-0730). A platform whose record omits the library resolves it to no variant. A platform with no `kmp_variants` record is left out, so the recorded platforms decide; when no platform has a record, or the archive has no coordinates, the compilation reads the source sets that every published variant a consumer resolves on its own includes (SPC-0730).
+- The classpath scan opens each composite archive once to list its source sets, and the module sync opens each once more, through one `CompositeArchives` cache, to read its structure. An open reads only the archive's entry list and its structure document.
 
 ## Failure paths
 
+- **Unreadable project structure**: An archive whose project structure document is missing or malformed is not a composite archive to bootstrap. It has plain entries, and a malformed document fails the archive's index (SPC-0730).
 - **Missing or partial sync**: Source coverage is preserved because convention detection and the unconditional catch-all always run after `.vlie/project.json`. Loading the model never runs a build tool (REQ-8722).
 - **Malformed or newer model**: A `.vlie/project.json` that can't be read or parsed logs a `tracing` warning naming the error and suggesting `vlie sync --resync`, and bootstrap proceeds as unsynced, with convention detection and no synced classpath. A model whose `version` is newer than `PROJECT_CONFIG_VERSION` logs a warning naming both versions and loads with every field this Vlie knows (REQ-1127).
 - **Unlisted nested build reactors**: Files discovered only by the catch-all (such as an unlisted same-kind sub-build or a failed nested sync) have no dependency classpath beyond the JDK and Kotlin stdlib; `ClasspathCompleteness` suppresses unresolved-symbol noise on those files while retaining syntax and local semantic diagnostics.

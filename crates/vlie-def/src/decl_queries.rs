@@ -1020,32 +1020,54 @@ pub fn class_views(
     compilations: vlie_salsa::FileCompilations,
     classpath: vlie_salsa::ClasspathInput,
 ) -> Arc<ClassViews> {
-    // ct.sym and multi-release dependencies can share a path across views.
-    let index: FxHashMap<(&std::path::Path, Option<u16>), u32> = classpath
+    // ct.sym and multi-release dependencies can share a path across views,
+    // and a composite metadata archive's source sets share one path.
+    type PoolKey<'a> = (&'a std::path::Path, Option<u16>, Option<&'a str>);
+    let index: FxHashMap<PoolKey<'_>, u32> = classpath
         .jars(db)
         .iter()
         .enumerate()
-        .map(|(i, jar)| ((jar.path.as_path(), jar.release), i as u32))
+        .map(|(i, jar)| {
+            (
+                (jar.path.as_path(), jar.release, jar.source_set.as_deref()),
+                i as u32,
+            )
+        })
         .collect();
     let platform_of = |compilation: &vlie_salsa::Compilation| {
         let platform = compilation.platform.as_ref()?;
         index
-            .get(&(platform.path.as_path(), platform.release))
+            .get(&(platform.path.as_path(), platform.release, None))
             .copied()
     };
     let table = compilations.compilations(db);
     let releases = compilations.jar_releases(db);
-    let positions = |id: &vlie_salsa::CompilationId, archives: &[std::path::PathBuf]| -> Vec<u32> {
+    let lookup = |path: &std::path::Path, release: Option<u16>| {
+        index
+            .get(&(path, release, None))
+            .or_else(|| index.get(&(path, None, None)))
+            .copied()
+    };
+    // A composite metadata archive contributes the source sets the
+    // compilation sees, most specific first, so an `actual` it sees ranks
+    // before its `expect`.
+    let positions = |id: &vlie_salsa::CompilationId,
+                     compilation: &vlie_salsa::Compilation,
+                     archives: &[std::path::PathBuf]|
+     -> Vec<u32> {
         let release = releases.get(id).copied();
-        archives
-            .iter()
-            .filter_map(|path| {
-                index
-                    .get(&(path.as_path(), release))
-                    .or_else(|| index.get(&(path.as_path(), None)))
-                    .copied()
-            })
-            .collect()
+        let mut positions = Vec::with_capacity(archives.len());
+        for path in archives {
+            match compilation.kmp_source_sets.get(path) {
+                Some(source_sets) => positions.extend(source_sets.iter().filter_map(|set| {
+                    index
+                        .get(&(path.as_path(), None, Some(set.as_str())))
+                        .copied()
+                })),
+                None => positions.extend(lookup(path, release)),
+            }
+        }
+        positions
     };
     let pool_len = classpath.jars(db).len();
     // Every platform some compilation compiles against: a compilation reads
@@ -1058,13 +1080,7 @@ pub fn class_views(
         compilation
             .patches
             .iter()
-            .filter_map(|patch| {
-                let release = releases.get(id).copied();
-                index
-                    .get(&(patch.path.as_path(), release))
-                    .or_else(|| index.get(&(patch.path.as_path(), None)))
-                    .copied()
-            })
+            .filter_map(|patch| lookup(patch.path.as_path(), releases.get(id).copied()))
             .collect::<Vec<_>>()
     };
     let patches: FxHashSet<u32> = table
@@ -1100,7 +1116,7 @@ pub fn class_views(
                 }
             }
             if let Some(archives) = compilation.archives.as_deref() {
-                for archive in positions(id, archives) {
+                for archive in positions(id, compilation, archives) {
                     let slot = &mut ranks[archive as usize];
                     if *slot == ClassView::UNRANKED {
                         *slot = next;

@@ -21,6 +21,7 @@ mod kotlin_builtins;
 mod kotlin_metadata;
 pub mod kotlin_model;
 mod kotlin_module;
+mod kotlin_project_structure;
 mod kotlin_proto;
 mod kotlin_stdlib;
 mod nullability;
@@ -41,13 +42,16 @@ pub use class_stub::{
 
 /// The Kotlin declaration model decoded from metadata, and the Kotlin
 /// library formats read for it.
-pub use klib::{KlibContents, is_klib_path, read_klib};
+pub use klib::{CompositeArchive, KlibContents, is_klib_path, read_klib};
 pub use kotlin_model::{
     KotlinClassifier, KotlinEffectKind, KotlinInvocationKind, KotlinMemberInfo, KotlinModifiers,
     KotlinPropertyRole, KotlinType, KotlinTypeAlias, KotlinTypeParameter, KotlinTypeProjection,
     KotlinVariance, KotlinVisibility,
 };
 pub use kotlin_module::{KotlinModuleMapping, KotlinPackagePart, parse_kotlin_module};
+pub use kotlin_project_structure::{
+    PROJECT_STRUCTURE_ENTRY, ProjectStructure, ProjectStructureError,
+};
 
 /// JAR reading and class indexing.
 pub use jar::{

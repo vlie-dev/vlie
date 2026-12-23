@@ -44,6 +44,14 @@ pub(super) fn validate(model: &ProjectConfig) -> Result<(), &'static str> {
             {
                 return Err("invalid compilation path or archive reference");
             }
+            if c.kmp_variants.iter().flatten().any(|(library, variants)| {
+                !library
+                    .split_once(':')
+                    .is_some_and(|(group, name)| !group.is_empty() && !name.is_empty())
+                    || variants.iter().any(String::is_empty)
+            }) {
+                return Err("invalid Kotlin variant record");
+            }
         }
         let mut done = FxHashSet::default();
         for c in &module.compilations {

@@ -65,6 +65,7 @@ fn archive_key<'db>(db: &'db dyn Db, entry: &JarEntry, release: Option<u16>) -> 
         SmolStr::new(entry.path.to_string_lossy()),
         entry.hash,
         release,
+        None,
     )
 }
 
