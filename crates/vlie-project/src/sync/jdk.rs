@@ -92,7 +92,7 @@ pub(super) fn find(root: &Path, build_tool: BuildTool, options: &SyncOptions) ->
 }
 
 /// The JDK a sync at `root` selects, given `java_home` and `path` as the
-/// environment variables: the one [`find_in`] discovers for a build. `None`
+/// environment variables: the one `find_in` discovers for a build. `None`
 /// when none is found or discovery ended early.
 #[must_use]
 pub fn selected_jdk_in(
