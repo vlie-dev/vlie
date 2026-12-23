@@ -8,6 +8,9 @@ mod build;
 #[cfg(test)]
 mod compilation_tests;
 mod compiler;
+mod effective;
+#[cfg(test)]
+mod effective_tests;
 mod extras;
 #[cfg(all(test, unix))]
 mod failure_tests;
