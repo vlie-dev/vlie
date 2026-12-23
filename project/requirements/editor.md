@@ -73,8 +73,9 @@ A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp` for Jav
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [editors/zed/src/release.rs, editors/zed/src/resolve.rs, editors/zed/src/settings.rs, editors/zed/tests/test_check_zed.py]
 
 The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files, provide Tree-sitter highlighting, format on save, and a sync task, and be published to the Zed extension registry.
 
@@ -129,7 +130,7 @@ Users rely on a single version number to know which server release a plugin runs
 
 Pushing a release tag `v<version>` MUST trigger CI to build the `vlie` and `vlied` binaries for every supported platform and publish each platform release archive together with its SHA-256 checksum as an asset of the GitHub release for that tag.
 
-Editor plugins download the server binaries from those GitHub release assets and verify their checksums before execution, so omitting any supported platform or checksum breaks installation on that platform.
+Editor plugins download the server binaries from those GitHub release assets and verify their checksums before execution wherever the editor's extension API exposes the archive, so omitting any supported platform or checksum breaks installation on that platform.
 
 ## REQ-9968
 

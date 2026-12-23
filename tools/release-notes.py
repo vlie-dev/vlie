@@ -132,6 +132,13 @@ def prepare(apply):
         r'(\[workspace\.package\]\n[^\[]*?\bversion = ")[\d.]+(")',
         rf"\g<1>{version}\2", cargo.read_text(), count=1,
     )
+    for name, pattern in (
+        ("editors/zed/extension.toml", r'(?m)^(version = ")[\d.]+(")'),
+        ("editors/zed/Cargo.toml", r'(?m)^(version = ")[\d.]+(")'),
+        ("editors/zed/Cargo.lock", r'(name = "vlie-zed"\nversion = ")[\d.]+(")'),
+    ):
+        path = ROOT / name
+        updated[path] = re.sub(pattern, rf"\g<1>{version}\2", path.read_text(), count=1)
     updated[CHANGELOG] = f"{prefix}{marker}\n\n{entry}\n{separator}{history}".rstrip() + "\n"
     for path, text in updated.items():
         path.write_text(text)

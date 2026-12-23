@@ -68,6 +68,12 @@ jobs:
               exit 1
             }
           done
+          for manifest in editors/zed/extension.toml editors/zed/Cargo.toml; do
+            test "$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -n 1)" = "$version" || {
+              echo "::error::$manifest does not carry workspace version $version"
+              exit 1
+            }
+          done
           publish=false
           build_version=dev
           if [ "$EVENT" = "push" ]; then

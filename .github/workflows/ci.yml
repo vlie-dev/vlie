@@ -60,6 +60,7 @@ jobs:
       vscode: ${{ steps.filter.outputs.vscode }}
       clients: ${{ steps.filter.outputs.clients }}
       vim: ${{ steps.filter.outputs.vim }}
+      zed: ${{ steps.filter.outputs.zed }}
       pr-base: ${{ steps.filter.outputs.pr-base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,6 +85,7 @@ jobs:
           vscode=false
           clients=false
           vim=false
+          zed=false
           case "$EVENT" in
             pull_request) rust=false ;;
             schedule)
@@ -111,6 +113,7 @@ jobs:
                 vscode=true
                 clients=true
                 vim=true
+                zed=true
               fi
               ;;
           esac
@@ -126,6 +129,7 @@ jobs:
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
               if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|vscode|release)\.yml)$' <<< "$paths"; then vscode=true; fi
               if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime)/)|^(mise\.toml|editors/test_clients\.py|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|clients)\.yml)$' <<< "$paths"; then clients=true; fi
+              if grep -Eq '^(grammars/tree-sitter/|editors/zed/|tools/check-zed\.py)|^(mise\.toml|Cargo\.toml|rust-toolchain\.toml|project/specs/SPC-08(80-editor-integrations|88-zed-extension)\.md|\.github/workflows/(ci|zed|release)\.yml)$' <<< "$paths"; then zed=true; fi
               if grep -Eq '^editors/vim/|^(mise\.toml|project/specs/SPC-08(80-editor-integrations|86-vim-integration)\.md|\.github/workflows/(ci|vim|release)\.yml)$' <<< "$paths"; then vim=true; fi
             else
               deny=true
@@ -133,10 +137,11 @@ jobs:
               vscode=true
               clients=true
               vim=true
+              zed=true
             fi
           fi
-          printf 'quick=%s\nrust=%s\ndeny=%s\ngrammars=%s\nvscode=%s\nclients=%s\nvim=%s\n' \
-            "$quick" "$rust" "$deny" "$grammars" "$vscode" "$clients" "$vim" >> "$GITHUB_OUTPUT"
+          printf 'quick=%s\nrust=%s\ndeny=%s\ngrammars=%s\nvscode=%s\nclients=%s\nvim=%s\nzed=%s\n' \
+            "$quick" "$rust" "$deny" "$grammars" "$vscode" "$clients" "$vim" "$zed" >> "$GITHUB_OUTPUT"
 
   contribution:
     name: Contribution policy
@@ -189,6 +194,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.vim == 'true'
     uses: ./.github/workflows/vim.yml
+
+  zed:
+    needs: changes
+    if: needs.changes.outputs.zed == 'true'
+    uses: ./.github/workflows/zed.yml
 
   # Clippy checks every target `cargo check` does, so this job checks only
   # the `alloc-stats` feature, which every other job leaves off.
@@ -613,6 +623,7 @@ jobs:
       - vscode
       - thin-clients
       - vim
+      - zed
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -629,6 +640,7 @@ jobs:
           VSCODE: ${{ needs.changes.outputs.vscode }}
           CLIENTS: ${{ needs.changes.outputs.clients }}
           VIM: ${{ needs.changes.outputs.vim }}
+          ZED: ${{ needs.changes.outputs.zed }}
         run: |
           expected=(changes)
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != 'dependabot[bot]' ]; then expected+=(contribution); fi
@@ -639,6 +651,7 @@ jobs:
           if [ "$VSCODE" = true ]; then expected+=(vscode); fi
           if [ "$CLIENTS" = true ]; then expected+=(thin-clients); fi
           if [ "$VIM" = true ]; then expected+=(vim); fi
+          if [ "$ZED" = true ]; then expected+=(zed); fi
           required=$(printf '%s\n' "${expected[@]}" | jq -R . | jq -s .)
           jq -e --argjson required "$required" '
             . as $jobs
