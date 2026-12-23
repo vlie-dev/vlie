@@ -1393,3 +1393,96 @@ A Starlark rule's fix function SHOULD produce applicable edits through `edit.rep
 - verification: static
 
 Detection, which produces a `Diagnostic`, MUST stay separate from remediation, which produces a `TextEdit`.
+
+## REQ-8810
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-starlark/src/tests.rs]
+
+Code that an extension kind runs MUST read only the declaration and semantic views the host passes it and the configuration files its manifest names, and MUST NOT reach the file system, network, clock, random-number source, environment, or processes, whatever its kind (Starlark rule, Starlark script, Starlark processor plugin, WASI pack, or package).
+
+A plugin that can reach a resource outside its inputs can exfiltrate a developer's files and credentials from a repository the developer only opened, so the host grants nothing the analysis does not itself pass in.
+
+## REQ-8811
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-starlark/src/tests.rs]
+
+Extension code MUST NOT read or change any state that outlives one call: not a value an earlier call, another file, another workspace, or another extension produced, and not the extension cache, the stub cache, or another workspace's database.
+
+Memoization keys on a call's inputs alone, so state carried between calls makes one file's result depend on analysis order and lets one workspace read another's.
+
+## REQ-8812
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-starlark/src/tests.rs]
+
+Extension code MUST NOT load a second source file, module, or component at run time, so the code the host admitted is the only code that runs.
+
+## REQ-8813
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-starlark/src/tests.rs, crates/vlie-starlark/src/manifest.rs]
+
+Every extension call MUST run under limits on statements or fuel, heap or linear memory, call depth, entry-source size, and output size, with each limit counted deterministically, so a hostile or faulty extension cannot starve the analysis of other files.
+
+## REQ-8814
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/java/33-compilation, crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-starlark/src/tests.rs]
+
+When extension code breaks a rule in REQ-8810 to REQ-8813, the host MUST fail that call, discard its whole output, and report the failure as a diagnostic on the extension's own subject, while analysis of every other file and the output of every other extension continue unchanged.
+
+## REQ-8815
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-starlark/src/tests.rs]
+
+Every name, parameter, and member the host exposes to extension code MUST be documented, and none MUST grant trust, start a build or sync, or reach a resource outside the call's inputs.
+
+## REQ-8816
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: static
+
+An extension artifact that the host executes from a package, a download, or a cache MUST match its pinned SHA-256 digest before it runs, and a mismatch MUST refuse the artifact and report it, never run it.
+
+A tampered package or cache entry otherwise runs with the host's own privileges and defeats the sandbox before it starts.
+
+## REQ-8817
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: static
+
+A single `vlied` serving several workspaces MUST keep each workspace's sources, configuration, extension inputs, and extension outputs apart, so extension code analyzing one workspace cannot read, observe, or change another's.
+
+## REQ-8818
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: static
+
+The extension threat model MUST name, for each rule it states, the mechanism that enforces it and the test that checks it, and MUST name each exposure the host accepts and how that exposure is bounded.

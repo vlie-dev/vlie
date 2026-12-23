@@ -780,3 +780,79 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
         );
     }
 }
+
+/// REQ-1399: no name that reaches the file system, network, clock, random
+/// numbers, environment, or processes is bound in a plugin.
+#[test]
+fn a_plugin_names_no_ambient_capability() {
+    let ambient = [
+        "open",
+        "os",
+        "sys",
+        "io",
+        "time",
+        "datetime",
+        "random",
+        "getenv",
+        "environ",
+        "env",
+        "exec",
+        "eval",
+        "subprocess",
+        "socket",
+        "http",
+        "urllib",
+        "read_file",
+        "write_file",
+        "import",
+        "__import__",
+    ];
+    for name in ambient {
+        let source = format!(
+            "def _members(cls):\n    return [{name}]\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
+        );
+        assert!(
+            matches!(
+                Extension::from_files(MANIFEST, &source),
+                Err(LoadError::Starlark(_))
+            ),
+            "`{name}` must be unbound in a plugin"
+        );
+    }
+}
+
+/// REQ-1399: a plugin cannot pull in a second file, so it cannot read one.
+#[test]
+fn a_plugin_that_loads_another_file_does_not_load() {
+    let source = "load(\"other.star\", \"x\")\n\ndef _members(cls):\n    return []\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n";
+    assert!(matches!(
+        Extension::from_files(MANIFEST, source),
+        Err(LoadError::Starlark(_))
+    ));
+}
+
+/// REQ-1396: a plugin cannot starve other files by recursing without bound.
+#[test]
+fn a_plugin_that_recurses_without_bound_fails_instead_of_overflowing() {
+    let source = "def _loop(n):\n    return _loop(n + 1)\n\ndef _members(cls):\n    return _loop(0)\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n";
+    let cls = class("C", vec![annotation("p.Gen")], Vec::new());
+    match Extension::from_files(MANIFEST, source) {
+        Ok(ext) => assert!(matches!(ext.members(&cls), Err(PluginFailure::Error(_)))),
+        Err(LoadError::Starlark(_)) => {}
+        Err(other) => panic!("unexpected: {other}"),
+    }
+}
+
+/// REQ-1399: a plugin's module globals are frozen once it loads, so one
+/// call cannot leave state for the next.
+#[test]
+fn a_plugin_cannot_keep_state_between_calls() {
+    let source = "SEEN = []\n\ndef _members(cls):\n    SEEN.append(cls.name)\n    return []\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n";
+    let ext = Extension::from_files(MANIFEST, source).unwrap();
+    let cls = class("A", vec![annotation("p.Gen")], Vec::new());
+    for _ in 0..2 {
+        assert!(
+            matches!(ext.members(&cls), Err(PluginFailure::Error(m)) if m.contains("Immutable"))
+        );
+    }
+}

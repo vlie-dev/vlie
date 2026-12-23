@@ -180,6 +180,8 @@ No user-level directory is read. An in-project extension with the same `id` as a
 
 ### Sandbox and evaluation limits
 
+The threat model that states what an extension may reach, the actors, and the test for each limit is `SPC-0332`.
+
 `crates/vlie-starlark/src/engine.rs` evaluates Starlark on `starlark = "0.14.3"` inside an isolated temporary heap per call:
 
 | Constraint           | Current value / mechanism                                                         |
