@@ -190,6 +190,21 @@ fn never_is_subtype_of_anything() {
     assert!(chk.is_subtype(never_ty(db.db()), object_ty(db.db())));
 }
 
+/// A declared `Nothing` is the bottom type too, and `Nothing?` holds `null`.
+#[test]
+fn a_declared_nothing_is_a_subtype_of_anything() {
+    let db = new_db();
+    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
+    let nothing = applied_ty(db.db(), make_type_id(db.db(), "kotlin", "Nothing"), &[]);
+    let string = applied_ty(db.db(), make_type_id(db.db(), "kotlin", "String"), &[]);
+    assert!(chk.is_subtype(nothing, int_ty(db.db())));
+    assert!(chk.is_subtype(nothing, string));
+    assert!(!chk.is_subtype(string, nothing));
+    let or_null = nullable_ty(nothing, db.db());
+    assert!(!chk.is_subtype(or_null, string));
+    assert!(chk.is_subtype(or_null, nullable_ty(string, db.db())));
+}
+
 #[test]
 fn nullable_never_is_not_a_subtype_of_a_not_null_type() {
     // `Never + Nullable` is the type of the `null` literal (JLS §4.1). It

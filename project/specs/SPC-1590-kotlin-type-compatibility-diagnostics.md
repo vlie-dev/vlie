@@ -10,13 +10,13 @@ states: [REQ-5951]
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 17 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/` (7 firing `K08001` and 10 clean).
+- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 18 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/` (7 firing `K08001` and 11 clean).
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in `let_binding_type`).
 
 ## Scope
 
-Theme `08` covers core assignability in Kotlin via `K08001 TypeMismatch` at `val`/`var` initializer positions, reporting when an initializer expression's type is not a subtype of the declared variable type.
+Theme `08` covers core assignability in Kotlin via `K08001 TypeMismatch` at the initializers of local `val`/`var` declarations, reporting when an initializer expression's type is not a subtype of the declared variable type.
 
 ## Boundary
 

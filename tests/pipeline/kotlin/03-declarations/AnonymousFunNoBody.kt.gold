@@ -117,7 +117,7 @@ Body {
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 8..14, kind: KT_PARAM })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @None
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 17..24, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 17..24, kind: KT_ANONYMOUS_FUN_EXPR })
   ]
   body_expr: Some(Idx::<Expr<'_>>(1))
@@ -134,7 +134,7 @@ Scopes {
 Body {
   params: []
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @None
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 48..54, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 48..54, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Call(method: "bar", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 39..55, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 37..57, kind: KT_BLOCK })
@@ -150,11 +150,11 @@ Scopes {
 }
 
 ## Inference: bar
-  <no range>  <?>                   Block               Unit
+  17..24      " fun ()"             Block               Unit
   17..24      " fun ()"             Lambda              () -> Unit
 
 ## Inference: outer
-  <no range>  <?>                   Block               Unit
+  48..54      "fun ()"              Block               Unit
   48..54      "fun ()"              Lambda              () -> Unit
   39..55      ""                    Call                () -> Unit
   37..57      " {"                  Block               () -> Unit

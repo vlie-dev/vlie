@@ -1,0 +1,70 @@
+## Source
+// A default value or an accessor sees the parameters, the receiver and the
+// type parameters of the declaration that writes it, so a call or an operator
+// on one of them resolves as in a function body.
+class V {
+    operator fun plus(o: V) = a()
+                           // ^^^ K10001 call-into-cycle
+    fun mem() = a()
+             // ^^^ K10001 call-into-cycle
+}
+fun a() = b()
+     // ^^^^^ K10001 mutual-recursion
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+fun one(v: V, p: Any = v + v) {}
+                    // ^^^^^ K10001 initializer-into-cycle
+fun <T : V> two(v: T, p: Any = v.mem()) {}
+                            // ^^^^^^^ K10001 initializer-into-cycle
+class Primary(v: V, p: Any = v + v) {
+                          // ^^^^^ K10001 initializer-into-cycle
+    constructor(v: V, i: Int, p: Any = v.mem()) : this(v, p)
+                                    // ^^^^^^^ K10001 initializer-into-cycle
+    var x: V
+        get() = V()
+        set(value) { println(value.mem()) }
+                          // ^^^^^^^^^^^ K10001 initializer-into-cycle
+    fun method(v: V, p: Any = this.x + v, q: Any = x.mem()) {}
+                           // ^^^^^^^^^^ K10001 initializer-into-cycle
+                                                // ^^^^^^^ K10001 initializer-into-cycle
+    class Nested(val v: V, val w: Any = v.mem()) {
+                                     // ^^^^^^^ K10001 initializer-into-cycle
+        val z: Any get() = v + v
+                        // ^^^^^ K10001 initializer-into-cycle
+    }
+}
+fun V.ext(p: Any = this + this, q: Any = mem()) {}
+                // ^^^^^^^^^^^ K10001 initializer-into-cycle
+                                      // ^^^^^ K10001 initializer-into-cycle
+val V.prop: Any get() = this + mem2()
+                     // ^^^^^^^^^^^^^ K10001 initializer-into-cycle
+fun mem2() = V()
+class Ctx { fun V.inside(p: Any = mem()) {} ; val V.pin: Any get() = mem() }
+                               // ^^^^^ K10001 initializer-into-cycle
+                                                                  // ^^^^^ K10001 initializer-into-cycle
+var V.assigned: V
+    get() = this
+    set(q) { println(q + this@assigned) }
+                  // ^^^^^^^^^^^^^^^^^ K10001 initializer-into-cycle
+
+## Diagnostics
+  (count: 19)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  5:31..5:34    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  7:17..7:20    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  10:9..10:14   "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  12:9..12:14   "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  14:24..14:29  "v + v"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  16:32..16:39  "v.mem()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  18:30..18:35  "v + v"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  20:40..20:47  "v.mem()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  24:30..24:41  "value.mem()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  26:31..26:41  "this.x + v"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  26:52..26:59  "x.mem()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  29:41..29:48  "v.mem()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  31:28..31:33  "v + v"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  35:20..35:31  "this + this"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  35:42..35:47  "mem()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  38:25..38:38  "this + mem2()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  41:35..41:40  "mem()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  41:70..41:75  "mem()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  46:22..46:39  "q + this@assigned"

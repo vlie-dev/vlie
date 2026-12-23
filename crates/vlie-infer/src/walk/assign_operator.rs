@@ -13,13 +13,12 @@
 //! to tell whether the assignment writes its target local.
 
 use vlie_hir::{BinaryOp, CompoundAssignOperator, ExprId};
-use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
 
-use super::candidate::{Candidate, Site};
+use super::candidate::Candidate;
 use super::overload::CallSelection;
 
 /// Record the operator the Kotlin compound assignment `expr_id`, `target op=
@@ -151,94 +150,15 @@ fn extension_candidates<'db>(
     target_ty: Type<'db>,
     name: &str,
 ) -> Vec<Candidate<'db>> {
-    let scope = ctx
-        .bwsm
-        .scopes
-        .expr_scopes
-        .get(&expr_id)
-        .copied()
-        .unwrap_or(ctx.bwsm.scopes.root);
-    vlie_resolve::resolve_callee_in_body(
-        ctx.db,
-        ctx.fim(),
-        ctx.func,
-        &ctx.bwsm,
-        scope,
+    super::extension::extensions_in_scope(
+        ctx,
+        super::extension::scope_of(ctx, expr_id),
         name,
-        &crate::InferredSupertypes,
+        &|candidate| super::extension::may_extend(ctx, candidate, target_ty),
     )
     .iter()
-    .filter_map(|resolved| extension_candidate(ctx, resolved, target_ty))
+    .filter_map(|resolved| super::extension::candidate(ctx, resolved))
     .collect()
-}
-
-/// `resolved` as an extension on `target_ty`, or `None` when it is no
-/// extension or its receiver doesn't accept the target.
-fn extension_candidate<'db>(
-    ctx: &InferenceContext<'db>,
-    resolved: &ResolvedName<'db>,
-    target_ty: Type<'db>,
-) -> Option<Candidate<'db>> {
-    match resolved {
-        // A source top-level function lists its value parameters alone.
-        ResolvedName::TopLevelFn { file, item_index } => {
-            let sf = ctx.db.lookup_file(*file)?;
-            let vlie_def::Item::Function(f) =
-                ctx.declarations(sf).items.get(*item_index as usize)?
-            else {
-                return None;
-            };
-            let receiver_ref = f.receiver_type.as_ref()?;
-            let fim = vlie_resolve::file_import_map(ctx.db, sf);
-            let receiver = crate::context::resolve_type_ref_impl(ctx.db, &fim, receiver_ref);
-            if !receiver_accepts(ctx, receiver, target_ty) {
-                return None;
-            }
-            Candidate::of(ctx, resolved, Site::Declared)
-        }
-        // A top-level function read from its file's facade class has its
-        // extension receiver as its first parameter. An operator is a member
-        // or an extension, so a facade's operator of two parameters is an
-        // extension.
-        ResolvedName::Member { owner, .. }
-        | ResolvedName::Extension {
-            receiver: owner, ..
-        } if ctx.type_decl(*owner).is_kotlin_file_facade(ctx.db) => {
-            let mut candidate = Candidate::of(ctx, resolved, Site::Declared)?;
-            if candidate.params.len() != 2 || candidate.varargs {
-                return None;
-            }
-            let receiver = candidate.params.remove(0);
-            receiver_accepts(ctx, receiver, target_ty).then_some(candidate)
-        }
-        _ => None,
-    }
-}
-
-/// Whether a value of `target_ty` satisfies the extension receiver
-/// `receiver`, compared by class. A receiver that names no class, such as a
-/// type parameter, is never ruled out.
-fn receiver_accepts<'db>(
-    ctx: &InferenceContext<'db>,
-    receiver: Type<'db>,
-    target_ty: Type<'db>,
-) -> bool {
-    match receiver.kind(ctx.db) {
-        TypeKind::Applied { base, .. } => {
-            let class = Type::new(
-                ctx.db,
-                TypeKind::Applied {
-                    base: *base,
-                    args: Box::new([]),
-                    outer: None,
-                },
-                Nullability::NotNull,
-            );
-            SubtypeChecker::new(ctx.db, ctx.view).is_subtype(target_ty, class)
-        }
-        TypeKind::Error => false,
-        _ => true,
-    }
 }
 
 /// Whether the value operator's `result` can be assigned back to a target of

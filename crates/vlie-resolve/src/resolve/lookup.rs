@@ -32,13 +32,16 @@ pub(super) enum Mode {
     /// Only the functions, methods and constructors of the name, at every
     /// layer: a variable neither answers nor ends the walk.
     Callable,
+    /// What a Kotlin call on an explicit receiver can mean: a source member
+    /// that takes no receiver neither answers nor ends the walk.
+    KotlinExtension,
 }
 
 impl Mode {
     fn namespace(self) -> Namespace {
         match self {
             Self::Visible(ns) | Self::Any(ns) => ns,
-            Self::Callable => Namespace::Value,
+            Self::Callable | Self::KotlinExtension => Namespace::Value,
         }
     }
 
@@ -135,6 +138,7 @@ fn scope_answers<'db>(
         scope,
         imports: &imports,
         mode,
+        accepts: None,
     };
     Arc::new(
         names
@@ -151,6 +155,9 @@ pub(super) struct Lookup<'a, 'db> {
     pub(super) scope: ScopeIdx<'db>,
     pub(super) imports: &'a FileImportMap<'db>,
     pub(super) mode: Mode,
+    /// A test of the caller's own each candidate must pass, besides those of
+    /// `mode`. The answers one gives aren't cached.
+    pub(super) accepts: Option<&'a dyn Fn(&ResolvedName<'db>) -> bool>,
 }
 
 impl<'db> Lookup<'_, 'db> {
@@ -167,6 +174,7 @@ impl<'db> Lookup<'_, 'db> {
         // own arenas. A numeric scope alone cannot identify its owner.
         let cached = db
             .lookup_file(self.func.file(db))
+            .filter(|_| self.accepts.is_none())
             .filter(|&file| {
                 std::ptr::eq(self.imports, file_import_map(db, file).as_ref())
                     && std::ptr::eq(self.body, vlie_hir::function_body(db, self.func).as_ref())
@@ -182,8 +190,9 @@ impl<'db> Lookup<'_, 'db> {
             Answer::Outer { conditional, names } => (conditional, names),
         };
         if conditional {
-            let locals =
+            let mut locals =
                 walk_scope_tower_locals(db, self.imports, self.func, self.body, self.scope, name);
+            locals.retain(|local| self.accepts(local));
             if !locals.is_empty() {
                 return locals;
             }
@@ -200,10 +209,17 @@ impl<'db> Lookup<'_, 'db> {
         if inner.is_empty() { names } else { inner }
     }
 
+    fn accepts(&self, candidate: &ResolvedName<'db>) -> bool {
+        self.accepts.is_none_or(|accepts| accepts(candidate))
+    }
+
     // JLS 6.5.7.1 separates method lookup from variables at every layer.
-    fn keep(&self, candidates: Names<'db>) -> Names<'db> {
+    fn keep(&self, mut candidates: Names<'db>) -> Names<'db> {
+        candidates.retain(|candidate| self.accepts(candidate));
         if self.mode == Mode::Callable {
             shared::filter_callable(self.db, self.imports.file, candidates)
+        } else if self.mode == Mode::KotlinExtension {
+            shared::filter_receiver_takers(self.db, self.imports.file, candidates)
         } else if self.mode.namespace() != Namespace::Type
             && self.imports.language == Language::Java
         {
@@ -219,7 +235,9 @@ impl<'db> Lookup<'_, 'db> {
         let mut conditional = false;
         if ns != Namespace::Type
             && self.mode != Mode::Callable
-            && let Some((declaring, binding)) = scopes.bindings_named(self.scope, name).next()
+            && let Some((declaring, binding)) = scopes
+                .bindings_named(self.scope, name)
+                .find(|(_, binding)| self.accepts(&ResolvedName::Local(*binding)))
         {
             if scopes.scopes[declaring].introduced_by.is_none() {
                 return Answer::Local(binding);

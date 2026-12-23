@@ -400,9 +400,8 @@ fn file_named_edges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(TypeId<'db>
 
 /// The `(supertype, subtype)` edges of the anonymous classes in `file`'s
 /// bodies, Java field initializers included, which lowering every body
-/// finds, a Kotlin property initializer's and `init` block's included. An
-/// object expression in a property accessor is missed, as accessors have no
-/// body of their own (#92).
+/// finds, a Kotlin property initializer's, accessor's, `init` block's and
+/// default value's included.
 #[salsa::tracked(returns(clone))]
 fn file_anonymous_edges<'db>(
     db: &'db dyn Db,
@@ -670,6 +669,24 @@ mod tests {
             in_workspace(&subs[1].target).focus_range.start(),
             at(text, "Shape()", 0)
         );
+    }
+
+    /// An object expression in a Kotlin property's accessor or in a
+    /// parameter's default value is a subtype like one in a function body.
+    #[test]
+    fn an_object_expression_in_an_accessor_or_default_value_is_a_subtype() {
+        let text = "interface Shape\nval made: Shape get() = object : Shape {}\n\
+                    fun draw(shape: Shape = object : Shape {}) {}\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let shape = type_at(db.db(), file, at(text, "Shape", 0)).unwrap();
+        let subs: Vec<TextSize> = subtypes(db.db(), shape)
+            .into_iter()
+            .filter_map(|t| type_item(db.db(), t))
+            .map(|item| in_workspace(&item.target).focus_range.start())
+            .collect();
+        assert_eq!(subs, [at(text, "Shape {}", 0), at(text, "Shape {}", 1)]);
     }
 
     /// An object expression that names its supertype through a typealias

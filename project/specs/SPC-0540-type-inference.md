@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-2200,
@@ -138,7 +138,7 @@ After `walk_body` finishes and before `fixup`, `inference_inner` runs ten post-p
 7. `check_switch_labels`: Combined Java switch-label checks (`J22003`–`J22008`, `J22012`–`J22019`), including JEP 507 preview primitive selectors (`boolean`, `long`, `float`, `double`), canonical `NaN` and signed-zero duplicate detection, constant-label compatibility, and unconditionally-exact pattern dominance and unconditionality (`REQ-9753`).
 8. `check_final_field_assignments`: Invalid assignments to `final` fields (`J21006`).
 9. `check_guard_assignments`: Assignments to outer variables inside switch guards (`J21008`).
-10. `record_implicit_return_calls`: The calls of a Kotlin body whose callee omits its return type, for `K10001` at call sites (`SPC-1610`). It runs last, on the completed call resolutions.
+10. `record_implicit_return_calls`: The expressions of a Kotlin body typed by a function that omits its return type, for `K10001` at call sites (`SPC-1610`): calls, operators, callable references and uses of locals that hold one's value. It also adds each referenced function to `implicit_returns_read`. It runs last, on the completed call and reference resolutions.
 
 ### Phase 4: Fixup and compact `InferenceResult`
 

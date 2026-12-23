@@ -150,7 +150,7 @@ When a condition is an `is` check against type `T`, inference MUST narrow the bi
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt]
+- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with `!!`, inference MUST narrow it to non-null in the branch or continuation where the test guarantees a value. A smart cast established inside a lambda MUST stay local to its body, even when a contract guarantees that the lambda runs.
 
@@ -180,7 +180,7 @@ On loop entry, inference MUST clear narrowings only for bindings assigned somewh
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt, crates/vlie-infer/src/refinements.rs]
+- tests: [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt, crates/vlie-infer/src/refinements.rs, tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt]
 
 After an `if` with or without an `else`, inference MUST keep facts common to the continuing paths. If one branch diverges with non-null `Never`, the other branch supplies the continuation.
 
@@ -238,9 +238,9 @@ When a lambda has neither explicit parameter types nor an expected type that sup
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/10-type-inference/OperatorResultsAreTypedFromTheirFunctions.kt, tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt]
 
 An index read `a[i]` MUST type as the return of the receiver's `get` operator, found through the receiver's supertypes, with the receiver's actual type arguments substituted.
 
@@ -278,9 +278,9 @@ A Kotlin trailing lambda MUST bind to the callee's last parameter with the defau
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/pipeline/kotlin/01-expressions/MultiIndex.kt, tests/pipeline/kotlin/03-declarations/Lambda.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/10-type-inference/ExtensionWinsOverAnEnclosingMemberOnAReceiver.kt, tests/pipeline/kotlin/01-expressions/MultiIndex.kt, tests/pipeline/kotlin/03-declarations/Lambda.kt]
 
 An extension function candidate, collected from the file import map and the enclosing scopes, MUST apply only when the call's receiver type is compatible with its declared receiver.
 

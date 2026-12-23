@@ -60,11 +60,11 @@ When a Kotlin expect class's supertype list contains a by delegation specifier, 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/16-delegation/LocalAndMemberDelegatesBothFireIndependently.kt, tests/diagnostics/kotlin/16-delegation/MissingGetValueIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/NoneApplicableGetValueIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/16-delegation/DelegateReturnTypeMismatchIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/LibraryDelegatesMeetTheContract.kt, tests/diagnostics/kotlin/16-delegation/LocalAndMemberDelegatesBothFireIndependently.kt, tests/diagnostics/kotlin/16-delegation/MissingGetValueIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/NoneApplicableGetValueIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/DelegateExtensionOperatorsCheckTheirReceiver.kt]
 
-When a local Kotlin delegated property's resolved delegate type has no getValue, or for a var no setValue, the type inference MUST report K16006 KDelegateOperatorMissing; when it has one that no call fits by arity, K16014 KDelegateOperatorNoneApplicable; and when a setValue returns other than Unit, K16015 KDelegateOperatorReturnTypeMismatch.
+When a local Kotlin delegated property's resolved delegate type has no getValue, or for a var no setValue, the type inference MUST report K16006 KDelegateOperatorMissing; when it has one that no call fits by arity, K16014 KDelegateOperatorNoneApplicable; and when its getValue returns a type the local's declared type can't hold, or its setValue returns other than Unit, K16015 KDelegateOperatorReturnTypeMismatch.
 
 ## REQ-6357
 

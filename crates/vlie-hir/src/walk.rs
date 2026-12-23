@@ -229,7 +229,18 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
                 e(*el);
             }
         }
-        Expr::Lambda { body: b, .. } => e(*b),
+        Expr::Lambda {
+            body: b,
+            param_defaults,
+            ..
+        } => {
+            for default in param_defaults.iter().flatten() {
+                e(*default);
+            }
+            e(*b);
+        }
+        // The `when` that holds the condition holds its subject.
+        Expr::WhenIn { container, .. } => e(*container),
         Expr::SafeCall { receiver, call } => {
             e(*receiver);
             e(*call);

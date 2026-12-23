@@ -119,7 +119,7 @@ Body {
     Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 9..52, kind: KT_PROPERTY_DECL })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Literal(Idx::<Expr<'_>>(3)) @None
+    Idx::<Pat<'_>>(0) = Pat::Literal(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 28..34, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(1) = Pat::Wild @None
     Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..52, kind: KT_PROPERTY_DECL })
   ]

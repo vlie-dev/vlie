@@ -61,10 +61,11 @@ pub use receivers::{
     type_var_offers_member,
 };
 pub use resolve::{
-    InnerClassSupertypes, WrittenSupertypes, enclosing_type_ids, inner_class_supertype_ids,
-    is_inherited, is_inherited_by, is_visible, members_over_type_closure, resolve_callable_in_body,
-    resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any, resolve_name_in_class,
-    resolve_path, visible_by_origin, visible_names_at,
+    AcceptedName, InnerClassSupertypes, WrittenSupertypes, declares_receiver, enclosing_type_ids,
+    inner_class_supertype_ids, is_inherited, is_inherited_by, is_visible, may_take_receiver,
+    members_over_type_closure, resolve_accepted_callee_in_body, resolve_callee_in_body,
+    resolve_extension_in_body, resolve_name_in_body, resolve_name_in_body_any,
+    resolve_name_in_class, resolve_path, visible_by_origin, visible_names_at,
 };
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, ScopeData, ScopeIdx, ScopeKind,

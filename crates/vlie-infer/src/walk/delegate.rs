@@ -18,10 +18,12 @@ use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_hir::ExprId;
 use vlie_resolve::{Namespace, ResolvedName, resolve_name_in_body};
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
-use vlie_types::{InferTy, TypeKind};
+use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
+use crate::subtype_checker::SubtypeChecker;
 
+use super::candidate::{Candidate, Receiver, Site};
 use super::overload::resolve_call_return_type;
 
 /// Outcome of resolving one delegate-operator convention by name over a
@@ -41,8 +43,10 @@ pub(super) enum OperatorLookup<'db> {
 }
 
 /// The `(value-parameter count, is_vararg)` of a `Member`/`Extension`
-/// candidate's underlying function, read directly from the item tree, since
-/// the arity-only check here does not need resolved parameter *types*.
+/// candidate's underlying function, read directly from the item tree or the
+/// class file, since the arity-only check here does not need resolved
+/// parameter *types*. A library function with a default value counts as
+/// flexible too.
 fn member_arity<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
@@ -50,7 +54,18 @@ fn member_arity<'db>(
 ) -> Option<(usize, bool)> {
     use vlie_def::{MemberItem, class_item_for_fqn};
     let DeclOrigin::Source(file_id) = owner.origin(ctx.db) else {
-        return None;
+        let decl = ctx.type_decl(owner);
+        if decl.is_kotlin_class(ctx.db) {
+            let params = &decl
+                .kotlin_member(member_index)?
+                .function()?
+                .value_parameters;
+            let flexible = params
+                .iter()
+                .any(|p| p.declares_default || p.vararg_element_type.is_some());
+            return Some((params.len(), flexible));
+        }
+        return Some((decl.member_param_count(ctx.db, member_index)?, false));
     };
     let sf = ctx.db.lookup_file(file_id)?;
     let tree = ctx.declarations(sf);
@@ -87,42 +102,6 @@ fn toplevel_fn_arity<'db>(
     Some((f.params.len(), is_vararg))
 }
 
-/// Whether a scope-resolved candidate can be called on a delegate of type
-/// `receiver`. A compiled top-level extension (a member of a Kotlin file
-/// facade, the receiver being its first parameter) applies only when the
-/// delegate conforms to that receiver, so the standard library's
-/// `Lazy<T>.getValue` or `Map<K, V>.getValue` don't count as a `getValue` of an
-/// unrelated delegate. Every other candidate shape counts on sight.
-fn fallback_receiver_accepts<'db>(
-    ctx: &InferenceContext<'db>,
-    cand: &ResolvedName<'db>,
-    receiver: TypeId<'db>,
-) -> bool {
-    let ResolvedName::Member {
-        owner,
-        member_index,
-    } = cand
-    else {
-        return true;
-    };
-    let decl = ctx.type_decl(*owner);
-    if !decl.is_kotlin_file_facade(ctx.db) {
-        return true;
-    }
-    let params = decl.member_param_type_refs(ctx.db, *member_index);
-    let Some(first) = params.first() else {
-        return true;
-    };
-    let declared = crate::context::resolve_type_ref_impl(ctx.db, ctx.fim(), first);
-    let delegate = crate::supertypes::erased_class_type(
-        ctx.db,
-        ctx.view,
-        receiver,
-        vlie_types::Nullability::Unknown,
-    );
-    super::call::extension_receiver_matches(ctx, delegate, declared)
-}
-
 /// Resolve `name` (a delegate-operator convention) over `receiver`: direct and
 /// inherited members of the receiver's class first, falling back to scope-based
 /// resolution at `scope` (the same fallback order `infer_call_combine` uses for
@@ -137,61 +116,33 @@ fn fallback_receiver_accepts<'db>(
 /// candidate there is a verified member of `receiver`'s own type or its
 /// transitive supertypes, so two arity-applicable candidates (e.g. inherited
 /// from two unrelated supertypes, per that function's own doc comment) are a
-/// genuine convention-call ambiguity. The scope-based fallback below is a bare
-/// name lookup (locals, the enclosing function's own extension receiver,
-/// enclosing-class members, same-file top-level functions, the import map) —
-/// it does not verify a candidate's receiver is compatible with `receiver` at
-/// all, so two same-name candidates found there are not necessarily both
-/// applicable to `receiver`; counting them towards ambiguity would risk a false
-/// report (e.g. two unrelated same-name top-level extension functions in one
-/// file, only one of which the actual receiver satisfies). That fallback keeps
-/// its original first-applicable-wins behavior.
+/// genuine convention-call ambiguity. An extension is taken from the nearest
+/// scope that has one of the convention's arity whose receiver accepts
+/// `receiver`, the one with the most specific receiver of several there, and
+/// has an unknown result when none is.
 pub(super) fn lookup_operator<'db>(
     ctx: &InferenceContext<'db>,
     scope: vlie_hir::ScopeIdx<'db>,
-    receiver: TypeId<'db>,
+    receiver: Type<'db>,
     name: &str,
     required_arity: usize,
 ) -> OperatorLookup<'db> {
+    let TypeKind::Applied {
+        base: receiver_class,
+        ..
+    } = receiver.kind(ctx.db)
+    else {
+        return OperatorLookup::Missing;
+    };
     let from_file = ctx.func.file(ctx.db);
     let receiver_members: Vec<ResolvedName<'db>> =
-        vlie_resolve::members_over_type_closure(ctx.db, receiver, name, from_file)
+        vlie_resolve::members_over_type_closure(ctx.db, *receiver_class, name, from_file)
             .into_iter()
+            .filter(|member| !is_library_accessor(ctx, member))
             .collect();
 
-    let check_ambiguity = !receiver_members.is_empty();
-    let candidates: Vec<ResolvedName<'db>> = if check_ambiguity {
-        receiver_members
-    } else {
-        resolve_name_in_body(
-            ctx.db,
-            ctx.fim(),
-            ctx.func,
-            &ctx.bwsm,
-            scope,
-            name,
-            Namespace::Value,
-            &crate::InferredSupertypes,
-        )
-        .into_iter()
-        .filter(|cand| {
-            matches!(
-                cand,
-                ResolvedName::Member { .. }
-                    | ResolvedName::Extension { .. }
-                    | ResolvedName::TopLevelFn { .. }
-            ) && fallback_receiver_accepts(ctx, cand, receiver)
-        })
-        .collect()
-    };
-
-    if candidates.is_empty() {
-        return OperatorLookup::Missing;
-    }
-
-    let mut applicable: Vec<InferTy<'db>> = Vec::new();
-    for cand in &candidates {
-        let arity = match cand {
+    let takes_arity = |candidate: &ResolvedName<'db>| {
+        let arity = match candidate {
             ResolvedName::Member {
                 owner,
                 member_index,
@@ -203,29 +154,194 @@ pub(super) fn lookup_operator<'db>(
             ResolvedName::TopLevelFn { file, item_index } => {
                 toplevel_fn_arity(ctx, *file, *item_index)
             }
+            ResolvedName::Local(binding) => match ctx.binding_types.get(binding) {
+                Some(InferTy::Resolved(ty)) => match ty.kind(ctx.db) {
+                    TypeKind::Function { params, .. } => Some((params.len(), false)),
+                    _ => None,
+                },
+                _ => None,
+            },
             _ => None,
         };
-        let Some((params, is_vararg)) = arity else {
-            continue;
+        arity.is_some_and(|(params, is_vararg)| is_vararg || params == required_arity)
+    };
+    let applicable: Vec<&ResolvedName<'db>> = receiver_members
+        .iter()
+        .filter(|member| takes_arity(member))
+        .collect();
+    if applicable.is_empty() {
+        let in_scope = resolve_name_in_body(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            Namespace::Value,
+            &crate::InferredSupertypes,
+        );
+        // With nothing of the name in scope there is no extension either.
+        let extensions = if in_scope.is_empty() {
+            smallvec::SmallVec::new()
+        } else {
+            super::extension::extensions_in_scope(ctx, scope, name, &|candidate| {
+                takes_arity(candidate) && super::extension::may_extend(ctx, candidate, receiver)
+            })
         };
-        if !(is_vararg || params == required_arity) {
-            continue;
+        if !extensions.is_empty() {
+            return OperatorLookup::Found(
+                match super::extension::most_specific_receiver(ctx, &extensions) {
+                    Some(function) => {
+                        let result = resolve_call_return_type(ctx, function, &[], None);
+                        // A local function's type is the function's, not its result's.
+                        let result = match (function, &result) {
+                            (ResolvedName::Local(_), InferTy::Resolved(ty)) => {
+                                match ty.kind(ctx.db) {
+                                    TypeKind::Function { ret, .. } => InferTy::Resolved(*ret),
+                                    _ => result,
+                                }
+                            }
+                            _ => result,
+                        };
+                        without_type_variables(ctx, result)
+                    }
+                    None => ctx.error_ty(),
+                },
+            );
         }
-        if !check_ambiguity {
-            return OperatorLookup::Found(resolve_call_return_type(ctx, cand, &[], None));
-        }
-        applicable.push(resolve_call_return_type(ctx, cand, &[], None));
+        // What there is of the name says whether the delegate has no such
+        // function or has one no call fits. An extension of another type is
+        // none of its functions, but of several in one scope kotlinc says
+        // that none fits.
+        let of_other_types = in_scope
+            .iter()
+            .filter(|candidate| {
+                super::extension::source_function(ctx, candidate)
+                    .is_some_and(|(_, function)| function.receiver_type.is_some())
+            })
+            .count();
+        let has_other = !receiver_members.is_empty()
+            || of_other_types > 1
+            || (!in_scope.is_empty()
+                && !super::extension::extensions_in_scope(ctx, scope, name, &|candidate| {
+                    super::extension::may_extend(ctx, candidate, receiver)
+                })
+                .is_empty());
+        return if has_other {
+            OperatorLookup::NoneApplicable
+        } else {
+            OperatorLookup::Missing
+        };
     }
 
-    match applicable.len() {
-        0 => OperatorLookup::NoneApplicable,
-        1 => OperatorLookup::Found(
-            applicable
-                .into_iter()
-                .next()
-                .expect("len checked to be 1 above"),
-        ),
+    let not_overridden: Vec<&ResolvedName<'db>> = applicable
+        .iter()
+        .copied()
+        .filter(|member| !declared_again_below(ctx, member, &applicable, receiver))
+        .collect();
+    match not_overridden[..] {
+        [member] => OperatorLookup::Found(member_result(ctx, member, receiver)),
+        // Methods of one signature from two library types are one inherited
+        // member, and the arity alone doesn't tell them from overloads.
+        _ if not_overridden
+            .iter()
+            .any(|member| is_library_member(ctx, member)) =>
+        {
+            OperatorLookup::Found(ctx.error_ty())
+        }
         _ => OperatorLookup::Ambiguous,
+    }
+}
+
+/// Whether a class of the hierarchy of `receiver` that inherits from the
+/// owner of `member` declares one of the `applicable` members too, which
+/// overrides it: the operators compared take the same number of parameters.
+fn declared_again_below<'db>(
+    ctx: &InferenceContext<'db>,
+    member: &ResolvedName<'db>,
+    applicable: &[&ResolvedName<'db>],
+    receiver: Type<'db>,
+) -> bool {
+    let owner_of = |member: &ResolvedName<'db>| match *member {
+        ResolvedName::Member { owner, .. } => Some(owner),
+        _ => None,
+    };
+    let class_of = |ty: Type<'db>| match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => Some(*base),
+        _ => None,
+    };
+    let supertypes =
+        |ty: Type<'db>| crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, ty);
+    let Some(owner) = owner_of(member) else {
+        return false;
+    };
+    applicable
+        .iter()
+        .filter_map(|other| owner_of(other))
+        .filter(|&other| other != owner)
+        .any(|other| {
+            std::iter::once(receiver)
+                .chain(supertypes(receiver).iter().copied())
+                .find(|&ty| class_of(ty) == Some(other))
+                .is_some_and(|ty| supertypes(ty).iter().any(|&s| class_of(s) == Some(owner)))
+        })
+}
+
+/// Whether `member` is declared in a class file.
+fn is_library_member<'db>(ctx: &InferenceContext<'db>, member: &ResolvedName<'db>) -> bool {
+    matches!(member, ResolvedName::Member { owner, .. }
+        if matches!(owner.origin(ctx.db), DeclOrigin::Bytecode))
+}
+
+/// Whether `member` is a library's Kotlin property accessor, which no
+/// operator call names: the getter of `Lazy.value` compiles to `getValue`.
+fn is_library_accessor<'db>(ctx: &InferenceContext<'db>, member: &ResolvedName<'db>) -> bool {
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = member
+    else {
+        return false;
+    };
+    is_library_member(ctx, member)
+        && ctx
+            .type_decl(*owner)
+            .kotlin_member(*member_index)
+            .is_some_and(|member| member.function().is_none())
+}
+
+/// The result of the operator function `member` called on `receiver`, whose
+/// type arguments the class's type variables take. It is read only to check
+/// or type the convention, which kotlinc does without asking an omitted
+/// return type for the function's body, so no implicit-return edge is
+/// recorded.
+fn member_result<'db>(
+    ctx: &InferenceContext<'db>,
+    member: &ResolvedName<'db>,
+    receiver: Type<'db>,
+) -> InferTy<'db> {
+    let site = Site::Receiver(Receiver::written(receiver));
+    let result = match Candidate::of(ctx, member, site) {
+        Some(function) => InferTy::Resolved(function.result.probe()),
+        None => resolve_call_return_type(ctx, member, &[], None),
+    };
+    // A receiver written without its type arguments leaves the class's type
+    // variables unsolved.
+    let raw = matches!(receiver.kind(ctx.db), TypeKind::Applied { args, .. } if args.is_empty())
+        && super::flow::base_is_generic(ctx, receiver);
+    if raw {
+        without_type_variables(ctx, result)
+    } else {
+        result
+    }
+}
+
+/// `result`, or the error type when it names a type variable of the function
+/// or class that declares it, which means nothing where the operator is used.
+fn without_type_variables<'db>(ctx: &InferenceContext<'db>, result: InferTy<'db>) -> InferTy<'db> {
+    match result {
+        InferTy::Resolved(ty) if ty.has_type_param(ctx.db) => ctx.error_ty(),
+        result => result,
     }
 }
 
@@ -240,7 +356,8 @@ pub(super) struct DelegateContractKinds {
     missing: DiagnosticKind,
     /// The delegate has the convention function, but no call fits.
     none_applicable: DiagnosticKind,
-    /// `setValue` returns something other than `Unit`.
+    /// `getValue` returns no value of the declared type, or `setValue`
+    /// something other than `Unit`.
     return_type_mismatch: DiagnosticKind,
 }
 
@@ -270,6 +387,23 @@ fn push_contract_error<'db>(
         kind,
         range,
         [SmolStr::new(operator_name)],
+    ));
+}
+
+/// Push the report of `kinds` that `operator_name` returns `actual` where the
+/// contract asks for `expected`.
+fn push_return_type_mismatch<'db>(
+    ctx: &mut InferenceContext<'db>,
+    kinds: DelegateContractKinds,
+    range: rowan::TextRange,
+    operator_name: &str,
+    actual: &str,
+    expected: &str,
+) {
+    ctx.in_progress.diagnostics.push(Diagnostic::with_args(
+        kinds.return_type_mismatch,
+        range,
+        [operator_name, actual, expected].map(SmolStr::new),
     ));
 }
 
@@ -311,12 +445,9 @@ pub(super) fn check_delegate_contract<'db>(
     let InferTy::Resolved(delegate_type) = delegate_ty else {
         return None;
     };
-    let TypeKind::Applied {
-        base: delegate_tid, ..
-    } = delegate_type.kind(ctx.db)
-    else {
+    if !matches!(delegate_type.kind(ctx.db), TypeKind::Applied { .. }) {
         return None;
-    };
+    }
     let range = ctx.expr_diagnostic_range(delegate_expr);
     let scope = ctx
         .bwsm
@@ -328,20 +459,23 @@ pub(super) fn check_delegate_contract<'db>(
 
     // `provideDelegate(thisRef, property): OperatorDelegate`, if present and
     // applicable, redirects `getValue`/`setValue` resolution to its return
-    // type instead of the delegate expression's own type.
-    let effective_tid = match lookup_operator(ctx, scope, *delegate_tid, "provideDelegate", 2) {
-        OperatorLookup::Found(InferTy::Resolved(t)) => match t.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => base,
-            _ => delegate_tid,
-        },
+    // type instead of the delegate expression's own type. A return type that
+    // isn't known to be a class says nothing about either.
+    let effective_type = match lookup_operator(ctx, scope, delegate_type, "provideDelegate", 2) {
+        OperatorLookup::Found(InferTy::Resolved(provided))
+            if matches!(provided.kind(ctx.db), TypeKind::Applied { .. }) =>
+        {
+            provided
+        }
+        OperatorLookup::Found(_) => return None,
         OperatorLookup::Ambiguous => {
             push_ambiguity_error(ctx, range, "provideDelegate");
-            delegate_tid
+            delegate_type
         }
-        _ => delegate_tid,
+        _ => delegate_type,
     };
 
-    let get_ty = match lookup_operator(ctx, scope, *effective_tid, "getValue", 2) {
+    let get_ty = match lookup_operator(ctx, scope, effective_type, "getValue", 2) {
         OperatorLookup::Missing => {
             push_contract_error(ctx, kinds.missing, range, "getValue");
             None
@@ -358,7 +492,7 @@ pub(super) fn check_delegate_contract<'db>(
     };
 
     if is_mutable {
-        match lookup_operator(ctx, scope, *effective_tid, "setValue", 3) {
+        match lookup_operator(ctx, scope, effective_type, "setValue", 3) {
             OperatorLookup::Missing => {
                 push_contract_error(ctx, kinds.missing, range, "setValue");
             }
@@ -370,13 +504,13 @@ pub(super) fn check_delegate_contract<'db>(
             }
             OperatorLookup::Found(InferTy::Resolved(ret)) => {
                 let is_unit = match ret.kind(ctx.db) {
-                    TypeKind::Unit => true,
+                    TypeKind::Unit | TypeKind::Error => true,
                     TypeKind::Applied { base, .. } => base.is(ctx.db, WellKnownType::KotlinUnit),
                     _ => false,
                 };
                 if !is_unit {
                     let shown = ctx.type_printer().display_type(ret);
-                    push_contract_error(ctx, kinds.return_type_mismatch, range, &shown);
+                    push_return_type_mismatch(ctx, kinds, range, "setValue", &shown, "Unit");
                 }
             }
             OperatorLookup::Found(_) => {}
@@ -384,4 +518,33 @@ pub(super) fn check_delegate_contract<'db>(
     }
 
     get_ty
+}
+
+/// Reports under `kinds` a delegate whose `getValue` returns `actual`, which
+/// a property declared as `declared` can't hold. A type with an unknown part
+/// or a type variable the lookup left unsolved, and a generic class, whose
+/// type arguments kotlinc infers from the property, say nothing.
+pub(super) fn check_get_value_result<'db>(
+    ctx: &mut InferenceContext<'db>,
+    delegate_expr: ExprId<'db>,
+    kinds: DelegateContractKinds,
+    declared: &InferTy<'db>,
+    actual: &InferTy<'db>,
+) {
+    let (&InferTy::Resolved(declared), &InferTy::Resolved(actual)) = (declared, actual) else {
+        return;
+    };
+    let undecided = |ty: Type<'db>| {
+        ty.has_error(ctx.db) || ty.has_type_param(ctx.db) || super::flow::base_is_generic(ctx, ty)
+    };
+    if undecided(declared)
+        || undecided(actual)
+        || SubtypeChecker::new(ctx.db, ctx.view).is_assignable(actual, declared)
+    {
+        return;
+    }
+    let printer = ctx.type_printer();
+    let (want, got) = (printer.display_type(declared), printer.display_type(actual));
+    let range = ctx.expr_diagnostic_range(delegate_expr);
+    push_return_type_mismatch(ctx, kinds, range, "getValue", &got, &want);
 }

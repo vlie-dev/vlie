@@ -193,7 +193,7 @@ Body {
     Idx::<Expr<'_>>(4) = Expr::Call(method: "f", args: [Idx::<Expr<'_>>(3)], type_args: []) @Some(CstPtr { range: 94..101, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 83..101, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(5)), ) @Some(CstPtr { range: 39..103, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(7) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 21..103, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(7) = Expr::Lambda(params: [], param_types: [], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 21..103, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 7..105, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(8))
@@ -214,10 +214,10 @@ Scopes {
   53..83      " context(a: String) fun () = a"  Lambda              () -> <error>
   <no range>  <?>                   Literal             String
   97..100     "\"O\""               StringConcat        String
-  94..101     " f(\"O\")"           Call                () -> <error>
+  94..101     " f(\"O\")"           Call                <error>
   83..101     ""                    Return              Nothing
   39..103     " {"                  Block               Nothing
-  21..103     " fun box(): String {"  Lambda              () -> () -> <error>
+  21..103     " fun box(): String {"  Lambda              () -> String
   7..105      " {"                  Block               Unit
 
 ## FileImportMap

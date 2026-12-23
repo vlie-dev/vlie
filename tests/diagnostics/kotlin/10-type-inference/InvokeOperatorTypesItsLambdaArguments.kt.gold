@@ -1,0 +1,23 @@
+## Source
+// The call of a value of a class type is the call of its `invoke` operator,
+// so a lambda argument takes its types from the operator's parameter.
+class Later<T>
+interface Callback<E> {
+    operator fun <T> invoke(f: (E) -> T): Later<T>
+}
+class Runner {
+    operator fun invoke(f: (Int) -> String): Int = f(1).length
+}
+fun calls(callback: Callback<String>, run: Runner) {
+    val a: Later<Char> = callback { it[0] }
+    val b = callback { it }
+    val c = callback {}
+    val d: Int = run { n -> n.toString() }
+    val e: String = run { n -> n.toString() }
+                 // ^^^^^^^^^^^^^^^^^^^^^^^^^ K08001 initializer-type
+    b.let { later -> run { n -> later.toString() + n } }
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  15:21..15:46  "run { n -> n.toString() }"

@@ -218,7 +218,7 @@ Body {
     Idx::<Expr<'_>>(10) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 81..99, kind: KT_LAMBDA_EXPR })
     Idx::<Expr<'_>>(11) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "map", args: [Idx::<Expr<'_>>(10)], type_args: []) @Some(CstPtr { range: 43..99, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(12) = Expr::Call(recv: Idx::<Expr<'_>>(11), method: "joinToString", args: [], type_args: []) @Some(CstPtr { range: 43..119, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(13) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("List"), type_args: [Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 9..119, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(13) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("List"), type_args: [Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 9..119, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..121, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(14))

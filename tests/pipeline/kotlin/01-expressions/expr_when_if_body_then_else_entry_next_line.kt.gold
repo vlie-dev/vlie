@@ -213,8 +213,8 @@ Body {
     Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 9..118, kind: KT_PROPERTY_DECL })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::TypeTest(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }) @None
-    Idx::<Pat<'_>>(1) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @None
+    Idx::<Pat<'_>>(0) = Pat::TypeTest(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 42..53, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(1) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 58..72, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(2) = Pat::Wild @None
     Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..118, kind: KT_PROPERTY_DECL })
   ]

@@ -1,0 +1,85 @@
+## Source
+// A callable reference has its function's return type in its own type, so
+// kotlinc reports the reference, and a call of the function value it gives.
+class V {
+    fun mem() = a()
+             // ^^^ K10001 call-into-cycle
+}
+fun a() = b()
+     // ^^^^^ K10001 mutual-recursion
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+fun poisoned() = a()
+              // ^^^ K10001 call-into-cycle
+fun over(i: Int) = a()
+                // ^^^ K10001 call-into-cycle
+fun over(s: String) = 1
+fun referencesItself() = ::referencesItself
+                    // ^^^^^^^^^^^^^^^^^^^^ K10001 self-recursion
+fun throughReference() = ::callsBack
+                    // ^^^^^^^^^^^^^ K10001 mutual-recursion
+fun callsBack() = throughReference()
+             // ^^^^^^^^^^^^^^^^^^^^ K10001 mutual-recursion
+fun reference() {
+    println(::poisoned)
+         // ^^^^^^^^^^ K10001 reference-into-cycle
+}
+fun members(v: V) {
+    println(v::mem)
+         // ^^^^^^ K10001 reference-into-cycle
+    println(V::mem)
+         // ^^^^^^ K10001 reference-into-cycle
+}
+fun selected() {
+    val f: (Int) -> Any = ::over
+                       // ^^^^^^ K10001 reference-into-cycle
+    val g: (String) -> Any = ::over
+    println(f)
+    println(g)
+}
+fun local() {
+    fun inner() = a()
+               // ^^^ K10001 call-into-cycle
+    println(::inner)
+         // ^^^^^^^ K10001 reference-into-cycle
+}
+fun called(v: V) {
+    val k = ::poisoned
+         // ^^^^^^^^^^ K10001 reference-into-cycle
+    k()
+ // ^^^ K10001 reference-into-cycle
+    val m = v::mem
+         // ^^^^^^ K10001 reference-into-cycle
+    m()
+ // ^^^ K10001 reference-into-cycle
+    val j = k
+         // ^ K10001 reference-into-cycle
+    j.invoke()
+ // ^ K10001 reference-into-cycle
+ // ^^^^^^^^^^ K10001 reference-into-cycle
+    println(1)
+}
+
+## Diagnostics
+  (count: 21)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  4:17..4:20    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  7:9..7:14     "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  9:9..9:14     "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  11:18..11:21  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  13:20..13:23  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'referencesItself' depends on itself. Declare an explicit return type.  16:24..16:44  "= ::referencesItself"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'throughReference' depends on itself. Declare an explicit return type.  18:24..18:37  "= ::callsBack"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'callsBack' depends on itself. Declare an explicit return type.  20:17..20:37  "= throughReference()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'poisoned' depends on itself. Declare an explicit return type.  23:13..23:23  "::poisoned"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  27:13..27:19  "v::mem"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  29:13..29:19  "V::mem"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'over' depends on itself. Declare an explicit return type.  33:27..33:33  "::over"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  40:19..40:22  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  42:13..42:20  "::inner"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'poisoned' depends on itself. Declare an explicit return type.  46:13..46:23  "::poisoned"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'k' depends on itself. Declare an explicit return type.  48:5..48:8    "k()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  50:13..50:19  "v::mem"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'm' depends on itself. Declare an explicit return type.  52:5..52:8    "m()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'poisoned' depends on itself. Declare an explicit return type.  54:13..54:14  "k"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'poisoned' depends on itself. Declare an explicit return type.  56:5..56:6    "j"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'invoke' depends on itself. Declare an explicit return type.  56:5..56:15   "j.invoke()"

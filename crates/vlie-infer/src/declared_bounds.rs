@@ -220,7 +220,7 @@ pub(crate) fn function_type_params<'db>(
         let sf = db.lookup_file(file)?;
         let tree = vlie_def::queries::item_tree(db, sf);
         let loc = func.item_loc(db)?;
-        let member_index = func.member(db)?;
+        let member_index = func.signature_member(db)?;
         let member = vlie_def::class_member(tree, loc, member_index)?.clone();
         let name = member.type_param_owner_name()?;
         let owner = vlie_def::source_method_type_param_owner(db, file, loc, member_index, name);

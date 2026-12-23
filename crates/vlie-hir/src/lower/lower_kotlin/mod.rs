@@ -14,6 +14,7 @@ use crate::{Binding, Expr, ExprId, Pat, PatId, Stmt, StmtId};
 
 #[cfg(test)]
 mod absent_operator_tests;
+pub(crate) mod declaration_values;
 mod expr;
 mod kind;
 pub(crate) mod sites;
@@ -146,10 +147,9 @@ pub(crate) fn lower_function_body<'db>(
 ///
 /// Each property declaration is lowered exactly as a block-local `let` (via
 /// [`lower_kt_property_decl`]), so it introduces a binding in the block scope;
-/// each `init` block's statements are then spliced in at their position, so a
-/// bare property reference inside an `init` block resolves to the property's
-/// binding through ordinary block scoping. `init`-block tail expressions are kept
-/// as expression statements (an `init` block yields no value).
+/// each `init` block is a block statement at its position, so a bare property
+/// reference inside an `init` block resolves to the property's binding through
+/// ordinary block scoping.
 pub(super) fn lower_class_init_body<'db>(
     ctx: &mut LoweringCtx<'db>,
     class_body: &SyntaxNode,
@@ -164,16 +164,15 @@ pub(super) fn lower_class_init_body<'db>(
                     lower_kt_property_decl(ctx, &child, &mut stmts);
                 }
             }
+            // An `init` block is a block statement of its own, whose `{`
+            // a report about the block's value names.
             SyntaxKind::KT_INIT_BLOCK => {
                 let Some(block) = child_node(&child, SyntaxKind::KT_BLOCK) else {
                     continue;
                 };
-                let (mut block_stmts, tail) = lower_kt_block_contents(ctx, &block);
-                stmts.append(&mut block_stmts);
-                if let Some(tail_expr) = tail {
-                    let stmt = ctx.alloc_stmt_with_ptr(Stmt::Expr(tail_expr), &block);
-                    stmts.push(stmt);
-                }
+                let block_expr = lower_kt_block(ctx, &block);
+                let stmt = ctx.alloc_stmt_with_ptr(Stmt::Expr(block_expr), &block);
+                stmts.push(stmt);
             }
             _ => {}
         }
@@ -345,9 +344,30 @@ fn lower_kt_local_fun<'db>(
     stmts.push(stmt);
 }
 
-/// Lower a `KT_FUN_DECL` (named or anonymous) to an `Expr::Lambda`. Used both for
-/// local function declarations in blocks (`lower_kt_local_fun`) and for named
-/// function literals used directly in expression position, e.g.
+/// The default value each parameter of the local `fun` at `func_node`
+/// writes, by parameter, lowered where every parameter is in scope; empty
+/// when none writes one.
+fn lower_param_defaults<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    func_node: &SyntaxNode,
+) -> Box<[Option<ExprId<'db>>]> {
+    let defaults: Vec<Option<ExprId<'db>>> =
+        vlie_def::decl_syntax::parameter_nodes(func_node, vlie_common::Language::Kotlin)
+            .iter()
+            .map(|param| {
+                vlie_def::decl_syntax::default_value_node(param, vlie_common::Language::Kotlin)
+                    .map(|value| expr::lower_expr(ctx, &value))
+            })
+            .collect();
+    if defaults.iter().all(Option::is_none) {
+        return Box::new([]);
+    }
+    defaults.into_boxed_slice()
+}
+
+/// Lower a `fun` written in a body to an `Expr::Lambda`: a local function
+/// declaration (`lower_kt_local_fun`), an anonymous function `fun(x: Int) = x`,
+/// and a named function literal in expression position, e.g.
 /// `val x = fun named(x: Int): Int { return 1 }` — legal but unusual Kotlin syntax
 /// that the real compiler flags as an error; the parser still produces a plain
 /// `KT_FUN_DECL` node in the initializer slot.
@@ -362,13 +382,15 @@ pub(super) fn lower_kt_fun_decl_as_lambda<'db>(
     ctx.push_scope(crate::scopes::ScopeKind::Lambda);
     let params = lower_params(ctx, node);
     let param_types = lower_param_types(node);
+    let param_defaults = lower_param_defaults(ctx, node);
     // Detect expression body from the CST directly (no ItemTree for local fns):
     // a `= expr` body has an EQ token as a direct child of the function node.
     let has_expression_body = node
         .children_with_tokens()
         .any(|c| c.kind() == SyntaxKind::EQ);
     let body = lower_function_body(ctx, node, has_expression_body).unwrap_or_else(|| {
-        // External / abstract local function with no body; recover as an empty block.
+        // A function with no body, which kotlinc rejects with
+        // `NON_MEMBER_FUNCTION_NO_BODY`, recovers as an empty block.
         ctx.alloc_expr_with_ptr(
             Expr::Block {
                 stmts: Box::new([]),
@@ -378,21 +400,31 @@ pub(super) fn lower_kt_fun_decl_as_lambda<'db>(
             node,
         )
     });
+    // A return type is the node that follows the `:` after the parameters,
+    // which types the function's calls as a top-level function's does.
+    let return_type = kind::kt_type_after_colon(node);
+    let states_return_type = node
+        .children_with_tokens()
+        .any(|c| c.kind() == SyntaxKind::COLON);
     let result = ctx.alloc_expr_with_ptr(
         Expr::Lambda {
             params,
             param_types,
-            return_type: None,
+            return_type,
             body,
+            param_defaults,
         },
         node,
     );
-    // A return type is the node that follows the `:` after the parameters.
-    let states_return_type = node
-        .children_with_tokens()
-        .any(|c| c.kind() == SyntaxKind::COLON);
     if has_expression_body && !states_return_type {
         ctx.source_map.implicit_return_funs.insert(result);
+    }
+    if let Some(receiver) = child_node(node, SyntaxKind::KT_RECEIVER_TYPE)
+        .and_then(|receiver| receiver.children().find(|c| kind::is_kt_type(c.kind())))
+    {
+        ctx.source_map
+            .fun_receivers
+            .insert(result, kind::kt_type_ref(&receiver));
     }
     ctx.pop_scope(); // Lambda scope
     result

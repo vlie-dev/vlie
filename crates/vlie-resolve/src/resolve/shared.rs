@@ -93,6 +93,99 @@ pub(super) fn filter_callable<'db>(
         .collect()
 }
 
+/// Whether the source function `candidate` declares a receiver, as a Kotlin
+/// extension does. A call on a receiver can't mean one that declares none.
+/// `None` when `candidate` is no function a source file declares, as `view`
+/// reads its declarations.
+pub fn declares_receiver<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    candidate: &ResolvedName<'db>,
+) -> Option<bool> {
+    let (file, member) = match *candidate {
+        ResolvedName::TopLevelFn { file, item_index } => (file, Err(item_index)),
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => match owner.origin(db) {
+            vlie_salsa::DeclOrigin::Source(file) => (file, Ok((owner, member_index))),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
+    let function = match member {
+        Err(index) => match tree.items.get(index as usize)? {
+            vlie_def::Item::Function(function) => function,
+            _ => return None,
+        },
+        Ok((owner, index)) => match vlie_def::class_item_for_fqn(tree, &owner.fqn(db))?
+            .members
+            .get(index as usize)?
+        {
+            vlie_def::MemberItem::Method(function) => function,
+            _ => return None,
+        },
+    };
+    Some(function.receiver_type.is_some())
+}
+
+/// Whether a Kotlin call on a receiver can mean `candidate`: not a source
+/// function that declares no receiver, and not a source property unless its
+/// written type may be a function type with a receiver. A property with no
+/// written type counts as one of another type.
+pub fn may_take_receiver<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    if let Some(declared) = declares_receiver(db, view, candidate) {
+        return declared;
+    }
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = *candidate
+    else {
+        return true;
+    };
+    let vlie_salsa::DeclOrigin::Source(file) = owner.origin(db) else {
+        return true;
+    };
+    let Some(file) = db.lookup_file(file) else {
+        return true;
+    };
+    let tree = vlie_def::declarations_in(db, view, file);
+    let Some(vlie_def::MemberItem::Property(property)) =
+        vlie_def::class_item_for_fqn(tree, &owner.fqn(db))
+            .and_then(|class| class.members.get(member_index as usize))
+    else {
+        return true;
+    };
+    match &property.type_ref {
+        // A class type has no function type's receiver. An alias or a type
+        // that doesn't resolve may have.
+        Some(written @ vlie_def::TypeRef::Named { .. }) => {
+            let imports = crate::import_map::file_import_map(db, file);
+            crate::resolve_type_ref_to_id(db, &imports, written).is_none()
+        }
+        Some(written) => matches!(written, vlie_def::TypeRef::Function { .. }),
+        None => false,
+    }
+}
+
+/// Drop the source members that a Kotlin call on a receiver can't mean, so
+/// they don't end its walk outward.
+pub(super) fn filter_receiver_takers<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    from: vlie_salsa::FileId,
+    mut candidates: SmallVec<[ResolvedName<'db>; 1]>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    candidates.retain(|candidate| may_take_receiver(db, view, candidate));
+    candidates
+}
+
 /// Drop the candidates that are methods: in Java a simple expression name, or
 /// the first identifier of an ambiguous name, never names a method (JLS
 /// 6.5.2, 6.5.6.1), so a method neither matches nor ends the walk outward to a

@@ -19,6 +19,9 @@ pub enum Pat<'db> {
     TypeTest {
         type_ref: TypeRef,
         binding: Option<BindingId<'db>>,
+        /// The test holds for a value that isn't of the type, a Kotlin
+        /// `when` entry's `!is T`.
+        negated: bool,
     },
     Destructure {
         type_ref: Option<TypeRef>,

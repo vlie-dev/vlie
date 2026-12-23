@@ -1599,6 +1599,7 @@ fn push_children<'db>(
         | Expr::PreDecrement { target: e }
         | Expr::PostIncrement { target: e }
         | Expr::PostDecrement { target: e }
+        | Expr::WhenIn { container: e, .. }
         | Expr::Annotated { expr: e, .. } => out.push(e),
         Expr::Break { value, .. } => out.extend(value),
         Expr::Return { value, .. } => out.extend(value),

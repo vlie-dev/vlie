@@ -324,8 +324,8 @@ Body {
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..15, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(3)) @None
-    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(8)) @None
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 33..43, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 57..68, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(3) = Pat::Wild @None
   ]
   exprs: [
@@ -402,13 +402,13 @@ Scopes {
   26..103     " when {"             Match               String
 
 ## Inference: tryOrNull
-  156..168    ""                    Call                () -> String
-  154..174    " {"                  Block               () -> String
+  156..168    ""                    Call                String
+  154..174    " {"                  Block               String
   <no range>  <?>                   Literal             Boolean
   232..237    " null"               Literal             Nothing?
   197..247    ""                    Match               <error>
   195..253    " {"                  Block               <error>
-  146..253    ""                    Try                 () -> String
+  146..253    ""                    Try                 String
 
 ## FileImportMap
 language: Kotlin

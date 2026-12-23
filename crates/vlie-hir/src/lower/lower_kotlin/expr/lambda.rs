@@ -12,10 +12,7 @@ use super::super::super::{
     LoweringCtx, child_node, kt_value_arg_expr, node_ident_range, node_ident_text, ptr_of,
 };
 use super::super::kind::{is_kt_type, kt_type_ref};
-use super::super::stmt::empty_block;
-use super::super::{
-    lower_function_body, lower_kt_block, lower_kt_block_contents, lower_param_types, lower_params,
-};
+use super::super::{lower_kt_block, lower_kt_block_contents};
 use super::lower_expr;
 use crate::source_map::CstPtr;
 use crate::{AnnotationRef, Binding, Expr, ExprId, Literal, LiteralKind, Pat, PatId, Stmt, StmtId};
@@ -68,6 +65,7 @@ pub(super) fn lower_kt_lambda_expr<'db>(
             param_types: param_types.into_boxed_slice(),
             return_type: None,
             body,
+            param_defaults: Box::new([]),
         },
         node,
     );
@@ -583,34 +581,4 @@ pub(super) fn lower_kt_range_expr<'db>(
         },
         node,
     )
-}
-
-pub(super) fn lower_kt_anonymous_fun<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    node: &SyntaxNode,
-) -> ExprId<'db> {
-    ctx.push_scope(crate::scopes::ScopeKind::Lambda);
-    let params = lower_params(ctx, node);
-    let param_types = lower_param_types(node);
-    // Detect expression body: the parser puts `= expr` directly in
-    // KT_ANONYMOUS_FUN_EXPR as an EQ token child.
-    let has_expression_body = node
-        .children_with_tokens()
-        .any(|c| matches!(c, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::EQ));
-    // `fun ()` with no body at all is syntactically valid (though the real compiler
-    // rejects it with NON_MEMBER_FUNCTION_NO_BODY); fall back to an empty block rather
-    // than Expr::Missing since there is no CST error to justify a Missing node.
-    let body =
-        lower_function_body(ctx, node, has_expression_body).unwrap_or_else(|| empty_block(ctx));
-    let result = ctx.alloc_expr_with_ptr(
-        Expr::Lambda {
-            params,
-            param_types,
-            return_type: None,
-            body,
-        },
-        node,
-    );
-    ctx.pop_scope(); // Lambda scope
-    result
 }

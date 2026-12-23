@@ -418,6 +418,11 @@ fn eval_one_counted<'db>(
             super::flow::schedule_if(ctx, stack, expr_id, *condition);
         }
 
+        Expr::WhenIn { container, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            super::drive::sched_operand(stack, *container, false);
+        }
+
         Expr::Match { scrutinee, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
             // The scrutinee is not a poly context; only the arms carry the switch's
@@ -495,16 +500,20 @@ fn eval_one_counted<'db>(
             param_types,
             return_type,
             body,
+            param_defaults,
         } => {
             ctx.record_functional_target(expr_id);
             schedule_lambda(
                 ctx,
                 stack,
                 expr_id,
-                params,
-                param_types,
-                return_type.as_ref(),
-                *body,
+                super::func::LambdaParts {
+                    params,
+                    param_types,
+                    return_type: return_type.as_ref(),
+                    param_defaults,
+                    body: *body,
+                },
             );
         }
 
@@ -549,8 +558,14 @@ pub(super) fn post_expr<'db>(
             }
             let base_ty = ctx.expr_ty(*base);
             // K12005: `a[i]` desugars to `a.get(i)`, unsafe on a nullable base.
-            super::flow::check_unsafe_operator(ctx, *base, &base_ty);
-            let ty = infer_index(ctx, expr_id, &base_ty);
+            super::flow::check_unsafe_operator(
+                ctx,
+                expr_id,
+                vlie_resolve::ConventionName::Get,
+                *base,
+                &base_ty,
+            );
+            let ty = infer_index(ctx, expr_id, *base, *index, &base_ty);
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -565,9 +580,22 @@ pub(super) fn post_expr<'db>(
                 ctx.in_progress.record_expr(expr_id, ty);
                 return;
             }
+            // A Kotlin prefix operator on a class is the convention call it
+            // stands for, `-a` the call `a.unaryMinus()`.
+            if !super::flow::is_java(ctx)
+                && let Some(convention) = super::operator_call::unary_convention(*op)
+                && let Some(ty) =
+                    super::operator_call::infer_operator_call(ctx, expr_id, *inner, convention, &[])
+            {
+                ctx.in_progress.record_expr(expr_id, ty);
+                return;
+            }
             let ty = match op {
                 UnaryOp::Not => {
                     InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean))
+                }
+                UnaryOp::Plus | UnaryOp::Neg if !super::flow::is_java(ctx) => {
+                    super::operator_call::built_in_sign(ctx.db, inner_ty)
                 }
                 UnaryOp::Plus | UnaryOp::Neg | UnaryOp::BitNot => inner_ty,
             };
@@ -1196,11 +1224,7 @@ pub(super) fn post_expr<'db>(
             // A Kotlin safe cast `x as? T` yields `T?`: it produces `null`
             // rather than throwing when the operand is not a `T`. A target
             // that doesn't resolve stays `Error`, which has no nullable form.
-            let result = if *safe && !matches!(ty.kind(ctx.db), TypeKind::Error) {
-                Type::new(ctx.db, ty.kind(ctx.db).clone(), Nullability::Nullable)
-            } else {
-                ty
-            };
+            let result = if *safe { ty.or_null(ctx.db) } else { ty };
             ctx.in_progress
                 .record_expr(expr_id, InferTy::Resolved(result));
         }
@@ -1289,6 +1313,21 @@ pub(super) fn post_expr<'db>(
             *then_branch,
             *else_branch,
         ),
+
+        Expr::WhenIn {
+            subject, container, ..
+        } => {
+            super::operator_call::infer_operator_call(
+                ctx,
+                expr_id,
+                *container,
+                vlie_resolve::ConventionName::Contains,
+                &[*subject],
+            );
+            let boolean = Type::new_primitive(ctx.db, vlie_types::PrimitiveType::Boolean);
+            ctx.in_progress
+                .record_expr(expr_id, InferTy::Resolved(boolean));
+        }
 
         Expr::Match {
             scrutinee, arms, ..
@@ -1587,6 +1626,7 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
         | Expr::Throw(_)
         | Expr::Block { .. }
         | Expr::Match { .. }
+        | Expr::WhenIn { .. }
         | Expr::Cast { .. }
         | Expr::TypeCheck { .. }
         | Expr::New { .. }

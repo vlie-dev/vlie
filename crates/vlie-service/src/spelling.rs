@@ -181,7 +181,10 @@ pub enum NameRole {
     /// An expression that uses the symbol: the name is the last spelling
     /// outside its arguments, type arguments, lambdas and anonymous class
     /// bodies, so `a.m(m)` names `m` at the callee and `new Foo()` names
-    /// `Foo`.
+    /// `Foo`. A Kotlin operator spells the function it calls nowhere, so
+    /// `a + h.plus` names no `plus` it resolves to, an infix call names it
+    /// between its operands, and a call of a value, `h.v()`, not at all when
+    /// it resolves to the value's `invoke`.
     Use,
     /// A declarator that declares it: the name is the first spelling
     /// outside its type, modifiers and annotations, so `Foo foo = foo()`
@@ -216,6 +219,25 @@ pub fn name_token(node: &SyntaxNode, spellings: &Spellings, role: NameRole) -> O
                 | SyntaxKind::KT_ANNOTATION
         ),
     };
+    if role == NameRole::Use {
+        match node.kind() {
+            SyntaxKind::KT_BINARY_EXPR
+            | SyntaxKind::KT_IN_EXPR
+            | SyntaxKind::KT_RANGE_EXPR
+            | SyntaxKind::KT_UNARY_EXPR
+            | SyntaxKind::KT_POSTFIX_EXPR
+            | SyntaxKind::KT_INDEX_EXPR
+            | SyntaxKind::KT_WHEN_CONDITION => return None,
+            SyntaxKind::KT_INFIX_EXPR => {
+                return node
+                    .children_with_tokens()
+                    .filter_map(rowan::NodeOrToken::into_token)
+                    .find(|t| t.kind() == SyntaxKind::IDENT && spellings.spells(t.text()));
+            }
+            _ => {}
+        }
+    }
+    let is_call = node.kind() == SyntaxKind::KT_CALL_EXPR;
     let mut last = None;
     let mut walk = node.preorder_with_tokens();
     while let Some(event) = walk.next() {
@@ -233,6 +255,11 @@ pub fn name_token(node: &SyntaxNode, spellings: &Spellings, role: NameRole) -> O
                     return Some(t);
                 }
                 last = Some(t);
+            }
+            // A Kotlin callee ends the call, so another name after the
+            // spelling means the spelling is part of the receiver.
+            rowan::NodeOrToken::Token(t) if is_call && t.kind() == SyntaxKind::IDENT => {
+                last = None;
             }
             _ => {}
         }

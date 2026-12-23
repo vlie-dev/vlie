@@ -19,29 +19,23 @@
 //! `required_arity = 0`.
 
 use vlie_hir::ExprId;
-use vlie_types::{InferTy, TypeKind};
+use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
 
 use super::delegate::{OperatorLookup, lookup_operator, push_ambiguity_error};
 
-/// The `TypeId` of `ty`'s `Applied` base, when it resolves to one — the
-/// concrete class/interface a member lookup can be run against. `None` for an
+/// The class type `ty` resolves to — the concrete class/interface a member
+/// lookup can be run against. `None` for an
 /// unresolved, primitive, or otherwise non-nominal type: there is no sound
 /// receiver to look convention members up on, so the caller stays silent
 /// rather than guessing (mirrors `check_delegate_contract`'s own
 /// `InferTy::Resolved`/`TypeKind::Applied` gate).
-fn applied_type_id<'db>(
-    ctx: &InferenceContext<'db>,
-    ty: &InferTy<'db>,
-) -> Option<vlie_salsa::TypeId<'db>> {
+fn applied_type<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Type<'db>> {
     let InferTy::Resolved(t) = ty else {
         return None;
     };
-    match t.kind(ctx.db) {
-        TypeKind::Applied { base, .. } => Some(*base),
-        _ => None,
-    }
+    matches!(t.kind(ctx.db), TypeKind::Applied { .. }).then_some(*t)
 }
 
 /// Resolve one convention member (`iterator`/`hasNext`/`next`/`componentN`) by
@@ -55,7 +49,7 @@ fn applied_type_id<'db>(
 fn resolve_convention<'db>(
     ctx: &mut InferenceContext<'db>,
     scope: vlie_hir::ScopeIdx<'db>,
-    receiver: vlie_salsa::TypeId<'db>,
+    receiver: Type<'db>,
     name: &str,
     range: rowan::TextRange,
 ) -> Option<InferTy<'db>> {
@@ -97,21 +91,21 @@ pub(super) fn check_for_loop_convention_ambiguity<'db>(
     iterable: ExprId<'db>,
     iterable_ty: &InferTy<'db>,
 ) {
-    let Some(iterable_tid) = applied_type_id(ctx, iterable_ty) else {
+    let Some(iterable_type) = applied_type(ctx, iterable_ty) else {
         return;
     };
     let scope = expr_scope(ctx, iterable);
     let range = ctx.expr_diagnostic_range(iterable);
 
-    let Some(iterator_ty) = resolve_convention(ctx, scope, iterable_tid, "iterator", range) else {
+    let Some(iterator_ty) = resolve_convention(ctx, scope, iterable_type, "iterator", range) else {
         return;
     };
-    let Some(iterator_tid) = applied_type_id(ctx, &iterator_ty) else {
+    let Some(iterator_type) = applied_type(ctx, &iterator_ty) else {
         return;
     };
 
-    resolve_convention(ctx, scope, iterator_tid, "hasNext", range);
-    resolve_convention(ctx, scope, iterator_tid, "next", range);
+    resolve_convention(ctx, scope, iterator_type, "hasNext", range);
+    resolve_convention(ctx, scope, iterator_type, "next", range);
 }
 
 /// `K06015`'s destructuring-declaration facet: `val (a, b) = p` desugars to
@@ -129,10 +123,10 @@ pub(super) fn check_componentn_convention_ambiguity<'db>(
     receiver_ty: &InferTy<'db>,
     component_name: &str,
 ) {
-    let Some(receiver_tid) = applied_type_id(ctx, receiver_ty) else {
+    let Some(receiver_type) = applied_type(ctx, receiver_ty) else {
         return;
     };
     let scope = expr_scope(ctx, receiver);
     let range = ctx.expr_diagnostic_range(receiver);
-    resolve_convention(ctx, scope, receiver_tid, component_name, range);
+    resolve_convention(ctx, scope, receiver_type, component_name, range);
 }

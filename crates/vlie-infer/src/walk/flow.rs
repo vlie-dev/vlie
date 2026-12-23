@@ -29,6 +29,74 @@ fn narrowings_of<'db>(
     extract_narrowings(ctx, condition, &checked)
 }
 
+/// The narrowings a Kotlin `when` entry's condition `pat` makes where it
+/// holds and where it doesn't. Each condition is a test of `scrutinee`, or
+/// stands alone in a `when` with no subject.
+fn arm_narrowings<'db>(
+    ctx: &InferenceContext<'db>,
+    scrutinee: ExprId<'db>,
+    pat: PatId<'db>,
+) -> (Narrowings<'db>, Narrowings<'db>) {
+    let body = &ctx.bwsm.body;
+    let target = super::resolve_narrow_target(ctx, scrutinee);
+    let about = |fact: Option<Narrowing<'db>>| -> Narrowings<'db> {
+        target.clone().zip(fact).into_iter().collect()
+    };
+    let of_condition = |pat: PatId<'db>| match &body.pats[pat] {
+        Pat::TypeTest {
+            type_ref, negated, ..
+        } => {
+            let ty = super::resolve::resolve_type_ref_in_body_scope(
+                ctx,
+                type_ref,
+                ctx.pat_position(pat),
+            );
+            let is = about(Some(Narrowing::IsType(ty)));
+            let is_not = about(Some(Narrowing::IsNotType(ty)));
+            if *negated { (is_not, is) } else { (is, is_not) }
+        }
+        Pat::Literal(condition) if is_synthetic(ctx, scrutinee) && target.is_none() => {
+            narrowings_of(ctx, *condition)
+        }
+        Pat::Literal(value) => match &body.exprs[*value] {
+            Expr::Literal(literal) if matches!(literal.kind, vlie_hir::LiteralKind::Null) => (
+                about(Some(Narrowing::Null)),
+                about(Some(Narrowing::NotNull)),
+            ),
+            Expr::Literal(_) => (about(Some(Narrowing::NotNull)), Vec::new()),
+            Expr::WhenIn { .. } => (Vec::new(), Vec::new()),
+            // A value that equals one of a non-null type is no `null`.
+            _ => {
+                let non_null = matches!(
+                    ctx.expr_ty(*value),
+                    InferTy::Resolved(ty)
+                        if !ty.has_error(ctx.db) && ty.nullability(ctx.db) == Nullability::NotNull
+                );
+                (about(non_null.then_some(Narrowing::NotNull)), Vec::new())
+            }
+        },
+        _ => (Vec::new(), Vec::new()),
+    };
+    let Pat::Or(conditions) = &body.pats[pat] else {
+        return of_condition(pat);
+    };
+    // Any of several conditions can be the one that holds, which proves only
+    // what each does, that the subject is no `null`. Where none holds, each
+    // failed.
+    let mut fails = Vec::new();
+    let mut non_null = true;
+    for &condition in conditions {
+        let (holds, failed) = of_condition(condition);
+        non_null &= holds.iter().any(|(_, fact)| match fact {
+            Narrowing::NotNull => true,
+            Narrowing::IsType(ty) => ty.nullability(ctx.db) == Nullability::NotNull,
+            _ => false,
+        });
+        fails.extend(failed);
+    }
+    (about(non_null.then_some(Narrowing::NotNull)), fails)
+}
+
 // ── Binary operations ────────────────────────────────────────────────────
 
 /// Whether `op` types its right operand under its left operand's narrowings.
@@ -91,22 +159,41 @@ pub(super) fn post_binary_op<'db>(
     // desugar to a member call on the left operand, so a nullable left
     // operand is an unsafe operator call. `==`/`!=` (null-safe `equals`) and
     // the bitwise/`in` infix forms are excluded.
-    if matches!(
-        op,
-        BinaryOp::Add
-            | BinaryOp::Sub
-            | BinaryOp::Mul
-            | BinaryOp::Div
-            | BinaryOp::Mod
-            | BinaryOp::Lt
-            | BinaryOp::Gt
-            | BinaryOp::Le
-            | BinaryOp::Ge
-    ) {
-        check_unsafe_operator(ctx, lhs, &lhs_ty);
+    if let Some(convention) = super::operator_call::left_receiver_convention(op) {
+        check_unsafe_operator(ctx, expr_id, convention, lhs, &lhs_ty);
+    }
+    if !is_java(ctx)
+        && let Some(ty) = kotlin_operator_call(ctx, expr_id, lhs, rhs, op)
+    {
+        ctx.in_progress.record_expr(expr_id, ty);
+        return;
     }
     let ty = binary_op_combine(ctx, expr_id, lhs_ty, rhs_ty, op);
     ctx.in_progress.record_expr(expr_id, ty);
+}
+
+/// The type of the Kotlin binary operator `expr_id` as the convention call
+/// it stands for, `None` when the operator keeps its own typing. `in` and
+/// `!in` are `Boolean` whatever `contains` returns, because the operator
+/// requires it to return `Boolean`.
+fn kotlin_operator_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    lhs: ExprId<'db>,
+    rhs: ExprId<'db>,
+    op: BinaryOp,
+) -> Option<InferTy<'db>> {
+    use super::operator_call::Receives;
+    let (convention, receives) = super::operator_call::binary_convention(op)?;
+    let (receiver, arg) = match receives {
+        Receives::Left => (lhs, rhs),
+        Receives::Right => (rhs, lhs),
+    };
+    let ty = super::operator_call::infer_operator_call(ctx, expr_id, receiver, convention, &[arg])?;
+    Some(match receives {
+        Receives::Left => ty,
+        Receives::Right => InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean)),
+    })
 }
 
 /// An operator that [`narrows_rhs`], once its right operand is typed: drop
@@ -162,7 +249,7 @@ pub(super) fn binary_op_combine<'db>(
             if let Some(err) = error_operand(ctx.db, &lhs_ty, &rhs_ty) {
                 err
             } else if is_integral_operand(ctx.db, &lhs_ty) && is_integral_operand(ctx.db, &rhs_ty) {
-                numeric_lub(ctx.db, lhs_ty, rhs_ty, is_java(ctx))
+                java_numeric_type(ctx.db, lhs_ty, &rhs_ty)
             } else {
                 InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean))
             }
@@ -202,8 +289,11 @@ pub(super) fn binary_op_combine<'db>(
             }
         }
         BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-            // Numeric: pick the promoted numeric type (JLS 5.6.2 in Java).
-            numeric_lub(ctx.db, lhs_ty, rhs_ty, is_java(ctx))
+            if is_java(ctx) {
+                java_numeric_type(ctx.db, lhs_ty, &rhs_ty)
+            } else {
+                super::operator_call::built_in_arithmetic(ctx.db, lhs_ty, rhs_ty, op)
+            }
         }
         // JLS §15.22: `^` reads both operands; integral operands undergo
         // binary numeric promotion (§15.22.1) and boolean operands yield
@@ -215,7 +305,7 @@ pub(super) fn binary_op_combine<'db>(
                 && is_integral_operand(ctx.db, &lhs_ty)
                 && is_integral_operand(ctx.db, &rhs_ty)
             {
-                numeric_lub(ctx.db, lhs_ty, rhs_ty, true)
+                java_numeric_type(ctx.db, lhs_ty, &rhs_ty)
             } else if is_java(ctx)
                 && unboxed_primitive_infer(ctx.db, &lhs_ty) == Some(PrimitiveType::Boolean)
                 && unboxed_primitive_infer(ctx.db, &rhs_ty) == Some(PrimitiveType::Boolean)
@@ -440,7 +530,7 @@ fn literal_rank(ty: &InferTy<'_>) -> Option<u8> {
 
 /// Primitive type denoted by `ty`, including numeric literals and Java boxed
 /// wrappers (`java.lang.Integer` -> `Int`, `InferTy::IntLiteral` -> `Int`).
-fn unboxed_primitive_infer<'db>(
+pub(super) fn unboxed_primitive_infer<'db>(
     db: &'db dyn vlie_salsa::Db,
     ty: &InferTy<'db>,
 ) -> Option<PrimitiveType> {
@@ -483,63 +573,37 @@ fn java_unary_numeric_promotion<'db>(
     }
 }
 
-fn numeric_lub<'db>(
+/// The type of an arithmetic operation on two numeric literals, the wider
+/// of their kinds: `64L * 1024` is a `long`, not an `int`, while `1 + 2`
+/// stays a literal, so constant narrowing in `byte b = 1 + 2;` keeps
+/// working. `None` when an operand is no literal.
+pub(super) fn literal_arithmetic<'db>(a: &InferTy<'db>, b: &InferTy<'db>) -> Option<InferTy<'db>> {
+    let (rank_a, rank_b) = (literal_rank(a)?, literal_rank(b)?);
+    Some(if rank_a >= rank_b { a } else { b }.clone())
+}
+
+/// The type of a Java arithmetic operation on `a` and `b`: their promoted
+/// type (JLS 5.6.2), or the left operand's when one isn't numeric.
+fn java_numeric_type<'db>(
     db: &'db dyn vlie_salsa::Db,
     a: InferTy<'db>,
-    b: InferTy<'db>,
-    java: bool,
+    b: &InferTy<'db>,
 ) -> InferTy<'db> {
-    // Two literal operands promote to the wider of their kinds (JLS 5.6):
-    // `64L * 1024` is a `long`, not an `int`, while `1 + 2` stays `IntLiteral`
-    // so constant narrowing in `byte b = 1 + 2;` keeps working.
-    if literal_rank(&a).is_some() && literal_rank(&b).is_some() {
-        return if literal_rank(&a) >= literal_rank(&b) {
-            a
-        } else {
-            b
-        };
+    if let Some(literal) = literal_arithmetic(&a, b) {
+        return literal;
     }
-    if java {
-        if let (Some(pa), Some(pb)) = (
-            unboxed_primitive_infer(db, &a),
-            unboxed_primitive_infer(db, &b),
-        ) && !matches!(pa, PrimitiveType::Boolean)
-            && !matches!(pb, PrimitiveType::Boolean)
+    match (
+        unboxed_primitive_infer(db, &a),
+        unboxed_primitive_infer(db, b),
+    ) {
+        (Some(pa), Some(pb))
+            if !matches!(pa, PrimitiveType::Boolean) && !matches!(pb, PrimitiveType::Boolean) =>
         {
-            return InferTy::Resolved(Type::new_primitive(
+            InferTy::Resolved(Type::new_primitive(
                 db,
                 crate::subtype_checker::primitives::binary_numeric_promotion(pa, pb),
-            ));
+            ))
         }
-        return a;
-    }
-    match (&a, &b) {
-        (InferTy::Resolved(ta), InferTy::Resolved(tb)) => {
-            let pa = as_primitive(*ta, db);
-            let pb = as_primitive(*tb, db);
-            match (pa, pb) {
-                (Some(pa), Some(pb)) => {
-                    crate::subtype_checker::primitives::common_primitive_widening(pa, pb)
-                        .map(|p| InferTy::Resolved(Type::new_primitive(db, p)))
-                        .unwrap_or(a)
-                }
-                _ => a,
-            }
-        }
-        (
-            InferTy::IntLiteral
-            | InferTy::LongLiteral
-            | InferTy::FloatLiteral
-            | InferTy::DoubleLiteral,
-            _,
-        ) => b,
-        (
-            _,
-            InferTy::IntLiteral
-            | InferTy::LongLiteral
-            | InferTy::FloatLiteral
-            | InferTy::DoubleLiteral,
-        ) => a,
         _ => a,
     }
 }
@@ -1001,6 +1065,18 @@ fn schedule_match_arm<'db>(
     ctx.refinements.save_top();
     let scrutinee_ty = ctx.expr_ty(scrutinee);
     infer_pat(ctx, arm.pat, scrutinee_ty);
+    if !is_java(ctx) {
+        let (holds, fails) = arm_narrowings(ctx, scrutinee, arm.pat);
+        for (target, fact) in holds {
+            ctx.refinements.narrow_target(target, fact);
+        }
+        // A guard can turn down a value whose condition holds.
+        if arm.guard.is_none() {
+            for (target, fact) in fails {
+                ctx.refinements.narrow_next_alternative(target, fact);
+            }
+        }
+    }
     let body = arm.body;
     // A standalone Java switch expression whose results are its arms' own
     // expressions has their least upper bound as its type (JLS 15.28.1,
@@ -1344,19 +1420,17 @@ pub(super) fn post_let<'db>(
     let binding_ty = if let Some(d) = *delegate {
         // A `by`-delegated local: the binding's type is the resolved
         // `getValue` return type, not the delegate expression's own
-        // type. Reuse `let_binding_type`'s declared-vs-actual
-        // reconciliation (initializer-mismatch diagnostics, etc.) by
-        // feeding it the delegate's contract-checked type in place of
-        // a plain initializer's type.
-        let get_ty = super::delegate::check_delegate_contract(
-            ctx,
-            d,
-            *is_mutable,
-            super::delegate::DelegateContractKinds::LOCAL,
-        );
-        match get_ty {
-            Some(t) => let_binding_type(ctx, None, None, declared, Some(t)),
-            None => declared.unwrap_or_else(|| ctx.error_ty()),
+        // type. A declared type is checked against it as part of the
+        // delegate's contract.
+        let kinds = super::delegate::DelegateContractKinds::LOCAL;
+        let get_ty = super::delegate::check_delegate_contract(ctx, d, *is_mutable, kinds);
+        match (declared, get_ty) {
+            (Some(declared), Some(actual)) => {
+                super::delegate::check_get_value_result(ctx, d, kinds, &declared, &actual);
+                declared
+            }
+            (None, Some(actual)) => let_binding_type(ctx, None, None, None, Some(actual)),
+            (declared, None) => declared.unwrap_or_else(|| ctx.error_ty()),
         }
     } else if declared.is_none()
         && let Some(init) = initializer
@@ -1812,6 +1886,16 @@ fn deferred_lambda_meets_no_interface<'db>(
     true
 }
 
+/// Whether `ty` is a class type whose class declares type parameters.
+pub(super) fn base_is_generic<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => {
+            !vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty()
+        }
+        _ => false,
+    }
+}
+
 fn let_binding_type<'db>(
     ctx: &mut InferenceContext<'db>,
     pat: Option<vlie_hir::PatId<'db>>,
@@ -1922,13 +2006,8 @@ fn let_binding_type<'db>(
                 // unreliable — under-report until the Kotlin generic type model
                 // lands (themes 09+). Simple non-generic types (`Int`, `String`,
                 // `Boolean`, a user class) are unaffected.
-                let base_is_generic = |t: &Type<'db>| match t.kind(ctx.db) {
-                    TypeKind::Applied { base, .. } => {
-                        !vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty()
-                    }
-                    _ => false,
-                };
-                let uncertain_generic = base_is_generic(&actual) || base_is_generic(&expected);
+                let uncertain_generic =
+                    base_is_generic(ctx, actual) || base_is_generic(ctx, expected);
                 // Either side's type tree carries an already-`Error`-typed
                 // subterm — e.g. an unconstrained generic method type
                 // parameter with no argument or expected-context to solve it
@@ -2156,9 +2235,13 @@ pub(super) fn check_unsafe_call<'db>(
 /// a nullable receiver. `receiver` is the operator's left operand / base, whose
 /// flow-narrowed type decides the outcome. Kotlin's `==`/`!=` are deliberately
 /// **not** routed here: they desugar to a null-safe `equals` and are allowed on
-/// nullable operands.
+/// nullable operands. An extension operator that accepts the nullable
+/// receiver, as the standard library's `String?.plus(Any?)`, makes `operator`,
+/// the call of `convention`, safe.
 pub(super) fn check_unsafe_operator<'db>(
     ctx: &mut InferenceContext<'db>,
+    operator: ExprId<'db>,
+    convention: vlie_resolve::ConventionName,
     receiver: ExprId<'db>,
     recv_ty: &InferTy<'db>,
 ) {
@@ -2168,6 +2251,9 @@ pub(super) fn check_unsafe_operator<'db>(
     let Some(display) = nullable_receiver_display(ctx, recv_ty) else {
         return;
     };
+    if nullable_receiver_extension_in_scope(ctx, operator, convention.as_str(), recv_ty) {
+        return;
+    }
     let range = ctx.expr_diagnostic_range(receiver);
     ctx.in_progress
         .diagnostics
@@ -2381,11 +2467,7 @@ fn nullable_receiver_extension_in_scope<'db>(
             && declared.nullability(ctx.db) != Nullability::NotNull
             && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(*actual, declared)
     };
-    let unbounded_parameter = |receiver: &vlie_def::TypeRef, name: &vlie_def::Name| {
-        matches!(receiver, vlie_def::TypeRef::Named {
-            qualifier, name: receiver_name, ..
-        } if qualifier.is_empty() && receiver_name == name)
-    };
+    let unbounded_parameter = super::extension::is_type_parameter;
     if super::resolve::file_extension_receivers_named(ctx, name)
         .iter()
         .any(|receiver| accepts(ctx.fim(), receiver))
@@ -2535,7 +2617,9 @@ pub(super) fn infer_pat<'db>(
                 super::switch_labels::check_case_label(ctx, e, &ty);
             }
         }
-        Pat::TypeTest { type_ref, binding } => {
+        Pat::TypeTest {
+            type_ref, binding, ..
+        } => {
             // JLS 14.30.1: a `var` component pattern takes the type of the
             // record component it matches, which the enclosing record
             // pattern passes as `ty`.

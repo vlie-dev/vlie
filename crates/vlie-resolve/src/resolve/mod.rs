@@ -29,6 +29,7 @@ use crate::types::{ImportTarget, Namespace, PathResolution, ResolvedName, StarIm
 
 mod lookup;
 mod shared;
+pub use shared::{declares_receiver, may_take_receiver};
 pub mod visible_names;
 
 #[cfg(test)]
@@ -97,6 +98,7 @@ pub fn resolve_name_in_body<'db>(
         scope,
         imports: file_import_map,
         mode: lookup::Mode::Visible(ns),
+        accepts: None,
     }
     .resolve(name, supertypes)
 }
@@ -163,10 +165,9 @@ pub fn resolve_callee_in_body<'db>(
 /// `scope`, layer by layer as [`resolve_name_in_body`] does, where a variable
 /// of the name neither answers nor ends the walk.
 ///
-/// Java's callee lookup ([`resolve_callee_in_body`]) and a Kotlin call with
-/// an explicit receiver whose same-named value can't take that receiver
-/// (`xs.first()` beside a parameter `first: Int`) both resolve this way.
-pub fn resolve_callable_in_body<'db>(
+/// Java's callee lookup ([`resolve_callee_in_body`]) resolves this way (JLS
+/// 6.5.7.1).
+fn resolve_callable_in_body<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
@@ -182,8 +183,72 @@ pub fn resolve_callable_in_body<'db>(
         scope,
         imports: file_import_map,
         mode: lookup::Mode::Callable,
+        accepts: None,
     }
     .resolve(name, supertypes)
+}
+
+/// A name, and the candidates of it that [`resolve_extension_in_body`] or
+/// [`resolve_accepted_callee_in_body`] may answer with.
+#[derive(Copy, Clone)]
+pub struct AcceptedName<'a, 'db> {
+    pub name: &'a str,
+    /// Whether the call can mean a candidate. One it can't mean neither
+    /// matches nor ends the walk outward.
+    pub accepts: &'a dyn Fn(&ResolvedName<'db>) -> bool,
+}
+
+/// Resolve the callee `extension` of a Kotlin call on an explicit receiver
+/// whose own type declares no such member: the scope walk of
+/// [`resolve_name_in_body`], which a source member the call can't mean
+/// ([`may_take_receiver`]) neither matches nor ends. In
+/// `class C { fun f(b: B) = b.f() }` the call means the extension
+/// `fun B.f()` of the file, not `C.f`.
+pub fn resolve_extension_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    extension: AcceptedName<'_, 'db>,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::KotlinExtension,
+        accepts: Some(extension.accepts),
+    }
+    .resolve(extension.name, supertypes)
+}
+
+/// Resolve the callee `callee` of a Kotlin call: the scope walk of
+/// [`resolve_name_in_body`], which a candidate the call can't mean neither
+/// matches nor ends. In `fun g(f: Int) = f()` the call means the function `f`
+/// farther out, because an `Int` has no `invoke`, and `xs.first()` beside a
+/// parameter `first: Int` means the extension.
+pub fn resolve_accepted_callee_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    callee: AcceptedName<'_, 'db>,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::Visible(Namespace::Value),
+        accepts: Some(callee.accepts),
+    }
+    .resolve(callee.name, supertypes)
 }
 
 /// Like [`resolve_name_in_body`], but does not filter candidates by visibility.
@@ -219,6 +284,7 @@ pub fn resolve_name_in_body_any<'db>(
         scope,
         imports: file_import_map,
         mode: lookup::Mode::Any(ns),
+        accepts: None,
     }
     .resolve(name, supertypes)
 }

@@ -281,7 +281,9 @@ pub(crate) fn identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<Synta
 /// Every inferable body of `file`, which every request that reads what a
 /// name resolves to searches: its functions and constructors at any depth,
 /// a Java method's anonymous and local class members, its Java field
-/// initializers, its Kotlin property initializers and `init` blocks and its Java annotations' element values (ADR-0766).
+/// initializers, its Kotlin property initializers and `init` blocks, its Kotlin
+/// parameters' default values and property accessors, and its Java
+/// annotations' element values (ADR-0766).
 pub(crate) fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<FunctionLoc<'db>> {
     let mut seen = rustc_hash::FxHashSet::default();
     vlie_hir::all_file_functions(db, file)
@@ -289,6 +291,7 @@ pub(crate) fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<Functio
         .chain(vlie_hir::file_functions(db, file))
         .chain(vlie_hir::file_field_initializers(db, file))
         .chain(vlie_hir::file_kotlin_initializers(db, file))
+        .chain(vlie_hir::file_kotlin_declaration_values(db, file))
         .chain(vlie_hir::file_annotation_bodies(db, file))
         .filter(|func| seen.insert(*func))
         .collect()
@@ -1298,6 +1301,46 @@ pub(crate) mod tests {
             uses,
             (1..4).map(|n| at(text, "base", n)).collect::<Vec<_>>()
         );
+    }
+
+    /// A Kotlin parameter's default value and a property's accessor are
+    /// bodies too, a secondary constructor's and a nested class's included.
+    #[test]
+    fn names_in_kotlin_default_values_and_accessors_resolve() {
+        let text = "fun base() = 1\nfun f(p: Int = base()) = p\nval top: Int get() = base()\n\
+                    class C(a: Int = base()) {\n  constructor(b: Int, c: Int = base()) : this(b)\n  \
+                    class N { var x: Int\n    get() = base()\n    set(v) { base() } }\n}\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        for n in 1..=6 {
+            let targets = definition(db.db(), file, at(text, "base", n));
+            assert_eq!(focus_start(&targets), at(text, "base", 0), "use {n}");
+        }
+        let symbol = symbol_at(db.db(), file, at(text, "base", 0)).unwrap();
+        let uses: Vec<TextSize> = crate::references::find_references(db.db(), &symbol, false)
+            .iter()
+            .map(|r| r.range.start())
+            .collect();
+        assert_eq!(
+            uses,
+            (1..=6).map(|n| at(text, "base", n)).collect::<Vec<_>>()
+        );
+    }
+
+    /// A Kotlin operator is a use of the function it calls, so go to
+    /// definition on an operand still reads the operand alone.
+    #[test]
+    fn a_kotlin_operator_leaves_its_operands_their_own_definitions() {
+        let text = "class V { operator fun plus(o: V) = o }\nfun f(x: V, y: V) = x + y\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        for name in ["x", "y"] {
+            let declared = at(text, &format!("{name}: V"), 0);
+            let used = at(text, "x + y", 0) + TextSize::from(if name == "x" { 0 } else { 4 });
+            assert_eq!(focus_start(&definition(db.db(), file, used)), declared);
+        }
     }
 
     /// JLS 8.10.3: a record's header declares the record's name and, by

@@ -163,7 +163,7 @@ Body {
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(42) }) @Some(CstPtr { range: 39..42, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 28..42, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 26..44, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 9..44, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 9..44, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(4) = Expr::Return(target: None) @Some(CstPtr { range: 55..66, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: String("unreachable") }) @None
     Idx::<Expr<'_>>(6) = Expr::StringConcat([Idx::<Expr<'_>>(5)]) @Some(CstPtr { range: 79..92, kind: KT_STRING_TEMPLATE_EXPR })

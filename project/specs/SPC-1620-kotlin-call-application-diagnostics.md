@@ -2,7 +2,7 @@
 id: SPC-1620
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-6101,
@@ -72,7 +72,7 @@ Theme `11` covers applying a Kotlin call to its arguments: wrong argument count,
 
 ### K11003 InapplicableCandidate
 
-- Trigger: `diagnose_kt_inapplicable_candidate` requires at least one arity-matching candidate and runs the loose phase of `select_best_candidate`'s strict, loose, and varargs resolution; no candidate passes. Skipped for a callable-reference argument, any function-typed argument (lambda or anonymous function), a static-type-reference argument, and any argument whose expression or sub-expression resolves to `Error`. (REQ-6103)
+- Trigger: `diagnose_kt_inapplicable_candidate` requires at least one arity-matching candidate and runs the loose phase of `select_best_candidate`'s strict, loose, and varargs resolution; no candidate passes. Skipped for a callable-reference argument, any argument whose type is a function type or has one among its type arguments (a lambda, an anonymous function, a `Pair` of a callable reference), a static-type-reference argument, and any argument whose expression or sub-expression resolves to `Error`. (REQ-6103)
 - Message: `"None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload."`
 - Emission: inference (`crates/vlie-infer/src/walk/overload.rs`); FIR `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
 

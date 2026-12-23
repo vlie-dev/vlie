@@ -185,6 +185,10 @@ pub(super) struct Candidate<'db> {
     /// that doesn't fit makes it applicable in no phase (JLS 15.12.2.1); see
     /// [`super::overload::with_explicit_type_args`].
     pub(super) type_arg_fit: TypeArgFit,
+    /// The type of the value the call passes as the receiver, when the call
+    /// writes it nowhere, as an operator doesn't; an extension's receiver
+    /// type is bounded by it.
+    pub(super) called_on: Option<Type<'db>>,
 }
 
 /// How a Java call's explicit type arguments fit a candidate's own type
@@ -332,6 +336,7 @@ impl<'db> Candidate<'db> {
                 is_abstract,
                 cls_subst: None,
                 type_arg_fit: TypeArgFit::Fits,
+                called_on: None,
             };
         }
         // The declaring class's type variables in the formal types: through
@@ -425,6 +430,7 @@ impl<'db> Candidate<'db> {
             is_abstract,
             cls_subst,
             type_arg_fit: TypeArgFit::Fits,
+            called_on: None,
         }
     }
 
@@ -831,7 +837,7 @@ impl<'db> Declared<'db> {
 }
 
 /// The inferred result of a source method, with its declaring function.
-fn expression_body_result<'db>(
+pub(super) fn expression_body_result<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,

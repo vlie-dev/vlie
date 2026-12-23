@@ -410,6 +410,16 @@ impl<'db> Type<'db> {
         self.with_nullability_everywhere(db, Nullability::Unknown)
     }
 
+    /// This type with `null` added, `T?`. A kind with one canonical
+    /// nullability, such as `Error`, stays as it is.
+    pub fn or_null(self, db: &'db dyn vlie_salsa::Db) -> Self {
+        let kind = self.kind(db);
+        if !Self::is_canonical(kind, Nullability::Nullable) {
+            return self;
+        }
+        Type::new(db, kind.clone(), Nullability::Nullable)
+    }
+
     /// This type, or for a capture the upper bound of the capture, repeated
     /// while that bound is a capture itself (javac's `Types.cvarUpperBound`):
     /// the type whose members and class a value of a capture has (JLS 4.9).
@@ -832,6 +842,16 @@ mod tests {
         let db = TestDb::default();
         let ty = Type::new_error(db.db());
         assert_eq!(ty.nullability(db.db()), Nullability::NotNull);
+    }
+
+    /// `x as? T` is a `T?`, except where the kind has one nullability only.
+    #[test]
+    fn adding_null_keeps_a_kind_with_one_nullability() {
+        let db = TestDb::default();
+        let error = Type::new_error(db.db());
+        assert_eq!(error.or_null(db.db()), error);
+        let never = Type::new_never(db.db(), Nullability::NotNull);
+        assert_eq!(never.or_null(db.db()), Type::null_type(db.db()));
     }
 
     #[test]

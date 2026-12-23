@@ -163,6 +163,7 @@ fn expr_kind_name<'db>(expr: &Expr<'db>) -> &'static str {
         Expr::Throw(_) => "Throw",
         Expr::Block { .. } => "Block",
         Expr::Match { .. } => "Match",
+        Expr::WhenIn { .. } => "WhenIn",
         Expr::Cast { .. } => "Cast",
         Expr::TypeCheck { .. } => "TypeCheck",
         Expr::New { .. } => "New",

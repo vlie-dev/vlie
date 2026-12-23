@@ -627,6 +627,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             | Expr::Spread(inner)
             | Expr::Annotated { expr: inner, .. } => self.lower_unary_op(expr, inner, current),
             Expr::UnaryOp { expr: inner, .. } => self.lower_unary_op(expr, inner, current),
+            // The subject was evaluated before the branches.
+            Expr::WhenIn { container, .. } => self.lower_unary_op(expr, container, current),
             Expr::TypeCheck {
                 expr: inner,
                 binding,

@@ -153,8 +153,8 @@ Body {
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 28..34, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @None
-    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(2)) @None
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 47..49, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 50..52, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(3) = Pat::Or([Idx::<Pat<'_>>(1), Idx::<Pat<'_>>(2)]) @None
     Idx::<Pat<'_>>(4) = Pat::Wild @None
     Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..77, kind: KT_PROPERTY_DECL })

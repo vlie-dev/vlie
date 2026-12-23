@@ -1220,6 +1220,7 @@ fn lower_lambda_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
             param_types: param_types.into_boxed_slice(),
             return_type: None,
             body,
+            param_defaults: Box::new([]),
         },
         node,
     );

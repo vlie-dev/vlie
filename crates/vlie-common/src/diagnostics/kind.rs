@@ -720,9 +720,10 @@ diagnostics! {
     /// A local delegated property's delegate has a `getValue` or `setValue`
     /// that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`).
     KDelegateOperatorNoneApplicable = "K16014" => kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"], "No '{0}' function of the delegate of this local property applies to the property access. Change its parameters to accept the receiver and the property.";
-    /// A local delegated property's `setValue` returns a type other than
-    /// `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`).
-    KDelegateOperatorReturnTypeMismatch = "K16015" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The 'setValue' function of the delegate of this local property returns '{0}', but it must return 'Unit'. Change its return type to 'Unit'.";
+    /// A local delegated property's `getValue` returns a type the declared one
+    /// can't hold, or its `setValue` a type other than `Unit`
+    /// (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`).
+    KDelegateOperatorReturnTypeMismatch = "K16015" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The '{0}' function of the delegate of this local property returns '{1}', but it must return '{2}'. Change its return type to '{2}'.";
     /// A class-level delegated property's delegate lacks a `getValue` or
     /// `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`):
     /// the member-property generalization of
@@ -734,7 +735,7 @@ diagnostics! {
     KDelegatedPropertyMemberOperatorNoneApplicable = "K16016" => kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"], "No '{0}' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property.";
     /// A class-level delegated property's `setValue` returns a type other than
     /// `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`).
-    KDelegatedPropertyMemberOperatorReturnTypeMismatch = "K16017" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The 'setValue' function of the delegate of this class-level property returns '{0}', but it must return 'Unit'. Change its return type to 'Unit'.";
+    KDelegatedPropertyMemberOperatorReturnTypeMismatch = "K16017" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The '{0}' function of the delegate of this class-level property returns '{1}', but it must return '{2}'. Change its return type to '{2}'.";
 
     // Kotlin Operators & conventions — semantic-analysis subset
     /// A compound-assignment convention operator (`plusAssign`, …) declares a

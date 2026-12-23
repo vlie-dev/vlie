@@ -17,6 +17,7 @@ use crate::source_map::CstPtr;
 use crate::{Body, BodySites, BodySourceMap, BodyWithSourceMap, FunctionLoc, PatId};
 
 use super::ctx::LoweringCtx;
+use super::lower_kotlin::declaration_values::DeclarationValues;
 use super::{lower_java, lower_kotlin};
 use vlie_def::declaration_node as find_cst_node_by_ast_id;
 
@@ -93,6 +94,26 @@ fn lower_impl<'db>(
         }
         crate::BodyOwner::ClassInit => {
             return lower_class_init(db, func, language, &cst_root, &tree, item_loc);
+        }
+        crate::BodyOwner::ParameterDefaults(index) => {
+            return lower_declaration_values(
+                db,
+                func,
+                language,
+                (&cst_root, &tree, item_loc),
+                index,
+                DeclarationValues::ParameterDefaults,
+            );
+        }
+        crate::BodyOwner::Accessors(index) => {
+            return lower_declaration_values(
+                db,
+                func,
+                language,
+                (&cst_root, &tree, item_loc),
+                index,
+                DeclarationValues::Accessors,
+            );
         }
     };
     let member = if item_loc.nesting.is_empty() {
@@ -347,6 +368,25 @@ fn annotations_on(node: &SyntaxNode) -> Vec<SyntaxNode> {
             _ => Vec::new(),
         })
         .collect()
+}
+
+/// Lower the default values or the accessors a Kotlin declaration writes,
+/// the body of a [`crate::BodyOwner::ParameterDefaults`] or
+/// [`crate::BodyOwner::Accessors`] address; `None`, for the empty body, in a
+/// Java file.
+fn lower_declaration_values<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    func: FunctionLoc<'db>,
+    language: Language,
+    (cst_root, tree, item_loc): (&SyntaxNode, &vlie_def::ItemTree, &vlie_def::ItemLoc),
+    index: u32,
+    values: DeclarationValues,
+) -> Option<Arc<BodyWithSourceMap<'db>>> {
+    if !matches!(language, Language::Kotlin | Language::KotlinScript) {
+        return None;
+    }
+    let ctx = LoweringCtx::new(db, func);
+    lower_kotlin::declaration_values::lower(ctx, cst_root, tree, item_loc, index, values)
 }
 
 /// Lower the initialization body of a Kotlin class, the body of a

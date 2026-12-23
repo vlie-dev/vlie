@@ -235,7 +235,7 @@ Scopes {
 
 ## Inference: filter
   91..94      " xs"                 Path                List<Int>
-  102..110    "::isEven"            MethodRef           Object
+  102..110    "::isEven"            MethodRef           (Int) -> Boolean
   91..111     " xs.filter(::isEven)"  Call                List<Int>
   80..111     ""                    Return              Nothing
   78..113     " {"                  Block               Nothing

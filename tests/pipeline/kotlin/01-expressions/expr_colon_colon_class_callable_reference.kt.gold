@@ -115,8 +115,8 @@ Scopes {
 }
 
 ## Inference: f
-  31..43      ""                    MethodRef           Object
-  29..45      " {"                  Block               Object
+  31..43      ""                    MethodRef           <error>
+  29..45      " {"                  Block               <error>
   21..45      " fun f() {"          Lambda              () -> Unit
   7..47       " {"                  Block               Unit
 

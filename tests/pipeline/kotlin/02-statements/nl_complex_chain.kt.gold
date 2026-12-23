@@ -189,7 +189,7 @@ Body {
     Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: String("default") }) @None
     Idx::<Expr<'_>>(10) = Expr::StringConcat([Idx::<Expr<'_>>(9)]) @Some(CstPtr { range: 100..110, kind: KT_STRING_TEMPLATE_EXPR })
     Idx::<Expr<'_>>(11) = Expr::Elvis(Idx::<Expr<'_>>(8), Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 41..110, kind: KT_ELVIS_EXPR })
-    Idx::<Expr<'_>>(12) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Nullable })], return_type: None, body: Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 9..110, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(12) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Nullable })], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 9..110, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..112, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(13))

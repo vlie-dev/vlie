@@ -92,7 +92,7 @@ Scopes {
 
 ## Inference: f
   21..28      " String"             Path                String
-  21..36      " String::length"     MethodRef           Object
+  21..36      " String::length"     MethodRef           <error>
   7..38       " {"                  Block               Unit
 
 ## FileImportMap

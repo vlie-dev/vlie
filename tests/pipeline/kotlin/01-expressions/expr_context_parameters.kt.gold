@@ -558,13 +558,13 @@ Body {
     Idx::<Expr<'_>>(4) = Expr::Call(method: "f", args: [Idx::<Expr<'_>>(3)], type_args: []) @Some(CstPtr { range: 160..168, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 149..168, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(5)), ) @Some(CstPtr { range: 105..170, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(7) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 21..170, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(7) = Expr::Lambda(params: [], param_types: [], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 21..170, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(8) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 253..255, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(9) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 170..255, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(9) = Expr::Lambda(params: [], param_types: [], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 170..255, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(10) = Expr::Path(Path { segments: ["c"] }) @Some(CstPtr { range: 342..344, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(11) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 346..348, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(12) = Expr::BinaryOp(Idx::<Expr<'_>>(10), Add, Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 342..348, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(13) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 285..348, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(13) = Expr::Lambda(params: [], param_types: [], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 285..348, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(14) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 365..366, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(15) = Expr::Call(method: "local", args: [], type_args: []) @Some(CstPtr { range: 369..377, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(16) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(15)), ) @Some(CstPtr { range: 369..377, kind: KT_BLOCK })
@@ -572,14 +572,14 @@ Body {
     Idx::<Expr<'_>>(18) = Expr::Call(method: "with", args: [Idx::<Expr<'_>>(14), Idx::<Expr<'_>>(17)], type_args: []) @Some(CstPtr { range: 359..379, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(19) = Expr::Return(value: Idx::<Expr<'_>>(18), target: None) @Some(CstPtr { range: 348..379, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(20) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(19)), ) @Some(CstPtr { range: 283..381, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(21) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(20)) @Some(CstPtr { range: 255..381, kind: KT_FUN_DECL })
-    Idx::<Expr<'_>>(22) = Expr::Block(stmts: [], tail: None, ) @None
+    Idx::<Expr<'_>>(21) = Expr::Lambda(params: [], param_types: [], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(20)) @Some(CstPtr { range: 255..381, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(22) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 459..484, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(23) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(22)) @Some(CstPtr { range: 459..484, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(24) = Expr::Literal(Literal { kind: String("OK") }) @None
     Idx::<Expr<'_>>(25) = Expr::StringConcat([Idx::<Expr<'_>>(24)]) @Some(CstPtr { range: 495..500, kind: KT_STRING_TEMPLATE_EXPR })
     Idx::<Expr<'_>>(26) = Expr::Return(value: Idx::<Expr<'_>>(25), target: None) @Some(CstPtr { range: 484..500, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(27) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5)], tail: Some(Idx::<Expr<'_>>(26)), ) @Some(CstPtr { range: 445..502, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(28) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(27)) @Some(CstPtr { range: 381..502, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(28) = Expr::Lambda(params: [], param_types: [], return_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(27)) @Some(CstPtr { range: 381..502, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(29) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(6)], tail: None, ) @Some(CstPtr { range: 7..504, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(29))
@@ -611,25 +611,25 @@ Scopes {
   119..149    " context(a: String) fun () = a"  Lambda              () -> <error>
   <no range>  <?>                   Literal             String
   163..167    "\"OK\""              StringConcat        String
-  160..168    " f(\"OK\")"          Call                () -> <error>
+  160..168    " f(\"OK\")"          Call                <error>
   149..168    ""                    Return              Nothing
   105..170    " {"                  Block               Nothing
-  21..170     " // Context anonymous function in expression position"  Lambda              () -> () -> <error>
+  21..170     " // Context anonymous function in expression position"  Lambda              () -> String
   253..255    " a"                  Path                <error>
-  170..255    ""                    Lambda              () -> <error>
+  170..255    ""                    Lambda              () -> String
   342..344    " c"                  Path                <error>
   346..348    " b"                  Path                <error>
   342..348    " c + b"              BinaryOp            <error>
-  285..348    ""                    Lambda              () -> <error>
+  285..348    ""                    Lambda              () -> String
   365..366    "1"                   Literal             Int
-  369..377    " local()"            Call                () -> <error>
-  369..377    " local()"            Block               () -> <error>
-  367..379    " { local() }"        Lambda              () -> () -> <error>
-  359..379    " with(1) { local() }"  Call                <error>
+  369..377    " local()"            Call                String
+  369..377    " local()"            Block               String
+  367..379    " { local() }"        Lambda              () -> String
+  359..379    " with(1) { local() }"  Call                String
   348..379    ""                    Return              Nothing
   283..381    " {"                  Block               Nothing
-  255..381    ""                    Lambda              () -> <error>
-  <no range>  <?>                   Block               Unit
+  255..381    ""                    Lambda              () -> String
+  459..484    " context(a: String) { a }"  Block               Unit
   459..484    " context(a: String) { a }"  Lambda              () -> Unit
   <no range>  <?>                   Literal             String
   495..500    " \"OK\""             StringConcat        String

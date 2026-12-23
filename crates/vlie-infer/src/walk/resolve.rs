@@ -7,7 +7,7 @@ use vlie_resolve::{Namespace, ResolvedName, resolve_name_in_body, resolve_name_i
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 
-use crate::context::{InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params};
+use crate::context::{InferenceContext, resolve_type_ref_impl};
 
 use super::entry::object_type;
 
@@ -846,7 +846,7 @@ pub(super) fn enclosing_context_params<'db>(
     };
     let tree = ctx.declarations(sf);
     ctx.func
-        .function_item(ctx.db, tree)
+        .signature_function(ctx.db, tree)
         .map(|f| f.context_params.clone())
         .unwrap_or_default()
 }
@@ -1531,6 +1531,9 @@ pub(super) fn local_smartcast<'db>(
     binding: vlie_hir::BindingId<'db>,
     base: Type<'db>,
 ) -> Type<'db> {
+    if ctx.refinements.narrows(binding) && !super::flow::is_java(ctx) {
+        ctx.smart_cast_reads.insert(expr_id);
+    }
     let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
     if narrowed == base {
         return base;
@@ -3888,7 +3891,17 @@ pub(super) fn infer_field_access<'db>(
     // an unresolved field): if the *whole* dotted chain ending at this
     // access is a real `package.Name`, this access denotes that type, not a
     // field.
-    if let Some(tid) = qualified_package_type_id(ctx, expr_id) {
+    let qualified = if super::flow::is_java(ctx) {
+        qualified_package_type_id(ctx, expr_id)
+    } else {
+        // A value or a type named like the first segment hides the package.
+        qualifier_prefix_package(ctx, receiver_expr).and_then(|pkg| {
+            let tid = vlie_def::resolve_type_id_from(ctx.db, ctx.fim().file, &pkg, field_name)?;
+            let head = pkg.split('.').next()?;
+            (!names_a_value_or_type(ctx, expr_id, head)).then_some(tid)
+        })
+    };
+    if let Some(tid) = qualified {
         ctx.in_progress.record_type_name(expr_id, tid);
         return InferTy::Resolved(Type::new(
             ctx.db,
@@ -4019,6 +4032,36 @@ pub(super) fn infer_field_access<'db>(
         return ctx.error_ty();
     }
     InferTy::Resolved(object_type(ctx.db, ctx.view))
+}
+
+/// Whether the simple name `head`, read at `expr_id`, means a value or a
+/// type, which hides a package of that name. An extension, as `kotlin.jvm`'s
+/// `java` property is, has no meaning without a receiver.
+pub(super) fn names_a_value_or_type<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    head: &str,
+) -> bool {
+    let scope = ctx
+        .bwsm
+        .scopes
+        .expr_scopes
+        .get(&expr_id)
+        .copied()
+        .unwrap_or(ctx.bwsm.scopes.root);
+    let is_value = vlie_resolve::resolve_name_in_body(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        scope,
+        head,
+        vlie_resolve::Namespace::Value,
+        &crate::InferredSupertypes,
+    )
+    .iter()
+    .any(|name| !super::callable_ref::is_extension(ctx, name));
+    is_value || resolve_name_as_type_id(ctx, head, ctx.expr_position(expr_id)).is_some()
 }
 
 /// The `TypeId` of the fully-qualified `package.Name` a `FIELD_ACCESS_EXPR`
@@ -5026,32 +5069,33 @@ pub(super) fn supertypes_fully_resolved<'db>(
 
 // ── Index expression ──────────────────────────────────────────────────────
 
-/// Infer the element type of `base[index]`.
+/// Infer the type of `base[index]`.
 ///
-/// For arrays, returns the element type. For `Applied` types (e.g. `List<T>`),
-/// looks up the `get` operator method on the receiver class and substitutes the
-/// receiver's actual type arguments for the class's type parameters in the
-/// method's return type, so `List<String>[0]` correctly infers `String`.
+/// An array's element type. In Kotlin, `base[i]` on any other type is the
+/// `get` operator convention, typed as the call `base.get(i)` it stands for
+/// ([`super::operator_call`]), and unknown when no `get` takes it. In Java the
+/// only indexable type is an array, so another type reports J08004.
 ///
-/// Index-write (`base[index] = value` → `base.set(index, value)`) is not yet
-/// implemented; that requires identifying the `Index` expression as an
-/// assignment target and dispatching to a `set` operator lookup (#255).
+/// Index-write (`base[index] = value` → `base.set(index, value)`) is not
+/// typed here: an assignment target is never read as a `get`.
 pub(super) fn infer_index<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
+    base: ExprId<'db>,
+    index: ExprId<'db>,
     base_ty: &InferTy<'db>,
 ) -> InferTy<'db> {
-    let &InferTy::Resolved(t) = base_ty else {
-        return InferTy::Resolved(object_type(ctx.db, ctx.view));
+    let t = match base_ty {
+        InferTy::Resolved(t) => *t,
+        // A Kotlin literal has its default class's members and extensions.
+        literal if !super::flow::is_java(ctx) => super::call::kotlin_value_type(ctx, literal),
+        _ => return InferTy::Resolved(object_type(ctx.db, ctx.view)),
     };
     match t.kind(ctx.db) {
         TypeKind::Array(elem) => InferTy::Resolved(*elem),
         // An already-poisoned base absorbs the index silently.
         TypeKind::Error => ctx.error_ty(),
         _ => {
-            // In Java the only indexable type is an array. In Kotlin, `base[i]`
-            // is sugar for the `get` operator, legal on any type declaring one —
-            // so only flag J08004 for Java and keep the Kotlin operator path.
             if matches!(ctx.fim().language, vlie_common::Language::Java) {
                 let label = ctx.type_printer().display_type(t);
                 ctx.in_progress
@@ -5063,133 +5107,16 @@ pub(super) fn infer_index<'db>(
                     ));
                 return ctx.error_ty();
             }
-            if let TypeKind::Applied {
-                base: tid, args, ..
-            } = t.kind(ctx.db)
-                && let Some(elem_ty) = lookup_get_return_type(ctx, *tid, args)
-            {
-                return InferTy::Resolved(elem_ty);
-            }
-            InferTy::Resolved(object_type(ctx.db, ctx.view))
+            super::operator_call::infer_operator_call(
+                ctx,
+                expr_id,
+                base,
+                vlie_resolve::ConventionName::Get,
+                &[index],
+            )
+            .unwrap_or_else(|| ctx.error_ty())
         }
     }
-}
-
-/// Look up the `get` operator method on `tid` and return its return type with
-/// the class's type parameters substituted by `receiver_args`.
-///
-/// Returns `None` if no `get` method is found or the owner cannot be resolved
-/// from source — callers fall back to `Object` in that case.
-fn lookup_get_return_type<'db>(
-    ctx: &InferenceContext<'db>,
-    tid: TypeId<'db>,
-    receiver_args: &[TypeArg<'db>],
-) -> Option<Type<'db>> {
-    use vlie_def::{MemberItem, class_item_for_fqn};
-
-    let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
-        return None;
-    };
-    let sf = ctx.db.lookup_file(file_id)?;
-    let tree = ctx.declarations(sf);
-    let owner_fqn = tid.fqn(ctx.db);
-
-    'scan: {
-        let Some(cls) = class_item_for_fqn(tree, &owner_fqn) else {
-            break 'scan;
-        };
-        let Some(cls_name) = &cls.name else {
-            break 'scan;
-        };
-
-        // Collect class type-param names in declaration order.
-        let param_names: Vec<(&str, u16)> = cls
-            .type_params
-            .iter()
-            .enumerate()
-            .map(|(i, tp)| (tp.name.as_str(), i as u16))
-            .collect();
-
-        // Build a synthetic owner for type-param placeholders. Include the class name so
-        // two classes in the same package get distinct TypeIds (Salsa interns by FqName).
-        let synthetic_owner = TypeId::new(
-            ctx.db,
-            DeclOrigin::Error,
-            vlie_salsa::FqName::from_segments(
-                "<index-get>",
-                &[owner_fqn.package.as_str(), cls_name.as_str()],
-            ),
-        );
-
-        for member in cls.members.iter() {
-            let MemberItem::Method(m) = member else {
-                continue;
-            };
-            if m.name.as_str() != "get" {
-                continue;
-            }
-            let Some(ret_ref) = &m.return_type else {
-                continue;
-            };
-
-            // Resolve the return type with class type params as TypeParam placeholders.
-            let fim = vlie_resolve::file_import_map(ctx.db, sf);
-            let ret_with_params = if param_names.is_empty() {
-                resolve_type_ref_impl(ctx.db, &fim, ret_ref)
-            } else {
-                resolve_type_ref_with_type_params(
-                    ctx.db,
-                    &fim,
-                    ret_ref,
-                    &param_names,
-                    synthetic_owner,
-                    None,
-                )
-            };
-            let ret_with_params =
-                crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ret_with_params);
-
-            // Substitute the solved type args for the placeholders.
-            let solved: Vec<Type<'db>> = receiver_args
-                .iter()
-                .map(|a| match a {
-                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => *t,
-                    TypeArg::Star => object_type(ctx.db, ctx.view),
-                })
-                .collect();
-
-            let ret_ty =
-                substitute_class_type_params(ctx, synthetic_owner, ret_with_params, &solved);
-            return Some(ret_ty);
-        }
-        return None; // Class found, no `get` method.
-    }
-
-    // Not in direct class — walk supertype chain.
-    let receiver_ty = Type::new(
-        ctx.db,
-        TypeKind::Applied {
-            base: tid,
-            args: receiver_args.into(),
-            outer: None,
-        },
-        Nullability::NotNull,
-    );
-    for super_ty in
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_ty).iter()
-    {
-        if let TypeKind::Applied {
-            base: super_tid,
-            args: super_args,
-            ..
-        } = super_ty.kind(ctx.db)
-            && let Some(ty) = lookup_get_return_type(ctx, *super_tid, super_args)
-        {
-            return Some(ty);
-        }
-    }
-
-    None
 }
 
 /// The owners of the type variables rigid inside the function under
@@ -5222,7 +5149,7 @@ fn collect_rigid_type_param_owners<'db>(
         Some(member) => member.type_param_owner_name().map(SmolStr::new),
         None => ctx
             .func
-            .function_item(ctx.db, tree)
+            .signature_function(ctx.db, tree)
             .map(|f| SmolStr::new(f.name.as_str())),
     };
     if let Some(name) = declaring_name {
@@ -5293,7 +5220,7 @@ pub(super) fn declaring_method_type_param_owner<'db>(
     function_name: &str,
 ) -> TypeId<'db> {
     let fqn = vlie_salsa::FqName::from_segments("<method-type-param>", &[function_name]);
-    let origin = match (ctx.func.item_loc(ctx.db), ctx.func.member(ctx.db)) {
+    let origin = match (ctx.func.item_loc(ctx.db), ctx.func.signature_member(ctx.db)) {
         (Some(item_loc), Some(member_index)) => vlie_salsa::DeclOrigin::MethodTypeParams {
             file: ctx.func.file(ctx.db),
             top_level: item_loc.top_level,

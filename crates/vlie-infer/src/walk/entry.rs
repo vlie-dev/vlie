@@ -275,6 +275,11 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
     // chain, or `cls.members.get(member_index)` below indexes into the wrong
     // (outer) class's member array entirely.
     let params: Option<Vec<InferTy<'db>>> = (|| {
+        // A setter's parameter has its property's type.
+        if let Some(property) = ctx.func.accessed_property(ctx.db, tree) {
+            let ty = resolve_param_type_ref(ctx, owner, property.type_ref.as_ref()?);
+            return Some(vec![InferTy::Resolved(ty)]);
+        }
         let item_loc = ctx.func.item_loc(ctx.db)?;
         if item_loc.nesting.is_empty()
             && let Some(Item::Function(f)) = tree.items.get(item_loc.top_level as usize)
@@ -338,7 +343,9 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
         let member = match &inner {
             Some(m) => m,
             None if ctx.func.inner_class(ctx.db).is_some() => return None,
-            None => cls.members.get(ctx.func.member(ctx.db)? as usize)?,
+            None => cls
+                .members
+                .get(ctx.func.signature_member(ctx.db)? as usize)?,
         };
         let (param_refs, method_type_params): (&[vlie_def::ParamItem], &[TypeParam]) = match member
         {
@@ -532,8 +539,11 @@ pub(super) fn in_scope_type_param_names<'db>(
             add(&cls.type_params);
         }
     }
-    if let Some(f) = ctx.func.function_item(ctx.db, tree) {
+    if let Some(f) = ctx.func.signature_function(ctx.db, tree) {
         add(&f.type_params);
+    }
+    if let Some(property) = ctx.func.accessed_property(ctx.db, tree) {
+        add(&property.type_params);
     }
     // A method of an anonymous or local class declares its own, inside the
     // declaring method's (`public <T extends Annotation> T getAnnotation(..)`
@@ -748,8 +758,9 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
 /// duplication.
 ///
 /// Conservative: skipped entirely when the lambda is a direct argument of a
-/// call whose callee never resolved (`xs.map { x -> x + 1 }` where `map`
-/// itself is an unresolved reference) — that call already carries its own
+/// call on a receiver whose type has an unknown part, or of a call whose
+/// callee never resolved (`xs.map { x -> x + 1 }` where `map` itself is an
+/// unresolved reference) — that call already carries its own
 /// unresolved-reference diagnostic, and the callee's failure, not a genuine
 /// inference gap, is why no function/SAM type ever reached the lambda's
 /// parameters. Reporting both would double up on one root cause.
@@ -766,7 +777,7 @@ fn report_unresolved_deferred_params<'db>(
     let vlie_hir::Expr::Lambda { params, .. } = ctx.bwsm.body.exprs[expr_id].clone() else {
         return;
     };
-    if is_argument_of_unresolved_call(ctx, expr_id) {
+    if is_argument_of_unknown_call(ctx, expr_id) {
         return;
     }
     for pat_id in params.iter().copied() {
@@ -799,20 +810,27 @@ fn report_unresolved_deferred_params<'db>(
 }
 
 /// Whether `expr_id` is one of the direct arguments of a `Call` expression
-/// whose callee never resolved. A linear scan of the (small, per-function)
-/// body's expressions — HIR bodies carry no parent pointers, so this is the
-/// simplest way to find the call, and function bodies are small enough that
-/// the scan cost is negligible next to the rest of the walk.
-fn is_argument_of_unresolved_call<'db>(
+/// whose callee never resolved, or whose receiver's type has an unknown
+/// part. A linear scan of the (small, per-function) body's expressions — HIR
+/// bodies carry no parent pointers, so this is the simplest way to find the
+/// call, and function bodies are small enough that the scan cost is
+/// negligible next to the rest of the walk.
+fn is_argument_of_unknown_call<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: vlie_hir::ExprId<'db>,
 ) -> bool {
     for (call_id, expr) in ctx.bwsm.body.exprs.iter() {
-        let vlie_hir::Expr::Call { args, .. } = expr else {
+        let vlie_hir::Expr::Call { receiver, args, .. } = expr else {
             continue;
         };
         if !args.contains(&expr_id) {
             continue;
+        }
+        if let Some(receiver) = *receiver
+            && let InferTy::Resolved(ty) = ctx.expr_ty(receiver)
+            && ty.has_error(ctx.db)
+        {
+            return true;
         }
         return !matches!(ctx.in_progress.call_resolutions.get(call_id), Some(Some(_)));
     }
