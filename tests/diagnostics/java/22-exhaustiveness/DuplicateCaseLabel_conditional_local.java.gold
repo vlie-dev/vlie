@@ -1,0 +1,21 @@
+## Source
+//! verdict: javac 25.0.5 reject h=d85480df2157e59a compiler.err.duplicate.case.label@9:13
+class Labels {
+    int code(String input) {
+        final String prefix = (String) "ab";
+        final String label = !false ? prefix + "cd" + "ef" + "gh" : "other";
+        switch (input) {
+            case label:
+                return 1;
+            case "abcdefgh":
+//          ^^^^^^^^^^^^^^^ J22004 conditional-local-concatenation
+                return 2;
+            default:
+                return 0;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J22004    DuplicateCaseLabel                   Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value.  9:13..9:28    "case "abcdefgh""

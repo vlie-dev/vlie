@@ -2,7 +2,7 @@
 id: SPC-1400
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states:
   [
     REQ-5050,
@@ -278,6 +278,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J22004` | `equal-constant-values`                                  | `case 1:` after `case K:` with `K` a constant `1`, `case 97` after `case 'a'` in a `char` switch, and a repeated string                                                       |
 | `J22004` | `escaped-string-value`                                   | `case "A":` after `case "A":` and `case "\011":` after `case "\t":`, string labels whose escapes spell an earlier label's value                                               |
 | `J22004` | `constant-expression-labels`                             | `case (byte) 3` and `case K + 1` repeat one value in a `byte` switch, beside `case -1`                                                                                        |
+| `J22004` | `conditional-local-concatenation`                        | A label from a final local initialized with a conditional string concatenation repeats a string literal label                                                                 |
 | `J22004` | `repeated-enum-constant`                                 | an enum constant labels two arms, once in a `case A, B ->` list                                                                                                               |
 | `J22004` | `distinct-values`                                        | near miss: labels whose folded values differ, `1 + 1` beside `1`                                                                                                              |
 | `J22004` | `distinct-escape-values`                                 | near miss: character labels written as distinct escapes, octal (`'\013'`), `'\f'`, `'\b'`, `'\s'` and lone surrogates among them                                              |

@@ -13,24 +13,24 @@
 //! types differ. A constant field or `const val` of either language is a
 //! constant in the other.
 
+mod java;
 mod kotlin;
 
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
-use vlie_def::{MemberItem, TypeRef, queries::item_tree};
+use vlie_def::{MemberItem, TypeRef};
 use vlie_hir::{
-    BinaryOp, BindingId, BodyWithSourceMap, Expr, ExprId, FunctionLoc, LiteralKind, Pat, Stmt,
-    UnaryOp, function_body,
+    BinaryOp, BindingId, BodyWithSourceMap, ExprId, FunctionLoc, LiteralKind, UnaryOp,
+    function_body,
 };
 use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
 use vlie_types::PrimitiveType;
-use vlie_types::constant::{
-    BinaryOperator, Constant, UnaryOperator, binary_promotion, fold_binary, fold_unary,
-};
+use vlie_types::constant::{BinaryOperator, Constant, UnaryOperator};
 
 use crate::import_map::{FileImportMap, file_import_map};
-use crate::types::{Namespace, ResolvedName};
+
+use self::java::Evaluator;
 
 /// The constant value of each constant expression of one Java body.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -91,23 +91,7 @@ pub fn constants_of_body<'db>(
         return BodyConstants::default();
     };
     let fim = file_import_map(db, sf);
-    let mut eval = Evaluator::new(db, func, bwsm, &fim);
-    for (expr, _) in bwsm.body.exprs.iter() {
-        eval.eval(expr);
-    }
-    let bindings: Vec<_> = eval.locals.keys().copied().collect();
-    let locals = bindings
-        .into_iter()
-        .filter_map(|binding| Some((binding, eval.local(binding)?)))
-        .collect();
-    BodyConstants {
-        locals,
-        values: eval
-            .memo
-            .into_iter()
-            .filter_map(|(expr, value)| Some((expr, value?)))
-            .collect(),
-    }
+    Evaluator::new(db, func, bwsm, &fim).all()
 }
 
 /// Evaluates the constant expressions of one Java body on demand, for a
@@ -382,31 +366,6 @@ fn assign(value: Constant, target: ConstType) -> Option<Constant> {
         .flatten()
 }
 
-/// The type of a conditional expression whose operands are the constants `a`
-/// and `b` (JLS 15.25), or `None` for a reference conditional other than
-/// two strings.
-fn conditional_type(a: &Constant, b: &Constant) -> Option<ConstType> {
-    use PrimitiveType as P;
-    let (Some(pa), Some(pb)) = (a.primitive(), b.primitive()) else {
-        return (matches!(a, Constant::String(_)) && matches!(b, Constant::String(_)))
-            .then_some(ConstType::String);
-    };
-    if pa == pb {
-        return Some(ConstType::Primitive(pa));
-    }
-    let narrow = |p| matches!(p, P::Byte | P::Short | P::Char);
-    let ty = if matches!((pa, pb), (P::Byte, P::Short) | (P::Short, P::Byte)) {
-        P::Short
-    } else if narrow(pa) && pb == P::Int && b.fits(pa) {
-        pa
-    } else if narrow(pb) && pa == P::Int && a.fits(pb) {
-        pb
-    } else {
-        binary_promotion(pa, pb)?
-    };
-    Some(ConstType::Primitive(ty))
-}
-
 fn binary_operator(op: BinaryOp) -> Option<BinaryOperator> {
     use BinaryOperator as B;
     Some(match op {
@@ -457,265 +416,12 @@ fn literal(kind: &LiteralKind) -> Option<Constant> {
     })
 }
 
-struct Evaluator<'a, 'db> {
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-    bwsm: &'a BodyWithSourceMap<'db>,
-    fim: &'a FileImportMap<'db>,
-    /// Each `final` local with an initializer: its declared type, `None` for
-    /// an inferred `var`, and the initializer.
-    locals: FxHashMap<BindingId<'db>, (Option<TypeRef>, ExprId<'db>)>,
-    /// Each expression evaluated so far; an entry is `None` while its value
-    /// is being computed, so a local that reads itself is no constant.
-    memo: FxHashMap<ExprId<'db>, Option<Constant>>,
-}
-
-impl<'a, 'db> Evaluator<'a, 'db> {
-    fn new(
-        db: &'db dyn Db,
-        func: FunctionLoc<'db>,
-        bwsm: &'a BodyWithSourceMap<'db>,
-        fim: &'a FileImportMap<'db>,
-    ) -> Self {
-        let body = &bwsm.body;
-        // `var` declares an inferred type from the release that restricts
-        // it (JLS 14.4.1), and names a type below it (JLS 3.9).
-        let var_is_inferred = || {
-            vlie_salsa::resolve_target_versions(db, func.file(db))
-                .java
-                .restricts_type_name("var")
-        };
-        let locals = body
-            .stmts
-            .iter()
-            .filter_map(|(_, stmt)| {
-                let Stmt::Let {
-                    pat,
-                    type_ref,
-                    initializer: Some(init),
-                    ..
-                } = stmt
-                else {
-                    return None;
-                };
-                let Pat::Bind { binding, .. } = &body.pats[*pat] else {
-                    return None;
-                };
-                let declared = type_ref
-                    .clone()
-                    .filter(|t| !(t.is_var() && var_is_inferred()));
-                (!body.bindings[*binding].is_mutable).then_some((*binding, (declared, *init)))
-            })
-            .collect();
-        Self {
-            db,
-            func,
-            bwsm,
-            fim,
-            locals,
-            memo: FxHashMap::default(),
-        }
-    }
-
-    fn eval(&mut self, expr: ExprId<'db>) -> Option<Constant> {
-        if let Some(known) = self.memo.get(&expr) {
-            return known.clone();
-        }
-        self.memo.insert(expr, None);
-        let value = self.compute(expr);
-        self.memo.insert(expr, value.clone());
-        value
-    }
-
-    fn compute(&mut self, expr: ExprId<'db>) -> Option<Constant> {
-        match &self.bwsm.body.exprs[expr] {
-            Expr::Literal(l) => literal(&l.kind),
-            Expr::BinaryOp { lhs, rhs, op } => {
-                let (lhs, rhs, op) = (*lhs, *rhs, binary_operator(*op)?);
-                let l = self.eval(lhs)?;
-                let r = self.eval(rhs)?;
-                fold_binary(op, &l, &r)
-            }
-            Expr::UnaryOp { expr, op } => {
-                let op = unary_operator(*op);
-                fold_unary(op, &self.eval(*expr)?)
-            }
-            Expr::Cast {
-                expr, target_type, ..
-            } => {
-                let target = const_type(self.db, self.fim, target_type)?;
-                let value = self.eval(*expr)?;
-                match target {
-                    ConstType::Primitive(p) => value.cast(p),
-                    ConstType::String => matches!(value, Constant::String(_)).then_some(value),
-                }
-            }
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch: Some(else_branch),
-            } => {
-                let (condition, then_branch, else_branch) =
-                    (*condition, *then_branch, *else_branch);
-                let Constant::Boolean(cond) = self.eval(condition)? else {
-                    return None;
-                };
-                let a = self.eval(then_branch)?;
-                let b = self.eval(else_branch)?;
-                let ty = conditional_type(&a, &b)?;
-                let chosen = if cond { a } else { b };
-                match ty {
-                    ConstType::Primitive(p) => chosen.cast(p),
-                    ConstType::String => Some(chosen),
-                }
-            }
-            Expr::LocalRef(binding) => self.local(*binding),
-            Expr::Path(path) => {
-                let segments = path.segments.clone();
-                self.path(expr, &segments)
-            }
-            Expr::FieldAccess { receiver, name } => {
-                // `A.B.C.F` lowers as field accesses over the path `A`; the
-                // whole chain of names is the qualified name of `F`.
-                let mut names = vec![name.clone()];
-                let mut at = *receiver;
-                let path = loop {
-                    match &self.bwsm.body.exprs[at] {
-                        Expr::Path(path) => break path,
-                        Expr::FieldAccess { receiver, name } => {
-                            names.push(name.clone());
-                            at = *receiver;
-                        }
-                        _ => return None,
-                    }
-                };
-                let mut segments = path.segments.to_vec();
-                segments.extend(names.into_iter().rev());
-                self.path(at, &segments)
-            }
-            _ => None,
-        }
-    }
-
-    /// The names of the classes enclosing the body, outermost first.
-    fn class_path(&self) -> Vec<smol_str::SmolStr> {
-        let Some(sf) = self.db.lookup_file(self.func.file(self.db)) else {
-            return Vec::new();
-        };
-        let tree = item_tree(self.db, sf);
-        let Some(loc) = self.func.item_loc(self.db) else {
-            return Vec::new();
-        };
-        let Some(vlie_def::Item::Class(top)) = tree.items.get(loc.top_level as usize) else {
-            return Vec::new();
-        };
-        let mut class = top;
-        let mut path = Vec::new();
-        path.extend(
-            class
-                .name
-                .as_ref()
-                .map(|n| smol_str::SmolStr::new(n.as_str())),
-        );
-        for &index in loc.nesting.iter() {
-            let Some(MemberItem::Nested(nested)) = class.members.get(index as usize) else {
-                break;
-            };
-            class = nested;
-            path.extend(
-                class
-                    .name
-                    .as_ref()
-                    .map(|n| smol_str::SmolStr::new(n.as_str())),
-            );
-        }
-        path
-    }
-
-    fn local(&mut self, binding: BindingId<'db>) -> Option<Constant> {
-        let (declared, init) = self.locals.get(&binding)?.clone();
-        let value = self.eval(init)?;
-        match declared {
-            None => Some(value),
-            Some(ty) => assign(value, const_type(self.db, self.fim, &ty)?),
-        }
-    }
-
-    /// A simple name of a constant variable, or `TypeName.Identifier` naming
-    /// a constant field (JLS 15.29).
-    fn path(&mut self, at: ExprId<'db>, segments: &[smol_str::SmolStr]) -> Option<Constant> {
-        let scope = self
-            .bwsm
-            .scopes
-            .expr_scopes
-            .get(&at)
-            .copied()
-            .unwrap_or(self.bwsm.scopes.root);
-        if let [name] = segments {
-            // Constant folding runs below inference, so a qualified anonymous
-            // class's inherited members are unseen here (`WrittenSupertypes`).
-            let candidates = crate::resolve_name_in_body(
-                self.db,
-                self.fim,
-                self.func,
-                self.bwsm,
-                scope,
-                name.as_str(),
-                Namespace::Value,
-                &crate::WrittenSupertypes,
-            );
-            return match candidates.first()? {
-                ResolvedName::Local(binding) => self.local(*binding),
-                // A constant variable of the body that declares this local or
-                // anonymous class stays a constant inside it (JLS 4.12.4).
-                ResolvedName::Captured { owner, binding } => {
-                    body_constants(self.db, *owner).local(*binding).cloned()
-                }
-                ResolvedName::Member {
-                    owner,
-                    member_index,
-                } => field_constant(self.db, self.fim.file, *owner, *member_index),
-                _ => None,
-            };
-        }
-        // The qualifier names a type: JLS 15.29 makes `TypeName.Identifier`
-        // a constant, never a field read through a variable. A member type
-        // of an enclosing class is in scope, so the type resolves there.
-        let (field, qualifier) = segments.split_last()?;
-        let (type_name, outer) = qualifier.split_last()?;
-        let type_ref = TypeRef::named(
-            outer
-                .iter()
-                .map(|s| vlie_def::Name::new(s.as_str()))
-                .collect::<Vec<_>>(),
-            vlie_def::Name::new(type_name.as_str()),
-        );
-        let owner = crate::resolve_type_ref_to_id_in_class_scope(
-            self.db,
-            self.fim,
-            &type_ref,
-            &self.class_path(),
-        )?;
-        let members = crate::members_over_type_closure(
-            self.db,
-            owner,
-            field.as_str(),
-            self.func.file(self.db),
-        );
-        members.iter().find_map(|m| match m {
-            ResolvedName::Member {
-                owner,
-                member_index,
-            } => field_constant(self.db, self.fim.file, *owner, *member_index),
-            _ => None,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use vlie_hir::{Binding, Body, Expr, Pat, Stmt};
     use vlie_salsa::TestDb;
+
+    use super::*;
 
     const SOURCE: &str = r#"
 class C {
@@ -828,6 +534,99 @@ class C {
         // An integer division by zero is no constant expression.
         assert_eq!(init_of("div"), Some(None));
         assert_eq!(init_of("cmp"), Some(Some(Constant::Boolean(true))));
+    }
+
+    #[test]
+    fn folds_ten_thousand_left_nested_string_operands() {
+        let (mut db, sf) = TestDb::single_java("class C { String s = \"a\"; }");
+        db.seal_workspace();
+        let db = db.db();
+        let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+        let mut bwsm = (*function_body(db, func)).clone();
+        let literal = bwsm.body.body_expr.unwrap();
+        // Allocate directly in HIR to exercise evaluation independently of lowering.
+        let mut root = literal;
+        for _ in 1..10_000 {
+            let rhs = bwsm.body.exprs.alloc(bwsm.body.exprs[literal].clone());
+            root = bwsm.body.exprs.alloc(Expr::BinaryOp {
+                lhs: root,
+                rhs,
+                op: BinaryOp::Add,
+            });
+        }
+        let fim = file_import_map(db, sf);
+        let mut evaluator = OnDemandConstants::new(db, func, &bwsm, &fim);
+        assert_eq!(
+            evaluator.eval(root),
+            Some(Constant::String("a".repeat(10_000).into()))
+        );
+    }
+
+    /// Adds a final local and returns a reference to it for synthetic HIR tests.
+    fn final_int_local<'db>(
+        body: &mut Body<'db>,
+        name: smol_str::SmolStr,
+        initializer: ExprId<'db>,
+    ) -> ExprId<'db> {
+        let binding = body.bindings.alloc(Binding {
+            name,
+            is_mutable: false,
+            annotations: Box::default(),
+        });
+        let pat = body.pats.alloc(Pat::Bind {
+            binding,
+            subpat: None,
+        });
+        body.stmts.alloc(Stmt::Let {
+            pat,
+            type_ref: Some(TypeRef::Primitive(vlie_def::PrimitiveType::Int)),
+            initializer: Some(initializer),
+            delegate: None,
+            is_mutable: false,
+        });
+        body.exprs.alloc(Expr::LocalRef(binding))
+    }
+
+    #[test]
+    fn a_local_that_reads_itself_is_not_constant() {
+        let (mut db, sf) = TestDb::single_java("class C { int seed = 1; }");
+        db.seal_workspace();
+        let db = db.db();
+        let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+        let mut bwsm = (*function_body(db, func)).clone();
+        let initializer = bwsm.body.body_expr.unwrap();
+        let one = bwsm.body.exprs.alloc(bwsm.body.exprs[initializer].clone());
+        let local = final_int_local(&mut bwsm.body, "x".into(), initializer);
+        // Model `final int x = x + 1` with a resolved local reference so the
+        // evaluator necessarily reaches its own in-progress memo entry.
+        bwsm.body.exprs[initializer] = Expr::BinaryOp {
+            lhs: local,
+            rhs: one,
+            op: BinaryOp::Add,
+        };
+
+        let fim = file_import_map(db, sf);
+        let mut evaluator = OnDemandConstants::new(db, func, &bwsm, &fim);
+        assert_eq!(evaluator.eval(initializer), None);
+        assert_eq!(evaluator.eval(local), None);
+        assert_eq!(evaluator.eval(one), Some(Constant::Int(1)));
+    }
+
+    #[test]
+    fn folds_a_chain_of_ten_thousand_final_locals() {
+        let (mut db, sf) = TestDb::single_java("class C { int seed = 1; }");
+        db.seal_workspace();
+        let db = db.db();
+        let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+        let mut bwsm = (*function_body(db, func)).clone();
+        let mut value = bwsm.body.body_expr.unwrap();
+        for index in 0..10_000 {
+            value = final_int_local(&mut bwsm.body, smol_str::format_smolstr!("x{index}"), value);
+        }
+
+        let fim = file_import_map(db, sf);
+        let mut evaluator = OnDemandConstants::new(db, func, &bwsm, &fim);
+        assert_eq!(evaluator.eval(value), Some(Constant::Int(1)));
     }
 
     /// Fields whose initializers read each other recover as not constant.
