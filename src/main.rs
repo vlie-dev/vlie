@@ -139,7 +139,8 @@ enum Commands {
         min_severity: Option<SeverityFloor>,
 
         /// Exit 1 when a reported diagnostic is at least this severe.
-        #[arg(long, value_enum, default_value = "error")]
+        /// Not valid with `--watch`, which never exits on a threshold.
+        #[arg(long, value_enum, default_value = "error", conflicts_with = "watch")]
         fail_on: SeverityFloor,
     },
     /// Format Java and Kotlin source files.
@@ -725,6 +726,9 @@ fn run() -> i32 {
                     color,
                     output_path: output.as_deref(),
                     quiet,
+                    jobs,
+                    only: file.as_deref(),
+                    min_severity: min_severity.map(Into::into),
                 };
                 let mut stdout = std::io::stdout();
                 let mut stderr = std::io::stderr();
@@ -1185,6 +1189,9 @@ mod tests {
             color: false,
             output_path: None,
             quiet: false,
+            jobs: None,
+            only: None,
+            min_severity: None,
         };
 
         let mut stderr = Vec::new();

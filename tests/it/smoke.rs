@@ -1095,6 +1095,173 @@ fn check_watch_exits_2_when_output_path_is_unwritable() {
     );
 }
 
+/// A running `vlie check --watch --format json`, killed on drop, with the
+/// diagnostics it prints delivered one JSON value per line.
+struct Watch {
+    child: std::process::Child,
+    diagnostics: std::sync::mpsc::Receiver<serde_json::Value>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Watch {
+    /// Starts the watch over `root` and returns once it announces readiness,
+    /// which follows the initial report; fails if that takes over 60 seconds.
+    fn start(root: &std::path::Path, args: &[&str]) -> Self {
+        use std::io::{BufRead, BufReader};
+        use std::process::Stdio;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let mut child = Command::new(crate::vlie_bin())
+            .args(["check", "--watch", "--format", "json"])
+            .args(args)
+            .arg(root)
+            .env("VLIE_STORE", "0")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("failed to spawn vlie check --watch");
+        let stdout = child.stdout.take().expect("piped stdout");
+        let stderr = child.stderr.take().expect("piped stderr");
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<()>(1);
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if line.contains("Watching for changes") {
+                    let _ = ready_tx.try_send(());
+                }
+            }
+        });
+        let (tx, diagnostics) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Ok(value) = serde_json::from_str(&line) {
+                    let _ = tx.send(value);
+                }
+            }
+        });
+        let watch = Self { child, diagnostics };
+        ready_rx
+            .recv_timeout(Duration::from_secs(60))
+            .expect("vlie check --watch did not announce readiness on stderr");
+        watch
+    }
+
+    /// The diagnostics printed until half a second passes with none more,
+    /// which lets the reader thread deliver what was written.
+    fn drain(&self) -> Vec<serde_json::Value> {
+        std::iter::from_fn(|| {
+            self.diagnostics
+                .recv_timeout(std::time::Duration::from_millis(500))
+                .ok()
+        })
+        .collect()
+    }
+
+    /// Waits up to 20 seconds for a diagnostic and returns it.
+    fn next(&self) -> Option<serde_json::Value> {
+        self.diagnostics
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .ok()
+    }
+}
+
+/// The initial report of `vlie check --watch <args>` over `root`.
+fn watch_initial_report(root: &std::path::Path, args: &[&str]) -> Vec<serde_json::Value> {
+    Watch::start(root, args).drain()
+}
+
+fn file_name_of(diagnostic: &serde_json::Value) -> String {
+    diagnostic["file"]
+        .as_str()
+        .unwrap_or_default()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+const WARNING_KT: &str = "class Consumer<in T>\nclass S\nfun f(): Consumer<in S>? = null\n";
+
+/// REQ-3211: `--min-severity error` keeps a watch's initial report and each
+/// change batch's report to errors.
+#[test]
+fn check_watch_honors_min_severity() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let a = tmp.path().join("A.java");
+    std::fs::write(&a, "class A { boolean bad = 1; }\n").unwrap();
+    std::fs::write(tmp.path().join("W.kt"), WARNING_KT).unwrap();
+    let all = watch_initial_report(tmp.path(), &[]);
+    assert!(
+        all.iter().any(|d| d["severity"] != "error"),
+        "the project must report a lesser diagnostic: {all:?}"
+    );
+
+    let watch = Watch::start(tmp.path(), &["--min-severity", "error"]);
+    let initial = watch.drain();
+    assert!(!initial.is_empty(), "the project has an error");
+    assert!(
+        initial.iter().all(|d| d["severity"] == "error"),
+        "{initial:?}"
+    );
+
+    // A declaration edit checks the whole project again.
+    std::fs::write(&a, "class A { boolean bad = 1; int more; }\n").unwrap();
+    let first = watch.next().expect("the batch reports the error");
+    let mut batch = vec![first];
+    batch.extend(watch.drain());
+    assert!(batch.iter().all(|d| d["severity"] == "error"), "{batch:?}");
+}
+
+/// REQ-3210: `--file` limits a watch's initial report and each change batch
+/// to that file, however many others change.
+#[test]
+fn check_watch_honors_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (a, b) = (tmp.path().join("A.java"), tmp.path().join("B.java"));
+    std::fs::write(&a, "class A { boolean x = 1; }\n").unwrap();
+    std::fs::write(&b, "class B { boolean y = 1; }\n").unwrap();
+    let watch = Watch::start(tmp.path(), &["--file", a.to_str().unwrap()]);
+    let initial = watch.drain();
+    assert!(!initial.is_empty());
+    assert!(
+        initial.iter().all(|d| file_name_of(d) == "A.java"),
+        "{initial:?}"
+    );
+
+    // B changes first, then A, so a leak of B's report would arrive before
+    // A's.
+    std::fs::write(&b, "class B { boolean y = 1; int more; }\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    std::fs::write(&a, "class A { boolean x = 1; int more; }\n").unwrap();
+    let first = watch.next().expect("the batch reports A");
+    let mut batch = vec![first];
+    batch.extend(watch.drain());
+    assert!(
+        batch.iter().all(|d| file_name_of(d) == "A.java"),
+        "{batch:?}"
+    );
+}
+
+/// `--fail-on` has no meaning in a watch, so clap rejects the combination.
+#[test]
+fn check_watch_rejects_fail_on() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--watch", "--fail-on", "warning"])
+        .arg(tmp.path())
+        .output()
+        .expect("failed to run vlie binary");
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--fail-on"), "{stderr}");
+}
+
 /// `vlie version --json` and `vlie --format json version` emit valid JSON with
 /// `name` and `version`, while bare `vlie version` stays one line (`REQ-9962`).
 #[test]

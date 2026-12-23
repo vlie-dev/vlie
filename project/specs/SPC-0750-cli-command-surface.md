@@ -133,15 +133,15 @@ ANSI color in `vlie check` is selected when `std::io::stdout().is_terminal()` is
 
 `vlie check` accepts a single optional positional argument `PROJECT_DIR` (default `.`), plus the global `--format`, `--config`, `--quiet`, and `--verbose` options.
 
-| Option                      | Short | Default | Current behavior                                                                                                                              |
-| --------------------------- | ----- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--watch`                   | `-w`  | off     | Run an initial syntax-only pass, watch discovered source roots with `NativeWatcher`, and re-check modified/added files until Ctrl+C.          |
-| `--output <FILE>`           | `-o`  | stdout  | Write formatted diagnostic output to `<FILE>` without ANSI color and leave stdout empty; exit `2` with `Error:` on stderr if writing fails.   |
-| `--no-sync`                 |       | off     | Skip checking build-file hashes before answering and use the last synced `.vlie/project.json` (`REQ-0678`).                                   |
-| `--jobs <N>`                | `-j`  | auto    | Analysis worker threads (`0` auto-detects; `1` runs serial path). Overrides `VLIE_JOBS` and `[analysis].jobs` (`REQ-3205`–`REQ-3208`).        |
-| `--file <PATH>`             |       | none    | Index the full workspace so dependencies resolve, then analyze only the matching file (`REQ-3210`).                                           |
-| `--min-severity <SEVERITY>` |       | none    | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`). |
-| `--fail-on <SEVERITY>`      |       | `error` | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`).                               |
+| Option                      | Short | Default | Current behavior                                                                                                                                                                                                 |
+| --------------------------- | ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--watch`                   | `-w`  | off     | Run an initial full check, watch discovered source roots with `NativeWatcher`, and re-check affected files until Ctrl+C. Honors `--jobs`, `--file`, and `--min-severity`; conflicts with `--fail-on` (exit `2`). |
+| `--output <FILE>`           | `-o`  | stdout  | Write formatted diagnostic output to `<FILE>` without ANSI color and leave stdout empty; exit `2` with `Error:` on stderr if writing fails.                                                                      |
+| `--no-sync`                 |       | off     | Skip checking build-file hashes before answering and use the last synced `.vlie/project.json` (`REQ-0678`).                                                                                                      |
+| `--jobs <N>`                | `-j`  | auto    | Analysis worker threads (`0` auto-detects; `1` runs serial path). Overrides `VLIE_JOBS` and `[analysis].jobs` (`REQ-3205`–`REQ-3208`).                                                                           |
+| `--file <PATH>`             |       | none    | Index the full workspace so dependencies resolve, then analyze only the matching file (`REQ-3210`).                                                                                                              |
+| `--min-severity <SEVERITY>` |       | none    | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`).                                                                    |
+| `--fail-on <SEVERITY>`      |       | `error` | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`). Rejected with `--watch`, which never exits on a threshold.                                       |
 
 `--min-severity` invariants and rationale:
 
@@ -176,7 +176,7 @@ With the targets known, the check joins the classpath prefetch before analysis o
 
 #### Watch mode (`run_check_watch` in `src/watch.rs`)
 
-`vlie check --watch` loads the workspace, classpath, and diagnostics configuration as `vlie check` does, then analyzes the working set. A native watcher and a periodic scanner submit disk events to the same debounced pipeline. Each affected file receives full diagnostics, and changes to declarations or workspace membership recheck dependents. Each report honors `--format`, `--output`, and `--quiet`. Ctrl+C stops the watcher and scanner and exits the check.
+`vlie check --watch` loads the workspace, classpath, and diagnostics configuration as `vlie check` does, then analyzes the working set. A native watcher and a periodic scanner submit disk events to the same debounced pipeline. Each affected file receives full diagnostics, and changes to declarations or workspace membership recheck dependents. Each report honors `--format`, `--output`, and `--quiet`. `--min-severity` sets the diagnostics floor, `--jobs` sets the worker count (over `VLIE_JOBS` and `[analysis].jobs`), and `--file` limits the initial check and every batch to that file while the workspace stays fully indexed. Ctrl+C stops the watcher and scanner and exits the check.
 
 ### `vlie fmt [OPTIONS] [PATHS]...`
 

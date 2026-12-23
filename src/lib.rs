@@ -1134,6 +1134,14 @@ pub struct WatchOptions<'a> {
     pub output_path: Option<&'a Path>,
     /// Suppress non-error status lines on stderr (`--quiet`).
     pub quiet: bool,
+    /// Analysis worker threads (`--jobs`); `None` defers to `VLIE_JOBS` and
+    /// `[analysis].jobs`.
+    pub jobs: Option<usize>,
+    /// Limits each check to this file (`--file`); the workspace stays fully
+    /// indexed.
+    pub only: Option<&'a Path>,
+    /// The least severe level reported (`--min-severity`).
+    pub min_severity: Option<Severity>,
 }
 
 /// Writes one batch's rendered diagnostics to `output_path`, or to `stdout`
@@ -3121,6 +3129,9 @@ public class MyBundle {
                 color: false,
                 output_path: Some(&bad_path),
                 quiet: true,
+                jobs: None,
+                only: None,
+                min_severity: None,
             },
             &mut std::io::sink(),
             &mut std::io::sink(),
@@ -3195,6 +3206,9 @@ public class MyBundle {
                 color: false,
                 output_path: None,
                 quiet: false,
+                jobs: None,
+                only: None,
+                min_severity: None,
             },
             &mut FailingWriter,
             &mut stderr,
@@ -3265,6 +3279,9 @@ public class MyBundle {
                 color: false,
                 output_path: None,
                 quiet: false,
+                jobs: None,
+                only: None,
+                min_severity: None,
             },
             &mut watch_stdout,
             &mut watch_stderr,

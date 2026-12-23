@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use vlie_vfs::{BackgroundScanner, DiskReader, DiskSender, NativeWatcher, ScannerHandle};
 
 use self::session::WatchSession;
-use crate::{WatchOptions, emit_watch_output, in_working_set, load, version};
+use crate::{Loaded, WatchOptions, emit_watch_output, load, version};
 
 /// Why `vlie check --watch` stopped.
 #[derive(Debug, thiserror::Error)]
@@ -81,31 +81,25 @@ pub fn run_check_watch(
     let interrupt = interrupt::Guard::install().map_err(WatchError::Interrupt)?;
     let interrupted = || interrupt.is_interrupted();
     let mut output_error = None;
-    let loaded = load(
-        project_dir,
-        options.config_path,
-        None,
-        None,
-        &mut |warning| {
-            if output_error.is_none()
-                && let Err(error) = writeln!(stderr, "warning: {warning}")
-            {
-                output_error = Some(error);
-            }
-        },
-    );
+    let loaded = load_for_watch(project_dir, &options, &mut |warning| {
+        if output_error.is_none()
+            && let Err(error) = writeln!(stderr, "warning: {warning}")
+        {
+            output_error = Some(error);
+        }
+    });
     if let Some(error) = output_error {
         return Err(error.into());
     }
-    let (loaded, _) = loaded?;
+    let loaded = loaded?;
     if interrupted() {
         return Ok(());
     }
     let source_roots = loaded.source_roots.clone();
     let files_indexed = loaded.files_indexed.clone();
-    let (mut session, senders) = WatchSession::new(loaded, project_dir);
+    let (mut session, senders) = WatchSession::new(loaded, project_dir, options.only);
 
-    let initial_files = in_working_set(&session.db, project_dir, &files_indexed);
+    let initial_files = session.scope(&files_indexed);
     let Some(initial) = session.check(&initial_files, &interrupted) else {
         return Ok(());
     };
@@ -182,6 +176,23 @@ pub fn run_check_watch(
     stop(watcher, scanner);
     vlie_stubs::flush_stub_cache();
     Ok(())
+}
+
+/// Loads the workspace for a watch with the flags `options` carries: the same
+/// `--jobs` and `--min-severity` a batch check loads with.
+fn load_for_watch(
+    project_dir: &Path,
+    options: &WatchOptions<'_>,
+    on_warning: &mut dyn FnMut(&str),
+) -> Result<Loaded, vlie_project::ConfigError> {
+    load(
+        project_dir,
+        options.config_path,
+        options.jobs,
+        options.min_severity,
+        on_warning,
+    )
+    .map(|(loaded, _)| loaded)
 }
 
 fn stop(watcher: Option<NativeWatcher>, scanner: Option<ScannerHandle>) {
@@ -274,6 +285,33 @@ fn watch_roots<E: std::fmt::Display>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--jobs` reaches the watch's loaded session and wins over
+    /// `[analysis].jobs` in `.vlie.toml`.
+    #[test]
+    fn the_jobs_flag_sets_the_session_worker_count() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("A.java"), "class A {}\n").unwrap();
+        std::fs::write(tmp.path().join(".vlie.toml"), "[analysis]\njobs = 3\n").unwrap();
+        let threads = |jobs| {
+            let options = WatchOptions {
+                config_path: None,
+                format: crate::output::OutputFormat::Text,
+                color: false,
+                output_path: None,
+                quiet: true,
+                jobs,
+                only: None,
+                min_severity: None,
+            };
+            load_for_watch(tmp.path(), &options, &mut |_| {})
+                .unwrap()
+                .jobs
+                .threads()
+        };
+        assert_eq!(threads(None), 3);
+        assert_eq!(threads(Some(1)), 1);
+    }
 
     /// A watcher that registers no root is no change source, while one that
     /// registers any root is.
