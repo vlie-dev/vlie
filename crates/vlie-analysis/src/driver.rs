@@ -81,10 +81,12 @@ impl std::fmt::Display for DriverError {
 
 impl std::error::Error for DriverError {}
 
+mod costs;
 mod longest_first;
 mod schedule;
 mod unit;
 
+pub use costs::{CostKey, CostLedger, StoreCosts, order_by_cost, warm_shared_queries};
 pub use schedule::{Jobs, JobsSource, Schedule, resolve_jobs};
 use unit::{Unwound, catch_unit, log_panic, panicked_unit, run_unit};
 
@@ -111,6 +113,35 @@ where
     D: Db + Clone + Send,
 {
     diagnostics_for_streaming(db, units, schedule, jobs, |_, _| {})
+}
+
+/// [`diagnostics_for`] under [`Schedule::LongestFirst`], ordered by the costs
+/// `ledger` recalls and recording the costs this batch measures into it.
+///
+/// A recorded cost has to be the cost of the work itself, so the
+/// workspace-wide shared queries are forced here before any unit runs
+/// ([`warm_shared_queries`]); otherwise whichever body forced one first would
+/// be recorded as expensive for the rest of the ledger's life. A body the
+/// ledger knows is ordered by its measured time and a body it doesn't by its
+/// expression count priced at the measured rate.
+///
+/// # Errors
+///
+/// Returns [`DriverError::Cancelled`] if any unit was canceled.
+pub fn diagnostics_for_costed<D>(
+    db: &D,
+    units: &[SourceFile],
+    jobs: Jobs,
+    ledger: &dyn CostLedger,
+) -> BatchResult
+where
+    D: Db + Clone + Send,
+{
+    if units.is_empty() {
+        return Ok(Vec::new());
+    }
+    warm_shared_queries(db);
+    longest_first::diagnostics(db, units, jobs, Some(ledger), |_, _| {})
 }
 
 /// Deliver each report on the calling thread in schedule order, then return
@@ -160,7 +191,7 @@ where
         return Ok(Vec::new());
     }
     if level == AvailabilityLevel::FullSemantic && matches!(schedule, Schedule::LongestFirst) {
-        return longest_first::diagnostics(db, units, jobs, on_report);
+        return longest_first::diagnostics(db, units, jobs, None, on_report);
     }
     let order = schedule.order(units);
     let mut computed = vec![None; units.len()];
@@ -849,5 +880,47 @@ mod tests {
         assert!(after.bodies >= before.bodies + bodies);
         assert!(after.estimate >= before.estimate);
         assert!(after.force >= before.force);
+    }
+
+    /// A costed batch reports what an uncosted one does, records every body
+    /// and file it measured, and the next costed batch recalls them.
+    #[test]
+    fn a_costed_batch_records_what_it_measured_and_recalls_it_next_time() {
+        use costs::MemoryCosts;
+
+        let (db, units) = files(&[
+            "class A { void f() { undefined(); } int g() { return 1; } }",
+            "class B { int h() { return 2; } }",
+            "class C {}",
+        ]);
+        let render = |reports: &[UnitReport]| -> Vec<Vec<String>> {
+            reports
+                .iter()
+                .map(|r| r.diagnostics.iter().map(|d| format!("{d:?}")).collect())
+                .collect()
+        };
+        let plain =
+            diagnostics_for(db.db(), &units, &Schedule::LongestFirst, Jobs::Serial).unwrap();
+        assert!(plain.iter().any(|r| !r.diagnostics.is_empty()));
+
+        let ledger = MemoryCosts::default();
+        for jobs in [Jobs::Serial, Jobs::pool(2)] {
+            let costed = diagnostics_for_costed(db.db(), &units, jobs, &ledger).unwrap();
+            assert_eq!(render(&costed), render(&plain));
+        }
+        let recorded = ledger.0.lock();
+        let files = recorded
+            .keys()
+            .filter(|key| matches!(key, CostKey::File(_)))
+            .count();
+        let bodies = recorded
+            .keys()
+            .filter(|key| matches!(key, CostKey::Body(_)))
+            .count();
+        assert_eq!(files, 3, "every file is recorded, a body-less one too");
+        assert!(bodies >= 3, "every body with source text is recorded");
+        drop(recorded);
+        let order = order_by_cost(db.db(), &units, &ledger);
+        assert_eq!(order.len(), units.len());
     }
 }

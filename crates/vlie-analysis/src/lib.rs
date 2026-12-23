@@ -38,9 +38,10 @@ pub mod views;
 pub use class_files::{CompletedClassFiles, class_file_diagnostics, class_files_completed};
 pub use compilation::{CompilationDiagnostic, compilation_diagnostics, werror_diagnostic};
 pub use driver::{
-    BatchResult, DriverError, DriverEvent, ForcingTotals, Jobs, JobsSource, PHASE_TARGET, Schedule,
-    UnitReport, diagnostics_for, diagnostics_for_streaming, diagnostics_for_streaming_at,
-    diagnostics_resuming, forcing_totals, resolve_jobs,
+    BatchResult, CostKey, CostLedger, DriverError, DriverEvent, ForcingTotals, Jobs, JobsSource,
+    PHASE_TARGET, Schedule, StoreCosts, UnitReport, diagnostics_for, diagnostics_for_costed,
+    diagnostics_for_streaming, diagnostics_for_streaming_at, diagnostics_resuming, forcing_totals,
+    order_by_cost, resolve_jobs, warm_shared_queries,
 };
 pub use hir::{HirCheck, HirContext, HirVisitor, builtin_hir_checks, hir_diagnostics};
 pub use module_graph::{ModuleGraph, module_diagnostics};

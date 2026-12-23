@@ -22,6 +22,7 @@ vlie-types = { path = "../vlie-types" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-resolve = { path = "../vlie-resolve" }
 vlie-infer = { path = "../vlie-infer" }
+vlie-store = { path = "../vlie-store" }
 rayon = "1"
 tracing = { workspace = true }
 rowan = "0.17"

@@ -53,6 +53,9 @@ use rustc_hash::{FxBuildHasher, FxHashMap};
 pub use self::table::{Table, archive_key, file_key, file_key_prefix};
 pub use self::writer::Writer;
 
+/// One database per [`Table`], indexed by the table.
+type Tables = [Db; Table::ALL.len()];
+
 /// The layout of the store itself: the table set and the value framing.
 ///
 /// A table's own value format is versioned apart from this, by the crate that
@@ -118,7 +121,7 @@ type Db = Database<'static, Bytes, Bytes>;
 /// One open LMDB environment and its tables.
 pub struct Store {
     env: &'static Env,
-    tables: [Db; 9],
+    tables: Tables,
     meta: Db,
     /// Held shared by every transaction and exclusively by a map resize,
     /// because LMDB resizes the map only with no transaction active.
@@ -138,7 +141,7 @@ pub struct Store {
     stale_readers: usize,
     /// The value format version this process declared for each table; every
     /// key of the table is read and written under it.
-    versions: [AtomicU32; 9],
+    versions: [AtomicU32; Table::ALL.len()],
     path: PathBuf,
 }
 
@@ -289,7 +292,7 @@ impl Store {
     /// this open to fail on, with [`StoreError::ReadOnly`] (REQ-8634). A store
     /// whose tables exist opens from a read transaction, so a peer's
     /// transaction never delays it.
-    fn open_tables(env: &'static Env, locks: &WriteLocks) -> Result<([Db; 9], Db), StoreError> {
+    fn open_tables(env: &'static Env, locks: &WriteLocks) -> Result<(Tables, Db), StoreError> {
         loop {
             match Store::existing_tables(env) {
                 Ok(Some(tables)) => return Ok(tables),
@@ -317,30 +320,22 @@ impl Store {
     }
 
     /// The tables and the meta table when all of them exist.
-    fn existing_tables(env: &'static Env) -> Result<Option<([Db; 9], Db)>, heed::Error> {
+    fn existing_tables(env: &'static Env) -> Result<Option<(Tables, Db)>, heed::Error> {
         let opened = env.open_databases_and_commit(
             env.read_txn()?,
             |opener, rtxn| -> Result<_, heed::Error> {
                 let open = |name: &str| opener.open_database::<Bytes, Bytes>(rtxn, Some(name));
-                let [a, b, c, d, e, f, g, h, i] = Table::ALL;
-                let tables = [
-                    open(a.name())?,
-                    open(b.name())?,
-                    open(c.name())?,
-                    open(d.name())?,
-                    open(e.name())?,
-                    open(f.name())?,
-                    open(g.name())?,
-                    open(h.name())?,
-                    open(i.name())?,
-                ];
+                let tables = Table::ALL
+                    .iter()
+                    .map(|table| open(table.name()))
+                    .collect::<Result<Vec<_>, _>>()?;
                 let (Some(meta), Some(tables)) = (
                     open("meta")?,
                     tables.into_iter().collect::<Option<Vec<_>>>(),
                 ) else {
                     return Ok(CommitOrAbort::Abort(()));
                 };
-                let Ok(tables) = <[Db; 9]>::try_from(tables) else {
+                let Ok(tables) = Tables::try_from(tables) else {
                     return Ok(CommitOrAbort::Abort(()));
                 };
                 Ok(CommitOrAbort::Commit((tables, meta)))
@@ -357,7 +352,7 @@ impl Store {
     /// Another process may grow the map while this one opens, which the
     /// transaction reports as a stale or a full map. No transaction of this
     /// process outlives each attempt, so the map is resized here directly.
-    fn create_tables(env: &'static Env) -> Result<([Db; 9], Db), StoreError> {
+    fn create_tables(env: &'static Env) -> Result<(Tables, Db), StoreError> {
         loop {
             let attempt = env.write_txn().and_then(|wtxn| {
                 env.create_databases_and_commit(wtxn, |opener, wtxn| -> Result<_, heed::Error> {
@@ -368,18 +363,13 @@ impl Store {
                             .name(name)
                             .create(wtxn)
                     };
-                    let [a, b, c, d, e, f, g, h, i] = Table::ALL;
-                    let tables = [
-                        create(a.name())?,
-                        create(b.name())?,
-                        create(c.name())?,
-                        create(d.name())?,
-                        create(e.name())?,
-                        create(f.name())?,
-                        create(g.name())?,
-                        create(h.name())?,
-                        create(i.name())?,
-                    ];
+                    let tables = Table::ALL
+                        .iter()
+                        .map(|table| create(table.name()))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let Ok(tables) = Tables::try_from(tables) else {
+                        return Ok(CommitOrAbort::Abort(()));
+                    };
                     let meta = create("meta")?;
                     Ok(CommitOrAbort::<_, ()>::Commit((tables, meta)))
                 })
@@ -915,6 +905,25 @@ mod tests {
             .unwrap();
         assert!(!store.is_read_only());
         holder.join().unwrap();
+    }
+
+    /// The cost table is a table of its own: its raw values come back under
+    /// the version declared for it, and no other table sees them.
+    #[test]
+    fn body_costs_round_trip_in_their_own_table_and_version() {
+        let (_dir, store) = store();
+        store.use_table_version(Table::BodyCost, 3).unwrap();
+        store
+            .write(|w| w.put_raw(Table::BodyCost, b"body", &42u64.to_le_bytes()))
+            .unwrap();
+
+        let read = |table| store.get_with(table, b"body", |bytes| bytes.to_vec());
+        assert_eq!(read(Table::BodyCost), Some(42u64.to_le_bytes().to_vec()));
+        assert_eq!(read(Table::Usage), None);
+        assert_eq!(Table::from_name("body_cost"), Some(Table::BodyCost));
+
+        store.use_table_version(Table::BodyCost, 4).unwrap();
+        assert_eq!(read(Table::BodyCost), None, "another version is invisible");
     }
 
     #[test]
