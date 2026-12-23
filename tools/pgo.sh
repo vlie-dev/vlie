@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+
+# Profile-guided optimization and BOLT steps of the release pipeline
+# (`.github/workflows/release.yml`). Developer builds never call this script.
+#
+#   tools/pgo.sh train   <binary> <profile-dir>        run the training workload
+#   tools/pgo.sh merge   <profile-dir> <out.profdata>  merge the raw profiles
+#   tools/pgo.sh bolt    <binary>                      lay out an ELF binary with BOLT
+#   tools/pgo.sh compare <baseline> <optimized> [runs] time both on the workload
+#
+# The training workload is `vlie check --no-sync` over the probe projects
+# `pmd`, `vavr`, and `jackson-databind`, prepared under
+# `$VLIE_PGO_CORPUS` (default `tests/.cache/check-corpus`) by
+# `vlie-corpus check-corpus --prepare`. Together they cover the tail (one
+# 78K-line file), heavy generics and inference, and a typical classpath-backed
+# enterprise shape, which is where Salsa query execution and allocation spend
+# their time. A missing project fails the step: a profile from a smaller
+# workload would quietly optimize for something else.
+#
+# Tools come from the environment when set (`LLVM_PROFDATA`, `LLVM_BOLT`,
+# `MERGE_FDATA`) and from the Rust toolchain's `llvm-tools` component or the
+# `PATH` otherwise.
+
+set -euo pipefail
+
+PROJECTS=(pmd vavr jackson-databind)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+corpus=${VLIE_PGO_CORPUS:-$root/tests/.cache/check-corpus}
+
+fail() {
+  echo "::error::pgo: $*" >&2
+  exit 1
+}
+
+# Runs `<binary> check` once over each training project. Exit status 1 means
+# the project has diagnostics, which every corpus project does; anything else
+# is a crash or a failed start and must not feed a profile.
+run_workload() {
+  local binary=$1 project status
+  for project in "${PROJECTS[@]}"; do
+    [ -d "$corpus/$project" ] || fail "training project $project is missing from $corpus"
+    status=0
+    "$binary" check --no-sync "$corpus/$project" > /dev/null || status=$?
+    if [ "$status" -gt 1 ]; then
+      fail "$binary check exited $status on $project"
+    fi
+  done
+}
+
+# The first existing executable among the candidates, or empty.
+find_tool() {
+  local name=$1 override=$2 candidate
+  if [ -n "$override" ]; then
+    echo "$override"
+    return
+  fi
+  if command -v "$name" > /dev/null; then
+    command -v "$name"
+    return
+  fi
+  for candidate in /usr/lib/llvm-*/bin/"$name"; do
+    if [ -x "$candidate" ]; then
+      echo "$candidate"
+    fi
+  done | sort -V | tail -n 1
+}
+
+profdata_tool() {
+  local sysroot host tool
+  sysroot=$(rustc --print sysroot)
+  host=$(rustc -vV | sed -n 's/^host: //p')
+  tool="$sysroot/lib/rustlib/$host/bin/llvm-profdata"
+  if [ -n "${LLVM_PROFDATA:-}" ]; then
+    echo "$LLVM_PROFDATA"
+  elif [ -x "$tool" ] || [ -x "$tool.exe" ]; then
+    echo "$tool"
+  else
+    fail "llvm-profdata not found: run 'rustup component add llvm-tools'"
+  fi
+}
+
+train() {
+  [ "$#" -eq 2 ] || fail "usage: pgo.sh train <binary> <profile-dir>"
+  local binary=$1 profiles=$2
+  [ -x "$binary" ] || fail "$binary is not an executable"
+  rm -rf "$profiles"
+  mkdir -p "$profiles"
+  profiles=$(cd "$profiles" && pwd)
+  LLVM_PROFILE_FILE="$profiles/vlie-%p-%m.profraw" run_workload "$binary"
+  compgen -G "$profiles/*.profraw" > /dev/null || fail "the training run wrote no profile into $profiles"
+}
+
+merge() {
+  [ "$#" -eq 2 ] || fail "usage: pgo.sh merge <profile-dir> <out.profdata>"
+  local profiles=$1 out=$2 tool
+  compgen -G "$profiles/*.profraw" > /dev/null || fail "no .profraw files in $profiles"
+  tool=$(profdata_tool)
+  mkdir -p "$(dirname "$out")"
+  "$tool" merge --output="$out" "$profiles"/*.profraw
+  [ -s "$out" ] || fail "llvm-profdata wrote no profile to $out"
+}
+
+# BOLT rewrites the PGO-optimized binary in place. The binary must have been
+# linked with `--emit-relocs`. The profile comes from an instrumented copy run
+# on the training workload, because hosted runners expose no branch records
+# for sampling.
+bolt() {
+  [ "$#" -eq 1 ] || fail "usage: pgo.sh bolt <binary>"
+  local binary=$1 tool merge_fdata work status
+  [ -x "$binary" ] || fail "$binary is not an executable"
+  [ "$(head -c 4 "$binary" | od -An -c | tr -d ' ')" = '177ELF' ] \
+    || fail "$binary is not an ELF binary: BOLT applies to ELF targets only"
+  tool=$(find_tool llvm-bolt "${LLVM_BOLT:-}")
+  [ -n "$tool" ] || fail "llvm-bolt not found"
+  merge_fdata=$(find_tool merge-fdata "${MERGE_FDATA:-}")
+  [ -n "$merge_fdata" ] || fail "merge-fdata not found"
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' RETURN
+  "$tool" "$binary" -o "$work/vlie.instrumented" \
+    -instrument \
+    -instrumentation-file="$work/profile.fdata" \
+    -instrumentation-file-append-pid
+  chmod +x "$work/vlie.instrumented"
+  run_workload "$work/vlie.instrumented"
+  compgen -G "$work/profile.fdata*" > /dev/null || fail "the BOLT training run wrote no profile"
+  "$merge_fdata" "$work"/profile.fdata* > "$work/merged.fdata"
+  "$tool" "$binary" -o "$work/vlie.bolted" \
+    -data="$work/merged.fdata" \
+    -reorder-blocks=ext-tsp \
+    -reorder-functions=cdsort \
+    -split-functions \
+    -split-all-cold \
+    -split-eh \
+    -dyno-stats
+  # A BOLTed binary that cannot start must not replace the working one.
+  status=0
+  "$work/vlie.bolted" version > /dev/null || status=$?
+  [ "$status" -eq 0 ] || fail "the BOLTed binary exited $status on 'vlie version'"
+  cp "$work/vlie.bolted" "$binary"
+  chmod +x "$binary"
+}
+
+# The minimum wall time in milliseconds of `runs` whole-workload runs.
+best_of() {
+  local binary=$1 runs=$2 best='' start elapsed i
+  for ((i = 0; i < runs; i++)); do
+    start=$(date +%s%N)
+    run_workload "$binary"
+    elapsed=$(( ($(date +%s%N) - start) / 1000000 ))
+    if [ -z "$best" ] || [ "$elapsed" -lt "$best" ]; then
+      best=$elapsed
+    fi
+  done
+  echo "$best"
+}
+
+# Prints a Markdown table of the best-of-`runs` workload time for each binary
+# and the optimized binary's ratio to the baseline. Runs are interleaved by
+# pairs so drift on a shared runner hits both.
+compare() {
+  [ "$#" -ge 2 ] && [ "$#" -le 3 ] || fail "usage: pgo.sh compare <baseline> <optimized> [runs]"
+  local baseline=$1 optimized=$2 runs=${3:-5} i base_best='' opt_best='' base opt
+  [ -x "$baseline" ] || fail "$baseline is not an executable"
+  [ -x "$optimized" ] || fail "$optimized is not an executable"
+  for ((i = 0; i < runs; i++)); do
+    base=$(best_of "$baseline" 1)
+    opt=$(best_of "$optimized" 1)
+    if [ -z "$base_best" ] || [ "$base" -lt "$base_best" ]; then base_best=$base; fi
+    if [ -z "$opt_best" ] || [ "$opt" -lt "$opt_best" ]; then opt_best=$opt; fi
+  done
+  printf '| binary | best of %s (ms) |\n| --- | --- |\n' "$runs"
+  printf '| baseline `dist` | %s |\n| PGO and BOLT | %s |\n' "$base_best" "$opt_best"
+  awk -v b="$base_best" -v o="$opt_best" \
+    'BEGIN { printf "\nOptimized / baseline wall time: %.3f\n", o / b }'
+}
+
+[ "$#" -ge 1 ] || fail "usage: pgo.sh train|merge|bolt|compare ..."
+command=$1
+shift
+case "$command" in
+  train) train "$@" ;;
+  merge) merge "$@" ;;
+  bolt) bolt "$@" ;;
+  compare) compare "$@" ;;
+  *) fail "unknown command $command" ;;
+esac

@@ -105,6 +105,10 @@ manual CI run is green on that exact commit, sign and push `v0.0.N`. The release
 workflow packages the matching server and VSIX files, then publishes `coc-vlie`
 to npm: a pre-release under the `next` tag, a stable version under `latest`. A
 manual release workflow run produces development artifacts for inspection.
+Every release server binary is built with profile-guided optimization, and the
+Linux ones also with BOLT (`tools/pgo.sh`); developer builds use neither. Start
+a manual run with `measure` set to time the optimized binary against the plain
+`dist` binary on the training projects.
 
 npm authenticates the publishing job by trusted publishing, with no stored
 token. An owner of the `coc-vlie` npm package sets this up once, under the

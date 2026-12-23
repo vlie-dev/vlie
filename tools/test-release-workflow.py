@@ -553,6 +553,163 @@ class DependabotPolicy(unittest.TestCase):
             self.validate()
 
 
+class ProfileGuidedOptimization(unittest.TestCase):
+    """Drives pgo.sh with stand-ins for the binary and the LLVM tools, and
+    checks that release.yml keeps both passes out of developer builds."""
+
+    ROOT = TOOLS.parent
+    ELF = b"\x7fELF"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.corpus = self.dir / "corpus"
+        for project in ("pmd", "vavr", "jackson-databind"):
+            (self.corpus / project).mkdir(parents=True)
+        self.log = self.dir / "log"
+
+    def script(self, name, body):
+        path = self.dir / name
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+        return path
+
+    def vlie(self, status=1):
+        # Writes a raw profile when the instrumented build would.
+        return self.script("vlie", f"""
+echo "$@" >> "{self.log}"
+case "$1" in version) echo 'vlie 1.2.3'; exit 0 ;; esac
+if [ -n "$LLVM_PROFILE_FILE" ]; then
+  echo raw > "$(echo "$LLVM_PROFILE_FILE" | sed "s/%p/$$/; s/%m/0/")"
+fi
+exit {status}""")
+
+    def pgo(self, *args, **env):
+        return subprocess.run(
+            ["bash", TOOLS / "pgo.sh", *map(str, args)],
+            capture_output=True, text=True, check=False,
+            env={**os.environ, "VLIE_PGO_CORPUS": str(self.corpus), **env},
+        )
+
+    def test_training_runs_each_probe_project_and_writes_profiles(self):
+        out = self.dir / "raw"
+        result = self.pgo("train", self.vlie(), out)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        runs = self.log.read_text().splitlines()
+        self.assertEqual([r.rsplit("/", 1)[1] for r in runs], ["pmd", "vavr", "jackson-databind"])
+        self.assertTrue(all(r.startswith("check --no-sync ") for r in runs))
+        self.assertEqual(len(list(out.glob("*.profraw"))), 3)
+
+    def test_training_fails_on_a_crash_or_a_missing_project_or_an_empty_profile(self):
+        result = self.pgo("train", self.vlie(status=2), self.dir / "raw")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("exited 2 on pmd", result.stderr)
+        (self.corpus / "vavr").rmdir()
+        result = self.pgo("train", self.vlie(), self.dir / "raw")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("training project vavr is missing", result.stderr)
+        (self.corpus / "vavr").mkdir()
+        silent = self.script("silent", "exit 0")
+        result = self.pgo("train", silent, self.dir / "raw")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("wrote no profile", result.stderr)
+
+    def test_merge_hands_the_raw_profiles_to_llvm_profdata(self):
+        raw = self.dir / "raw"
+        raw.mkdir()
+        (raw / "a.profraw").write_text("a")
+        profdata = self.script("llvm-profdata", f'echo "$@" > "{self.log}"; echo merged > "${{2#--output=}}"')
+        out = self.dir / "out" / "vlie.profdata"
+        result = self.pgo("merge", raw, out, LLVM_PROFDATA=profdata)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(out.read_text(), "merged\n")
+        self.assertIn("merge --output=", self.log.read_text())
+        (raw / "a.profraw").unlink()
+        self.assertEqual(self.pgo("merge", raw, out, LLVM_PROFDATA=profdata).returncode, 1)
+
+    def bolt_tools(self, optimized_status=0):
+        # Instrumenting writes a binary that records a profile on a run;
+        # optimizing writes a binary that exits with `optimized_status`.
+        bolt = self.script("llvm-bolt", f"""
+echo "$@" >> "{self.dir}/bolt-args"
+shift
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) out=$2; shift ;; -instrument) instrument=1 ;; -instrumentation-file=*) fdata=${{1#*=}} ;; esac
+  shift
+done
+if [ -n "$instrument" ]; then
+  printf '#!/bin/sh\\necho trained > "%s.1"\\nexit 1\\n' "$fdata" > "$out"
+else
+  printf '#!/bin/sh\\nexit {optimized_status}\\n' > "$out"
+fi
+chmod +x "$out" """)
+        merge = self.script("merge-fdata", 'cat "$@"')
+        return {"LLVM_BOLT": bolt, "MERGE_FDATA": merge}
+
+    def test_bolt_rewrites_an_elf_binary_in_place_from_an_instrumented_run(self):
+        binary = self.dir / "vlie-elf"
+        binary.write_bytes(self.ELF + b"\0original")
+        binary.chmod(0o755)
+        result = self.pgo("bolt", binary, **self.bolt_tools())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(binary.read_text(), "#!/bin/sh\nexit 0\n")
+        args = (self.dir / "bolt-args").read_text()
+        self.assertIn("-instrument", args)
+        self.assertIn("-reorder-blocks=ext-tsp", args)
+
+    def test_bolt_keeps_the_binary_when_the_optimized_one_cannot_start(self):
+        binary = self.dir / "vlie-elf"
+        binary.write_bytes(self.ELF + b"\0original")
+        binary.chmod(0o755)
+        result = self.pgo("bolt", binary, **self.bolt_tools(optimized_status=3))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("exited 3 on 'vlie version'", result.stderr)
+        self.assertEqual(binary.read_bytes(), self.ELF + b"\0original")
+
+    def test_bolt_refuses_a_binary_that_is_not_elf(self):
+        binary = self.dir / "vlie-macho"
+        binary.write_bytes(b"\xcf\xfa\xed\xfe")
+        binary.chmod(0o755)
+        result = self.pgo("bolt", binary, **self.bolt_tools())
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ELF targets only", result.stderr)
+
+    def test_compare_reports_both_binaries_and_a_ratio(self):
+        fast = self.vlie(status=0)
+        result = self.pgo("compare", fast, fast, 2)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("| baseline `dist` |", result.stdout)
+        self.assertIn("Optimized / baseline wall time:", result.stdout)
+
+    def workflow(self):
+        return (self.ROOT / ".github/workflows/release.yml").read_text()
+
+    def test_release_builds_with_a_collected_profile_and_bolt_on_linux_only(self):
+        text = self.workflow()
+        for needle in (
+            "-C profile-generate",
+            "-C profile-use=$RUNNER_TEMP/vlie.profdata",
+            "tools/pgo.sh train",
+            "tools/pgo.sh merge",
+        ):
+            self.assertIn(needle, text)
+        build = text[text.index("      - name: Build\n"):text.index("      - name: Install BOLT")]
+        self.assertIn("--emit-relocs", build)
+        self.assertIn('[ "$RUNNER_OS" = "Linux" ]', build)
+        for step in ("Install BOLT", "Lay out the binary with BOLT"):
+            body = text[text.index(f"- name: {step}"):]
+            self.assertIn("if: runner.os == 'Linux'", body.split("\n      - ")[0])
+
+    def test_developer_builds_never_enable_the_passes(self):
+        for path in ("Cargo.toml", "mise.toml", ".cargo/config.toml", "rust-toolchain.toml"):
+            file = self.ROOT / path
+            if file.exists():
+                text = file.read_text()
+                for flag in ("profile-generate", "profile-use", "emit-relocs", "bolt"):
+                    self.assertNotIn(flag, text.lower(), f"{path} names {flag}")
+
+
 class LicenseHeaders(unittest.TestCase):
     COPYRIGHT = b"2026 Example Team"
 
