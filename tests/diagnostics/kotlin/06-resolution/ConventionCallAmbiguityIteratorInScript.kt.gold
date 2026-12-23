@@ -1,0 +1,18 @@
+## Source
+// ===== file: loop.kts =====
+interface HasIntIterator {
+    operator fun iterator(): Iterator<Int>
+}
+interface HasStringIterator {
+    operator fun iterator(): Iterator<String>
+}
+interface BothIterators : HasIntIterator, HasStringIterator
+
+fun use(x: BothIterators) {
+    for (i in x) { //~ K06015 script-iterator
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K06015    KConventionCallAmbiguity             Method 'iterator()' is ambiguous for this expression. Disambiguate the receiver type, or remove the conflicting extension.  11:15..11:16  "x"

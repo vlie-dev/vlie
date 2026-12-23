@@ -283,7 +283,7 @@ When a Kotlin class or object declared inside a block or lambda extends a source
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/14-class-kind-semantics/EnumsThroughCommonInterfaceComparisonIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/UnrelatedEnumParametersComparisonIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/UnrelatedTopLevelEnumsComparisonIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/14-class-kind-semantics/EnumsThroughCommonInterfaceComparisonIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/UnrelatedEnumParametersComparisonIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/UnrelatedTopLevelEnumsComparisonIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/UnrelatedEnumsComparisonInScriptIsFlagged.kt]
 
 When a Kotlin equality or inequality compares two enum types neither of which is a subtype of the other, the type inference MUST report K14030 IncompatibleEnumComparison.
 

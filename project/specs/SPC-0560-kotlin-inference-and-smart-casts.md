@@ -92,6 +92,8 @@ For Kotlin library calls, the extension receiver constrains the method's type pa
 - Local (`K16006`, `K16014`, `K16015`) and top-level class member (`K16007`, `K16016`, `K16017`) `by <expr>` delegated properties check `provideDelegate` (arity 2), `getValue` (arity 2), and `setValue` (arity 3 for `var`), reporting a missing function (`K16006`, `K16007`), a function no call fits (`K16014`, `K16016`) or one that returns the wrong type (`K16015`, `K16017`), and report `K06015 KConventionCallAmbiguity` on ambiguous operator lookup. The type arguments of the delegate's type replace its class's type variables in what an operator returns. `setValue` has to return `Unit`, and the `getValue` of a local delegate a type its declared type can hold.
 - `for`-loop (`iterator`, `hasNext`, `next`, arity 0) and destructuring (`componentN`, arity 0) conventions also check `K06015` via `convention.rs`. Each of a `for` loop's `iterator()`, `hasNext()` and `next()` is a synthetic `Expr::Call` of its own (`SPC-0610`); an iterator type with neither `hasNext` nor `next` reports `K06004` for each, as kotlinc reports both.
 
+- **Literal and template types (`walk/expr.rs`)**: In a Kotlin file, `.kt` or `.kts` script alike, a string literal, a string template, a character literal and a boolean literal type as `kotlin.String`, `kotlin.Char` and `kotlin.Boolean`. Java string concatenation types as `java.lang.String`.
+
 ### Suspend lambdas across the classpath boundary
 
 Kotlin compiles `suspend` lambdas via CPS transform, turning `suspend CoroutineScope. -> T` into:
@@ -142,7 +144,6 @@ pub(crate) enum Narrowing<'db> {
 - `IsType(T)` selects a subtype or forms an intersection. `IsNotType(T)` records exclusion while preserving the effective type, including any positive narrowing. It cannot trigger a stability diagnostic by itself.
 - A branch of a Kotlin `when` with a subject that is a local or a property narrows the subject by its condition: `is T`, `null`, or a literal or string template, which proves it non-null. When a branch has no guard, its failed conditions narrow the branches after it. Several conditions of one branch prove only that the subject is non-null, when each of them does.
 - A comparison with null establishes `NotNull` on the unequal path, and in Kotlin `==` with a literal or a string template establishes it on the equal path. After a successful `x!!`, both the expression and subsequent reads of the target are non-null (`REQ-2251`). `NotNull` strips nullable and platform nullability.
-- A Kotlin string literal and a string template type as `kotlin.String` in a `.kt` file and in a `.kts` script alike; Java string concatenation types as `java.lang.String`.
 - Simple and compound assignments and prefix and postfix increments and decrements clear every fact for the resolved target after operand evaluation (`REQ-2252`). The capture scan follows HIR enter and exit events and marks mutable locals written across lambda or local function boundaries (`K17005`, `K17006`).
 
 #### Joins and divergence
