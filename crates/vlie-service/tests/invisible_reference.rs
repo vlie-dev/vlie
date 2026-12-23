@@ -15,7 +15,7 @@ use vlie_salsa::{
 use vlie_service::{Destination, definition, hover};
 
 fn at(text: &str, needle: &str) -> TextSize {
-    TextSize::from(text.find(needle).unwrap() as u32)
+    TextSize::from(text.find(needle).expect("needle in text") as u32)
 }
 
 fn compilation(module: &str) -> CompilationId {
