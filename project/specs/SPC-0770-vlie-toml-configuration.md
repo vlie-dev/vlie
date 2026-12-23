@@ -56,7 +56,7 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 - `diagnostics_config` translates `[lint]` (including `generated`, as `DiagnosticsConfig::lint_generated`) plus an optional CLI `min_severity` into a `DiagnosticsConfig` Salsa input.
 - `apply_extensions` merges bundled and `.vlie/extensions/` plugins with `[extensions].enable` and `[extensions].disable` into the `ExtensionSet` input (`REQ-1446`, `REQ-1457`).
 
-`vlie-project` stays Salsa-free and independent of the root `vlie` binary crate so `.vlie.toml` parsing remains unit-testable in isolation and reusable across `vlie check`, `vlie-lsp`, and other CLI or protocol consumers without depending on the binary crate or duplicating the parser. Each new `.vlie.toml` key therefore crosses two crates (a typed field in `vlie_project::Config` plus separate Salsa application in `vlie-workspace` and consumer wiring), and validation against Salsa-side types happens at the apply step.
+`vlie-project` stays Salsa-free and independent of the root `vlie` binary crate so `.vlie.toml` parsing remains unit-testable in isolation and reusable across `vlie check`, `vlie-lsp`, and other CLI or protocol consumers without depending on the binary crate or duplicating the parser. Each new `.vlie.toml` key therefore crosses two crates (a typed field in `vlie_project::Config` plus separate Salsa application in `vlie-workspace` and consumer wiring), and validation against Salsa-side types happens at the apply step. Each new key also lands in `src/init_template.toml`, commented out at its default, and a default shared with its consumer lives in `vlie_common::config_defaults`; the template test in `src/init.rs` fails until both agree.
 
 ### Consumers (`vlie check` vs. `vlie lsp`)
 
