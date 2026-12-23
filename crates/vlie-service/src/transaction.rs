@@ -235,7 +235,7 @@ impl RefactoringTransaction {
             let patched = checked_apply(text, &file_edit.edits)
                 .ok_or(TransactionError::StaleContent(file))?;
             let language = source.language(db);
-            if syntax_errors(&patched, language)
+            if syntax_errors(source.path(db), &patched, language)
                 > vlie_parser::queries::full_cst(db, source).errors.len()
             {
                 return Err(TransactionError::BreaksSyntax(file));
@@ -283,7 +283,7 @@ impl RefactoringTransaction {
                     !matches!(
                         lang,
                         Language::Java | Language::Kotlin | Language::KotlinScript
-                    ) || syntax_errors(text, lang) > 0
+                    ) || syntax_errors(path, text, lang) > 0
                 })
             {
                 return Err(TransactionError::InvalidTarget(path.clone()));
@@ -335,9 +335,11 @@ fn checked_apply(text: &str, edits: &[TextEdit]) -> Option<String> {
     Some(out)
 }
 
-fn syntax_errors(text: &str, language: Language) -> usize {
+/// The parse errors of `text` as the file at `path` holds it, read as the
+/// parse queries read it: a `module-info.java` by the module grammar.
+fn syntax_errors(path: &str, text: &str, language: Language) -> usize {
     match language {
-        Language::Java => vlie_parser::parse_java(text, ParseMode::Full)
+        Language::Java => vlie_parser::parse_java_at(path, text, ParseMode::Full)
             .errors()
             .len(),
         Language::Kotlin | Language::KotlinScript => {

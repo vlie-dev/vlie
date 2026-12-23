@@ -1,0 +1,177 @@
+## Source
+// ===== file: m/module-info.java =====
+@Deprecated(forRemoval = true)
+open module com.example.app {
+    requires static transitive java.base;
+    exports com.example.api to com.example.client, com.example.test;
+    opens com.example.internal;
+    uses com.example.api.Service;
+    provides com.example.api.Service with com.example.internal.Impl;
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "com.example.app",
+                ),
+                requires: [
+                    ModuleRequires {
+                        module_name: PackageName(
+                            [
+                                Name(
+                                    "java",
+                                ),
+                                Name(
+                                    "base",
+                                ),
+                            ],
+                        ),
+                        modifiers: Modifiers(
+                            8589934596,
+                        ),
+                    },
+                ],
+                exports: [
+                    ModuleExports {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "api",
+                                ),
+                            ],
+                        ),
+                        to: [
+                            PackageName(
+                                [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "client",
+                                    ),
+                                ],
+                            ),
+                            PackageName(
+                                [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "test",
+                                    ),
+                                ],
+                            ),
+                        ],
+                    },
+                ],
+                opens: [
+                    ModuleOpens {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "internal",
+                                ),
+                            ],
+                        ),
+                        to: [],
+                    },
+                ],
+                uses: [
+                    Named {
+                        qualifier: [
+                            Name(
+                                "com",
+                            ),
+                            Name(
+                                "example",
+                            ),
+                            Name(
+                                "api",
+                            ),
+                        ],
+                        name: Name(
+                            "Service",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ],
+                provides: [
+                    ModuleProvides {
+                        service: Named {
+                            qualifier: [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "api",
+                                ),
+                            ],
+                            name: Name(
+                                "Service",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        impls: [
+                            Named {
+                                qualifier: [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "internal",
+                                    ),
+                                ],
+                                name: Name(
+                                    "Impl",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                    },
+                ],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

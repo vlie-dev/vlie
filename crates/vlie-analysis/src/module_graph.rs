@@ -624,7 +624,7 @@ pub fn module_graph(db: &dyn Db) -> Arc<ModuleGraph> {
         // compiler skips declares no module at all, as guava's excluded
         // `module-info.java` leaves its classes in the unnamed module
         // (REQ-9903).
-        if !is_module_info_path(&path)
+        if !vlie_parser::is_java_module_info_path(&path)
             || vlie_salsa::is_source_path_file(db, file_id)
             || db.default_build().is_some_and(|b| !b.builds(db, file_id))
         {
@@ -683,7 +683,9 @@ fn attribute_packages(db: &dyn Db, files: &[FileId], modules: &mut [ModuleNode])
         }
         // Skip `module-info` compilation units — they declare no package
         // type — and source path files, which no compilation compiles.
-        if is_module_info_path(path) || vlie_salsa::is_source_path_file(db, file_id) {
+        if vlie_parser::is_java_module_info_path(path)
+            || vlie_salsa::is_source_path_file(db, file_id)
+        {
             continue;
         }
         // The package comes from `file_package`, a projection of the
@@ -749,14 +751,6 @@ fn overlay_modules(
         }
     }
     overlays
-}
-
-/// Whether `path`'s file name is `module-info.java`.
-///
-/// Logical workspace paths use `/` separators, and JLS §7.7 requires a module
-/// declaration to live in a file with exactly this name.
-fn is_module_info_path(path: &str) -> bool {
-    path.rsplit('/').next() == Some("module-info.java")
 }
 
 /// Dot-joined form of an `ItemTree` package name.
@@ -918,19 +912,11 @@ fn parse_module(node: &SyntaxNode, file: FileId, path: &str) -> ModuleNode {
     }
 }
 
-/// How the annotations of a module declaration deprecate it: those before
-/// its body, whether the parser kept them in the declaration or before it.
+/// How the annotations of a module declaration deprecate it: those in the
+/// declaration's modifier list.
 fn module_deprecation(module_decl: &SyntaxNode) -> Option<Deprecation> {
-    let own = module_decl
-        .children()
-        .take_while(|c| c.kind() != SyntaxKind::MODULE_BODY)
-        .flat_map(|c| c.descendants_with_tokens().filter_map(|e| e.into_node()))
-        .filter(|n| n.kind() == SyntaxKind::ANNOTATION)
-        .collect::<Vec<_>>();
-    let before = std::iter::successors(module_decl.prev_sibling(), |n| n.prev_sibling())
-        .filter(|n| n.kind() == SyntaxKind::ANNOTATION);
-    own.into_iter()
-        .chain(before)
+    vlie_parser::ast::java::modifier_annotations(module_decl)
+        .map(|annotation| vlie_parser::AstNode::syntax(&annotation).clone())
         .filter_map(|annotation| {
             let tokens: Vec<_> = annotation
                 .descendants_with_tokens()
@@ -1167,7 +1153,7 @@ fn module_diagnostics_inner(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     // modules.
     let inaccessible = visibility::emit_visibility(db, file, &root, &modules, &mut out);
 
-    if module_decls.is_empty() && is_module_info_path(file.path(db)) {
+    if module_decls.is_empty() && vlie_parser::is_java_module_info_path(file.path(db)) {
         // J25044 — javac enters each descriptor of a module source path as
         // its directory's module, and one that declares none is an error
         // there, reported at its first declaration or, with none, at its end
@@ -3699,5 +3685,35 @@ mod tests {
             "in the unnamed module, java.base doesn't export sun.nio.ch to it"
         );
         assert_eq!(executed(&logs), 1, "the placements are read once again");
+    }
+
+    /// The annotations in a module declaration's modifier list deprecate it, whether
+    /// or not `open` follows them, and no others.
+    #[test]
+    fn a_module_declaration_is_deprecated_by_its_own_annotations() {
+        use vlie_parser::AstNode as _;
+        let deprecation = |text: &str| {
+            let parse = vlie_parser::parse_java_module(text);
+            let root = parse.tree().syntax().clone();
+            let decl = root
+                .children()
+                .find(|c| c.kind() == SyntaxKind::MODULE_DECL)
+                .expect("a module declaration");
+            module_deprecation(&decl)
+        };
+        assert_eq!(deprecation("module m {}"), None);
+        assert_eq!(
+            deprecation("@Deprecated module m {}"),
+            Some(Deprecation::Deprecated)
+        );
+        assert_eq!(
+            deprecation("@Deprecated(forRemoval = true) open module m {}"),
+            Some(Deprecation::ForRemoval)
+        );
+        assert_eq!(
+            deprecation("@A @Deprecated(forRemoval = true) @B(1) module m {}"),
+            Some(Deprecation::ForRemoval)
+        );
+        assert_eq!(deprecation("@A module m { requires java.base; }"), None);
     }
 }

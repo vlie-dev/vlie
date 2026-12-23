@@ -147,7 +147,12 @@ pub fn run_fmt<R: std::io::Read>(
         };
         let content = vfs.read_for_edit(&path).map_err(io_error)?;
         let fmt_opts = options_for(&configs, &path, language)?;
-        let printed = vlie_formatter::format_source(&content.text, language, &fmt_opts)?;
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        let printed =
+            vlie_formatter::format_source_at(file_name, &content.text, language, &fmt_opts)?;
         if printed.code == content.text {
             continue;
         }

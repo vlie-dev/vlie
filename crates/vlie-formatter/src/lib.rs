@@ -214,8 +214,26 @@ pub fn format_source(
     language: Language,
     options: &FormatOptions,
 ) -> Result<Printed, FormatError> {
+    format_source_at("", source, language, options)
+}
+
+/// Parses and formats raw source text of the file at `path`, outside Salsa.
+///
+/// `path` is the file's logical path or its name: a Java file named
+/// `module-info.java` is read as a module descriptor, as the parse queries
+/// read it, and every other path as an ordinary compilation unit.
+///
+/// # Errors
+///
+/// As [`format_source`].
+pub fn format_source_at(
+    path: &str,
+    source: &str,
+    language: Language,
+    options: &FormatOptions,
+) -> Result<Printed, FormatError> {
     let green = match language {
-        Language::Java => vlie_parser::parse_java(source, ParseMode::Full)
+        Language::Java => vlie_parser::parse_java_at(path, source, ParseMode::Full)
             .green()
             .clone(),
         Language::Kotlin | Language::KotlinScript => {

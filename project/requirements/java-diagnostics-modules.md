@@ -360,6 +360,7 @@ When a concrete `provides... with` implementation of the providing module is an 
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs, tests/diagnostics/java/25-modules/ModuleDeclarationOutsideModuleInfo.java, tests/layers/cst/java/ModuleInfoMisplaced.java, tests/diagnostics/java/25-modules/ModifierOnModuleDeclaration_other_file.java]
 
 When a compilation unit whose file isn't named `module-info.java` holds a module declaration, the semantic analysis MUST report J25033 ModuleDeclarationOutsideModuleInfo at its `module` keyword, and not J25013 for a `package` declaration before it, because javac 25 reports only `compiler.err.module.decl.sb.in.module-info.java` there (JLS 7.7).
 
@@ -470,7 +471,7 @@ When a `requires transitive` names an automatic module, the module-graph stage M
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/25-modules/ModuleInfoWithoutModule.java, tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_package_only.java, tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_single_module_negative.java]
+- tests: [tests/diagnostics/java/25-modules/ModuleInfoWithoutModule.java, tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_package_only.java, tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_single_module_negative.java, tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type.java, tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java]
 
 When a `module-info.java` that the project model places in a module's directory on a module source path declares no module, the module analysis MUST report J25044 ModuleInfoWithoutModule at its first top-level declaration, or at its end when it holds none. javac 25 enters each compilation unit of a module source path as its directory's module and reports `compiler.err.expected.module` at that position for a `module-info.java` without a module declaration in its multi-module mode alone (`Modules.enterModule`), and accepts the file when it compiles a single module.
 

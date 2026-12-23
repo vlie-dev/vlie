@@ -9,26 +9,13 @@ use crate::parser::diagnostic::DiagnosticKind;
 
 /// Parse a full Java compilation unit (SOURCE_FILE).
 pub(crate) fn parse_compilation_unit(p: &mut Parser) {
-    // Optional package declaration (may be preceded by annotations)
-    if p.at(SyntaxKind::PACKAGE_KW) || looks_like_package_decl(p) {
-        parse_package_decl(p);
-    }
+    parse_unit_prologue(p);
+    parse_unit_body(p);
+}
 
-    // Import declarations. A semicolon before an import is no declaration
-    // there (JLS 7.3), and javac reports it and goes on reading imports.
-    loop {
-        if p.at(SyntaxKind::IMPORT_KW) {
-            parse_import_decl(p);
-            continue;
-        }
-        if p.at(SyntaxKind::SEMICOLON) && semicolons_then_import(p) {
-            p.error_diagnostic(DiagnosticKind::JExtraneousSemicolon);
-            p.bump();
-            continue;
-        }
-        break;
-    }
-
+/// Parse what follows a unit's prologue: the top-level declarations of an
+/// ordinary compilation unit, or the members of a compact one.
+pub(crate) fn parse_unit_body(p: &mut Parser) {
     // JLS 7.3: a compact compilation unit holds at least one top-level method
     // or field outside any explicit class declaration. Every top-level
     // declaration in the unit — methods, fields, and member types in any order
@@ -86,6 +73,30 @@ pub(crate) fn parse_compilation_unit(p: &mut Parser) {
             _ => parse_type_declaration(p),
         }
         recovery::resync_after_fault(p, recovery::ResyncStops::TYPE_DECLARATIONS);
+    }
+}
+
+/// Parse what opens every Java unit, an ordinary compilation unit or a module
+/// descriptor: the optional package declaration (which annotations may
+/// precede) and the import declarations after it.
+pub(crate) fn parse_unit_prologue(p: &mut Parser) {
+    if p.at(SyntaxKind::PACKAGE_KW) || looks_like_package_decl(p) {
+        parse_package_decl(p);
+    }
+
+    // A semicolon before an import is no declaration there (JLS 7.3), and
+    // javac reports it and goes on reading imports.
+    loop {
+        if p.at(SyntaxKind::IMPORT_KW) {
+            parse_import_decl(p);
+            continue;
+        }
+        if p.at(SyntaxKind::SEMICOLON) && semicolons_then_import(p) {
+            p.error_diagnostic(DiagnosticKind::JExtraneousSemicolon);
+            p.bump();
+            continue;
+        }
+        break;
     }
 }
 
@@ -176,12 +187,17 @@ pub(crate) fn parse_package_decl(p: &mut Parser) {
     );
     // Qualified name — each segment wrapped in NAME_REF. A missing/invalid name
     // here is distinct from a missing `package` keyword.
-    parse_name_ref(p, DiagnosticKind::JExpectedQualifiedName);
-    while p.at(SyntaxKind::DOT) {
-        p.bump();
-        if !parse_name_ref(p, DiagnosticKind::JExpectedDot) {
-            break;
+    if parse_name_ref(p, DiagnosticKind::JExpectedQualifiedName) {
+        while p.at(SyntaxKind::DOT) {
+            p.bump();
+            if !parse_name_ref(p, DiagnosticKind::JExpectedDot) {
+                break;
+            }
         }
+    } else {
+        // No name: the tokens up to the `;` are one fault, wrapped in one
+        // `ERROR` node, reported once, and bounded as every skip is.
+        p.skip_to_recovery_point(|p| p.at(SyntaxKind::SEMICOLON));
     }
     p.expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
     m.complete(p, SyntaxKind::PACKAGE_DECL);

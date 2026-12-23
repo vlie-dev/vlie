@@ -413,7 +413,7 @@ SuperClass =
   'extends' Type
 
 ModuleDecl =
-  Annotation* 'open'? 'module' NameRef ('.' NameRef)* ModuleBody
+  ModifierList? 'open'? 'module' NameRef ('.' NameRef)* ModuleBody
 
 ModuleBody =
   '{' ModuleDirective* '}'

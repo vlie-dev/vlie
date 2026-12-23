@@ -35,7 +35,7 @@ This is the parent specification for the syntax layer of `vlie-parser`: how Java
 
 ## Boundary
 
-Input is a `SourceFile`'s UTF-8 text (`Arc<str>`) and `Language`. Through the Salsa queries in `crates/vlie-parser/src/queries.rs` (`SPC-0470`), the syntax layer produces `ParseResult` (`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) in `Diet` or `Full` mode along with `lexer_diagnostics`, `parser_diagnostics`, `syntax_check_diagnostics`, and `syntax_diagnostics`. Unsupported languages (`Unknown`, `Scala`, `Groovy`, `Clojure`) return `ParseResult::empty` and empty diagnostic slices.
+Input is a `SourceFile`'s UTF-8 text (`Arc<str>`) and `Language`. Through the Salsa queries in `crates/vlie-parser/src/queries.rs` (`SPC-0470`), the syntax layer produces `ParseResult` (`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) in `Diet` or `Full` mode along with `lexer_diagnostics`, `parser_diagnostics`, `syntax_check_diagnostics`, and `syntax_diagnostics`. A Java file's path picks the grammar entry point: the file named `module-info.java` is parsed by the module-declaration grammar and every other Java file as an ordinary compilation unit (`SPC-0190`, `SPC-0470`). Unsupported languages (`Unknown`, `Scala`, `Groovy`, `Clojure`) return `ParseResult::empty` and empty diagnostic slices.
 
 Downstream readers are `vlie-def` (`ItemTree`, reading `diet_cst` only), `vlie-hir` (`full_cst`), `vlie-analysis` (`syntax_diagnostics`, `full_cst`), `vlie-service` (IDE features over CST and semantic queries), and `vlie-lsp`. Every offset inside the syntax layer is a UTF-8 byte offset; `vlie-lsp/src/position.rs` (`PositionCodec`) converts byte offsets at the protocol boundary into the client's negotiated encoding (`UTF-8`, `UTF-32`, or `UTF-16`, defaulting to `UTF-16`).
 

@@ -397,8 +397,82 @@ const KOTLIN_PARSER_CODES: &[DiagnosticKind] = &[
 
 // === Parse Entry Points ===
 
+/// Which grammar a Java parse starts from.
+#[derive(Clone, Copy)]
+enum JavaEntry {
+    /// An ordinary compilation unit.
+    CompilationUnit,
+    /// A `module-info.java` descriptor.
+    ModuleDescriptor,
+}
+
+impl JavaEntry {
+    /// The grammar production for this entry point.
+    fn parse(self, p: &mut core::Parser) {
+        match self {
+            Self::CompilationUnit => java::declarations::parse_compilation_unit(p),
+            Self::ModuleDescriptor => java::module_info::parse_module_file(p),
+        }
+    }
+
+    /// What a token the grammar leaves unread is reported as.
+    fn unread(self) -> DiagnosticKind {
+        match self {
+            Self::CompilationUnit => DiagnosticKind::JUnexpectedInDeclaration,
+            Self::ModuleDescriptor => DiagnosticKind::JUnexpectedInModule,
+        }
+    }
+}
+
+/// Whether `path` names a Java module descriptor: its last `/`-separated
+/// segment is exactly `module-info.java` (JLS 7.7).
+///
+/// This is the one rule that picks the module entry point; the file name
+/// alone decides it, as `module` and every directive word are contextual and
+/// no lookahead could tell them from identifiers.
+pub fn is_java_module_info_path(path: &str) -> bool {
+    path.rsplit('/').next() == Some(JAVA_MODULE_INFO_FILE_NAME)
+}
+
+/// The file name of a Java module descriptor.
+const JAVA_MODULE_INFO_FILE_NAME: &str = "module-info.java";
+
 /// Parse a Java source file.
+///
+/// Always an ordinary compilation unit: a module declaration in it is
+/// recovered as a misplaced one. Use [`parse_java_at`] when the file's path is
+/// known.
 pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile> {
+    parse_java_from(source, mode, JavaEntry::CompilationUnit)
+}
+
+/// Parse a Java source file named `path`.
+///
+/// A file named `module-info.java` takes the module entry point
+/// ([`parse_java_module`]), in [`ParseMode::Full`] whatever `mode` asks, as it
+/// has no bodies to skip; every other file is parsed by [`parse_java`].
+pub fn parse_java_at(path: &str, source: &str, mode: ParseMode) -> Parse<JavaFile> {
+    if is_java_module_info_path(path) {
+        parse_java_module(source)
+    } else {
+        parse_java(source, mode)
+    }
+}
+
+/// Parse a Java `module-info.java` file.
+///
+/// Separate entry point from `parse_java()` because module-info uses
+/// a completely different grammar (no expressions, types, or statements).
+/// The caller dispatches on the file name, as [`parse_java_at`] does. Always
+/// [`ParseMode::Full`].
+pub fn parse_java_module(source: &str) -> Parse<JavaFile> {
+    parse_java_from(source, ParseMode::Full, JavaEntry::ModuleDescriptor)
+}
+
+/// The Java parse shared by every entry point: the lexer's faults, the
+/// grammar from `entry`, the tokens it leaves unread, the tree sink and the
+/// event accounting.
+fn parse_java_from(source: &str, mode: ParseMode, entry: JavaEntry) -> Parse<JavaFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
@@ -409,14 +483,13 @@ pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile> {
     let mut p = Parser::new(token_source, mode);
     p.report_one_error_per_fault(lexer::java::lexer_faults(&lex_output.diagnostics));
 
-    // Parse as a full Java compilation unit.
     let m = p.start();
-    java::declarations::parse_compilation_unit(&mut p);
+    entry.parse(&mut p);
     // Drain any remaining tokens (e.g., if fuel was exhausted and parser stopped early).
     if p.has_remaining_tokens() {
         p.refuel();
         while !p.at_end() {
-            p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+            p.error_and_bump_diagnostic(entry.unread());
         }
     }
     m.complete(&mut p, JAVA_FILE_KIND);
@@ -424,45 +497,6 @@ pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile> {
     let events = p.finish();
     crate::counters::PARSE_EVENTS.add(events.len() as u64);
     vlie_common::counters::record_stage(JAVA_PARSER_CODES, events.len() as u64);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let sink = TreeSink::new(token_source, source, events);
-    let (green, errors) = sink.finish();
-
-    Parse {
-        green,
-        errors: errors.into(),
-        _phantom: PhantomData,
-    }
-}
-
-/// Parse a Java `module-info.java` file.
-///
-/// Separate entry point from `parse_java()` because module-info uses
-/// a completely different grammar (no expressions, types, or statements).
-/// Caller dispatches based on filename.
-pub fn parse_java_module(source: &str) -> Parse<JavaFile> {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use self::tree_sink::TreeSink;
-    use crate::lexer;
-
-    let lex_output = lexer::java::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let mut p = Parser::new(token_source, ParseMode::Full);
-    p.report_one_error_per_fault(lexer::java::lexer_faults(&lex_output.diagnostics));
-
-    let m = p.start();
-    java::module_info::parse_module_file(&mut p);
-    if p.has_remaining_tokens() {
-        p.refuel();
-        while !p.at_end() {
-            p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInModule);
-        }
-    }
-    m.complete(&mut p, JAVA_FILE_KIND);
-
-    let events = p.finish();
-    crate::counters::PARSE_EVENTS.add(events.len() as u64);
     let token_source = TokenSource::new(&lex_output.tokens, source);
     let sink = TreeSink::new(token_source, source, events);
     let (green, errors) = sink.finish();

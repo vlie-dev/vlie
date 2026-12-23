@@ -1,0 +1,31 @@
+## Source
+// ===== file: m/module-info.java =====
+module a { }
+module b { }
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "a"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  MODULE_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "b"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

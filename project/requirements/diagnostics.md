@@ -525,7 +525,7 @@ Each of the four diagnostic levels, error, warning, information or hint, MUST be
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs, tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCast.java, tests/diagnostics/java/00-lexical/InconsistentTextBlockIndentation.java, tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_method_suppression.java, tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_class_suppression_negative.java]
+- tests: [crates/vlie-common/src/diagnostics/tests.rs, tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCast.java, tests/diagnostics/java/00-lexical/InconsistentTextBlockIndentation.java, tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_method_suppression.java, tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_class_suppression_negative.java, tests/diagnostics/java/25-modules/ModuleNameTerminalDigits_suppressed_negative.java, tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_suppressed_negative.java]
 
 When a Java declaration carries `@SuppressWarnings` naming a javac lint category, Vlie MUST suppress the configurable diagnostics it maps to that category within the declaration. `synchronization` MUST match `identity` as an alias. The category names `text-blocks` and `always` MUST leave diagnostics visible. J13018 UncheckedOverrideReturn on a method overriding an abstract or interface method MUST use the enclosing class as its suppression context, matching javac 25.
 

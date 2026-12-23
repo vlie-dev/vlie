@@ -1,0 +1,160 @@
+## Source
+// ===== file: m/module-info.java =====
+@Deprecated(forRemoval = true)
+open module com.example.app {
+    requires static transitive java.base;
+    exports com.example.api to com.example.client, com.example.test;
+    opens com.example.internal;
+    uses com.example.api.Service;
+    provides com.example.api.Service with com.example.internal.Impl;
+}
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "Deprecated"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          NAME_REF
+            IDENT "forRemoval"
+          WHITESPACE " "
+          EQ "="
+          LITERAL_EXPR
+            WHITESPACE " "
+            BOOL_LITERAL "true"
+        R_PAREN ")"
+    NEWLINE "\n"
+    IDENT "open"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    DOT "."
+    NAME_REF
+      IDENT "app"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "requires"
+        WHITESPACE " "
+        STATIC_KW "static"
+        WHITESPACE " "
+        IDENT "transitive"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "base"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "exports"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "api"
+        WHITESPACE " "
+        IDENT "to"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "client"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "test"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "opens"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "internal"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "uses"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "api"
+        DOT "."
+        NAME_REF
+          IDENT "Service"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "provides"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "api"
+        DOT "."
+        NAME_REF
+          IDENT "Service"
+        WHITESPACE " "
+        IDENT "with"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "internal"
+        DOT "."
+        NAME_REF
+          IDENT "Impl"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

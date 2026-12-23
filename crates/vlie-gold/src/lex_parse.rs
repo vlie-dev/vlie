@@ -11,6 +11,10 @@ use vlie_parser::{AstNode, LexOutput};
 
 /// Run the lexer, parser, and syntax analysis on `content`.
 ///
+/// `path` is the file's logical workspace path, which picks the parser's entry
+/// point (a `module-info.java` is a module descriptor); `label` only names the
+/// sections.
+///
 /// Returns:
 /// - `Vec<Diagnostic>` — combined lexer + parser + syntax-analysis diagnostics
 /// - `String` — formatted `## Lexer [label]` section (leading `\n`)
@@ -19,12 +23,13 @@ use vlie_parser::{AstNode, LexOutput};
 /// `label` is `None` for single-file fixtures (produces `## Lexer\n`),
 /// or `Some("lib/Helper.kt")` for multi-file fixtures.
 pub fn run(
+    path: &str,
     content: &str,
     language: Language,
     label: Option<&str>,
 ) -> (Vec<Diagnostic>, String, String) {
     match language {
-        Language::Java => run_java(content, label),
+        Language::Java => run_java(path, content, label),
         Language::Kotlin | Language::KotlinScript => run_kotlin(content, label),
         _ => {
             // Unsupported language — no diagnostics, empty sections.
@@ -50,10 +55,11 @@ pub fn lexer_section(content: &str, language: Language, label: Option<&str>) -> 
     }
 }
 
-/// The `## CST [label]` section alone: the full-parse tree of `content`.
-pub fn cst_section(content: &str, language: Language, label: Option<&str>) -> String {
+/// The `## CST [label]` section alone: the full-parse tree of `content`, read
+/// as the file at logical `path`.
+pub fn cst_section(path: &str, content: &str, language: Language, label: Option<&str>) -> String {
     let root = match language {
-        Language::Java => vlie_parser::parse_java(content, vlie_parser::ParseMode::Full)
+        Language::Java => vlie_parser::parse_java_at(path, content, vlie_parser::ParseMode::Full)
             .tree()
             .syntax()
             .clone(),
@@ -68,9 +74,9 @@ pub fn cst_section(content: &str, language: Language, label: Option<&str>) -> St
     format_cst_section(&root, label)
 }
 
-fn run_java(content: &str, label: Option<&str>) -> (Vec<Diagnostic>, String, String) {
+fn run_java(path: &str, content: &str, label: Option<&str>) -> (Vec<Diagnostic>, String, String) {
     let lex = vlie_parser::token_stream(content);
-    let parse = vlie_parser::parse_java(content, vlie_parser::ParseMode::Full);
+    let parse = vlie_parser::parse_java_at(path, content, vlie_parser::ParseMode::Full);
     let root = parse.tree().syntax().clone();
     let parent_map = vlie_parser::analysis::ParentMap::build(&root);
     let checks = vlie_parser::analysis::builtin_syntax_checks(Language::Java);

@@ -91,8 +91,11 @@ impl IndexWrite {
                 }
                 unsaved.insert(id);
                 declarations_saved &= saved.as_ref().is_some_and(|(_, text)| {
-                    vlie_service::declarations::declaration_hash_of_text(text, file.language(db))
-                        == vlie_service::declarations::file_declaration_hash(db, file)
+                    vlie_service::declarations::declaration_hash_of_text(
+                        file.path(db),
+                        text,
+                        file.language(db),
+                    ) == vlie_service::declarations::file_declaration_hash(db, file)
                 });
             }
         }

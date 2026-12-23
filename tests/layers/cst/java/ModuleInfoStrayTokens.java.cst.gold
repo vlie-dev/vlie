@@ -1,0 +1,38 @@
+## Source
+// ===== file: m/module-info.java =====
+;@A final open module m { }
+class A { }
+
+## CST
+SOURCE_FILE
+  SEMICOLON ";"
+  MODULE_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "A"
+      WHITESPACE " "
+      FINAL_KW "final"
+    WHITESPACE " "
+    IDENT "open"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  ERROR
+    NEWLINE "\n"
+    CLASS_KW "class"
+    WHITESPACE " "
+    IDENT "A"
+    WHITESPACE " "
+    L_BRACE "{"
+    WHITESPACE " "
+    R_BRACE "}"
+  NEWLINE "\n"

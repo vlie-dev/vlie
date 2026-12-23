@@ -27,7 +27,9 @@ Defined in `crates/vlie-parser/src/parser/mod.rs` and re-exported from `crates/v
 
 ```rust
 pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile>
+pub fn parse_java_at(path: &str, source: &str, mode: ParseMode) -> Parse<JavaFile>
 pub fn parse_java_module(source: &str) -> Parse<JavaFile>
+pub fn is_java_module_info_path(path: &str) -> bool
 pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KotlinFile>
 
 pub struct Parse<T: AstNode> {
@@ -40,7 +42,7 @@ pub struct Parse<T: AstNode> {
 - `parse.tree` wraps the green tree in a red `SyntaxNode` and casts the root to `T` (`JavaFile` for `SOURCE_FILE`, `KotlinFile` for `KT_SOURCE_FILE`).
 - `parse.green` returns `&GreenNode` (position-independent, `Send + Sync`) for Salsa storage and incremental reparse.
 - `parse.errors` returns parser diagnostics collected by `TreeSink`; `parse.ok` reports whether `errors` is empty. Lexer diagnostics are returned separately on `LexOutput::diagnostics`, and syntax-analysis diagnostics come from `analysis::run_enabled_checks`; the Salsa layer merges all three in `queries::syntax_diagnostics`.
-- `parse_java_module(source)` parses `module-info.java` with its dedicated module grammar in `ParseMode::Full`.
+- `parse_java(source, mode)` always parses an ordinary compilation unit. `parse_java_at(path, source, mode)` parses the Java file at the logical `/`-separated `path`: a file whose last segment is exactly `module-info.java` (`is_java_module_info_path`) takes `parse_java_module(source)`, the dedicated module grammar, in `ParseMode::Full` whatever `mode` asks (`REQ-9002`, `REQ-1682`, `REQ-1778`); every other path, including an empty one and the same text under another name, takes `parse_java`. The file name alone decides, because `module` and every directive word are contextual `IDENT` tokens that no lookahead could tell from identifiers. Both entry points share one driver (lexer faults, fault frontier, unread-token drain, tree sink) and record `PARSE_EVENTS` and the Java parser's check counters once per parse.
 - Additional crate entry points support benchmarks (`parse_java_raw`, `parse_kotlin_raw`, which stop after event emission) and unit tests (`parse_java_type`, `parse_java_type_params`, `parse_java_expr`, `parse_kotlin_type`, `parse_kotlin_expr`).
 - `JavaFile` and `KotlinFile` in `parser/mod.rs` are thin root wrappers; generated typed AST wrappers (`SourceFile`, `KtSourceFile`, and all child nodes) live in `crates/vlie-parser/src/ast/{java,kotlin}/`.
 
@@ -81,7 +83,7 @@ flowchart LR
 | `TreeSink`      | `parser/tree_sink.rs`                              | `Vec<Event>` + second `TokenSource` | `(GreenNode, Vec<Diagnostic>)`                                    | Direct `GreenNode::new`/`GreenToken::new` construction, trivia re-attachment, `forward_parent` resolution, split tokens (`>>`/`>>>`), error span materialization |
 | Syntax analysis | `analysis/`, `queries::syntax_check_diagnostics`   | Full `SyntaxNode` + target versions | `Vec<Diagnostic>`                                                 | Single-pass pre-order `SyntaxCheck` traversal, structural checks, and language-version gates                                                                     |
 
-The first four stages run synchronously inside `parse_java`, `parse_java_module`, and `parse_kotlin`; `TreeSink` constructs a second `TokenSource` over the same `&lex_output.tokens` slice to re-attach trivia in source order. Diet parse is a `ParseMode`, not a separate stage. For single edits inside an open document's body (`BLOCK`/`KT_BLOCK` in full mode, `BLOCK_STUB` or inline `KT_BLOCK` in diet mode), `queries::edit_open_document` and `parser/reparse.rs` re-lex and reparse only that body and splice it into the previous `GreenNode`, falling back to a full parse whenever the boundary check declines.
+The first four stages run synchronously inside `parse_java`, `parse_java_at`, `parse_java_module`, and `parse_kotlin`; `TreeSink` constructs a second `TokenSource` over the same `&lex_output.tokens` slice to re-attach trivia in source order. Diet parse is a `ParseMode`, not a separate stage. For single edits inside an open document's body (`BLOCK`/`KT_BLOCK` in full mode, `BLOCK_STUB` or inline `KT_BLOCK` in diet mode), `queries::edit_open_document` and `parser/reparse.rs` re-lex and reparse only that body and splice it into the previous `GreenNode`, falling back to a full parse whenever the boundary check declines.
 
 Stage separation holds across the pipeline: lexers classify bytes without consulting grammar; the parser emits flat events without allocating CST nodes; typed AST wrappers in `ast/` are zero-cost views over `SyntaxNode`; and syntax analysis walks the finished full CST before any name resolution or type inference runs.
 

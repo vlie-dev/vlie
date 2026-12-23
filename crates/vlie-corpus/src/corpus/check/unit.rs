@@ -131,15 +131,10 @@ struct ParsedUnit {
 ///
 /// Returns `None` for a language the corpus does not parse.
 fn parse_unit(unit: &SourceUnit) -> Option<ParsedUnit> {
-    let is_module = unit.name == "module-info.java" || unit.name.ends_with("/module-info.java");
     match unit.language {
-        Language::Java if is_module => Some(check_parse(
-            unit,
-            &vlie_parser::parse_java_module(&unit.source),
-        )),
         Language::Java => Some(check_parse(
             unit,
-            &vlie_parser::parse_java(&unit.source, vlie_parser::ParseMode::Full),
+            &vlie_parser::parse_java_at(&unit.name, &unit.source, vlie_parser::ParseMode::Full),
         )),
         Language::Kotlin => Some(check_parse(
             unit,

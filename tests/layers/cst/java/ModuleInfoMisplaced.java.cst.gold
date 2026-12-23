@@ -1,0 +1,65 @@
+## Source
+// ===== file: src/Other.java =====
+@A public open module m { requires n; }
+module open { }
+open class C { }
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "A"
+      WHITESPACE " "
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    IDENT "open"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "requires"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "n"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  MODULE_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "open"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  ERROR
+    MODIFIER_LIST
+    ERROR
+      NEWLINE "\n"
+      IDENT "open"
+  CLASS_DECL
+    MODIFIER_LIST
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

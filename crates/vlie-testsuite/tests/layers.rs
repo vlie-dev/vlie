@@ -30,7 +30,12 @@ fn render_cst(writer: &GoldWriter) -> String {
     (0..writer.files().len())
         .map(|index| {
             let file = &writer.files()[index];
-            vlie_gold::lex_parse::cst_section(&file.content, file.language, writer.label(index))
+            vlie_gold::lex_parse::cst_section(
+                &writer.logical_path(index),
+                &file.content,
+                file.language,
+                writer.label(index),
+            )
         })
         .collect()
 }

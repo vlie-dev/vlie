@@ -1,0 +1,10 @@
+## Source
+//! module-source-path: none
+//! verdict: javac 25.0.5 reject h=e2ad15e9b24603e6 compiler.err.expected.module@4:6
+// ===== file: module-info.java =====
+open m {}
+//~^ J01006 open-without-module
+
+## Diagnostics
+  (count: 1)
+J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  4:6..4:7      "m"

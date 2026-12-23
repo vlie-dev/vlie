@@ -231,6 +231,7 @@ mod tests {
             &expect![[r#"
                 SOURCE_FILE
                   MODULE_DECL
+                    MODIFIER_LIST
                     IDENT "module"
                     NAME_REF
                       WHITESPACE " "

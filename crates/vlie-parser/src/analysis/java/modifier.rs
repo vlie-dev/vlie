@@ -114,6 +114,14 @@ fn javac_flags_position(decl: &SyntaxNode) -> Option<rowan::TextSize> {
                 })
                 .map(|t| t.text_range().start());
         }
+        // javac reports a module declaration at its `module` word.
+        SyntaxKind::MODULE_DECL => {
+            return decl
+                .children_with_tokens()
+                .filter_map(|e| e.into_token())
+                .find(|t| t.kind() == SyntaxKind::IDENT && t.text() == "module")
+                .map(|t| t.text_range().start());
+        }
         _ => return None,
     };
     let name = named.children().find(|c| c.kind() == SyntaxKind::NAME)?;
@@ -598,6 +606,8 @@ fn allowed_modifiers(kind: SyntaxKind, context: DeclContext) -> Option<&'static 
     use SyntaxKind::*;
     const MEMBER_ACCESS: [SyntaxKind; 3] = [PUBLIC_KW, PROTECTED_KW, PRIVATE_KW];
     let allowed: &'static [SyntaxKind] = match (kind, context) {
+        // JLS 7.7: a module declaration takes annotations and no other modifier.
+        (MODULE_DECL, _) => &[],
         // JLS 8.1.1, 8.5.1, 9.5, 14.3.
         (CLASS_DECL, TopLevel) => &[PUBLIC_KW, ABSTRACT_KW, FINAL_KW, STRICTFP_KW],
         (CLASS_DECL, ClassMember | EnumMember) => &[
