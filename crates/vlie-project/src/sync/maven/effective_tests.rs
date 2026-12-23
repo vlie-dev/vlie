@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #[cfg(unix)]
-use super::lifecycle_tests::{archive, calls};
+use super::lifecycle_tests::archive;
 use super::*;
 
 #[cfg(unix)]

@@ -3,7 +3,7 @@
 
 use super::ant::parse_unpacked_archives;
 #[cfg(unix)]
-use super::lifecycle_tests::{archive, calls};
+use super::lifecycle_tests::calls;
 use super::toolchain::JarArtifact;
 use super::*;
 
