@@ -1151,8 +1151,9 @@ The Kotlin analyzer MUST report overload resolution ambiguity and an extension c
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt]
 
 When the constraint solver cannot fix a type variable of a Kotlin generic call, the analyzer MUST report an inference error whose code distinguishes the cause (no constraining information, conflicting constraints, or an inference-derived upper bound), without flagging generic calls that do infer.
 

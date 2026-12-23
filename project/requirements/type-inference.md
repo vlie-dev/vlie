@@ -40,9 +40,9 @@ The body walk MUST NOT track expression-nesting depth on the native stack.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/layers/types/kotlin/DeclaredReturnTypeGuidesGenericCalls.kt]
 
 The body walk MUST carry an expected type down to an expression wherever one is known, such as an assignment right-hand side, an argument position, or a return expression, and pass inferred types up.
 

@@ -3867,11 +3867,10 @@ fn resolve_generic_method<'db>(
         .map(|(formal, _)| *formal)
         .collect();
 
-    // Whether an expected-type frame is present at all, resolved or not. A
-    // Kotlin `return expr` reads `ctx.return_ty` before the return value has
-    // unified it with anything, so its frame is present but unresolved — not
-    // a missing fact. K2's "no information" (K10003) and the builder-inference
-    // restrictions below are only decided with no frame at all.
+    // A Kotlin function's declared return type can constrain the call through
+    // this frame. The fallback return inference variable can leave the frame
+    // unresolved. K10003 and the builder-inference restrictions below are
+    // checked only when there is no frame.
     let has_expected_context = ctx.current_expected().is_some();
     let target = ctx
         .current_expected()

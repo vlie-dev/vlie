@@ -1,0 +1,34 @@
+## Source
+package p
+
+fun names(): List<String> = listOf()
+
+fun namesFromBlock(): List<String> {
+    return listOf()
+}
+
+fun nullableNames(): List<String>? = listOf()
+
+fun inferredNames() = listOf("Ada")
+
+fun useInferredNames(): String = inferredNames().first()
+
+## Inference: names
+  38..47      " listOf()"           Call                List<String>
+
+## Inference: namesFromBlock
+  96..105     " listOf()"           Call                List<String>
+  85..105     ""                    Return              Nothing
+  83..107     " {"                  Block               Nothing
+
+## Inference: nullableNames
+  145..154    " listOf()"           Call                List<String>
+
+## Inference: inferredNames
+  <no range>  <?>                   Literal             String
+  185..190    "\"Ada\""             StringConcat        String
+  177..191    " listOf(\"Ada\")"    Call                List<String>
+
+## Inference: useInferredNames
+  225..241    " inferredNames()"    Call                List<String>
+  225..249    " inferredNames().first()"  Call                String
