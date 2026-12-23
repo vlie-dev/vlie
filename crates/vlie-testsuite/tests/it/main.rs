@@ -9,6 +9,7 @@
 
 mod counterparts;
 mod coverage;
+mod crate_graph;
 mod crate_layering;
 mod fixpoint_queries_never_evict;
 mod projects;

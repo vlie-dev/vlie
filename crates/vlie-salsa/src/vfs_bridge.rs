@@ -145,6 +145,26 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                 durability,
                 undecodable,
             } => {
+                // One `SourceFile` per `FileId` (REQ-1032): a file the
+                // database already holds, such as an open document that a
+                // scan reaches again, is rewritten through its setters, so
+                // queries that read it see one input and one revision.
+                if let Some(sf) = db.lookup_file(*file_id) {
+                    sf.set_content(db)
+                        .with_durability(*durability)
+                        .to(content.clone());
+                    sf.set_content_hash(db).to(ContentHash::of(content));
+                    sf.set_language(db).to(*language);
+                    sf.set_path(db).to(path.clone());
+                    sf.set_undecodable(db)
+                        .with_durability(*durability)
+                        .to(undecodable.clone());
+                    if sf.reparse_base(db).is_some() {
+                        sf.set_reparse_base(db).to(None);
+                    }
+                    db.set_file_durability(*file_id, *durability);
+                    continue;
+                }
                 let sf = inputs::SourceFile::new(
                     db,
                     *file_id,
@@ -332,6 +352,44 @@ mod tests {
 
         apply_vfs_changes(&mut db, &changes);
         assert!(db.lookup_file(FileId::new(10)).is_some());
+    }
+
+    /// REQ-1032: creating a file the database already holds rewrites its one
+    /// input through the setters instead of minting a second `SourceFile`.
+    #[test]
+    fn create_of_a_held_file_updates_its_input_in_place() {
+        let mut db = VlieDatabase::new();
+        let file_id = FileId::new(30);
+        apply_vfs_changes(
+            &mut db,
+            &[VfsChange::create(
+                file_id,
+                Arc::from("class A {}"),
+                Language::Java,
+                SmolStr::new("a/A.java"),
+                Durability::LOW,
+            )],
+        );
+        let first = db.lookup_file(file_id).expect("the file is created");
+
+        apply_vfs_changes(
+            &mut db,
+            &[VfsChange::create(
+                file_id,
+                Arc::from("class B {}"),
+                Language::Kotlin,
+                SmolStr::new("b/B.kt"),
+                Durability::MEDIUM,
+            )],
+        );
+        let second = db.lookup_file(file_id).expect("the file is held");
+
+        assert!(first == second, "no second input for the same FileId");
+        assert_eq!(second.content(&db).to_string(), "class B {}");
+        assert_eq!(second.content_hash(&db), ContentHash::of("class B {}"));
+        assert_eq!(second.language(&db), Language::Kotlin);
+        assert_eq!(second.path(&db), "b/B.kt");
+        assert_eq!(db.file_durability(file_id), Some(Durability::MEDIUM));
     }
 
     #[test]
