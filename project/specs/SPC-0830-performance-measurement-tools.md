@@ -317,6 +317,8 @@ The server uses a 4,096 MiB default idle RSS threshold. A Linux release build on
 
 All profiles keep `panic = "unwind"` because Salsa signals cancellation via `salsa::Cancelled` unwinds. `target-cpu=native` may only be measured for local or self-hosted CI binaries and must never be enabled on distributed release builds (`REQ-7426`), so neither `Cargo.toml` nor `.github/workflows/release.yml` sets it. Profile-guided optimization and BOLT (`REQ-7427`, `REQ-8973`) belong exclusively in the release pipeline: no `Cargo.toml` profile, `mise.toml` task, or developer build enables either pass, so `release`, `dist`, and every local build stay plain.
 
+`vlie check` schedules analysis from persisted measured per-body cost: it records each body's and file's inference wall time, measured after the shared queries are warm, in the workspace store and orders the next run's bodies and files by it, falling back to HIR expression count and file size for content no run measured (`REQ-7418`, `REQ-8973`, `SPC-0130`, `SPC-0175`).
+
 `.github/workflows/release.yml` builds `--profile dist` with the passes below across eight release targets (`linux-x64-glibc`, `linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-x64`, `darwin-arm64`, `win32-x64`, `win32-arm64`), verifies `vlie version` / `vlie --version`, signs macOS and Windows binaries when secrets are present, and publishes SHA-256 checksums.
 
 ### Release-only optimization passes

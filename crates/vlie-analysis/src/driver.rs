@@ -81,10 +81,12 @@ impl std::fmt::Display for DriverError {
 
 impl std::error::Error for DriverError {}
 
+mod costs;
 mod longest_first;
 mod schedule;
 mod unit;
 
+pub use costs::{CostKey, CostLedger, StoreCosts, order_by_cost, warm_shared_queries};
 pub use schedule::{Jobs, JobsSource, Schedule, resolve_jobs};
 use unit::{Unwound, catch_unit, log_panic, panicked_unit, run_unit};
 
@@ -111,6 +113,35 @@ where
     D: Db + Clone + Send,
 {
     diagnostics_for_streaming(db, units, schedule, jobs, |_, _| {})
+}
+
+/// [`diagnostics_for`] under [`Schedule::LongestFirst`], ordered by the costs
+/// `ledger` recalls and recording the costs this batch measures into it.
+///
+/// A recorded cost has to be the cost of the work itself, so the
+/// workspace-wide shared queries are forced here before any unit runs
+/// ([`warm_shared_queries`]); otherwise whichever body forced one first would
+/// be recorded as expensive for the rest of the ledger's life. A body the
+/// ledger knows is ordered by its measured time and a body it doesn't by its
+/// expression count priced at the measured rate.
+///
+/// # Errors
+///
+/// Returns [`DriverError::Cancelled`] if any unit was canceled.
+pub fn diagnostics_for_costed<D>(
+    db: &D,
+    units: &[SourceFile],
+    jobs: Jobs,
+    ledger: &dyn CostLedger,
+) -> BatchResult
+where
+    D: Db + Clone + Send,
+{
+    if units.is_empty() {
+        return Ok(Vec::new());
+    }
+    warm_shared_queries(db);
+    longest_first::diagnostics(db, units, jobs, Some(ledger), |_, _| {})
 }
 
 /// Deliver each report on the calling thread in schedule order, then return
@@ -160,7 +191,7 @@ where
         return Ok(Vec::new());
     }
     if level == AvailabilityLevel::FullSemantic && matches!(schedule, Schedule::LongestFirst) {
-        return longest_first::diagnostics(db, units, jobs, on_report);
+        return longest_first::diagnostics(db, units, jobs, None, on_report);
     }
     let order = schedule.order(units);
     let mut computed = vec![None; units.len()];
@@ -849,5 +880,101 @@ mod tests {
         assert!(after.bodies >= before.bodies + bodies);
         assert!(after.estimate >= before.estimate);
         assert!(after.force >= before.force);
+    }
+
+    /// A costed batch reports what an uncosted one does and records every body
+    /// and file it measured, and a later batch on a fresh database recalls
+    /// those costs by content and orders by them.
+    #[test]
+    fn a_costed_batch_records_what_it_measured_and_recalls_it_next_time() {
+        use costs::MemoryCosts;
+
+        let sources = [
+            "class A { void f() { undefined(); } int g() { return 1; } }",
+            "class B { int h() { return 2; } }",
+            "class C {}",
+        ];
+        let render = |reports: &[UnitReport]| -> Vec<Vec<String>> {
+            reports
+                .iter()
+                .map(|r| r.diagnostics.iter().map(|d| format!("{d:?}")).collect())
+                .collect()
+        };
+        let (db, units) = files(&sources);
+        let plain =
+            diagnostics_for(db.db(), &units, &Schedule::LongestFirst, Jobs::Serial).unwrap();
+        assert!(plain.iter().any(|r| !r.diagnostics.is_empty()));
+
+        let ledger = MemoryCosts::default();
+        for jobs in [Jobs::Serial, Jobs::pool(2)] {
+            let (db, units) = files(&sources);
+            let costed = diagnostics_for_costed(db.db(), &units, jobs, &ledger).unwrap();
+            assert_eq!(render(&costed), render(&plain));
+        }
+        {
+            let recorded = ledger.0.lock();
+            let count = |want: fn(&CostKey) -> bool| recorded.keys().filter(|k| want(k)).count();
+            assert_eq!(
+                count(|key| matches!(key, CostKey::File(_))),
+                3,
+                "every file is recorded, a body-less one too"
+            );
+            assert!(
+                count(|key| matches!(key, CostKey::Body(_))) >= 3,
+                "every body with source text is recorded"
+            );
+        }
+
+        // Pin the recorded file costs, then order a fresh database's files by
+        // them: the content names the cost, not the database that measured it.
+        let (fresh, fresh_units) = files(&sources);
+        let file = |at: usize| CostKey::File(vlie_common::ContentHash::of(sources[at]));
+        for (at, micros) in [(0, 10), (1, 900), (2, 50)] {
+            ledger
+                .0
+                .lock()
+                .insert(file(at), Duration::from_micros(micros));
+        }
+        assert_eq!(order_by_cost(fresh.db(), &fresh_units, &ledger), [1, 2, 0]);
+        let again =
+            diagnostics_for_costed(fresh.db(), &fresh_units, Jobs::Serial, &ledger).unwrap();
+        assert_eq!(render(&again), render(&plain));
+    }
+
+    /// REQ-7418: the shared queries execute before the first body is
+    /// inferred, so no body's measured cost includes them.
+    #[test]
+    fn a_costed_batch_warms_the_shared_queries_before_it_measures_a_body() {
+        use costs::MemoryCosts;
+        use parking_lot::Mutex;
+
+        let logs = Arc::new(Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let units: Vec<SourceFile> = [
+            "class A { int a() { return 1; } }",
+            "class B { int b() { return 2; } }",
+        ]
+        .iter()
+        .map(|src| db.add_java(src).0)
+        .collect();
+        db.seal_workspace();
+
+        *logs.lock() = Some(Vec::new());
+        diagnostics_for_costed(db.db(), &units, Jobs::Serial, &MemoryCosts::default()).unwrap();
+        let ran = logs.lock().take().unwrap();
+
+        let first = |name: &str| ran.iter().position(|event| event.contains(name));
+        let inference = first("inference").expect("the batch infers its bodies");
+        for shared in [
+            "module_graph",
+            "workspace_type_index",
+            "classpath_module_names",
+        ] {
+            let at = first(shared).unwrap_or_else(|| panic!("{shared} never ran: {ran:?}"));
+            assert!(
+                at < inference,
+                "{shared} ran after the first inference: {ran:?}"
+            );
+        }
     }
 }

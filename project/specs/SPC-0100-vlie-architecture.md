@@ -126,6 +126,7 @@ graph TD
  WSP --> STA
  WSP --> SAL
  ANA --> CFG
+ ANA --> STR
  CFG --> INF
  INF --> RES
  INF --> STB
@@ -158,34 +159,34 @@ Key structural properties of the workspace graph:
 
 The workspace comprises the root `vlie` crate plus 25 member crates declared in `Cargo.toml`:
 
-| Crate            | Owns                                                                                                                                                                        |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vlie` (root)    | CLI binary (`src/main.rs`), `vlie check` orchestration (`src/lib.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`), and `vlie bench workspace`                 |
-| `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                |
-| `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with nine versioned tables of checksummed `rkyv` archives and a metadata table (`SPC-0175`)                   |
-| `vlie-starlark`  | Sandboxed Starlark runtime, deterministic step/heap budget (`SPC-0330`), and processor plugin data model; depends on neither Salsa nor `vlie-def`                           |
-| `vlie-salsa`     | `VlieDatabase`, `Db` trait, Salsa inputs (`Handles`, `SourceFile`, `Workspace`, `DiagnosticsConfig`, `CompilerOptions`, etc.), interned IDs, `AvailabilityLevel`, `TestDb`  |
-| `vlie-vfs`       | Canonical file interning, editor overlays, encoding decode, native watcher, background scanner, and dual-channel `ChangePipeline`                                           |
-| `vlie-project`   | Convention detection, Gradle and Maven `vlie sync` (`.vlie/project.json`), `.vlie.toml` configuration loading, and cache/JDK resolvers; workspace trust and sync freshness. |
-| `vlie-stubs`     | `.class`, JAR, `jimage`/`ct.sym`, and Kotlin `@Metadata` / `.kotlin_builtins` readers; `ClassStub`, per-archive indexes, and LMDB stub persistence                          |
-| `vlie-parser`    | Java and Kotlin lexers, hand-written recursive-descent parsers, lossless `rowan` CST, typed AST, incremental body reparse, diet parse, syntax checks                        |
-| `vlie-types`     | Interned `Type<'db>`, `TypeKind`, `Nullability`, `TypeArg`, `PrimitiveType`, `InferTy`, and Java/Kotlin mapped-type conversions                                             |
-| `vlie-def`       | `ItemTree`, declaration collectors, `DeclProvider`, `type_decl`, `workspace_type_index`, JVM projection, expect/actual index, Starlark plugin adapter                       |
-| `vlie-hir`       | Unified Java/Kotlin HIR (`Expr`, `Pat`, `Stmt`, `Body`, `BodySourceMap`), lowering, `FunctionLoc`, `DefId`, and local scope trees                                           |
-| `vlie-resolve`   | Name resolution, `file_import_map`, scope lookup, visible names, constant evaluation, sealed hierarchies, and source-path resolution                                        |
-| `vlie-infer`     | Bidirectional body inference (`infer_body`), constraint solver, overload selection, subtype checker, smart casts, and inference diagnostics                                 |
-| `vlie-cfg`       | Control-flow graph builder, worklist dataflow analyses (reachability, definite assignment, field init, exhaustiveness, liveness), flow diagnostics                          |
-| `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, JPMS `module_graph`, suppressions, classfile checks                     |
-| `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, and VFS-to-Salsa change application                                        |
-| `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout  |
-| `vlie-service`   | Protocol-agnostic IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                       |
-| `vlie-lsp`       | LSP 3.18.0 stdio server (`async-lsp` + `gen-lsp-types`), 7-layer middleware stack, typed router, capability filter, progressive feature registration                        |
-| `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                      |
-| `vlie-testsuite` | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests                                                        |
-| `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwarding engine jobs; links no workspace crate              |
-| `vlie-corpus`    | Upstream source corpus download and checks (`corpus`), and real-world project checking (`check-corpus`)                                                                     |
-| `vlie-bench`     | Local performance and LSP server comparison harness (`bench check`, `edit`, `parse`, `flow`, `format`, `compare`, `workspace`, `lsp`, `keystroke`, `servers`)               |
-| `vlie-oracle`    | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`)                                                                         |
+| Crate            | Owns                                                                                                                                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vlie` (root)    | CLI binary (`src/main.rs`), `vlie check` orchestration (`src/lib.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`), and `vlie bench workspace`                                                      |
+| `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                                                     |
+| `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`) |
+| `vlie-starlark`  | Sandboxed Starlark runtime, deterministic step/heap budget (`SPC-0330`), and processor plugin data model; depends on neither Salsa nor `vlie-def`                                                                |
+| `vlie-salsa`     | `VlieDatabase`, `Db` trait, Salsa inputs (`Handles`, `SourceFile`, `Workspace`, `DiagnosticsConfig`, `CompilerOptions`, etc.), interned IDs, `AvailabilityLevel`, `TestDb`                                       |
+| `vlie-vfs`       | Canonical file interning, editor overlays, encoding decode, native watcher, background scanner, and dual-channel `ChangePipeline`                                                                                |
+| `vlie-project`   | Convention detection, Gradle and Maven `vlie sync` (`.vlie/project.json`), `.vlie.toml` configuration loading, and cache/JDK resolvers; workspace trust and sync freshness.                                      |
+| `vlie-stubs`     | `.class`, JAR, `jimage`/`ct.sym`, and Kotlin `@Metadata` / `.kotlin_builtins` readers; `ClassStub`, per-archive indexes, and LMDB stub persistence                                                               |
+| `vlie-parser`    | Java and Kotlin lexers, hand-written recursive-descent parsers, lossless `rowan` CST, typed AST, incremental body reparse, diet parse, syntax checks                                                             |
+| `vlie-types`     | Interned `Type<'db>`, `TypeKind`, `Nullability`, `TypeArg`, `PrimitiveType`, `InferTy`, and Java/Kotlin mapped-type conversions                                                                                  |
+| `vlie-def`       | `ItemTree`, declaration collectors, `DeclProvider`, `type_decl`, `workspace_type_index`, JVM projection, expect/actual index, Starlark plugin adapter                                                            |
+| `vlie-hir`       | Unified Java/Kotlin HIR (`Expr`, `Pat`, `Stmt`, `Body`, `BodySourceMap`), lowering, `FunctionLoc`, `DefId`, and local scope trees                                                                                |
+| `vlie-resolve`   | Name resolution, `file_import_map`, scope lookup, visible names, constant evaluation, sealed hierarchies, and source-path resolution                                                                             |
+| `vlie-infer`     | Bidirectional body inference (`infer_body`), constraint solver, overload selection, subtype checker, smart casts, and inference diagnostics                                                                      |
+| `vlie-cfg`       | Control-flow graph builder, worklist dataflow analyses (reachability, definite assignment, field init, exhaustiveness, liveness), flow diagnostics                                                               |
+| `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, JPMS `module_graph`, suppressions, classfile checks                                                          |
+| `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, and VFS-to-Salsa change application                                                                             |
+| `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout                                       |
+| `vlie-service`   | Protocol-agnostic IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                            |
+| `vlie-lsp`       | LSP 3.18.0 stdio server (`async-lsp` + `gen-lsp-types`), 7-layer middleware stack, typed router, capability filter, progressive feature registration                                                             |
+| `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                                                           |
+| `vlie-testsuite` | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests                                                                                             |
+| `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwarding engine jobs; links no workspace crate                                                   |
+| `vlie-corpus`    | Upstream source corpus download and checks (`corpus`), and real-world project checking (`check-corpus`)                                                                                                          |
+| `vlie-bench`     | Local performance and LSP server comparison harness (`bench check`, `edit`, `parse`, `flow`, `format`, `compare`, `workspace`, `lsp`, `keystroke`, `servers`)                                                    |
+| `vlie-oracle`    | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`)                                                                                                              |
 
 Every development job starts through `cargo xtask <job>`, which runs `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwards `corpus`, `check-corpus`, `bench`, `oracle`, and `verdict` to their own crates in its active build profile (`REQ-9460`). Hot-loop tasks in `mise.toml` invoke `vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested `cargo run` overhead while `cargo xtask <job>` remains the single CLI entry point forwarding every job. Because `vlie-xtask` links no workspace crate at all (only `anyhow`, `clap`, and `ungrammar`), `cargo xtask codegen` builds and runs even when `vlie-parser` or `vlie-common` does not compile, and edits to analysis crates leave `vlie-xtask` nothing to recompile (`REQ-9461`).
 

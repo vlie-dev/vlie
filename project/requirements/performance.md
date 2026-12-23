@@ -1085,8 +1085,9 @@ A recorded pmd timing MUST state whether generated sources were included in the 
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-analysis/src/driver/costs.rs, crates/vlie-analysis/src/driver/longest_first/plan.rs, src/lib.rs]
 
 Per-unit cost recorded for scheduling MUST be measured after the shared dependencies (module graph, workspace type index, classpath module names) are warmed.
 

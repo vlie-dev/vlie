@@ -3688,6 +3688,7 @@ dependencies = [
  "vlie-parser",
  "vlie-resolve",
  "vlie-salsa",
+ "vlie-store",
  "vlie-stubs",
  "vlie-types",
 ]

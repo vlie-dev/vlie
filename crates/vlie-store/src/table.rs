@@ -26,11 +26,14 @@ pub enum Table {
     Stubs,
     /// Each file’s resolved usages and their workspace declaration fingerprint.
     Usage,
+    /// The measured inference wall time of each function body and file,
+    /// keyed by content hash, which orders the next batch's work.
+    BodyCost,
 }
 
 impl Table {
     /// Every table, in the order the store opens them.
-    pub const ALL: [Table; 9] = [
+    pub const ALL: [Table; 10] = [
         Table::ItemTree,
         Table::DeclIndex,
         Table::WordIndex,
@@ -40,6 +43,7 @@ impl Table {
         Table::TypeIndex,
         Table::Stubs,
         Table::Usage,
+        Table::BodyCost,
     ];
 
     /// The LMDB database name.
@@ -54,6 +58,7 @@ impl Table {
             Table::TypeIndex => "type_index",
             Table::Stubs => "stubs",
             Table::Usage => "usage",
+            Table::BodyCost => "body_cost",
         }
     }
 
@@ -69,6 +74,7 @@ impl Table {
             "type_index" => Some(Table::TypeIndex),
             "stubs" => Some(Table::Stubs),
             "usage" => Some(Table::Usage),
+            "body_cost" => Some(Table::BodyCost),
             _ => None,
         }
     }

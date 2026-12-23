@@ -394,7 +394,8 @@ pub struct CheckOutcome {
     pub timings: CheckTimings,
     /// Size of the analyzed source.
     pub stats: SourceStats,
-    /// What each analyzed file cost, in the order files were analyzed.
+    /// What each analyzed file cost, in the order the files were given: the
+    /// waves run in cost order, and this follows the caller's.
     pub file_timings: Vec<FileTiming>,
     /// Worker count the run used.
     pub jobs: vlie_analysis::Jobs,
@@ -653,9 +654,7 @@ fn sweep_wave(db: &mut VlieDatabase) {
 /// Force the workspace-wide queries every file's analysis reads, then drop
 /// the syntax trees extracting the item trees left behind (REQ-9897).
 fn warm_shared_queries(db: &mut VlieDatabase) {
-    vlie_analysis::module_graph::module_graph(db);
-    vlie_def::workspace_type_index(db);
-    vlie_analysis::module_graph::classpath_module_names(db);
+    vlie_analysis::warm_shared_queries(db);
     db.gc_sweep();
 }
 
@@ -851,10 +850,16 @@ pub fn run_check_for_output(
                 .collect()
         }
     };
+    let costs = store.as_ref().and_then(|store| {
+        vlie_analysis::StoreCosts::new(store.clone())
+            .inspect_err(|e| tracing::warn!("measured costs unavailable: {e}"))
+            .ok()
+    });
     let waves = Waves {
         fixes: format == output::OutputFormat::Json,
         size: Waves::CHECK_SIZE,
         store: store.as_ref(),
+        costs: costs.as_ref(),
         files: &files_indexed,
         memo_budget,
         diet_trees,
@@ -1278,6 +1283,10 @@ struct Waves<'a> {
     /// The workspace store, which a rebuild writes the item trees to and
     /// reads them back from; with none they are kept in memory.
     store: Option<&'a Arc<vlie_store::Store>>,
+    /// The measured costs of earlier runs, which order the files across
+    /// waves and the bodies within one, and which this run adds to. With none
+    /// the order is the files' own and the bodies' expression counts.
+    costs: Option<&'a vlie_analysis::StoreCosts>,
     /// Every indexed file, each of whose item trees a rebuild keeps.
     files: &'a [FileId],
     /// The memo caps a rebuilt database takes.
@@ -1310,6 +1319,23 @@ fn rebuild_between_waves(db: &mut VlieDatabase, waves: &Waves<'_>) -> Diagnostic
         .expect("invariant: load sets the configuration and rebuild_into copies it")
 }
 
+/// The order the waves of `batch` run in, as indices into it: with `costs`,
+/// the most expensive file first, so the files that dominate the run are in
+/// the first waves rather than behind the last wave's barrier; without, the
+/// caller's.
+fn wave_order(
+    db: &VlieDatabase,
+    batch: &[FileId],
+    costs: Option<&vlie_analysis::StoreCosts>,
+) -> Vec<usize> {
+    let Some(costs) = costs else {
+        return (0..batch.len()).collect();
+    };
+    let units: Vec<vlie_salsa::SourceFile> =
+        batch.iter().filter_map(|&id| db.lookup_file(id)).collect();
+    vlie_analysis::order_by_cost(db, &units, costs)
+}
+
 /// Wave-batched variant of [`collect_with_timings`] for `vlie check`:
 /// processes files in bounded waves so Salsa's LRU eviction (`gc_sweep`) runs
 /// between waves and caps peak AST/HIR/diagnostic residency (REQ-9897), while
@@ -1331,27 +1357,40 @@ fn collect_with_timings_sweeping(
     waves: &Waves<'_>,
 ) -> (Vec<FileDiagnostic>, Vec<FileTiming>) {
     let mut config = config;
-    let mut diagnostics = Vec::new();
-    let mut timings = Vec::with_capacity(file_ids.len());
     let mut completed = vlie_analysis::CompletedClassFiles::new();
     let mut baseline = None;
-    let wave_count = file_ids.len().div_ceil(waves.size);
     let formats = vlie_project::FormatConfigs::default();
 
-    for (number, wave) in file_ids.chunks(waves.size).enumerate() {
-        let units: Vec<vlie_salsa::SourceFile> =
-            wave.iter().filter_map(|&id| db.lookup_file(id)).collect();
-        let paths: Vec<FileId> = wave
+    // Files without a source in the database are not analyzed, and each
+    // analyzed file keeps its place in `file_ids`: the waves run in cost
+    // order, the report is in caller order. Only ids are kept across waves,
+    // since a rebuild replaces the database and every handle with it.
+    let batch: Vec<FileId> = file_ids
+        .iter()
+        .copied()
+        .filter(|&id| db.lookup_file(id).is_some())
+        .collect();
+    let order = wave_order(db, &batch, waves.costs);
+    let mut diagnostics_of: Vec<Vec<_>> = batch.iter().map(|_| Vec::new()).collect();
+    let mut timings_of: Vec<Option<FileTiming>> = batch.iter().map(|_| None).collect();
+    let wave_count = batch.len().div_ceil(waves.size);
+
+    for (number, wave) in order.chunks(waves.size).enumerate() {
+        let wave: Vec<(usize, FileId, vlie_salsa::SourceFile)> = wave
             .iter()
-            .copied()
-            .filter(|&id| db.lookup_file(id).is_some())
+            .filter_map(|&at| db.lookup_file(batch[at]).map(|unit| (at, batch[at], unit)))
             .collect();
-        let Ok(reports) = vlie_analysis::diagnostics_for(
-            db,
-            &units,
-            &vlie_analysis::Schedule::LongestFirst,
-            jobs,
-        ) else {
+        let units: Vec<vlie_salsa::SourceFile> = wave.iter().map(|&(_, _, unit)| unit).collect();
+        let result = match waves.costs {
+            Some(costs) => vlie_analysis::diagnostics_for_costed(db, &units, jobs, costs),
+            None => vlie_analysis::diagnostics_for(
+                db,
+                &units,
+                &vlie_analysis::Schedule::LongestFirst,
+                jobs,
+            ),
+        };
+        let Ok(reports) = result else {
             return (Vec::new(), Vec::new());
         };
         let reporter = Reporter {
@@ -1362,16 +1401,15 @@ fn collect_with_timings_sweeping(
             config,
             formats: &formats,
         };
-        for (report, file_id) in reports.iter().zip(paths) {
-            let sf = report.unit;
+        for (report, &(at, file_id, sf)) in reports.iter().zip(&wave) {
             completed.record_file(db, sf);
-            timings.push(FileTiming {
+            timings_of[at] = Some(FileTiming {
                 path: vfs.file_path(file_id).to_path_buf(),
                 lines: sf.content(db).lines().count(),
                 bodies: vlie_hir::file_functions(db, sf).len(),
                 wall: report.elapsed,
             });
-            reporter.append(file_id, sf, &report.diagnostics, &mut diagnostics);
+            reporter.append(file_id, sf, &report.diagnostics, &mut diagnostics_of[at]);
         }
         drop(reports);
         sweep_wave(db);
@@ -1394,6 +1432,8 @@ fn collect_with_timings_sweeping(
             }
         }
     }
+    let diagnostics: Vec<_> = diagnostics_of.into_iter().flatten().collect();
+    let timings: Vec<FileTiming> = timings_of.into_iter().flatten().collect();
 
     let class_file_diags = completed.into_diagnostics(db);
     let compilation = compilation_reports_with_class_files(
@@ -1744,6 +1784,7 @@ mod tests {
                 fixes: false,
                 size: 2,
                 store: None,
+                costs: None,
                 files: &files_indexed,
                 memo_budget,
                 diet_trees,
@@ -1819,6 +1860,128 @@ mod tests {
         );
         assert!(rebuilt.usage.structs < plain.usage.structs);
         assert!(rebuilt.usage.memos < plain.usage.memos);
+    }
+
+    /// Waves run most expensive file first, and the report still follows the
+    /// caller's order, with the files' costs unseen, recalled, and through a
+    /// database rebuild between every wave.
+    #[test]
+    fn waves_run_in_cost_order_and_report_in_caller_order() {
+        use vlie_analysis::CostLedger;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        // The files grow with their number, so the unseen cost order is the
+        // reverse of the caller's.
+        let mut texts = Vec::new();
+        for i in 0..6 {
+            let text = format!(
+                "class C{i} {{ int bad() {{ return \"s\"; }} {} }}",
+                "int pad() { return 1; } ".repeat(i * 4)
+            );
+            std::fs::write(tmp.path().join(format!("C{i}.java")), &text).unwrap();
+            texts.push(text);
+        }
+        let store_dir = tempfile::TempDir::new().unwrap();
+        let store = vlie_store::Store::shared(store_dir.path()).unwrap();
+        let ledger = vlie_analysis::StoreCosts::new(store).unwrap();
+        let rebuild_every_wave = RebuildCeiling {
+            structs: 0,
+            memos: 0,
+        };
+        let never_rebuild = RebuildCeiling {
+            structs: usize::MAX,
+            memos: usize::MAX,
+        };
+        let check = |costs: Option<&vlie_analysis::StoreCosts>, ceiling: RebuildCeiling| {
+            let (loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
+            let Loaded {
+                mut db,
+                vfs,
+                project_root,
+                files_indexed,
+                config,
+                jobs,
+                memo_budget,
+                diet_trees,
+                ..
+            } = loaded;
+            let waves = Waves {
+                fixes: false,
+                size: 2,
+                store: None,
+                costs,
+                files: &files_indexed,
+                memo_budget,
+                diet_trees,
+                ceiling,
+            };
+            let (diagnostics, timings) = collect_with_timings_sweeping(
+                &mut db,
+                &vfs,
+                &project_root,
+                &files_indexed,
+                config,
+                jobs,
+                &waves,
+            );
+            let reported: Vec<String> = diagnostics
+                .iter()
+                .map(|d| {
+                    format!(
+                        "{} {:?} {:?}",
+                        d.path.display(),
+                        d.diagnostic.kind,
+                        d.diagnostic.range
+                    )
+                })
+                .collect();
+            let paths: Vec<_> = timings.iter().map(|t| t.path.clone()).collect();
+            let caller: Vec<_> = files_indexed
+                .iter()
+                .map(|&id| vfs.file_path(id).to_path_buf())
+                .collect();
+            assert_eq!(paths, caller, "timings follow the caller's order");
+            (reported, paths, db, files_indexed)
+        };
+
+        let (plain, plain_paths, db, ids) = check(None, never_rebuild);
+        assert_eq!(plain_paths.len(), 6);
+        assert!(!plain.is_empty());
+        let by_name = |i: usize| {
+            ids.iter()
+                .position(|&id| {
+                    db.lookup_file(id).is_some() && {
+                        let sf = db.lookup_file(id).unwrap();
+                        sf.content(&db).as_ref() == texts[i]
+                    }
+                })
+                .unwrap()
+        };
+        let (rebuilt, _, _, _) = check(None, rebuild_every_wave);
+        assert_eq!(rebuilt, plain);
+
+        // Unseen files are ordered by size, largest first.
+        let expected_unseen: Vec<usize> = (0..6).rev().map(by_name).collect();
+        assert_eq!(wave_order(&db, &ids, Some(&ledger)), expected_unseen);
+
+        // Recorded costs outrank size: pin C0 the slowest and C5 the fastest.
+        let costs: Vec<_> = (0..6)
+            .map(|i| {
+                (
+                    vlie_analysis::CostKey::File(vlie_common::ContentHash::of(&texts[i])),
+                    std::time::Duration::from_millis(100 - 10 * i as u64),
+                )
+            })
+            .collect();
+        ledger.record(&costs);
+        let expected_recalled: Vec<usize> = (0..6).map(by_name).collect();
+        assert_eq!(wave_order(&db, &ids, Some(&ledger)), expected_recalled);
+
+        for ceiling in [never_rebuild, rebuild_every_wave] {
+            let (costed, costed_paths, _, _) = check(Some(&ledger), ceiling);
+            assert_eq!(costed, plain);
+            assert_eq!(costed_paths, plain_paths);
+        }
     }
 
     /// ADR-0437: a common source set two targets compile is analyzed once per
@@ -3306,6 +3469,15 @@ public class MyBundle {
                 .get::<vlie_def::ItemTree>(vlie_store::Table::ItemTree, &key)
                 .is_some(),
             "vlie check should persist ItemTree"
+        );
+        // The run recorded what it measured, and a ledger over the same store
+        // recalls it for the next run.
+        use vlie_analysis::CostLedger;
+        let costs = vlie_analysis::StoreCosts::new(store.clone()).unwrap();
+        let file = vlie_analysis::CostKey::File(vlie_common::ContentHash::of(&text));
+        assert!(
+            costs.recall(&[file])[0].is_some(),
+            "vlie check should record each file's measured cost"
         );
         use vlie_store::Table;
         let tables = [Table::TypeIndex, Table::Trigrams, Table::WordIndex];

@@ -20,13 +20,17 @@
 
 mod plan;
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
 
 use vlie_hir::FunctionLoc;
 use vlie_salsa::{Db, SourceFile};
 
 use self::plan::{Plan, Slot, Task, file_bodies};
+use super::costs::{CostKey, CostLedger};
+use super::unit::is_panicked;
 use super::{
     BatchResult, DriverError, Jobs, UnitReport, Unwound, analysis_pool, catch_unit, log_panic,
     panicked_unit, report_phase, run_unit,
@@ -34,20 +38,26 @@ use super::{
 
 /// Every report for `units` under the longest-first schedule, delivered to
 /// `on_report` on the calling thread in caller order.
+///
+/// With a `ledger` the work list follows the costs it recalls, and the costs
+/// this batch measures are recorded into it once the batch has finished.
 pub(super) fn diagnostics<D>(
     db: &D,
     units: &[SourceFile],
     jobs: Jobs,
+    ledger: Option<&dyn CostLedger>,
     on_report: impl FnMut(usize, &UnitReport),
 ) -> BatchResult
 where
     D: Db + Clone + Send,
 {
-    let plan = Plan::estimate(db, units, |unit| file_bodies(db, unit))?;
+    let plan = Plan::estimate(db, units, |unit| file_bodies(db, unit), ledger)?;
+    let meter = Meter::new(&plan);
     let started = Instant::now();
     let reports = run(
         db,
         &plan,
+        &meter,
         jobs,
         |db, _, func| {
             vlie_infer::inference(db, func);
@@ -60,7 +70,74 @@ where
         started.elapsed(),
         vlie_infer::cycle_initials() as usize,
     );
+    if let (Some(ledger), Ok(reports)) = (ledger, &reports) {
+        ledger.record(&meter.measured(db, &plan, reports));
+    }
     reports
+}
+
+/// What a batch measures while it runs: each body's inference wall time under
+/// its ledger name, and each file's bodies' time summed.
+struct Meter {
+    bodies: Mutex<Vec<(CostKey, Duration)>>,
+    /// Nanoseconds of body forcing per slot.
+    forced: Box<[AtomicU64]>,
+    /// Whether forcing a body of each slot panicked, which leaves the sum of
+    /// the others short of the file's cost.
+    unreliable: Box<[AtomicBool]>,
+}
+
+impl Meter {
+    fn new(plan: &Plan<'_>) -> Self {
+        Meter {
+            bodies: Mutex::new(Vec::new()),
+            forced: plan.slots.iter().map(|_| AtomicU64::new(0)).collect(),
+            unreliable: plan.slots.iter().map(|_| AtomicBool::new(false)).collect(),
+        }
+    }
+
+    /// Note that forcing a body of `slot` panicked.
+    fn failed(&self, slot: usize) {
+        self.unreliable[slot].store(true, Ordering::Relaxed);
+    }
+
+    /// Note that forcing `body` took `elapsed`.
+    fn forced(&self, body: &plan::Body<'_>, elapsed: Duration) {
+        let nanos = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        self.forced[body.slot].fetch_add(nanos, Ordering::Relaxed);
+        if let Some(key) = body.key {
+            self.bodies.lock().push((key, elapsed));
+        }
+    }
+
+    /// Every cost the finished batch measured: its bodies', and each file's,
+    /// which is its bodies' forcing plus its collection. A file whose costing,
+    /// forcing or collection panicked has no cost: what it took is the time to
+    /// the panic, not the file's.
+    fn measured(
+        &self,
+        db: &dyn Db,
+        plan: &Plan<'_>,
+        reports: &[UnitReport],
+    ) -> Vec<(CostKey, Duration)> {
+        let mut measured = self.bodies.lock().clone();
+        for (slot, file) in plan.slots.iter().enumerate() {
+            let hash = file.unit.content_hash(db);
+            let Some(report) = file.indices.first().and_then(|&index| reports.get(index)) else {
+                continue;
+            };
+            if plan.panicked[slot]
+                || self.unreliable[slot].load(Ordering::Relaxed)
+                || is_panicked(report)
+                || hash.is_unknown()
+            {
+                continue;
+            }
+            let forced = Duration::from_nanos(self.forced[slot].load(Ordering::Relaxed));
+            measured.push((CostKey::File(hash), forced + report.elapsed));
+        }
+        measured
+    }
 }
 
 /// The work a batch shares across workers: the plan, each slot's count of
@@ -68,6 +145,7 @@ where
 /// and collecting mean.
 struct Work<'p, 'db, F, C> {
     plan: &'p Plan<'db>,
+    meter: &'p Meter,
     /// Atomic because the body that empties a slot can finish on any worker.
     outstanding: Box<[AtomicUsize]>,
     /// Whether costing or forcing panicked for each slot. Which body of a
@@ -83,9 +161,10 @@ struct Work<'p, 'db, F, C> {
 type Completion = Result<(usize, UnitReport), DriverError>;
 
 impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
-    fn new(plan: &'p Plan<'db>, force: F, collect: C) -> Self {
+    fn new(plan: &'p Plan<'db>, meter: &'p Meter, force: F, collect: C) -> Self {
         Work {
             plan,
+            meter,
             outstanding: plan.counts.iter().map(|&n| AtomicUsize::new(n)).collect(),
             panicked: plan.panicked.iter().map(|&p| AtomicBool::new(p)).collect(),
             force,
@@ -109,8 +188,9 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
         let slot = match task {
             Task::Force(body) => {
                 let unit = self.plan.slots[body.slot].unit;
+                let started = Instant::now();
                 match catch_unit(db, || (self.force)(db, unit, body.func)) {
-                    Ok(()) => {}
+                    Ok(()) => self.meter.forced(&body, started.elapsed()),
                     Err(Unwound::Cancelled) => return Some(Err(DriverError::Cancelled)),
                     Err(Unwound::Panicked(message)) => {
                         if let Err(cancelled) = log_panic(db, unit, "forcing", &message) {
@@ -119,6 +199,7 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
                         // Relaxed: the decrement below releases it to the
                         // worker that empties the slot.
                         self.panicked[body.slot].store(true, Ordering::Relaxed);
+                        self.meter.failed(body.slot);
                     }
                 }
                 // AcqRel makes the one worker that sees 1 here observe every
@@ -206,6 +287,7 @@ impl Drop for StopOnDrop<'_> {
 fn run<D, F, C>(
     db: &D,
     plan: &Plan<'_>,
+    meter: &Meter,
     jobs: Jobs,
     force: F,
     collect: C,
@@ -216,7 +298,7 @@ where
     F: Fn(&D, SourceFile, FunctionLoc<'_>) + Sync,
     C: Fn(&D, SourceFile) -> Result<UnitReport, DriverError> + Sync,
 {
-    let work = Work::new(plan, force, collect);
+    let work = Work::new(plan, meter, force, collect);
     let mut delivery = Delivery::new(plan);
     // Sized by tasks, not files: one file with many bodies uses every worker.
     let threads = jobs.threads().min(plan.steps());
@@ -302,7 +384,7 @@ mod tests {
     }
 
     fn plan_of<'db>(db: &'db TestDb, units: &[SourceFile]) -> Plan<'db> {
-        Plan::estimate(db.db(), units, |unit| file_bodies(db.db(), unit)).unwrap()
+        Plan::estimate(db.db(), units, |unit| file_bodies(db.db(), unit), None).unwrap()
     }
 
     fn render(reports: &[UnitReport]) -> Vec<Vec<String>> {
@@ -360,6 +442,7 @@ mod tests {
             run(
                 db.db(),
                 &plan,
+                &Meter::new(&plan),
                 jobs,
                 |db, _, func| {
                     observe();
@@ -418,6 +501,7 @@ mod tests {
         let reports = run(
             db.db(),
             &plan,
+            &Meter::new(&plan),
             Jobs::pool(2),
             |db, unit, func| {
                 if unit == heavy {
@@ -462,6 +546,7 @@ mod tests {
         run(
             db.db(),
             &plan,
+            &Meter::new(&plan),
             Jobs::Serial,
             |db, _, func| {
                 vlie_infer::inference(db, func);
@@ -497,6 +582,7 @@ mod tests {
         let reports = run(
             db.db(),
             &plan,
+            &Meter::new(&plan),
             Jobs::pool(2),
             |db, _, func| {
                 let mut count = arrived.lock();
@@ -539,12 +625,17 @@ mod tests {
         let (bad, uncosted) = (units[0], units[1]);
         for jobs in [Jobs::Serial, Jobs::pool(2)] {
             let costing_broke = AtomicBool::new(false);
-            let plan = Plan::estimate(db.db(), &units, |unit| {
-                if unit == uncosted && !costing_broke.swap(true, Ordering::SeqCst) {
-                    panic!("costing broke");
-                }
-                file_bodies(db.db(), unit)
-            })
+            let plan = Plan::estimate(
+                db.db(),
+                &units,
+                |unit| {
+                    if unit == uncosted && !costing_broke.swap(true, Ordering::SeqCst) {
+                        panic!("costing broke");
+                    }
+                    file_bodies(db.db(), unit)
+                },
+                None,
+            )
             .unwrap();
             assert_eq!(plan.counts, [1, 0, 1]);
 
@@ -552,6 +643,7 @@ mod tests {
             let reports = run(
                 db.db(),
                 &plan,
+                &Meter::new(&plan),
                 jobs,
                 |db, unit, func| {
                     if unit == bad && !forcing_broke.swap(true, Ordering::SeqCst) {
@@ -569,6 +661,62 @@ mod tests {
             assert!(is_internal_error(&reports[1]));
             assert!(!reports[2].diagnostics.is_empty());
             assert!(!is_internal_error(&reports[2]));
+        }
+    }
+
+    /// A file whose forcing or collection panicked records no file cost, since
+    /// what it took is the time to the panic; its sibling that finished does,
+    /// and so do the bodies that were forced.
+    #[test]
+    fn a_panicked_file_records_no_file_cost() {
+        use super::super::costs::MemoryCosts;
+
+        let (db, units) = files(&[
+            "interface ForcePanic { default int f() { return 1; } }",
+            "interface CollectPanic { default int g() { return 2; } }",
+            "interface Fine { default int h() { return 3; } }",
+        ]);
+        let (forced, collected, fine) = (units[0], units[1], units[2]);
+        let plan = plan_of(&db, &units);
+        for jobs in [Jobs::Serial, Jobs::pool(2)] {
+            let meter = Meter::new(&plan);
+            let reports = run(
+                db.db(),
+                &plan,
+                &meter,
+                jobs,
+                |db, unit, func| {
+                    if unit == forced {
+                        panic!("inference broke");
+                    }
+                    vlie_infer::inference(db, func);
+                },
+                |db, unit| {
+                    run_unit_with(db, unit, || {
+                        if unit == collected {
+                            panic!("collection broke");
+                        }
+                        crate::all_diagnostics(db, unit)
+                    })
+                },
+                |_, _| {},
+            )
+            .unwrap();
+            assert!(is_internal_error(&reports[0]));
+            assert!(is_internal_error(&reports[1]));
+
+            let ledger = MemoryCosts::default();
+            ledger.record(&meter.measured(db.db(), &plan, &reports));
+            let recorded = |unit: SourceFile| {
+                let hash = unit.content_hash(db.db());
+                ledger.0.lock().contains_key(&CostKey::File(hash))
+            };
+            assert!(!recorded(forced), "a forcing panic records no file cost");
+            assert!(
+                !recorded(collected),
+                "a collection panic records no file cost"
+            );
+            assert!(recorded(fine));
         }
     }
 
@@ -590,6 +738,7 @@ mod tests {
                 let reports = run(
                     db.db(),
                     &plan,
+                    &Meter::new(&plan),
                     jobs,
                     |_, _, func| {
                         if (func == first) == first_owns {
@@ -621,6 +770,7 @@ mod tests {
             let result = run(
                 db.db(),
                 &plan,
+                &Meter::new(&plan),
                 jobs,
                 |_, unit, _| {
                     if unit == units[1] {
@@ -649,6 +799,7 @@ mod tests {
             let result = run(
                 db.db(),
                 &plan,
+                &Meter::new(&plan),
                 jobs,
                 |db, _, func| {
                     vlie_infer::inference(db, func);
@@ -691,6 +842,7 @@ mod tests {
             run(
                 db.db(),
                 &plan,
+                &Meter::new(&plan),
                 Jobs::pool(2),
                 |db, _, func| {
                     vlie_infer::inference(db, func);
@@ -723,6 +875,7 @@ mod tests {
             let reports = run(
                 db.db(),
                 &plan,
+                &Meter::new(&plan),
                 jobs,
                 |db, _, func| {
                     vlie_infer::inference(db, func);
