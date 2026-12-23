@@ -32,6 +32,11 @@ pub(crate) mod common;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 
+pub use java::jdk_methods::{
+    Availability, Callee, JdkMethod, Receiver, find as find_jdk_method,
+    find_resolved as find_resolved_jdk_method,
+};
+
 /// Context handed to every [`SemanticCheck`], exposing the resolved/typed model
 /// for the file under analysis.
 ///

@@ -26,6 +26,7 @@ mod generics;
 mod identity;
 pub(crate) mod inheritance;
 mod initializer;
+pub(crate) mod jdk_methods;
 mod lambda_params;
 mod modules;
 mod name_clash;
