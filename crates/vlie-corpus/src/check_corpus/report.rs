@@ -374,7 +374,8 @@ fn render(
         .filter(|r| {
             r.status.needs_attention()
                 || r.status == Status::Fixed
-                || r.artifact.is_some_and(|a| a.sync_error.is_some())
+                || r.artifact
+                    .is_some_and(|a| a.sync_error.is_some() || a.baseline_stale.is_some())
         })
         .collect();
     if detailed.is_empty() {
@@ -497,6 +498,13 @@ fn details(md: &mut String, row: &Row<'_>) {
             let _ = writeln!(md, "- {}", code(first));
         }
         let _ = writeln!(md);
+    }
+    if let Some(why) = &a.baseline_stale {
+        let _ = writeln!(
+            md,
+            "The project's baseline is stale: {why}. Fixed errors are not compared; an error \
+             the baseline doesn't name still fails.\n"
+        );
     }
     if !a.has_baseline && a.counted > 0 {
         let _ = writeln!(
@@ -774,6 +782,24 @@ mod tests {
             assert!(page.contains(sentence), "{page}");
             assert!(page.contains("broken rule (module `:nested`)"), "{page}");
         }
+    }
+
+    /// REQ-3761: a stale baseline is named on the project's page, and an
+    /// added error still reads as a regression.
+    #[test]
+    fn the_page_names_a_stale_baseline() {
+        let mut measured = run("aaa", &[("hikaricp", 0)]).projects;
+        measured[0].baseline_stale = Some("it was recorded on another machine".to_string());
+        let expected = [project("hikaricp")];
+        let page = render(&[("aaa", 1)], &rows(&expected, &measured), None, usize::MAX);
+        assert!(
+            page.contains("baseline is stale: it was recorded on another machine"),
+            "{page}"
+        );
+
+        measured[0].added = 1;
+        let regressed = rows(&expected, &measured);
+        assert_eq!(statuses(&regressed), [("hikaricp", Status::Regressed)]);
     }
 
     /// Text holding backticks can't close the fence or the span around it.

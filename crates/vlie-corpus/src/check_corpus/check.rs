@@ -11,8 +11,10 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use super::baseline::{
-    Baseline, BaselineEntry, baseline_path, compare, is_under, load_baseline, write_baseline,
+    Baseline, BaselineEntry, baseline_path, compare, is_under, load_baseline,
+    load_existing_baseline, write_baseline,
 };
+use super::environment::Environment;
 use super::{CheckCorpusArgs, DiagnosticRecord, ProjectReport, artifact, cache, projects, stats};
 
 /// The shape `vlie check --format json` prints, read into a
@@ -238,7 +240,7 @@ pub(super) fn check_one(
     // workspace at all, showing as a false-positive unresolved import even with
     // every real dependency correctly resolved.
     let cache_key = (!args.no_cache && !args.verify_determinism)
-        .then(|| cache::key(binary, dir, &path, project.name))
+        .then(|| cache::key(binary, dir, &path, project.name, Environment::current()))
         .flatten();
     let cached = cache_key.as_deref().and_then(|k| cache::load(root, k));
     let cache_hit = cached.is_some();
@@ -357,7 +359,9 @@ pub(super) fn check_one(
     }
 
     if args.update_baseline {
-        let existing = load_baseline(&path).ok();
+        // Only a missing baseline starts empty; one that exists but doesn't
+        // load is an error, so an update never overwrites it.
+        let existing = load_existing_baseline(&path)?;
         // Carry the existing not-part-of-the-build exclusions through the
         // recompute, so an excluded diagnostic doesn't come back as an entry.
         let excluded_paths = existing.map(|b| b.excluded_paths).unwrap_or_default();
@@ -371,6 +375,7 @@ pub(super) fn check_one(
         let baseline = Baseline {
             entries,
             excluded_paths,
+            environment: Environment::current().cloned(),
         };
         write_baseline(&path, &baseline)?;
         let _ = writeln!(
@@ -411,6 +416,19 @@ pub(super) fn check_one(
     };
     let result = compare(&diagnostics, &baseline);
     let mut regressed = false;
+    // A baseline recorded in another or an unknown environment measured a
+    // possibly different classpath, so what only a like measurement can say,
+    // fixed errors and per-code movement, is withheld. The exact-entry gate
+    // above is independent of this: a stale baseline never excuses an error.
+    let stale = has_baseline
+        .then(|| staleness(&baseline, Environment::current()))
+        .flatten();
+    if let Some(why) = &stale {
+        let _ = writeln!(
+            out,
+            "  baseline is stale: {why}; fixed errors and per-code movement are not compared"
+        );
+    }
 
     let _ = writeln!(
         out,
@@ -436,7 +454,7 @@ pub(super) fn check_one(
         }
         regressed = true;
     }
-    if !result.fixed.is_empty() {
+    if stale.is_none() && !result.fixed.is_empty() {
         let _ = writeln!(
             out,
             "  {} baseline error(s) no longer reported; update the baseline when the owner asks",
@@ -466,7 +484,7 @@ pub(super) fn check_one(
     let stats = stats::Stats::of(&result.counted);
     let baseline_by_code = baseline.by_code();
     let moved = stats::code_deltas(&stats.by_code, &baseline_by_code);
-    if !moved.is_empty() && !baseline_by_code.is_empty() {
+    if stale.is_none() && !moved.is_empty() && !baseline_by_code.is_empty() {
         let _ = writeln!(out, "  per-code movement:");
         for (code, was, now) in moved.iter().take(10) {
             let delta = *now as i64 - *was as i64;
@@ -517,9 +535,12 @@ pub(super) fn check_one(
     artifact.regressed = regressed;
     artifact.has_baseline = has_baseline;
     artifact.baseline = baseline.entries.len();
-    artifact.fixed = result.fixed.len();
+    if stale.is_none() {
+        artifact.fixed = result.fixed.len();
+        artifact.fixed_entries = result.fixed;
+    }
+    artifact.baseline_stale = stale;
     artifact.added_entries = result.added;
-    artifact.fixed_entries = result.fixed;
 
     Ok(ProjectReport {
         stdout: out,
@@ -528,6 +549,14 @@ pub(super) fn check_one(
         regressed,
         artifact,
     })
+}
+
+/// Why `baseline` is stale in `current`, or `None` when both measured in the
+/// same environment (`REQ-3761`).
+fn staleness(baseline: &Baseline, current: Option<&Environment>) -> Option<String> {
+    Environment::compare(baseline.environment.as_ref(), current)
+        .staleness()
+        .map(str::to_owned)
 }
 
 /// A project artifact with everything known before the diagnostics are counted.
@@ -564,6 +593,8 @@ fn blank_artifact(
         added_entries: Vec::new(),
         fixed: 0,
         fixed_entries: Vec::new(),
+        environment: Environment::current().cloned(),
+        baseline_stale: None,
         exit_code: run.signal.is_none().then_some(run.exit_code),
         signal: run.signal,
         sync_error: sync_error.map(str::to_owned),
@@ -683,6 +714,31 @@ mod tests {
             assert!(report.stdout.contains(&error), "{}", report.stdout);
             assert_eq!(report.artifact.sync_error.as_ref(), Some(&error));
         }
+    }
+
+    /// REQ-3761: a baseline recorded elsewhere, or with no environment, is
+    /// stale, and staleness has no bearing on the exact-entry gate.
+    #[test]
+    fn a_baseline_from_another_or_an_unknown_environment_is_stale() {
+        use super::super::environment::tests::env;
+        let here = env("laptop", "jdk21");
+        let mut baseline = Baseline::default();
+        assert!(staleness(&baseline, Some(&here)).is_some(), "legacy");
+        baseline.environment = Some(env("ci", "jdk21"));
+        assert!(staleness(&baseline, Some(&here)).is_some(), "other machine");
+        baseline.environment = Some(here.clone());
+        assert_eq!(staleness(&baseline, Some(&here)), None);
+        assert!(staleness(&baseline, None).is_some(), "no current identity");
+
+        // A stale baseline still names exactly its own errors.
+        let error = DiagnosticRecord {
+            file: "A.java".into(),
+            line: 1,
+            code: "J06004".into(),
+            severity: "error".into(),
+        };
+        baseline.environment = Some(env("ci", "jdk21"));
+        assert_eq!(compare(&[error], &baseline).added.len(), 1);
     }
 
     #[test]
