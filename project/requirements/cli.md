@@ -217,7 +217,7 @@ Selecting by severity ensures critical errors are never displaced by lower-sever
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/trust_cli.rs, tests/it/sync_cli.rs]
+- tests: [tests/it/trust_cli.rs, tests/it/sync_cli.rs, tests/it/exit_codes.rs, src/usage.rs, src/main.rs]
 
 For every CLI command other than the LSP server, the process exit code alone MUST distinguish a clean run (`0`), a run that found diagnostics at or above the failure threshold (`1`), a failed run such as a usage, configuration, trust, or internal error (`2`), and a target that matches no declaration or more than one declaration (`3`).
 
@@ -239,10 +239,11 @@ Without an omission count, a caller or automated agent cannot distinguish a trun
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/it/exit_codes.rs, src/usage.rs, src/main.rs]
 
-Every CLI command MUST report a usage error by printing an error message to standard error with no diagnostic code and exiting with code `2`.
+Every CLI command MUST report a usage error by printing `vlie: <what was wrong>` and the command's one-line usage to standard error with no diagnostic code and exiting with code `2`.
 
 Reporting usage errors uniformly across all commands (including `vlie check`, `vlie sync`, and all other subcommands) lets callers distinguish invalid invocations from diagnostic findings without parsing command-specific text, and omitting a diagnostic code keeps the `J`/`K` diagnostic code space reserved for source diagnostics.
 

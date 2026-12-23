@@ -354,7 +354,7 @@ fn actions_of(
 /// other providers still offer theirs (REQ-1460). A cancellation unwinds
 /// on, because it cancels the whole request.
 fn offered(offer: impl FnOnce() -> Vec<(String, FixData)>, what: &str) -> Vec<(String, FixData)> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(offer)) {
+    match vlie_common::isolation::catch(std::panic::AssertUnwindSafe(offer)) {
         Ok(offered) => offered,
         Err(payload) if payload.is::<salsa::Cancelled>() => std::panic::resume_unwind(payload),
         Err(_) => {

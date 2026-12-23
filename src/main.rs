@@ -19,6 +19,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use vlie::output::OutputFormat;
 
 mod project_cli;
+mod usage;
 
 #[derive(Parser)]
 #[command(
@@ -196,6 +197,13 @@ enum Commands {
         #[command(subcommand)]
         scenario: BenchScenario,
     },
+    /// Panic on a spawned thread, to test the process-wide panic hook.
+    #[command(hide = true, name = "panic-probe")]
+    PanicProbe {
+        /// Panic inside an isolation boundary, which recovers from it.
+        #[arg(long)]
+        caught: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -362,7 +370,26 @@ fn eprintln_lossy(args: std::fmt::Arguments<'_>) {
     let _ = writeln!(std::io::stderr(), "{args}");
 }
 
+/// Whether a panic on any thread ends the process with exit code 2. Every
+/// command but `vlie lsp` sets it; the language server recovers from the
+/// panics of its request handlers and keeps the protocol's exit codes.
+static EXIT_ON_PANIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn main() {
+    // The default hook prints the panic message; then a panic that no
+    // isolation boundary catches ends the process with exit code 2 like every
+    // other failed run, never Rust's panic status 101 (REQ-0729). A panic the
+    // analysis driver or the fix offers catch stays a diagnostic or a skipped
+    // provider (REQ-9888, REQ-1460).
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        if EXIT_ON_PANIC.load(std::sync::atomic::Ordering::Relaxed)
+            && !vlie_common::isolation::is_isolated()
+        {
+            std::process::exit(2);
+        }
+    }));
     reset_sigpipe();
     vlie_common::memory::set_purge(purge_allocator);
     // The work runs on a thread with the analysis stack, which the depth
@@ -526,12 +553,9 @@ fn install_lsp_log() {
 /// Enforce cross-subcommand option invariants that `clap`'s per-level
 /// `conflicts_with` cannot check on `global = true` flags (`SPC-0750`,
 /// `REQ-0731`).
-fn validate_cli(cli: &Cli) -> Result<(), clap::Error> {
+fn validate_cli(cli: &Cli) -> Result<(), &'static str> {
     if cli.quiet && cli.verbose {
-        return Err(Cli::command().error(
-            clap::error::ErrorKind::ArgumentConflict,
-            "the argument '--quiet' cannot be used with '--verbose'",
-        ));
+        return Err("the argument '--quiet' cannot be used with '--verbose'");
     }
     Ok(())
 }
@@ -578,10 +602,44 @@ fn run_init(options: vlie::init::InitOptions, quiet: bool) -> i32 {
     }
 }
 
+/// Print a usage error as `vlie: <what was wrong>` and the usage line on
+/// stderr (REQ-0731) and give its exit code, 2.
+fn report_usage_error(error: &usage::UsageError) -> i32 {
+    eprintln_lossy(format_args!("vlie: {}", error.message));
+    eprintln_lossy(format_args!("{}", error.usage));
+    2
+}
+
+/// The usage error for `message` in the command the process was invoked as.
+fn usage_error(message: impl Into<String>) -> usage::UsageError {
+    usage::UsageError::new(&Cli::command(), &process_args(), message)
+}
+
+fn process_args() -> Vec<String> {
+    std::env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
 fn run() -> i32 {
-    let cli = Cli::parse();
-    if let Err(err) = validate_cli(&cli) {
-        err.exit();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => match validate_cli(&cli) {
+            Ok(()) => cli,
+            Err(message) => return report_usage_error(&usage_error(message)),
+        },
+        Err(err) if err.use_stderr() => {
+            let args = process_args();
+            return report_usage_error(&usage::UsageError::from_clap(&Cli::command(), &args, &err));
+        }
+        Err(help_or_version) => {
+            let _ = help_or_version.print();
+            return 0;
+        }
+    };
+    if matches!(cli.command, Some(Commands::Lsp { .. })) {
+        EXIT_ON_PANIC.store(false, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        EXIT_ON_PANIC.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     let format = cli.format;
     let config = cli.config;
@@ -908,6 +966,9 @@ fn run() -> i32 {
                     }
                     outcome.exit_code
                 }
+                Err(vlie::fmt::FmtError::Usage(message)) => {
+                    report_usage_error(&usage_error(message))
+                }
                 Err(e) => {
                     eprint!("Error: {e}");
                     let mut cause = std::error::Error::source(&e);
@@ -943,6 +1004,18 @@ fn run() -> i32 {
                     1
                 }
             }
+        }
+        Some(Commands::PanicProbe { caught }) => {
+            let _ = std::thread::spawn(move || {
+                if caught {
+                    let recovered = vlie_common::isolation::catch(|| panic!("panic-probe"));
+                    eprintln_lossy(format_args!("recovered: {}", recovered.is_err()));
+                } else {
+                    panic!("panic-probe");
+                }
+            })
+            .join();
+            0
         }
         Some(Commands::Bench {
             scenario:
@@ -1218,13 +1291,11 @@ mod tests {
         for subcmd in ["version", "check", "sync"] {
             for argv in [["vlie", "-q", subcmd, "-v"], ["vlie", "-v", subcmd, "-q"]] {
                 let cli = Cli::try_parse_from(argv).expect("cross-level flags parse");
-                let err = validate_cli(&cli).unwrap_err();
                 assert_eq!(
-                    err.kind(),
-                    clap::error::ErrorKind::ArgumentConflict,
+                    validate_cli(&cli),
+                    Err("the argument '--quiet' cannot be used with '--verbose'"),
                     "{argv:?}"
                 );
-                assert_eq!(err.exit_code(), 2, "{argv:?}");
             }
         }
         for argv in [["vlie", "-q", "version"], ["vlie", "-v", "sync"]] {

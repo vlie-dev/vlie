@@ -456,7 +456,11 @@ fn capture_takes_on_or_off() {
         .expect("failed to run vlie binary");
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("possible values: on, off"), "{stderr}");
+    assert_eq!(
+        stderr.lines().next(),
+        Some("vlie: invalid value 'sometimes' for '--capture <CAPTURE>': expected one of: on, off"),
+        "{stderr}"
+    );
 }
 
 /// REQ-6951: the sync `vlie check` starts when a build file changed keeps

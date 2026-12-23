@@ -17,6 +17,7 @@ mod fixture;
 mod generated;
 mod import_order;
 mod indent;
+pub mod isolation;
 mod java_charset;
 mod javac_args;
 pub mod kmp;
