@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-imports
-revised: 2026-12-19
+revised: 2026-12-23
 ---
 
 # Kotlin Diagnostics Imports requirements
@@ -10,9 +10,9 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport.kt, tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_002.kt, tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_003.kt]
+- tests: [tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport.kt, tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_002.kt, tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_003.kt, tests/diagnostics/kotlin/03-imports-and-packages/ReflectiveFunctionImports.kt]
 
 When a Kotlin import target resolves to no declaration on the classpath or in source, the import map MUST report K03001 UnresolvedImport.
 
