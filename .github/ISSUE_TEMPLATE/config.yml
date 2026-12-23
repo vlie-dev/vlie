@@ -1,0 +1,4 @@
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/vlie-dev/vlie/security/policy
+    about: Do not open a public issue. Follow the security policy to report privately.
