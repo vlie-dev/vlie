@@ -320,10 +320,21 @@ mod tests {
             "the batch runs in parallel at the edit: {live}"
         );
         assert!(snapshots <= taken, "each handle holds a permit: {live}");
-        assert!(taken <= slots, "{live}");
+        assert!(
+            taken + 2 <= slots,
+            "the batch leaves two permits for requests: {live}"
+        );
         assert!(
             snapshots <= crate::guard::MAX_OUTSTANDING_SNAPSHOTS as u64,
             "a lone batch leaves the guard headroom: {live}"
+        );
+
+        // Background requests for the open document answer while the
+        // batch holds its workers, never after its last unit (REQ-9882).
+        answer_beside_the_batch(&mut wire, &edited, 3).await;
+        assert!(
+            !wire.seen().iter().any(converged),
+            "the batch was still held when the requests answered"
         );
 
         wire.notify(
@@ -334,26 +345,19 @@ mod tests {
             }),
         )
         .await;
-        let converged = wire
-            .until(|m| {
-                m["method"] == "window/logMessage"
-                    && m["params"]["message"]
-                        .as_str()
-                        .is_some_and(|text| text.starts_with("held batch converged"))
-            })
-            .await;
+        let converged = wire.until(converged).await;
         assert_ne!(
             converged["params"]["message"], "held batch converged: 0",
             "the rerun analyzed the edited text"
         );
         // An editor request after the update answers on the edited text.
         wire.send_request(
-            3,
+            5,
             "textDocument/diagnostic",
             json!({"textDocument": {"uri": edited}}),
         )
         .await;
-        let pulled = wire.response(3).await;
+        let pulled = wire.response(5).await;
         assert_eq!(pulled["result"]["kind"], "full", "{pulled}");
         assert_ne!(pulled["result"]["items"], json!([]), "{pulled}");
         assert!(
@@ -363,6 +367,98 @@ mod tests {
             "the edit found the guard idle: {:?}",
             wire.seen()
         );
+    }
+
+    /// REQ-1300, REQ-9882: a workspace pull at 16 jobs runs its batch on
+    /// the background budget's workers and leaves a document pull and a
+    /// code lens request room to answer before the pull does.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_workspace_pull_leaves_document_requests_room() {
+        let workspace = tempfile::tempdir().expect("a workspace");
+        for i in 0..FILES {
+            let written = std::fs::write(workspace.path().join(format!("F{i}.java")), text(i));
+            assert!(written.is_ok(), "{written:?}");
+        }
+        let edited = uri::from_path(&workspace.path().join(EDITED)).0;
+        let priority = crate::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
+        let mut wire = Wire::serve_with_priority(priority, |router| {
+            router.request::<Live, _>(|state, _| {
+                let budget = state.background.as_ref();
+                std::future::ready(Ok(json!({
+                    "snapshots": state.db.outstanding_snapshots(),
+                    "taken": budget.map(Budget::taken),
+                })))
+            });
+        });
+        wire.initialize_ready(json!({
+            "processId": null,
+            "rootUri": uri::from_path(workspace.path()).0,
+            "capabilities": {"textDocument": {"diagnostic": {}}},
+            "initializationOptions": {"jobs": JOBS},
+            "trace": "messages"
+        }))
+        .await;
+        wire.notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": edited, "languageId": "java", "version": 1, "text": text(0),
+            }}),
+        )
+        .await;
+        wire.wait_for_usage_collection().await;
+        settle(&mut wire).await;
+
+        wire.send_request(1, "workspace/diagnostic", json!({"previousResultIds": []}))
+            .await;
+        // The pull's batch has taken its workers once background work
+        // holds more permits than the pull's own.
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                wire.send_request(-3, "test/live", Value::Null).await;
+                let live = wire.response(-3).await;
+                if live["result"]["taken"]
+                    .as_u64()
+                    .is_some_and(|taken| taken > 2)
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("the pull's batch runs on workers");
+        answer_beside_the_batch(&mut wire, &edited, 2).await;
+        assert!(
+            !wire.seen().iter().any(|m| m["id"] == 1),
+            "the document requests answered before the workspace pull"
+        );
+        // The files are clean, and a clean file the client holds no result
+        // for is left out (REQ-9856).
+        let pulled = wire.response(1).await;
+        assert_eq!(pulled["result"]["items"], json!([]), "{pulled}");
+    }
+
+    /// Whether `message` is the log line of a held batch that ran to the
+    /// end.
+    fn converged(message: &Value) -> bool {
+        message["method"] == "window/logMessage"
+            && message["params"]["message"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("held batch converged"))
+    }
+
+    /// Send a document pull and a code lens request for `uri`, as
+    /// requests `id` and `id + 1`, and check both answer.
+    async fn answer_beside_the_batch(wire: &mut Wire, uri: &str, id: i64) {
+        let document = json!({"textDocument": {"uri": uri}});
+        wire.send_request(id, "textDocument/diagnostic", document.clone())
+            .await;
+        wire.send_request(id + 1, "textDocument/codeLens", document)
+            .await;
+        let pulled = wire.response(id).await;
+        assert_eq!(pulled["result"]["kind"], "full", "{pulled}");
+        let lenses = wire.response(id + 1).await;
+        assert!(lenses.get("result").is_some(), "{lenses}");
     }
 
     /// Wait until no snapshot is live, as the opens' warm-ups end.

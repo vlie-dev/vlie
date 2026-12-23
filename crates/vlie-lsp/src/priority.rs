@@ -12,8 +12,8 @@
 //! background work holds (`budget`).
 
 mod budget;
+mod scope;
 
-use std::cell::RefCell;
 use std::future::Future;
 use std::ops::ControlFlow;
 use std::pin::Pin;
@@ -25,6 +25,8 @@ use tokio::sync::Semaphore;
 use tower::{Layer, Service};
 
 pub(crate) use self::budget::{Budget, Workers};
+pub(crate) use self::scope::claim_background_pool;
+use self::scope::with_background_pool;
 
 /// Whether a request with `method` runs in the background pool.
 pub fn is_background(method: &str) -> bool {
@@ -90,60 +92,6 @@ impl<S> Layer<S> for PriorityLayer {
             background: self.budget.pool(),
         }
     }
-}
-
-/// Active background semaphore exposed during the synchronous phase of
-/// [`Priority::call`] so [`crate::executor`] acquires the permit before
-/// cloning a database snapshot or spawning work onto `vlie-analysis`.
-struct ActiveBackground {
-    pool: Arc<Semaphore>,
-    claimed: bool,
-}
-
-thread_local! {
-    static BACKGROUND_POOL: RefCell<Option<ActiveBackground>> = const { RefCell::new(None) };
-}
-
-/// Restores [`BACKGROUND_POOL`] when leaving [`with_background_pool`], even
-/// if the inner service unwinds.
-struct BackgroundScope {
-    previous: Option<ActiveBackground>,
-}
-
-impl Drop for BackgroundScope {
-    fn drop(&mut self) {
-        BACKGROUND_POOL.with(|slot| {
-            *slot.borrow_mut() = self.previous.take();
-        });
-    }
-}
-
-/// Expose `pool` to [`claim_background_pool`] for the duration of `dispatch`,
-/// returning both its output and whether the executor claimed permit ownership.
-fn with_background_pool<R>(pool: Arc<Semaphore>, dispatch: impl FnOnce() -> R) -> (R, bool) {
-    let previous = BACKGROUND_POOL.with(|slot| {
-        slot.borrow_mut().replace(ActiveBackground {
-            pool,
-            claimed: false,
-        })
-    });
-    let _scope = BackgroundScope { previous };
-    let output = dispatch();
-    let claimed =
-        BACKGROUND_POOL.with(|slot| slot.borrow().as_ref().is_some_and(|active| active.claimed));
-    (output, claimed)
-}
-
-/// Claim the active [`PriorityLayer`] background pool during synchronous
-/// request dispatch so [`crate::executor`] acquires a permit before cloning a
-/// snapshot or spawning onto `vlie-analysis` (`REQ-1300`).
-pub(crate) fn claim_background_pool() -> Option<Arc<Semaphore>> {
-    BACKGROUND_POOL.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        let active = slot.as_mut()?;
-        active.claimed = true;
-        Some(active.pool.clone())
-    })
 }
 
 /// The priority layer over service `S`.

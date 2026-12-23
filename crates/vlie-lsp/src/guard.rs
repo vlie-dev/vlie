@@ -597,6 +597,38 @@ pub(crate) mod tests {
         drop(held);
     }
 
+    /// REQ-8796: a breach log names the update, the background permits
+    /// taken, read before the breach releases any, the queued snapshots it
+    /// released and the claimed ones the write cancels.
+    #[tokio::test]
+    async fn a_breach_log_counts_the_handles_and_permits() {
+        let (client, mut wire) = Wire::capture();
+        let mut state = ServerState::new(client);
+        let budget = crate::priority::PriorityLayer::new(32).budget();
+        let permits: Vec<_> = (0..5).map(|_| budget.pool().try_acquire_owned()).collect();
+        assert!(permits.iter().all(Result::is_ok));
+        state.background = Some(budget);
+        // Three runs wait for a thread and fourteen hold their snapshots.
+        let queued: Vec<_> = (0..3)
+            .map(|_| {
+                let snapshot = state.snapshot();
+                state.snapshots.hand_off(snapshot)
+            })
+            .collect();
+        let claimed: Vec<_> = (0..14).map(|_| state.snapshot()).collect();
+        let breach = state.before_db_mutation_at(Update::Disk, Instant::now());
+        assert_eq!(breach.map(|b| b.released), Some(3));
+        let logged = wire.next().await;
+        assert_eq!(
+            logged["params"]["message"],
+            "17 database snapshots were live at a disk change (limit 16, 5 of 32 background \
+             permits taken): released 3 queued for analysis and cancelled the 14 claimed",
+            "{logged}"
+        );
+        assert_eq!(state.db.outstanding_snapshots(), 14);
+        drop((queued, claimed, permits));
+    }
+
     /// REQ-8796: each write past 16 live snapshots logs a warning, and the
     /// third within 60 seconds also shows one, but a fourth within the
     /// minute shows none.
@@ -743,8 +775,8 @@ pub(crate) mod tests {
         .await;
         let answered = wire.response(7).await;
         assert_eq!(answered["result"], "class B {}", "{answered}");
-        // The log names the update and the background permits the 17 jobs
-        // and the request took of the 32.
+        // The log names the update and the budget's 32 permits; the
+        // numbers it gives are checked where they are known exactly.
         let logged = |text: &str| {
             text.contains("database snapshots were live at a document change")
                 && text.contains("of 32 background permits taken")
