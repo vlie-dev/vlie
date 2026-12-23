@@ -161,8 +161,8 @@ describes, in a `# Testing` section of the root module doc: `src/lib.rs`, or
 
 The section holds one table, with one row per invariant:
 
-| Invariant | Category (REQ-9420) | Requirement | Test |
-| :-- | :-- | :-- | :-- |
+| Invariant                           | Category (REQ-9420)     | Requirement                      | Test          |
+| :---------------------------------- | :---------------------- | :------------------------------- | :------------ |
 | Name the property, not the function | The `REQ-9420` category | The governing `REQ-NNNN`, or `—` | The test path |
 
 - **Invariant:** the property the test keeps true, in one sentence.
