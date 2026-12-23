@@ -64,12 +64,12 @@ pub struct Edit {
 
 `TokenCache::edit(&mut self, new_source: Arc<str>, edits: &[Edit]) -> EditResult` returns one of four outcomes:
 
-| `EditResult` variant                | Meaning                                                                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Unchanged`                         | No edits were supplied                                                                                                                           |
-| `Trivial`                           | Affected cached tokens are all trivia; no re-lex or parser invalidation runs (`REQ-1653`)                                                        |
-| `FallbackFullLex`                   | Incremental re-lex cannot proceed safely (string boundary, large edit, or unsupported language) (`REQ-1650`, `REQ-1651`, `REQ-1652`, `REQ-7602`) |
-| `Replaced { old_range, new_range }` | Incremental re-lex completed and returned the old and new dirty byte ranges                                                                      |
+| `EditResult` variant                | Meaning                                                                                                                                                        |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Unchanged`                         | No edits were supplied                                                                                                                                         |
+| `Trivial`                           | The re-lexed window has the same non-trivia tokens as before; the cache holds the new source, tokens, and offsets and no parser invalidation runs (`REQ-1653`) |
+| `FallbackFullLex`                   | Incremental re-lex cannot proceed safely (string boundary, large edit, or unsupported language) (`REQ-1650`, `REQ-1651`, `REQ-1652`, `REQ-7602`)               |
+| `Replaced { old_range, new_range }` | Incremental re-lex completed and returned the old and new dirty byte ranges                                                                                    |
 
 Additional read accessors on `TokenCache`:
 
@@ -89,13 +89,14 @@ Additional read accessors on `TokenCache`:
 `TokenCache::edit(new_source, edits)` runs the following steps in order:
 
 1. **Empty batch**: return `EditResult::Unchanged` when `edits` is empty.
-2. **Edit batching (`REQ-8019`)**: sort edits by `old_start`, coalesce entries with `combine_edits`, and compute `dirty_range` as `first.old_start..last.old_end` so a batch for one file runs a single re-lex pass.
-3. **Affected token window**: locate `[affected_start, affected_end)` in `offsets` via `partition_point` (`o < dirty_range.start` and `o < dirty_range.end`, clamped to `tokens.len`).
-4. **Trivia short-circuit (`REQ-1653`)**: inspect `self.tokens[affected_start..affected_end]` with `is_trivia_only_change`; when every token in that slice is trivia, return `EditResult::Trivial` immediately without mutating `self.source`, `self.tokens`, or `self.offsets`.
-5. **String boundary guard (`REQ-1651`)**: check with `edit_crosses_string_boundary(dirty_range)` whether `dirty_range.start` or `dirty_range.end` falls inside a token whose kind is `STRING_LITERAL`, `TEXT_BLOCK`, `STRING_TEMPLATE_START`, `STRING_TEMPLATE_END`, `STRING_REF`, `TEMPLATE_ENTRY_START`, or `TEMPLATE_ENTRY_END`; if so, return `EditResult::FallbackFullLex`.
-6. **Large-edit threshold (`REQ-1652`)**: if `affected_end.saturating_sub(affected_start) > total_tokens / 2`, return `EditResult::FallbackFullLex`.
-7. **Single-token fast path**: if `dirty_range` lies inside one cached token (`dirty_range.start >= token_start && dirty_range.end <= token_end`), call `token_stream_in_range` on `dirty_range`; if that yields a single token of the same `SyntaxKind`, update that token in place, shift offsets by the length delta, and return `EditResult::Replaced`. If the slice is empty and the cached and lexed tokens are trivia, return `EditResult::Trivial`.
-8. **Checkpointed incremental re-lex**: find the nearest checkpoint at or before the token index for `dirty_range.start`, call `token_stream_in_range` on `new_dirty_start..(new_dirty_start + dirty_range.len)`, scan with `find_resync_point` for the first `SyntaxKind` mismatch, splice prefix, re-lexed, remaining, and suffix tokens into `self.tokens` and `self.offsets`, rebuild checkpoints, update `self.source` when returning `EditResult::Replaced`, and return `EditResult::Replaced`.
+2. **Edit batching (`REQ-8019`)**: sort edits by `old_start` and coalesce entries whose old ranges touch or overlap with `combine_edits` (the merged edit extends `old_end`). A batch that does not coalesce into one edit, and a cache with no tokens, return `EditResult::FallbackFullLex`.
+3. **String boundary guard (`REQ-1651`)**: check with `edit_crosses_string_boundary(dirty_range)` whether `dirty_range.start` or `dirty_range.end` falls inside a token for which `is_stateful_token` holds (`STRING_LITERAL`, `TEXT_BLOCK`, `STRING_TEMPLATE_START`, `STRING_TEMPLATE_END`, `STRING_REF`, `TEMPLATE_ENTRY_START`, `TEMPLATE_ENTRY_END`); if so, return `EditResult::FallbackFullLex`.
+4. **Large-edit threshold (`REQ-1652`)**: locate `[affected_start, affected_end)` in `offsets` via `partition_point`; if more than one token is affected and the count exceeds `total_tokens / 2`, return `EditResult::FallbackFullLex`.
+5. **Window re-lex (`REQ-1650`, `REQ-1653`)**: the window starts at the checkpoint at or before the token that precedes the edited token (saturating at the first token) and ends `4` tokens past the first token at or after `dirty_range.end`. The edit must describe `new_source` (old and new lengths agree with `old_end - old_start` and `new_len`); otherwise return `EditResult::FallbackFullLex`. Return `EditResult::FallbackFullLex` as well when the window or its re-lexed tokens contain a stateful token, when the tokens before the window leave a Kotlin template entry open, or when the lexer reports a diagnostic for the window's span in `new_source`.
+6. **Resynchronization**: lex the window's span in `new_source` (new coordinates, including the inserted text). Unless the window reaches the end of the file, drop the last lexed token (the cut may truncate it) and require a lexed token that, with its successor, equals two consecutive old tokens at their offsets shifted by the edit's length change; the old tokens before that pair are replaced. When no pair matches, return `EditResult::FallbackFullLex`, so an insertion such as `//` that changes the lexing of the rest of the line never leaves a stale tail.
+7. **Splice**: replace the old tokens and offsets with the lexed ones, shift later offsets, rebuild checkpoints, set `self.source`, and return `EditResult::Trivial` when the replaced and the lexed tokens have the same non-trivia tokens (`REQ-1653`), otherwise `EditResult::Replaced` with the old and new byte ranges of the window.
+
+Every result other than `FallbackFullLex` leaves `self.source`, `self.tokens`, and `self.offsets` equal to a fresh lex of `new_source`. After `FallbackFullLex` the cache is unchanged and the caller rebuilds it with a full lex.
 
 ### Range lexing and language fallback
 
