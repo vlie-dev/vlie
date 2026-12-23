@@ -7,7 +7,7 @@ use std::process::Command;
 
 mod support;
 
-use support::vlie_corpus_bin;
+use support::{copy_javac_manifest, vlie_corpus_bin};
 
 /// REQ-9954: `vlie-corpus corpus check` runs without a `tracing` subscriber,
 /// so an invalid or out-of-range `VLIE_STACK_SIZE` still prints its fallback
@@ -22,6 +22,7 @@ fn corpus_check_warns_once_on_invalid_stack_size_and_analyzes_files() {
         r#"{"schema_version": 1, "entries": []}"#,
     )
     .unwrap();
+    copy_javac_manifest(tmp.path());
     let sample = cache_java.join("Sample.java");
     std::fs::write(&sample, "class Sample { int value() { return 1; } }\n").unwrap();
     let report = tmp.path().join("report.json");
@@ -96,6 +97,66 @@ fn corpus_check_exits_nonzero_when_allowlist_entry_has_empty_reason() {
         stderr.contains("empty `reason`"),
         "expected allowlist reason error on stderr, got:\n{stderr}"
     );
+}
+
+/// REQ-8078, REQ-8080: a parse error on a Java file the `javac` manifest
+/// accepts fails `corpus check`, which prints the false-positive count.
+#[test]
+fn corpus_check_fails_on_a_java_false_positive() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cache_java = tmp.path().join("tests/.cache/java");
+    std::fs::create_dir_all(&cache_java).unwrap();
+    std::fs::write(
+        tmp.path().join("tests/corpus-allowlist.json"),
+        r#"{"schema_version": 1, "entries": []}"#,
+    )
+    .unwrap();
+    copy_javac_manifest(tmp.path());
+    std::fs::write(
+        cache_java.join("Broken.java"),
+        "class Broken { int y = ; }\n",
+    )
+    .unwrap();
+
+    let output = Command::new(vlie_corpus_bin())
+        .current_dir(tmp.path())
+        .args(["corpus", "check", "java/Broken.java", "--json-out"])
+        .arg(tmp.path().join("report.json"))
+        .output()
+        .expect("failed to run vlie-corpus binary");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "stdout:\n{stdout}");
+    assert!(stdout.contains("javac false positives:   1"), "{stdout}");
+    assert!(stdout.contains("javac false negatives:   0"), "{stdout}");
+    assert!(stderr.contains("1 javac false positives"), "{stderr}");
+}
+
+/// REQ-8078: a missing manifest is an error rather than an empty one, so a
+/// check never passes by judging nothing.
+#[test]
+fn corpus_check_fails_without_the_javac_manifest() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cache_java = tmp.path().join("tests/.cache/java");
+    std::fs::create_dir_all(&cache_java).unwrap();
+    std::fs::write(
+        tmp.path().join("tests/corpus-allowlist.json"),
+        r#"{"schema_version": 1, "entries": []}"#,
+    )
+    .unwrap();
+    std::fs::write(cache_java.join("Sample.java"), "class Sample {}\n").unwrap();
+
+    let output = Command::new(vlie_corpus_bin())
+        .current_dir(tmp.path())
+        .args(["corpus", "check", "java/Sample.java", "--json-out"])
+        .arg(tmp.path().join("report.json"))
+        .output()
+        .expect("failed to run vlie-corpus binary");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("javac manifest"), "{stderr}");
 }
 
 /// Writes a minimal `corpus-report.json` of units `a`, `b`, and `c` plus any

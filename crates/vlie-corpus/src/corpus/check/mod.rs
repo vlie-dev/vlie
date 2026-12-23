@@ -11,6 +11,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use self::hir::check_hir;
+use self::javac::{JavacManifest, JavacOutcome, JavacVerdicts, VlieVerdict};
 use self::report::{
     Allowlist, CorpusReport, DiagnosticRecord, FilePanic, ProjectReport, ReportTotals, UnitReport,
     language_label, print_report, write_json_report,
@@ -22,6 +23,7 @@ use super::check_common::{
 };
 
 mod hir;
+pub(crate) mod javac;
 pub(crate) mod report;
 pub(crate) use self::stored::{StoredProject, StoredReport};
 mod stored;
@@ -30,10 +32,12 @@ mod unit;
 
 pub(crate) const REPORT_SCHEMA_VERSION: u32 = 3;
 const ALLOWLIST_PATH: &str = "tests/corpus-allowlist.json";
+pub(crate) const JAVAC_MANIFEST_PATH: &str = "tests/corpus-javac-manifest.json";
 
 pub(crate) fn check(path: Option<&Path>, json_out: &Path) -> Result<()> {
     let allowlist = Allowlist::load(Path::new(ALLOWLIST_PATH))?;
-    check_in(Path::new(CACHE_BASE), path, json_out, &allowlist)
+    let javac = JavacManifest::load(Path::new(JAVAC_MANIFEST_PATH))?;
+    check_in(Path::new(CACHE_BASE), path, json_out, &allowlist, &javac)
 }
 
 fn check_in(
@@ -41,6 +45,7 @@ fn check_in(
     path: Option<&Path>,
     json_out: &Path,
     allowlist: &Allowlist,
+    javac: &JavacVerdicts,
 ) -> Result<()> {
     let (cache_base, scan_dir) = check_paths(cache_base, path)?;
 
@@ -95,7 +100,7 @@ fn check_in(
             .par_iter()
             .map(|p| {
                 let project = extract_project(p, &cache_base);
-                let result = check_project(project, allowlist);
+                let result = check_project(project, allowlist, javac);
                 let n = done2.fetch_add(1, Ordering::Relaxed) + 1;
                 if n.is_multiple_of(100) || n == total {
                     eprintln!("  [{n}/{total}]");
@@ -162,16 +167,19 @@ fn ensure_no_failures(totals: &ReportTotals) -> Result<()> {
         || totals.hir_panics > 0
         || totals.hir_unexpected_missing > 0
         || totals.hir_arena_violations > 0
+        || totals.javac_false_positives > 0
     {
         anyhow::bail!(
             "corpus check failed: {} panics, {} hir panics, {} hir unexpected-missing, \
-             {} hir arena violations, {} failed units, {} read errors",
+             {} hir arena violations, {} failed units, {} read errors, \
+             {} javac false positives",
             totals.panics,
             totals.hir_panics,
             totals.hir_unexpected_missing,
             totals.hir_arena_violations,
             totals.failed_units,
             totals.read_errors,
+            totals.javac_false_positives,
         );
     }
 
@@ -214,6 +222,17 @@ fn accumulate_totals(totals: &mut ReportTotals, project: &ProjectReport) {
         totals.diagnostic_error_files += 1;
     }
 
+    if let Some(javac) = &project.javac {
+        totals.javac_compared += 1;
+        match javac.outcome {
+            JavacOutcome::Agree => {}
+            JavacOutcome::FalsePositive => totals.javac_false_positives += 1,
+            JavacOutcome::AllowlistedFalsePositive => totals.javac_allowlisted += 1,
+            JavacOutcome::FalseNegative => totals.javac_false_negatives += 1,
+            JavacOutcome::PositionMismatch => totals.javac_position_mismatches += 1,
+        }
+    }
+
     for unit in &project.units {
         totals.units += 1;
         if unit.skipped_reason.is_some() {
@@ -227,7 +246,11 @@ fn accumulate_totals(totals: &mut ReportTotals, project: &ProjectReport) {
     }
 }
 
-fn check_project(project: CorpusProject, allowlist: &Allowlist) -> ProjectReport {
+fn check_project(
+    project: CorpusProject,
+    allowlist: &Allowlist,
+    javac: &JavacVerdicts,
+) -> ProjectReport {
     if let Some(reason) = project.skipped_reason.clone() {
         return ProjectReport {
             path: project.path.clone(),
@@ -238,6 +261,7 @@ fn check_project(project: CorpusProject, allowlist: &Allowlist) -> ProjectReport
             hir_functions: 0,
             hir_unexpected_missing: 0,
             hir_arena_violations: 0,
+            javac: None,
             skipped_reason: Some(reason),
         };
     }
@@ -279,6 +303,8 @@ fn check_project(project: CorpusProject, allowlist: &Allowlist) -> ProjectReport
         }
     }
 
+    let javac = compare_with_javac(&project, &unit_reports, javac);
+
     ProjectReport {
         path: project.path,
         language: language_label(project.language),
@@ -288,8 +314,35 @@ fn check_project(project: CorpusProject, allowlist: &Allowlist) -> ProjectReport
         hir_functions: hir.function_count,
         hir_unexpected_missing: hir.unexpected_missing as u32,
         hir_arena_violations: hir.arena_violations as u32,
+        javac,
         skipped_reason: None,
     }
+}
+
+/// Compares Vlie's parse verdict on a whole `.java` file with `javac`'s
+/// (`REQ-8078`, `REQ-8080`).
+///
+/// A bundle split into sections has no single text `javac` parsed, and a unit
+/// that panicked has no verdict, so neither is compared.
+fn compare_with_javac(
+    project: &CorpusProject,
+    reports: &[UnitReport],
+    javac: &JavacVerdicts,
+) -> Option<javac::JavacComparison> {
+    let unit = project.whole_java_file()?;
+    let [report] = reports else {
+        return None;
+    };
+    if report.name != unit.name || report.skipped_reason.is_some() {
+        return None;
+    }
+    javac.compare(
+        &project.path,
+        VlieVerdict {
+            first_error: report.first_parse_error,
+            allowlisted: report.parse_errors_allowlisted,
+        },
+    )
 }
 
 /// Runs one unit's checks so that a panic fails only that unit (`REQ-3700`).
@@ -324,6 +377,8 @@ mod tests {
             language: "java",
             diagnostics: Vec::new(),
             diagnostics_suppressed: 0,
+            first_parse_error: None,
+            parse_errors_allowlisted: false,
             roundtrip_failure: None,
             structural_failures: Vec::new(),
             skipped_reason: None,
@@ -340,6 +395,7 @@ mod tests {
             hir_functions: 0,
             hir_unexpected_missing: 0,
             hir_arena_violations: 0,
+            javac: None,
             skipped_reason: None,
         }
     }
@@ -464,18 +520,162 @@ mod tests {
 
     #[test]
     fn every_broken_invariant_fails_the_check() {
-        let broken: [fn(&mut ReportTotals); 6] = [
+        let broken: [fn(&mut ReportTotals); 7] = [
             |t| t.panics = 1,
             |t| t.failed_units = 1,
             |t| t.read_errors = 1,
             |t| t.hir_panics = 1,
             |t| t.hir_unexpected_missing = 1,
             |t| t.hir_arena_violations = 1,
+            |t| t.javac_false_positives = 1,
         ];
         for (i, break_it) in broken.iter().enumerate() {
             let mut totals = ReportTotals::default();
             break_it(&mut totals);
             assert!(ensure_no_failures(&totals).is_err(), "invariant {i}");
+        }
+    }
+
+    fn write_java(dir: &tempfile::TempDir, source: &str) -> CorpusProject {
+        let file = dir.path().join("java/A.java");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, source).unwrap();
+        extract_project(&file, dir.path())
+    }
+
+    fn javac_rejecting(path: &str, position: u32) -> JavacVerdicts {
+        let sources = crate::corpus::upstream_sources("java").unwrap();
+        let manifest = JavacManifest::new(
+            25,
+            1,
+            &sources,
+            vec![javac::Rejection {
+                path: path.to_string(),
+                position: Some(position),
+                key: "compiler.err.expected".to_string(),
+            }],
+        );
+        let raw = serde_json::to_string(&manifest).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), raw).unwrap();
+        JavacManifest::load(file.path()).unwrap()
+    }
+
+    fn javac_outcome(source: &str, javac: &JavacVerdicts, allowlist: &Allowlist) -> JavacOutcome {
+        let dir = tempfile::tempdir().unwrap();
+        let report = check_project(write_java(&dir, source), allowlist, javac);
+        report.javac.expect("a whole Java file is compared").outcome
+    }
+
+    #[test]
+    fn a_parse_error_on_a_file_javac_accepts_is_a_false_positive() {
+        let accepted = JavacVerdicts::default();
+        assert_eq!(
+            javac_outcome("class A {}", &accepted, &Allowlist::default()),
+            JavacOutcome::Agree
+        );
+        assert_eq!(
+            javac_outcome("class A { int y = ; }", &accepted, &Allowlist::default()),
+            JavacOutcome::FalsePositive
+        );
+    }
+
+    #[test]
+    fn an_allowlisted_invalid_file_is_not_a_false_positive() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("allowlist.json");
+        std::fs::write(
+            &path,
+            r#"{"schema_version": 1, "entries": [
+                {"match": "java/A.java", "suppress": ["diagnostics"], "reason": "invalid on purpose"}
+            ]}"#,
+        )
+        .unwrap();
+        let listed = Allowlist::load(&path).unwrap();
+        assert_eq!(
+            javac_outcome("class A { int y = ; }", &JavacVerdicts::default(), &listed),
+            JavacOutcome::AllowlistedFalsePositive
+        );
+    }
+
+    #[test]
+    fn javac_rejections_are_false_negatives_or_position_agreements() {
+        let source = "class A { int y = ; }";
+        let error_at = source.find(';').unwrap() as u32;
+        assert_eq!(
+            javac_outcome(
+                "class A {}",
+                &javac_rejecting("java/A.java", 5),
+                &Allowlist::default()
+            ),
+            JavacOutcome::FalseNegative
+        );
+        assert_eq!(
+            javac_outcome(
+                source,
+                &javac_rejecting("java/A.java", error_at),
+                &Allowlist::default()
+            ),
+            JavacOutcome::Agree
+        );
+        assert_eq!(
+            javac_outcome(
+                source,
+                &javac_rejecting("java/A.java", error_at + 500),
+                &Allowlist::default()
+            ),
+            JavacOutcome::PositionMismatch
+        );
+    }
+
+    #[test]
+    fn a_split_bundle_is_not_compared_with_javac() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = write_java(
+            &dir,
+            "// FILE: A.java\nclass A {}\n// FILE: B.java\nclass B {}\n",
+        );
+        assert!(project.whole_java_file().is_none());
+        let report = check_project(project, &Allowlist::default(), &JavacVerdicts::default());
+        assert!(report.javac.is_none());
+    }
+
+    #[test]
+    fn javac_outcomes_accumulate_into_totals_and_only_false_positives_fail() {
+        let outcomes = [
+            (JavacOutcome::Agree, false),
+            (JavacOutcome::AllowlistedFalsePositive, false),
+            (JavacOutcome::FalseNegative, false),
+            (JavacOutcome::PositionMismatch, false),
+            (JavacOutcome::FalsePositive, true),
+        ];
+        let mut totals = ReportTotals::default();
+        for (outcome, _) in outcomes {
+            let mut report = project_report(vec![unit_report("A.java")]);
+            report.javac = Some(javac::JavacComparison {
+                outcome,
+                vlie_position: None,
+                javac_position: None,
+                javac_key: None,
+            });
+            accumulate_totals(&mut totals, &report);
+        }
+        assert_eq!(totals.javac_compared, 5);
+        assert_eq!(totals.javac_allowlisted, 1);
+        assert_eq!(totals.javac_false_negatives, 1);
+        assert_eq!(totals.javac_position_mismatches, 1);
+        assert_eq!(totals.javac_false_positives, 1);
+        for (outcome, fails) in outcomes {
+            let mut totals = ReportTotals::default();
+            let mut report = project_report(vec![unit_report("A.java")]);
+            report.javac = Some(javac::JavacComparison {
+                outcome,
+                vlie_position: None,
+                javac_position: None,
+                javac_key: None,
+            });
+            accumulate_totals(&mut totals, &report);
+            assert_eq!(ensure_no_failures(&totals).is_err(), fails, "{outcome:?}");
         }
     }
 

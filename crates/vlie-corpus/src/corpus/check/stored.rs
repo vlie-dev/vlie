@@ -101,6 +101,8 @@ mod tests {
                     language: "java",
                     diagnostics: Vec::new(),
                     diagnostics_suppressed: 0,
+                    first_parse_error: None,
+                    parse_errors_allowlisted: false,
                     roundtrip_failure: Some("lossy".to_string()),
                     structural_failures: Vec::new(),
                     skipped_reason: None,
@@ -110,6 +112,7 @@ mod tests {
                 hir_functions: 0,
                 hir_unexpected_missing: 0,
                 hir_arena_violations: 0,
+                javac: None,
                 skipped_reason: None,
             }],
         };

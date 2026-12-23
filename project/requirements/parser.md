@@ -635,8 +635,9 @@ When a parser pull request regresses a parser benchmark by more than 5% against 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: evaluation
+- tests: [crates/vlie-corpus/tests/cli.rs, crates/vlie-corpus/src/corpus/check/javac.rs]
 
 The Java parser MUST report no parse error on any file of the OpenJDK corpus that `javac` accepts in parse-only mode.
 
@@ -654,8 +655,9 @@ The lossless invariant MUST hold for every file of the OpenJDK and Kotlin compil
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/corpus/check/javac.rs, crates/vlie-corpus/src/corpus/check/mod.rs, crates/vlie-corpus/src/corpus/dump.rs]
 
 The Java parser conformance check MUST report false positives, false negatives, and error-position mismatches greater than 50 bytes against the `javac` parse-only manifest.
 

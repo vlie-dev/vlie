@@ -27,6 +27,8 @@ pub(super) fn check_unit(
             language: language_label(unit.language),
             diagnostics: Vec::new(),
             diagnostics_suppressed: 0,
+            first_parse_error: None,
+            parse_errors_allowlisted: false,
             roundtrip_failure: None,
             structural_failures: Vec::new(),
             skipped_reason: Some(format!("unsupported language: {:?}", unit.language)),
@@ -38,9 +40,19 @@ pub(super) fn check_unit(
         diagnostics.extend(hir_diags.iter().cloned());
     }
     let before = diagnostics.len();
-    diagnostics.retain(|d| {
-        !allowlist.suppresses_diagnostics(&project.path, Some(&unit.name), Some(&d.code))
-    });
+    let suppressed = |d: &DiagnosticRecord| {
+        allowlist.suppresses_diagnostics(&project.path, Some(&unit.name), Some(&d.code))
+    };
+    let parse_errors: Vec<&DiagnosticRecord> = diagnostics
+        .iter()
+        .filter(|d| {
+            d.is_error && matches!(d.stage, DiagnosticStage::Lexer | DiagnosticStage::Parser)
+        })
+        .collect();
+    let first_parse_error = parse_errors.iter().map(|d| d.start).min();
+    let parse_errors_allowlisted =
+        !parse_errors.is_empty() && parse_errors.iter().all(|d| suppressed(d));
+    diagnostics.retain(|d| !suppressed(d));
     let diagnostics_suppressed = before - diagnostics.len();
 
     UnitReport {
@@ -48,6 +60,8 @@ pub(super) fn check_unit(
         language: language_label(unit.language),
         diagnostics,
         diagnostics_suppressed,
+        first_parse_error,
+        parse_errors_allowlisted,
         roundtrip_failure: parsed.roundtrip_failure,
         structural_failures: parsed.structural_failures,
         skipped_reason: None,
@@ -186,7 +200,11 @@ pub(super) mod tests {
         )
         .unwrap();
         let project = crate::corpus::check_common::extract_project(&file, dir.path());
-        let report = super::super::check_project(project, &Allowlist::default());
+        let report = super::super::check_project(
+            project,
+            &Allowlist::default(),
+            &super::super::javac::JavacVerdicts::default(),
+        );
         assert_eq!(report.units.len(), 2);
         assert!(
             report.units[0]
@@ -245,5 +263,34 @@ pub(super) mod tests {
         assert!(suppressed.diagnostics.is_empty());
         assert_eq!(suppressed.diagnostics_suppressed, open.diagnostics.len());
         assert!(suppressed.diagnostics_suppressed > 0);
+    }
+
+    #[test]
+    fn the_first_parse_error_survives_allowlist_suppression() {
+        let (project, unit) = project_and_unit(Language::Java, JAVA_WITH_ERRORS);
+        let open = run(&project, &unit, &Allowlist::default());
+        let first = open.first_parse_error.expect("the source has parse errors");
+        assert!(!open.parse_errors_allowlisted);
+
+        let listed = run(
+            &project,
+            &unit,
+            &allowlist(
+                r#"{"schema_version": 1, "entries": [
+                    {"match": "java/a.java", "suppress": ["diagnostics"], "reason": "invalid on purpose"}
+                ]}"#,
+            ),
+        );
+        assert!(listed.diagnostics.is_empty());
+        assert_eq!(listed.first_parse_error, Some(first));
+        assert!(listed.parse_errors_allowlisted);
+    }
+
+    #[test]
+    fn a_clean_unit_has_no_parse_error() {
+        let (project, unit) = project_and_unit(Language::Java, "class A {}");
+        let report = run(&project, &unit, &Allowlist::default());
+        assert_eq!(report.first_parse_error, None);
+        assert!(!report.parse_errors_allowlisted);
     }
 }

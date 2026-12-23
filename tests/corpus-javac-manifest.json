@@ -1,0 +1,1085 @@
+{
+  "schema_version": 1,
+  "java_release": 27,
+  "files": 20824,
+  "sources": [
+    {
+      "repo": "openjdk/jdk",
+      "git_ref": "db008b3396628199168463ea44de5402b936736e"
+    },
+    {
+      "repo": "junit-team/junit5",
+      "git_ref": "r5.11.0"
+    },
+    {
+      "repo": "google/guava",
+      "git_ref": "v33.2.0"
+    },
+    {
+      "repo": "spring-projects/spring-boot",
+      "git_ref": "v3.3.0"
+    }
+  ],
+  "rejected": [
+    {
+      "path": "java/test/langtools/jdk/javadoc/doclet/testAnchorNames/pkg1/RegClass.java",
+      "position": 1764,
+      "key": "compiler.err.use.of.underscore.not.allowed.non.variable"
+    },
+    {
+      "path": "java/test/langtools/jdk/javadoc/doclet/testSourceTab/DoubleTab/C.java",
+      "position": 1159,
+      "key": "compiler.err.illegal.char"
+    },
+    {
+      "path": "java/test/langtools/jdk/javadoc/doclet/testSourceTab/SingleTab/C.java",
+      "position": 1154,
+      "key": "compiler.err.illegal.char"
+    },
+    {
+      "path": "java/test/langtools/jdk/javadoc/doclet/testUnnamedPackage/src1/BadSource.java",
+      "position": 1052,
+      "key": "compiler.err.class.method.or.field.expected"
+    },
+    {
+      "path": "java/test/langtools/jdk/javadoc/tool/6964914/Error.java",
+      "position": 1091,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/jdk/javadoc/tool/6964914/JavacWarning.java",
+      "position": 1097,
+      "key": "compiler.err.use.of.underscore.not.allowed.non.variable"
+    },
+    {
+      "path": "java/test/langtools/jdk/javadoc/tool/T4994049/FileWithTabs.java",
+      "position": 1086,
+      "key": "compiler.err.illegal.char"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/6440583/A.java",
+      "position": 1100,
+      "key": "compiler.err.not.stmt"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/BadHexConstant.java",
+      "position": 259,
+      "key": "compiler.err.invalid.hex.number"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/DefiniteAssignment/ConstantInfiniteWhile.java",
+      "position": 1052,
+      "key": "compiler.err.unclosed.comment"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/Digits.java",
+      "position": 290,
+      "key": "compiler.err.illegal.nonascii.digit"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/EOI.java",
+      "position": 224,
+      "key": "compiler.err.premature.eof"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/ExtraneousEquals.java",
+      "position": 248,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/ImplicitClass/ImplicitClassRecovery.java",
+      "position": 257,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/ImportUnnamed/foo/A.java",
+      "position": 40,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/InterfaceFieldParsing_1.java",
+      "position": 1310,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/LabeledDeclaration.java",
+      "position": 297,
+      "key": "compiler.err.variable.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/Parens2.java",
+      "position": 264,
+      "key": "compiler.err.not.stmt"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/Parens3.java",
+      "position": 233,
+      "key": "compiler.err.not.stmt"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/QualifiedAccess/QualifiedAccess_4.java",
+      "position": 399,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/StandaloneQualifiedSuper.java",
+      "position": 1737,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T4994049/T4994049.java",
+      "position": 247,
+      "key": "compiler.err.expected3"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T6882235.java",
+      "position": 207,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T8026963/TypeAnnotationsCrashWithErroneousTreeTest.java",
+      "position": 357,
+      "key": "compiler.err.illegal.start.of.type"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T8036019.java",
+      "position": 1288,
+      "key": "compiler.err.expected2"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T8185983/RejectTypeArgsOnSelectTest.java",
+      "position": 389,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T8199744/IncorrectMsgQualifiedReceiverTest.java",
+      "position": 391,
+      "key": "compiler.err.this.as.identifier"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T8203813/WrongReceiverTest.java",
+      "position": 303,
+      "key": "compiler.err.wrong.receiver"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T8286057.java",
+      "position": 224,
+      "key": "compiler.err.enum.cant.be.generic"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T8305582.java",
+      "position": 1785,
+      "key": "compiler.err.restricted.type.not.allowed.here"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/T8326204b.java",
+      "position": 325,
+      "key": "compiler.err.invalid.yield"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/TextBlockIllegalEscape.java",
+      "position": 317,
+      "key": "compiler.err.illegal.esc.char"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/TryWithResources/BadTwrSyntax.java",
+      "position": 387,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/TryWithResources/PlainTry.java",
+      "position": 245,
+      "key": "compiler.err.try.without.catch.finally.or.resource.decls"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/TryWithResources/ResDeclOutsideTry.java",
+      "position": 395,
+      "key": "compiler.err.try.with.resources.expr.needs.var"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/TryWithResources/TwrForVariable2.java",
+      "position": 555,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/UncaughtOverflow.java",
+      "position": 290,
+      "key": "compiler.err.int.number.too.large"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/VoidArray.java",
+      "position": 255,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/neg/AnnComma.java",
+      "position": 262,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/6967002/T6967002.java",
+      "position": 306,
+      "key": "compiler.err.expected2"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/AnnotatedClassExpr.java",
+      "position": 332,
+      "key": "compiler.err.no.annotations.on.dot.class"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/AnnotatedImport.java",
+      "position": 260,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/AnnotatedPackage1.java",
+      "position": 240,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/AnnotatedPackage2.java",
+      "position": 226,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/BadCast.java",
+      "position": 287,
+      "key": "compiler.err.illegal.start.of.type"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/IncompleteArray.java",
+      "position": 278,
+      "key": "compiler.err.illegal.start.of.type"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/IndexArray.java",
+      "position": 270,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/OldArray.java",
+      "position": 252,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/StaticFields.java",
+      "position": 310,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/target/DotClass.java",
+      "position": 692,
+      "key": "compiler.err.no.annotations.on.dot.class"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/annotations/typeAnnotations/failures/target/IncompleteArray.java",
+      "position": 246,
+      "key": "compiler.err.illegal.start.of.type"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/api/T6265137a.java",
+      "position": 1057,
+      "key": "compiler.err.premature.eof"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/defaultMethods/private/Private09.java",
+      "position": 282,
+      "key": "compiler.err.repeated.modifier"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/AnnotationMissingElementValue.java",
+      "position": 1127,
+      "key": "compiler.err.annotation.missing.element.value"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ArrayAndReceiver.java",
+      "position": 1150,
+      "key": "compiler.err.array.and.receiver"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ArrayDimMissing.java",
+      "position": 1149,
+      "key": "compiler.err.array.dimension.missing"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/AssertAsIdentifier2.java",
+      "position": 1130,
+      "key": "compiler.err.assert.as.identifier"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/BracketsNotAllowedImplicitLambda.java",
+      "position": 1229,
+      "key": "compiler.err.restricted.type.not.allowed.array"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/CannotCreateArrayWithDiamond.java",
+      "position": 1175,
+      "key": "compiler.err.cannot.create.array.with.diamond"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/CannotCreateArrayWithTypeArgs.java",
+      "position": 1149,
+      "key": "compiler.err.cannot.create.array.with.type.arguments"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/CatchWithoutTry.java",
+      "position": 1145,
+      "key": "compiler.err.catch.without.try"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ClassMethodOrFieldExpected.java",
+      "position": 1158,
+      "key": "compiler.err.class.method.or.field.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/DefaultLabelNotAllowed.java",
+      "position": 1207,
+      "key": "compiler.err.default.label.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/DotClassExpected.java",
+      "position": 1136,
+      "key": "compiler.err.dot.class.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ElseWithoutIf.java",
+      "position": 1135,
+      "key": "compiler.err.else.without.if"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/EmptyCharLiteral.java",
+      "position": 1118,
+      "key": "compiler.err.empty.char.lit"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/EnumAsIdentifier2.java",
+      "position": 1127,
+      "key": "compiler.err.enum.as.identifier"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/EnumConstantExpected.java",
+      "position": 1136,
+      "key": "compiler.err.enum.constant.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/EnumConstantNotExpected.java",
+      "position": 1142,
+      "key": "compiler.err.enum.constant.not.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/EnumsCantBeGeneric.java",
+      "position": 1140,
+      "key": "compiler.err.enum.cant.be.generic"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/Expected2.java",
+      "position": 1165,
+      "key": "compiler.err.expected2"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/Expected3.java",
+      "position": 1141,
+      "key": "compiler.err.expected3"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ExpectedModule.java",
+      "position": 1095,
+      "key": "compiler.err.expected.module"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ExplicitImplicitLambda.java",
+      "position": 1254,
+      "key": "compiler.err.invalid.lambda.parameter.declaration"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ExtraImportSemicolonError.java",
+      "position": 1116,
+      "key": "compiler.err.extraneous.semicolon"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ExtraImportSemicolonWarning.java",
+      "position": 1142,
+      "key": "compiler.err.extraneous.semicolon"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/FinallyWithoutTry.java",
+      "position": 1143,
+      "key": "compiler.err.finally.without.try"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/FloatNumberTooLarge.java",
+      "position": 1136,
+      "key": "compiler.err.fp.number.too.large"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/FloatNumberTooSmall.java",
+      "position": 1136,
+      "key": "compiler.err.fp.number.too.small"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ForeachBadInitialization.java",
+      "position": 1204,
+      "key": "compiler.err.bad.initializer"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/FutureVarNotAllowed.java",
+      "position": 1139,
+      "key": "compiler.err.restricted.type.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/GuardNotAllowed.java",
+      "position": 1202,
+      "key": "compiler.err.guard.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IdentifierExpected.java",
+      "position": 1211,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalArrayCreation.java",
+      "position": 1188,
+      "key": "compiler.err.illegal.array.creation.both.dimension.and.initialization"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalChar.java",
+      "position": 1125,
+      "key": "compiler.err.illegal.char"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalCharLiteralMultipleSurrogates.java",
+      "position": 1173,
+      "key": "compiler.err.illegal.char.literal.multiple.surrogates"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalDigitInBinaryLiteral.java",
+      "position": 1160,
+      "key": "compiler.err.illegal.digit.in.binary.literal"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalDigitInOctalLiteral.java",
+      "position": 1160,
+      "key": "compiler.err.illegal.digit.in.octal.literal"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalDot.java",
+      "position": 1120,
+      "key": "compiler.err.illegal.dot"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalEscapeChar.java",
+      "position": 1134,
+      "key": "compiler.err.illegal.esc.char"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalLineEndInCharLit.java",
+      "position": 1148,
+      "key": "compiler.err.illegal.line.end.in.char.lit"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalNonAsciiDigit.java",
+      "position": 1120,
+      "key": "compiler.err.illegal.nonascii.digit"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalRefToRestrictedType.java",
+      "position": 1227,
+      "key": "compiler.err.restricted.type.not.allowed.here"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalStartOfExpr.java",
+      "position": 1135,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalStartOfStmt.java",
+      "position": 1218,
+      "key": "compiler.err.illegal.start.of.stmt"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalStartOfType.java",
+      "position": 1150,
+      "key": "compiler.err.illegal.start.of.type"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalUnderscore.java",
+      "position": 1116,
+      "key": "compiler.err.illegal.underscore"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IllegalUnicodeEscape.java",
+      "position": 1137,
+      "key": "compiler.err.illegal.unicode.esc"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ImplicitClassHasPackage.java",
+      "position": 1132,
+      "key": "compiler.err.implicit.class.should.not.have.package.declaration"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IncorrectRecordDeclaration.java",
+      "position": 1134,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/InitializerNotAllowed.java",
+      "position": 1136,
+      "key": "compiler.err.initializer.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/InstanceInitializersNotAllowedInRecords.java",
+      "position": 1140,
+      "key": "compiler.err.instance.initializer.not.allowed.in.records"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/IntNumberTooLarge.java",
+      "position": 1133,
+      "key": "compiler.err.int.number.too.large"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/InvalidBinaryNumber.java",
+      "position": 1142,
+      "key": "compiler.err.invalid.binary.number"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/InvalidHexNumber.java",
+      "position": 1160,
+      "key": "compiler.err.invalid.hex.number"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/InvalidMethodDecl.java",
+      "position": 1135,
+      "key": "compiler.err.invalid.meth.decl.ret.type.req"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/InvalidModuleDirective/module-info.java",
+      "position": 1149,
+      "key": "compiler.err.invalid.module.directive"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/InvalidYield.java",
+      "position": 1183,
+      "key": "compiler.err.invalid.yield"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/InvalidYieldWarning.java",
+      "position": 1224,
+      "key": "compiler.err.invalid.yield"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/MalformedFpLit.java",
+      "position": 1171,
+      "key": "compiler.err.malformed.fp.lit"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/NoAnnotationsOnDotClass.java",
+      "position": 1225,
+      "key": "compiler.err.no.annotations.on.dot.class"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/NotAStatement.java",
+      "position": 1130,
+      "key": "compiler.err.not.stmt"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/NotAllowedClass.java",
+      "position": 1162,
+      "key": "compiler.err.class.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/NotAllowedVariable.java",
+      "position": 1172,
+      "key": "compiler.err.variable.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/Orphaned.java",
+      "position": 1123,
+      "key": "compiler.err.orphaned"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/PermitsInNoSealedClass.java",
+      "position": 1153,
+      "key": "compiler.err.invalid.permits.clause"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/PrematureEOF.java",
+      "position": 1108,
+      "key": "compiler.err.premature.eof"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ProcessorWrongType/ProcessorWrongType.java",
+      "position": 1132,
+      "key": "compiler.err.class.method.or.field.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/RecordPatternsAnnotationsNotAllowed.java",
+      "position": 1223,
+      "key": "compiler.err.record.patterns.annotations.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/RecordsCanNotDeclareInstanceFields.java",
+      "position": 1152,
+      "key": "compiler.err.record.cannot.declare.instance.fields"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/RecordsCantDeclareComponentModifiers.java",
+      "position": 1119,
+      "key": "compiler.err.record.cant.declare.field.modifiers"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/RecordsComponentsCanNotDeclareCStyleArrays.java",
+      "position": 1126,
+      "key": "compiler.err.record.component.and.old.array.syntax"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/RepeatedModifier.java",
+      "position": 1128,
+      "key": "compiler.err.repeated.modifier"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/SealedNotAllowedInLocalClass.java",
+      "position": 1164,
+      "key": "compiler.err.sealed.or.non.sealed.local.classes.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/StatementNotExpected.java",
+      "position": 1130,
+      "key": "compiler.err.statement.not.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/SwitchCaseUnexpectedStatement.java",
+      "position": 1214,
+      "key": "compiler.err.switch.case.unexpected.statement"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/TextBlockCloseDelimiter.java",
+      "position": 1159,
+      "key": "compiler.err.unclosed.text.block"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/TextBlockOpenDelimiter.java",
+      "position": 1166,
+      "key": "compiler.err.illegal.text.block.open"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/ThisAsIdentifier.java",
+      "position": 1135,
+      "key": "compiler.err.this.as.identifier"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/TryWithResourcesExprNeedsVar.java",
+      "position": 1173,
+      "key": "compiler.err.try.with.resources.expr.needs.var"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/TryWithoutCatchOrFinallyOrResource.java",
+      "position": 1184,
+      "key": "compiler.err.try.without.catch.finally.or.resource.decls"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/UnclosedCharLiteral.java",
+      "position": 1129,
+      "key": "compiler.err.unclosed.char.lit"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/UnclosedComment.java",
+      "position": 1154,
+      "key": "compiler.err.unclosed.comment"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/UnclosedStringLiteral.java",
+      "position": 1132,
+      "key": "compiler.err.unclosed.str.lit"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/UnderscoreAsIdentifierError.java",
+      "position": 1177,
+      "key": "compiler.err.use.of.underscore.not.allowed.non.variable"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/UnderscoreAsIdentifierWarning.java",
+      "position": 1193,
+      "key": "compiler.err.use.of.underscore.not.allowed.non.variable"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/UnexpectedTokenInModuleInfo/module-info.java",
+      "position": 1098,
+      "key": "compiler.err.class.method.or.field.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/UseOfUnderscoreNotAllowed.java",
+      "position": 1161,
+      "key": "compiler.err.use.of.underscore.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/UseOfUnderscoreNotAllowedNonVar.java",
+      "position": 1231,
+      "key": "compiler.err.use.of.underscore.not.allowed.non.variable"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/UseOfUnderscoreNotAllowedWithBrackets.java",
+      "position": 1196,
+      "key": "compiler.err.use.of.underscore.not.allowed.with.brackets"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarAllOrNothing.java",
+      "position": 1242,
+      "key": "compiler.err.invalid.lambda.parameter.declaration"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarExplicitLambda.java",
+      "position": 1244,
+      "key": "compiler.err.invalid.lambda.parameter.declaration"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarInImplicitLambda.java",
+      "position": 1297,
+      "key": "compiler.err.invalid.lambda.parameter.declaration"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarNotAllowed.java",
+      "position": 1108,
+      "key": "compiler.err.restricted.type.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarNotAllowedArray.java",
+      "position": 1171,
+      "key": "compiler.err.restricted.type.not.allowed.array"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarNotAllowedCompound.java",
+      "position": 1167,
+      "key": "compiler.err.restricted.type.not.allowed.compound"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarNotAllowedExplicitLambda.java",
+      "position": 1208,
+      "key": "compiler.err.invalid.lambda.parameter.declaration"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarNotAllowedHere.java",
+      "position": 1138,
+      "key": "compiler.err.restricted.type.not.allowed.here"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarargsAndOldArraySyntax.java",
+      "position": 1162,
+      "key": "compiler.err.varargs.and.old.array.syntax"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarargsAndReceiver.java",
+      "position": 1159,
+      "key": "compiler.err.varargs.and.receiver"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/VarargsMustBeLast.java",
+      "position": 1160,
+      "key": "compiler.err.varargs.must.be.last"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/WithExpected/module-info.java",
+      "position": 1125,
+      "key": "compiler.err.expected.str"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/diags/examples/WrongReceiver.java",
+      "position": 1163,
+      "key": "compiler.err.wrong.receiver"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/enum/EnumAsIdentifier.java",
+      "position": 251,
+      "key": "compiler.err.enum.as.identifier"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/enum/EnumMembersOrder.java",
+      "position": 260,
+      "key": "compiler.err.expected2"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/failover/FailOver01.java",
+      "position": 253,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/failover/FailOver15.java",
+      "position": 432,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/generics/6413682/T6413682.java",
+      "position": 279,
+      "key": "compiler.err.cannot.create.array.with.type.arguments"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/generics/diamond/7057297/T7057297.java",
+      "position": 297,
+      "key": "compiler.err.cannot.create.array.with.diamond"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/generics/typevars/5060485/Compatibility02.java",
+      "position": 333,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/incompleteStatements/T8000484.java",
+      "position": 234,
+      "key": "compiler.err.catch.without.try"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/lambda/8131742/T8131742.java",
+      "position": 243,
+      "key": "compiler.err.this.as.identifier"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/lambda/BadStatementInLambda.java",
+      "position": 403,
+      "key": "compiler.err.not.stmt"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/lambda/IdentifierTest.java",
+      "position": 1238,
+      "key": "compiler.err.use.of.underscore.not.allowed.non.variable"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/lambda/UnderscoreAsIdent.java",
+      "position": 428,
+      "key": "compiler.err.use.of.underscore.not.allowed.non.variable"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/lambda/funcInterfaces/LambdaTest1_neg1.java",
+      "position": 361,
+      "key": "compiler.err.not.stmt"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/lambda/lambdaExpression/InvalidExpression1.java",
+      "position": 347,
+      "key": "compiler.err.not.stmt"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/literals/BadBinaryLiterals.java",
+      "position": 306,
+      "key": "compiler.err.illegal.digit.in.binary.literal"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/literals/BadUnderscoreLiterals.java",
+      "position": 385,
+      "key": "compiler.err.illegal.underscore"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/literals/T6891079.java",
+      "position": 214,
+      "key": "compiler.err.invalid.binary.number"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/lvti/ParserTest.java",
+      "position": 431,
+      "key": "compiler.err.restricted.type.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/lvti/badTypeReference/pkg/var.java",
+      "position": 1079,
+      "key": "compiler.err.restricted.type.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/modules/InvalidModuleDirective/module-info.java",
+      "position": 256,
+      "key": "compiler.err.invalid.module.directive"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/parser/7157165/T7157165.java",
+      "position": 227,
+      "key": "compiler.err.expected2"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/parser/8081769/T8081769.java",
+      "position": 246,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/parser/ErroneousParameters.java",
+      "position": 304,
+      "key": "compiler.err.varargs.must.be.last"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/parser/ExtraImportSemicolon.java",
+      "position": 350,
+      "key": "compiler.err.extraneous.semicolon"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/parser/MissingClosingBrace.java",
+      "position": 324,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/parser/SingleCommaAnnotationValueFail.java",
+      "position": 302,
+      "key": "compiler.err.annotation.missing.element.value"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/parser/T4881269.java",
+      "position": 209,
+      "key": "compiler.err.illegal.dot"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/AnnotationErrors.java",
+      "position": 412,
+      "key": "compiler.err.record.patterns.annotations.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/DeconstructionPatternErrors.java",
+      "position": 1634,
+      "key": "compiler.err.illegal.start.of.type"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/NoModifiersOnBinding.java",
+      "position": 320,
+      "key": "compiler.err.mod.not.allowed.here"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/Parenthesized.java",
+      "position": 1408,
+      "key": "compiler.err.illegal.start.of.type"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/PatternCaseErrorRecovery.java",
+      "position": 444,
+      "key": "compiler.err.expected2"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/PatternErrorRecovery.java",
+      "position": 671,
+      "key": "compiler.err.illegal.start.of.type"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/SwitchErrors.java",
+      "position": 1754,
+      "key": "compiler.err.default.label.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/T8309054.java",
+      "position": 331,
+      "key": "compiler.err.expected2"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/T8317300.java",
+      "position": 339,
+      "key": "compiler.err.mod.not.allowed.here"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/UnnamedErrors.java",
+      "position": 276,
+      "key": "compiler.err.use.of.underscore.not.allowed.non.variable"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/patterns/VarErrors.java",
+      "position": 272,
+      "key": "compiler.err.restricted.type.not.allowed.here"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/policy/test3/A.java",
+      "position": 99,
+      "key": "compiler.err.not.stmt"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/processing/6994946/SyntaxErrorTest.java",
+      "position": 563,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/processing/errors/TestParseErrors/ParseErrors.java",
+      "position": 293,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/quid/T6999438.java",
+      "position": 199,
+      "key": "compiler.err.illegal.char"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/rawDiags/Error.java",
+      "position": 248,
+      "key": "compiler.err.premature.eof"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/records/RecordDeclarationSyntaxTest.java",
+      "position": 268,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/recovery/T8337976.java",
+      "position": 271,
+      "key": "compiler.err.statement.not.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/switchexpr/ParserRecovery.java",
+      "position": 284,
+      "key": "compiler.err.expected2"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/switchexpr/WarnWrongYieldTest.java",
+      "position": 420,
+      "key": "compiler.err.restricted.type.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/switchexpr/WrongBreakTest.java",
+      "position": 375,
+      "key": "compiler.err.illegal.start.of.expr"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/switchexpr/WrongYieldTest.java",
+      "position": 405,
+      "key": "compiler.err.restricted.type.not.allowed"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/switchextra/SwitchArrowBrokenConstant.java",
+      "position": 417,
+      "key": "compiler.err.expected"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/switchextra/SwitchStatementBroken2.java",
+      "position": 543,
+      "key": "compiler.err.switch.case.unexpected.statement"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/unicode/NonasciiDigit.java",
+      "position": 357,
+      "key": "compiler.err.illegal.nonascii.digit"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/unicode/SupplementaryJavaID2.java",
+      "position": 342,
+      "key": "compiler.err.illegal.char"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/unicode/SupplementaryJavaID3.java",
+      "position": 344,
+      "key": "compiler.err.illegal.char"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/unicode/SupplementaryJavaID4.java",
+      "position": 498,
+      "key": "compiler.err.illegal.char"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/unicode/SupplementaryJavaID5.java",
+      "position": 510,
+      "key": "compiler.err.illegal.char"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/unicode/TripleQuote.java",
+      "position": 256,
+      "key": "compiler.err.empty.char.lit"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/var_implicit_lambda/VarInImplicitLambdaNegTest01.java",
+      "position": 465,
+      "key": "compiler.err.invalid.lambda.parameter.declaration"
+    },
+    {
+      "path": "java/test/langtools/tools/javac/varargs/6569633/T6569633.java",
+      "position": 263,
+      "key": "compiler.err.varargs.and.old.array.syntax"
+    }
+  ]
+}

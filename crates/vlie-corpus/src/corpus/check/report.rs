@@ -10,6 +10,8 @@ use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use vlie_common::{Diagnostic, Language, Severity};
 
+use super::javac::{JavacComparison, JavacOutcome, POSITION_TOLERANCE};
+
 // ── Allowlist (schema v1) ──────────────────────────────────────────────────────
 
 /// Prefix match object `{ "prefix": "..." }`.
@@ -266,6 +268,8 @@ pub(crate) struct ProjectReport {
     pub(crate) hir_functions: usize,
     pub(crate) hir_unexpected_missing: u32,
     pub(crate) hir_arena_violations: u32,
+    /// Vlie's parse verdict against `javac`'s, for a Java file the manifest judges.
+    pub(crate) javac: Option<JavacComparison>,
     pub(crate) skipped_reason: Option<String>,
 }
 
@@ -276,6 +280,11 @@ pub(crate) struct UnitReport {
     pub(crate) diagnostics: Vec<DiagnosticRecord>,
     /// Diagnostics found but withheld from `diagnostics` by an allowlist entry.
     pub(crate) diagnostics_suppressed: usize,
+    /// Offset of the earliest lexer or parser error, before any allowlist
+    /// suppression.
+    pub(crate) first_parse_error: Option<u32>,
+    /// Every lexer and parser error is withheld by an allowlist entry.
+    pub(crate) parse_errors_allowlisted: bool,
     pub(crate) roundtrip_failure: Option<String>,
     pub(crate) structural_failures: Vec<String>,
     pub(crate) skipped_reason: Option<String>,
@@ -300,6 +309,16 @@ pub(crate) struct ReportTotals {
     pub(crate) hir_panics: usize,
     pub(crate) hir_unexpected_missing: usize,
     pub(crate) hir_arena_violations: usize,
+    /// Java files compared with the `javac` parse-only manifest.
+    pub(crate) javac_compared: usize,
+    /// Parse errors on a file `javac` accepts, excluding allowlisted files.
+    pub(crate) javac_false_positives: usize,
+    /// Parse errors on a file `javac` accepts that the allowlist lists as invalid.
+    pub(crate) javac_allowlisted: usize,
+    /// Files `javac` rejects that Vlie parses without error.
+    pub(crate) javac_false_negatives: usize,
+    /// Files both reject, with first error positions beyond the tolerance.
+    pub(crate) javac_position_mismatches: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -400,6 +419,16 @@ pub(crate) fn print_report(report: &CorpusReport) {
     println!("HIR panics:              {}", t.hir_panics);
     println!("HIR unexpected Missing:  {}", t.hir_unexpected_missing);
     println!("HIR arena violations:    {}", t.hir_arena_violations);
+    println!("javac files compared:    {}", t.javac_compared);
+    println!("javac false positives:   {}", t.javac_false_positives);
+    println!("javac false negatives:   {}", t.javac_false_negatives);
+    println!(
+        "javac position mismatches (> {} bytes): {}",
+        POSITION_TOLERANCE, t.javac_position_mismatches
+    );
+    if t.javac_allowlisted > 0 {
+        println!("javac allowlisted:       {}", t.javac_allowlisted);
+    }
     // Print first 25 panics
     let panics: Vec<_> = report
         .projects
@@ -418,6 +447,8 @@ pub(crate) fn print_report(report: &CorpusReport) {
             println!("  ... and {} more", panics.len() - 25);
         }
     }
+
+    print_javac_outcomes(report, JavacOutcome::FalsePositive, "javac false positives");
 
     // Print first 25 failed units
     let mut shown_failures = 0;
@@ -478,6 +509,36 @@ pub(crate) fn print_report(report: &CorpusReport) {
         if diag_projects.len() > 50 {
             println!("  ... and {} more", diag_projects.len() - 50);
         }
+    }
+}
+
+/// Lists the first 25 projects with `outcome` against `javac`.
+fn print_javac_outcomes(report: &CorpusReport, outcome: JavacOutcome, label: &str) {
+    let hits: Vec<_> = report
+        .projects
+        .iter()
+        .filter_map(|p| {
+            p.javac
+                .as_ref()
+                .filter(|j| j.outcome == outcome)
+                .map(|j| (p, j))
+        })
+        .collect();
+    if hits.is_empty() {
+        return;
+    }
+    println!("\n{label}:");
+    for (project, javac) in hits.iter().take(25) {
+        println!(
+            "  {} vlie@{:?} javac@{:?} {}",
+            project.path,
+            javac.vlie_position,
+            javac.javac_position,
+            javac.javac_key.as_deref().unwrap_or("-")
+        );
+    }
+    if hits.len() > 25 {
+        println!("  ... and {} more", hits.len() - 25);
     }
 }
 
