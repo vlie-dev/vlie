@@ -22,11 +22,18 @@ use crate::format::{FormatConfigError, FormatSection, parse_section};
 /// The config file name searched for upward from a starting directory.
 pub const CONFIG_FILE_NAME: &str = ".vlie.toml";
 
+/// The newest `.vlie.toml` schema version this build reads. A file without
+/// `schema_version` is version `1`, whatever this maximum is.
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 1;
+
 /// A fully parsed and validated `.vlie.toml`. Every field is optional at the
 /// TOML level — a missing key means "no override," not a default value baked
 /// in here; callers decide what a missing value falls back to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Config {
+    /// The declared top-level `schema_version`; `None` when the file omits it,
+    /// which means version `1`.
+    pub schema_version: Option<u32>,
     pub project: ProjectSection,
     pub lint: LintSection,
     pub analysis: AnalysisSection,
@@ -112,6 +119,10 @@ pub enum ConfigError {
         #[source]
         source: Box<toml::de::Error>,
     },
+    #[error(
+        "unsupported schema_version {found}: this Vlie reads schema version {supported} and older; upgrade Vlie to use this file"
+    )]
+    UnsupportedSchemaVersion { found: u32, supported: u32 },
     #[error("invalid [project].kotlin_version {raw:?}: {source}")]
     InvalidKotlinVersion {
         raw: String,
@@ -138,6 +149,13 @@ pub enum ConfigError {
     InvalidExtensionId { id: String },
     #[error(transparent)]
     Format(#[from] FormatConfigError),
+}
+
+/// Only the version key, read before the rest of the file so that a newer file
+/// whose known keys changed shape still reports its version.
+#[derive(Debug, Deserialize, Default)]
+struct RawSchemaProbe {
+    schema_version: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -211,10 +229,22 @@ fn parse_setting(raw: &str) -> Option<RuleSetting> {
 /// Parses and validates the text of a `.vlie.toml` file. `path` is used only
 /// to build error messages.
 pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
-    let raw: RawConfig = toml::from_str(content).map_err(|source| ConfigError::Toml {
+    let toml_error = |source| ConfigError::Toml {
         path: path.to_path_buf(),
         source: Box::new(source),
-    })?;
+    };
+    let schema_version = toml::from_str::<RawSchemaProbe>(content)
+        .map_err(toml_error)?
+        .schema_version;
+    if let Some(found) = schema_version
+        && found > SUPPORTED_SCHEMA_VERSION
+    {
+        return Err(ConfigError::UnsupportedSchemaVersion {
+            found,
+            supported: SUPPORTED_SCHEMA_VERSION,
+        });
+    }
+    let raw: RawConfig = toml::from_str(content).map_err(toml_error)?;
 
     let kotlin_version = raw
         .project
@@ -265,6 +295,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
     let format = parse_section(raw.format.as_ref())?;
 
     Ok(Config {
+        schema_version,
         format,
         extensions: ExtensionsSection {
             enable: raw.extensions.enable,
@@ -329,6 +360,48 @@ mod tests {
 
     fn parse_str(content: &str) -> Result<Config, ConfigError> {
         parse(content, Path::new(".vlie.toml"))
+    }
+
+    #[test]
+    fn missing_schema_version_and_version_one_are_both_accepted() {
+        assert_eq!(parse_str("").unwrap().schema_version, None);
+        assert_eq!(
+            parse_str("schema_version = 1\n").unwrap().schema_version,
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn newer_schema_version_is_rejected() {
+        let err = parse_str("schema_version = 2\n[project]\njava_version = 21\n").unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::UnsupportedSchemaVersion {
+                found: 2,
+                supported: 1
+            }
+        ));
+    }
+
+    #[test]
+    fn newer_schema_version_wins_over_a_changed_key_shape() {
+        let err = parse_str("schema_version = 2\n[lint.rules]\nJ50001 = { level = \"off\" }\n")
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::UnsupportedSchemaVersion {
+                found: 2,
+                supported: 1
+            }
+        ));
+    }
+
+    #[test]
+    fn schema_version_must_be_an_unsigned_integer() {
+        assert!(matches!(
+            parse_str("schema_version = \"1\"\n").unwrap_err(),
+            ConfigError::Toml { .. }
+        ));
     }
 
     #[test]

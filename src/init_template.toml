@@ -5,6 +5,10 @@
 ## the key lands in the wrong table. Lines that start with "##" are notes.
 ## Every key is optional, and the nearest .vlie.toml wins.
 
+## The schema version this file is written for. Omitted means 1; a Vlie
+## that reads only older versions rejects a newer file.
+# schema_version = 1
+
 ## Default language targets. A version a build tool reports for a module
 ## keeps precedence.
 # [project]

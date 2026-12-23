@@ -19,6 +19,7 @@ states:
     REQ-3312,
     REQ-3313,
     REQ-3314,
+    REQ-3315,
     REQ-7423,
     REQ-8853,
     REQ-8872,
@@ -34,7 +35,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied.                                                                                                                                                                                                                                      |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied.                                                                                                                                                                                                          |
 | Owning modules | `crates/vlie-project/src/config.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
@@ -73,6 +74,12 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 ### Tables and keys
 
 All keys use snake\_case (`serde` field names). The deserialization structs in `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`, `RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`, `RawFormatTable`) intentionally omit `#[serde(deny_unknown_fields)]`, relying on serde's default ignore behavior so unrecognized tables and keys (including hyphenated spellings such as `memo-scale`) load without error (`REQ-3303`).
+
+#### Top level
+
+| Key              | Type  | Default (when unset) | Behavior                                                                                                                                                                                                |
+| ---------------- | ----- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema_version` | `u32` | `1`                  | The schema version the file is written for. A value above `1` is a configuration error naming the found and supported versions (`REQ-3315`); unknown keys stay ignored within version `1` (`REQ-3303`). |
 
 #### `[project]`
 
@@ -173,6 +180,7 @@ A diagnostic resolved to `None` is dropped before formatting (`REQ-3312`), and e
 `vlie_project::config::parse` rejects the following with a `ConfigError` naming the offending file, key, or value (`REQ-3302`):
 
 - Unreadable explicit config path (`ConfigError::Io`) or malformed TOML syntax (`ConfigError::Toml`).
+- A top-level `schema_version` above the supported version `1` (`ConfigError::UnsupportedSchemaVersion`). The version is read before any other key is deserialized, so a newer file whose known keys changed shape still reports its version instead of a type error.
 - Malformed `[project].kotlin_version` (must parse as `"major.minor"`, `ConfigError::InvalidKotlinVersion`).
 - Invalid `[lint].severity` (anything other than `"error"`, `"warning"`, `"information"`, `"hint"`; `"off"` is rejected, `ConfigError::InvalidGlobalSeverity`).
 - Unknown category slug in `[lint.categories]` (`ConfigError::UnknownCategory`) or invalid category setting (`ConfigError::InvalidCategorySetting`).
@@ -180,4 +188,4 @@ A diagnostic resolved to `None` is dropped before formatting (`REQ-3312`), and e
 - Invalid extension ID in `[extensions].enable` or `[extensions].disable` (`ConfigError::InvalidExtensionId`).
 - Invalid `[format]`, `[format.java]`, or `[format.kotlin]` value (an `indent_style` other than `"space"` or `"tab"`, or an integer outside its range, `FormatConfigError::InvalidValue`) and `use_editorconfig` inside a language table (`FormatConfigError::SharedOnlyKey`), each naming the table and key.
 
-Invalid values on known keys fail loading because running with a partially understood configuration is worse than halting (`vlie check` exits `2`; `vlie lsp` warns once and falls back to `Config::default`). Unknown top-level tables and unknown keys inside known tables are silently ignored (`REQ-3303`) rather than warned on, avoiding JSON-Schema-grade validation or a two-pass `toml::Value` check. A typo in a table or key name (such as `[formt]` or `memo-scale`) is therefore silently ignored too. `.vlie.toml` carries no schema-version field.
+Invalid values on known keys fail loading because running with a partially understood configuration is worse than halting (`vlie check` exits `2`; `vlie lsp` warns once and falls back to `Config::default`). Unknown top-level tables and unknown keys inside known tables are silently ignored (`REQ-3303`) rather than warned on, avoiding JSON-Schema-grade validation or a two-pass `toml::Value` check. A typo in a table or key name (such as `[formt]` or `memo-scale`) is therefore silently ignored too. Separately, a top-level `schema_version` above the supported version `1` fails loading with `ConfigError::UnsupportedSchemaVersion` before any other key is read, so an older Vlie reports a newer file instead of misreading it.

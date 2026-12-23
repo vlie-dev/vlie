@@ -23,7 +23,8 @@ pub mod wrapper;
 
 pub use config::{
     AnalysisSection, CONFIG_FILE_NAME, Config, ConfigError, ExtensionsSection, LintSection,
-    ProjectSection, RuleSetting, find_config_file, load, load_from, parse,
+    ProjectSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, find_config_file, load, load_from,
+    parse,
 };
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
 pub use detector::{ConventionModel, ConventionModule, JavaVersion, detect_project};

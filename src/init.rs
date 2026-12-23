@@ -138,6 +138,7 @@ mod tests {
         // No `..`: a new key fails to compile until this test and the
         // template cover it.
         let Config {
+            schema_version,
             project:
                 ProjectSection {
                     java_version,
@@ -168,6 +169,7 @@ mod tests {
                 },
         } = parse_text(&text);
 
+        assert_eq!(schema_version, Some(vlie_project::SUPPORTED_SCHEMA_VERSION));
         assert_eq!(java_version, Some(JavaVersion::LATEST));
         assert_eq!(kotlin_version, Some(KotlinVersion::LATEST));
         assert_eq!(enabled, Some(defaults::LINT_ENABLED));
