@@ -143,6 +143,14 @@ enum Commands {
         /// Not valid with `--watch`, which never exits on a threshold.
         #[arg(long, value_enum, default_value = "error", conflicts_with = "watch")]
         fail_on: SeverityFloor,
+
+        /// Print the CST of `--file` as JSON and exit, running no analysis.
+        #[arg(
+            long,
+            requires = "file",
+            conflicts_with_all = ["watch", "min_severity", "fail_on", "output"]
+        )]
+        dump_cst: bool,
     },
     /// Format Java and Kotlin source files.
     Fmt {
@@ -763,7 +771,23 @@ fn run() -> i32 {
             file,
             min_severity,
             fail_on,
+            dump_cst,
         }) => {
+            if dump_cst {
+                let Some(file) = file.as_deref() else {
+                    return 2;
+                };
+                return match vlie::cst_dump::dump_cst(file) {
+                    Ok(tree) => {
+                        println!("{tree}");
+                        0
+                    }
+                    Err(e) => {
+                        eprintln_lossy(format_args!("Error: {e}"));
+                        2
+                    }
+                };
+            }
             let project_dir = if project_dir.as_os_str() == "." {
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
             } else {

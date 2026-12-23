@@ -11,6 +11,7 @@ use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
 pub mod agent;
+pub mod cst_dump;
 pub mod fmt;
 pub mod init;
 pub mod output;

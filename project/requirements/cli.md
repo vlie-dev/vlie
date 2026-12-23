@@ -637,7 +637,7 @@ The `agent` format's `partial_ast` MUST stop recursing at 8 levels and mark a no
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [src/main.rs, src/cst_dump.rs, tests/it/check_cli.rs]
 
 When `vlie check` receives `--dump-cst`, it MUST emit the CST as a JSON tree of node kinds and byte ranges, run no analysis, and exit with `0`.
 

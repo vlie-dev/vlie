@@ -1,6 +1,7 @@
 //! The `vlie` binary's integration tests, built as one test binary so a
 //! change relinks one executable instead of one per file.
 
+mod check_cli;
 mod exit_codes;
 mod init_cli;
 mod kmp_metadata;

@@ -144,6 +144,13 @@ ANSI color in `vlie check` is selected when `std::io::stdout().is_terminal()` is
 | `--file <PATH>`             |       | none    | Index the full workspace so dependencies resolve, then analyze only the matching file (`REQ-3210`).                                                                                                              |
 | `--min-severity <SEVERITY>` |       | none    | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`).                                                                    |
 | `--fail-on <SEVERITY>`      |       | `error` | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`). Rejected with `--watch`, which never exits on a threshold.                                       |
+| `--dump-cst`                |       | off     | Requires `--file`. Print the file's CST as JSON and exit `0`, running no analysis (`REQ-3220`). Conflicts with `--watch`, `--output`, `--min-severity`, and `--fail-on`. |
+
+`--dump-cst` invariants:
+
+- **Early exit:** `vlie check --dump-cst --file <PATH>` reads `<PATH>` as UTF-8, parses it with the full parse of its language (Java, Kotlin, or Kotlin script by extension), prints one JSON object on stdout, and returns before the build-file freshness check, workspace bootstrap, and analysis. A file that cannot be read or decoded, or whose extension names another language, exits `2` with `Error:` on stderr.
+- **Tree shape:** Every node is `{"kind", "start", "end", "children"}`, where `kind` is the `SyntaxKind` name, `start` and `end` are UTF-8 byte offsets into the decoded text, and a token is a leaf with empty `children`. The root's range covers the file.
+- **Syntax errors:** A file with syntax errors still exits `0`, and the parser's error nodes appear in the tree.
 
 `--min-severity` invariants and rationale:
 
