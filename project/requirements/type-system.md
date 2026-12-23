@@ -278,7 +278,7 @@ Capture MUST apply each declared bound with wildcard arguments of its own instea
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-infer/src/lib.rs]
+- tests: [crates/vlie-infer/src/lib.rs, tests/diagnostics/java/09-generics-and-type-arguments/LambdaParamOfMultiBoundTypeParam_negative.java, tests/diagnostics/kotlin/09-generics-and-type-arguments/MembersThroughMultiBoundTypeParamAreClean.kt]
 
 Resolving the bound of an enclosing function's type parameter MUST use every declared bound, not only the first.
 
