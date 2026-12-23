@@ -152,8 +152,9 @@ When reading the memory-mapped cache faults, the server MUST mark the cache corr
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/watch.rs]
 
 Warm start MUST start the file system watcher before walking for new files, and process the events accumulated during the walk.
 
@@ -161,8 +162,9 @@ Warm start MUST start the file system watcher before walking for new files, and 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-store/tests/processes.rs]
 
 When an instance cannot acquire the cache lock within 2 seconds, it MUST run in cache-read-only mode.
 
@@ -170,8 +172,9 @@ When an instance cannot acquire the cache lock within 2 seconds, it MUST run in 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-store/tests/processes.rs]
 
 When the process recorded in the cache lock file is no longer alive, the lock MUST be treated as stale.
 

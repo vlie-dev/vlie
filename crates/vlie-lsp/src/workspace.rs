@@ -74,19 +74,27 @@ pub(crate) fn folder_holding(roots: &[PathBuf], path: &Path) -> Option<PathBuf> 
         .cloned()
 }
 
-pub(crate) use crate::watch::register_watchers;
+pub(crate) use crate::watch::{begin as begin_watching, replay_buffered};
 
 /// Take `changes`, each a path and what happened to it, from the client's
-/// watchers or the server's own: a build file asks to sync, the
+/// watchers or the server's own, or hold them while indexing reads the
+/// workspace: a build file asks to sync, the
 /// configuration reloads, and a source or a directory of sources syncs.
 pub(crate) fn files_changed(
     state: &mut ServerState,
     changes: impl IntoIterator<Item = (PathBuf, ChangeKind)>,
 ) {
-    let events = changes
+    let events: Vec<_> = changes
         .into_iter()
         .map(|(path, kind)| vlie_vfs::RawFileEvent { path, kind })
         .collect();
+    // The scan in flight reads the folders from the disk, so what changed
+    // while it runs waits for the scan to land and applies after it
+    // (REQ-8633).
+    if state.scanning_sources {
+        crate::watch::buffer_changes(state, events);
+        return;
+    }
     let mut sources = Vec::new();
     for vlie_vfs::RawFileEvent { path, kind } in vlie_vfs::coalesce(events) {
         if is_build_file(&path) {
@@ -363,7 +371,6 @@ pub fn register(router: &mut Router<ServerState>) {
             // folder is indexed in the background (REQ-9862).
             state.reload();
             request_configuration(state);
-            register_watchers(state);
             ControlFlow::Continue(())
         })
         .notification::<DidChangeConfigurationNotification>(|state, params| {

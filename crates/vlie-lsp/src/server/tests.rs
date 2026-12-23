@@ -254,6 +254,128 @@ async fn a_scan_read_before_a_close_lands_with_the_disk_the_close_saw() {
     assert!(state.synced_while_indexing.is_empty());
 }
 
+/// REQ-8633: files edited, created and deleted on disk after the scan read
+/// the workspace, and reported while it is in flight, wait in a buffer and
+/// apply once the scan lands, so the scan's older reads never undo them.
+#[tokio::test]
+async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
+    use vlie_vfs::ChangeKind;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let edited = root.join("Edited.java");
+    let deleted = root.join("Deleted.java");
+    let created = root.join("Created.java");
+    std::fs::write(&edited, "class Edited { int old; }\n").unwrap();
+    std::fs::write(&deleted, "class Deleted {}\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    state.roots = vec![root.clone()];
+    let progress = Progress::unreported(state.client.clone());
+    state.indexing = Some(progress.clone());
+    state.scanning_sources = true;
+    let reader = state.vfs.disk_reader();
+    let scan = vlie_workspace::scan_workspace(&root, &reader);
+
+    // The disk changes after the scan read it, and the watcher reports it.
+    let edited_text = "class Edited { int edited; }\n";
+    std::fs::write(&edited, edited_text).unwrap();
+    std::fs::write(&created, "class Created {}\n").unwrap();
+    std::fs::remove_file(&deleted).unwrap();
+    let before = state.internal_changes;
+    crate::workspace::files_changed(
+        &mut state,
+        [
+            (edited.clone(), ChangeKind::Modified),
+            (created.clone(), ChangeKind::Created),
+            (deleted.clone(), ChangeKind::Deleted),
+        ],
+    );
+    // Nothing is applied while the scan is in flight.
+    assert_eq!(state.internal_changes, before);
+    assert!(state.vfs.lookup(&created).is_none());
+
+    state.scanned(Scanned::Done(Scan {
+        progress,
+        files: 2,
+        started: std::time::Instant::now(),
+        roots: state.roots.clone(),
+        scans: vec![(root, scan)],
+        stores: vec![None],
+    }));
+
+    let edited_file = state.vfs.lookup(&edited).unwrap();
+    assert_eq!(state.vfs.content(edited_file).as_ref(), edited_text);
+    let source = state.db.lookup_file(edited_file).unwrap();
+    assert_eq!(source.content(&state.db).as_ref(), edited_text);
+
+    let created_file = state.vfs.lookup(&created).unwrap();
+    assert!(state.db.lookup_file(created_file).is_some());
+
+    let deleted_file = state.vfs.lookup(&deleted).unwrap();
+    assert!(state.vfs.is_deleted(deleted_file));
+    assert!(state.db.lookup_file(deleted_file).is_none());
+}
+
+/// REQ-8633: a later indexing or a reload drops what was buffered for the
+/// scan it supersedes, because the scan that follows reads the disk after
+/// those changes.
+#[tokio::test]
+async fn a_superseded_scan_drops_its_buffered_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let created = tmp.path().join("Created.java");
+    std::fs::write(&created, "class Created {}\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    state.roots = vec![tmp.path().to_path_buf()];
+    state.scanning_sources = true;
+    crate::workspace::files_changed(
+        &mut state,
+        [(created.clone(), vlie_vfs::ChangeKind::Created)],
+    );
+    state.reload();
+    assert!(!state.scanning_sources);
+    crate::workspace::replay_buffered(&mut state);
+    assert!(state.vfs.lookup(&created).is_none());
+}
+
+/// REQ-8633, REQ-1095: a scan that ends without installing, because it was
+/// cancelled over a database that is fully indexed or because it failed,
+/// leaves that database, so what the watchers reported meanwhile applies to
+/// it and the scanner the indexing stopped runs again.
+#[tokio::test]
+async fn a_scan_that_installs_nothing_still_applies_what_the_watchers_reported() {
+    for fail in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let created = root.join("Created.java");
+        let mut state = ServerState::for_test();
+        state.roots = vec![root];
+        state.db.set_availability(AvailabilityLevel::FullSemantic);
+        let progress = Progress::unreported(state.client.clone());
+        state.indexing = Some(progress.clone());
+        state.scanning_sources = true;
+        crate::watch::begin(&mut state);
+        assert!(!state.watch.scanner_running());
+
+        std::fs::write(&created, "class Created {}\n").unwrap();
+        crate::workspace::files_changed(
+            &mut state,
+            [(created.clone(), vlie_vfs::ChangeKind::Created)],
+        );
+        assert!(state.vfs.lookup(&created).is_none());
+
+        state.scanning_sources = false;
+        if fail {
+            state.failed_index(&progress, "failed".into());
+        } else {
+            state.cancelled_scan(&progress);
+        }
+        assert!(state.vfs.lookup(&created).is_some(), "fail={fail}");
+        assert!(state.watch.scanner_running(), "fail={fail}");
+    }
+}
+
 fn close_params(path: &Path) -> gen_lsp_types::DidCloseTextDocumentParams {
     gen_lsp_types::DidCloseTextDocumentParams {
         text_document: gen_lsp_types::TextDocumentIdentifier {

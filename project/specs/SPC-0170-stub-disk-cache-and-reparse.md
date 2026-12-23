@@ -2,7 +2,7 @@
 id: SPC-0170
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1155,
@@ -32,7 +32,7 @@ states:
 
 | Field                | Value                                                                                                                                   |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Partially implemented                                                                                                                   |
+| Implementation state | Implemented                                                                                                                             |
 | Owning crates        | `vlie-stubs` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`), `vlie-store` (`lib.rs`), `vlie-parser` (`parser/reparse.rs`, `queries.rs`) |
 
 ## Scope
@@ -71,7 +71,7 @@ This specification defines two startup and edit-latency optimizations: persisten
 - **Lazy persistence and cross-process sharing**: `lookup_class_stub` checks `Table::Stubs` on miss of the per-database Salsa memo, parses raw `.class` bytes on cache miss, zeroes `read_notes.major`/`minor` for synthetic `ct.sym` entries, and writes each stub back in its own atomic LMDB write transaction (REQ-8624). `.kotlin_builtins` classes are served directly from `JarClassIndex::builtin_stub`.
 - **Archive-index two-layer cache and prefetch**: `jar_class_index` uses a process-global single-flight `OnceLock<Arc<JarClassIndex>>` memo layered over `Table::DeclIndex`. Concurrent misses for the same archive block only on that archive's slot, while `prefetch_archives` warms high-priority archives (JDK, Kotlin stdlib) ahead of analysis workers.
 - **Format versioning**: Each process registers `CACHE_FORMAT_VERSION` and `DECL_INDEX_FORMAT_VERSION` through `Store::use_table_version`. Keys are prefixed by their declared table version, so entries from older or newer builds read as misses without clearing each other (REQ-1156, REQ-1162). `Store` retains up to 4 recently used versions per table.
-- **Checksums and crash safety**: Every `vlie-store` value is prefixed with an 8-byte `xxHash3-64` checksum. `vlie-store::unframe` explicitly rejects truncated values shorter than the 8-byte checksum via `split_at_checked(8)` as well as checksum mismatches; either failure returns a miss, marks the store corrupt so subsequent reads in the process miss, and causes the next `Store::open_new` to clear and rebuild the store (REQ-8628). LMDB commits write transactions atomically and serializes cross-process writers with its own lock (REQ-8250).
+- **Checksums and crash safety**: Every `vlie-store` value is prefixed with an 8-byte `xxHash3-64` checksum. `vlie-store::unframe` explicitly rejects truncated values shorter than the 8-byte checksum via `split_at_checked(8)` as well as checksum mismatches; either failure returns a miss, marks the store corrupt so subsequent reads in the process miss, and causes the next `Store::open_new` to clear and rebuild the store (REQ-8628). LMDB commits write transactions atomically and serializes cross-process writers with its own lock (REQ-8250). A writer waits at most 2 seconds for the `writer.lock` file lock a peer holds before the store runs read-only, and the operating system frees the lock of a dead process, so it is never stale (REQ-8634, REQ-8635; SPC-0175). The language server starts watching the workspace folders before indexing walks them and replays the changes buffered during the walk once the scan is applied (REQ-8633; SPC-0266).
 - **Persistence boundary**: Workspace item trees and search/declaration indexes persist in the workspace `vlie-store` environment (SPC-0175, REQ-8263 for `vlie check`). Parse trees (CSTs), HIR bodies, type-inference results, and the Salsa dependency graph are never written to disk.
 
 ### Subtree incremental reparse

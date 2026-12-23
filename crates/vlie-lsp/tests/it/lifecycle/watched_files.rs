@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::document_sync::{close_doc, open_doc, publish_for, write_java_kotlin_model};
-use super::{codes, initialize};
+use super::{codes, initialize, initialize_with};
 
 /// A module whose compilations `one` and `two` share the root `shared`, and
 /// each compile a root of their own, `only_one` and `only_two`.
@@ -358,4 +358,79 @@ async fn a_file_created_after_indexing_in_a_shared_root_joins_every_compilation(
         );
         close_doc(&mut client, &uri).await;
     }
+}
+
+/// REQ-8633: files edited, created and deleted on disk while the startup
+/// scan is in flight, after it read the workspace, reach the workspace once
+/// the scan lands. The server's own watcher runs before the scan walks, the
+/// scanner never runs here, and the held scan makes the order certain: a
+/// watcher that started after the scan would never see these changes.
+#[tokio::test]
+async fn changes_made_while_the_startup_scan_runs_apply_after_it_lands() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+    let model = json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
+        "dependencies": []
+    }]});
+    std::fs::write(
+        workspace.path().join(".vlie/project.json"),
+        model.to_string(),
+    )
+    .unwrap();
+    let user = workspace.path().join("A.java");
+    let dep = workspace.path().join("Dep.java");
+    let gone = workspace.path().join("Gone.java");
+    let fresh = workspace.path().join("Fresh.java");
+    let user_text = "class A {\n  Gone g;\n  Fresh h;\n  void f() { Dep.ok(); }\n}\n";
+    std::fs::write(&user, user_text).unwrap();
+    std::fs::write(&dep, "class Dep { static void ok() {} }\n").unwrap();
+    std::fs::write(&gone, "class Gone {}\n").unwrap();
+
+    let hold = vlie_lsp::server::ScanHold::new();
+    let mut client = initialize_with(
+        json!({"rootUri": vlie_lsp::uri::from_path(workspace.path()).0}),
+        {
+            let hold = hold.clone();
+            move |state| {
+                state.set_scan_hold(hold);
+                state.set_scan_trigger(vlie_vfs::ScanTrigger::new());
+                state.set_disk_debouncer(vlie_vfs::Debouncer::new(
+                    std::time::Duration::from_millis(20),
+                    50,
+                    std::time::Duration::from_millis(100),
+                    std::time::Duration::from_millis(200),
+                ));
+            }
+        },
+    )
+    .await;
+    let waiting = hold.clone();
+    tokio::task::spawn_blocking(move || waiting.wait_until_held())
+        .await
+        .unwrap();
+
+    // The scan read the three files as they were; now the disk changes.
+    std::fs::write(&fresh, "class Fresh {}\n").unwrap();
+    std::fs::write(&dep, "class Dep {}\n").unwrap();
+    std::fs::remove_file(&gone).unwrap();
+    // The debouncer reports within 200 ms.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    hold.release();
+    client.indexed().await;
+
+    let uri = vlie_lsp::uri::from_path(&user).0;
+    open_doc(&mut client, &uri, "java", user_text).await;
+    let shown = publish_for(&mut client, &uri, "diagnostics after the scan").await;
+    let mut lines: Vec<u64> = shown["params"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["range"]["start"]["line"].as_u64())
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    // `Gone` and `Dep.ok` no longer resolve; `Fresh` does.
+    assert_eq!(lines, [1, 3], "{shown}");
 }
