@@ -1063,20 +1063,43 @@ pub(crate) fn parameters<'db>(
     }
     let decl = type_decl(db, view, member.owner);
     let names = decl.member_param_names(member.index);
-    decl.member_param_type_refs(db, member.index)
+    let type_refs = decl.member_param_type_refs(db, member.index);
+    // A class file without `MethodParameters` or debug information names
+    // none of its parameters; the class's source archive, where one is
+    // attached, does.
+    let from_source = if names.iter().any(Option::is_some) || type_refs.is_empty() {
+        None
+    } else {
+        source_parameter_names(db, view, member)
+    };
+    type_refs
         .into_vec()
         .into_iter()
         .enumerate()
         .map(|(i, ty)| {
-            (
-                names
+            let name = match &from_source {
+                Some(source) => source.get(i).map(ToString::to_string),
+                None => names
                     .get(i)
                     .and_then(Option::as_ref)
                     .map(ToString::to_string),
-                ty,
-            )
+            };
+            (name, ty)
         })
         .collect()
+}
+
+/// The names a library method's or constructor's source gives its
+/// parameters, `None` where the class has no source archive or the source
+/// has no declaration for the member.
+fn source_parameter_names(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    member: MemberId<'_>,
+) -> Option<Arc<[smol_str::SmolStr]>> {
+    let copy = vlie_def::class_copy_in(db, view, member.owner)?;
+    let names = crate::library::source_parameter_names(db, copy.jar_index, &copy.class_path)?;
+    names.get(member.index as usize)?.clone()
 }
 
 /// A source method's, constructor's or Kotlin top-level function's
@@ -1224,6 +1247,26 @@ fn primitive_text(p: PrimitiveType, kotlin: bool) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+
+    /// REQ-8706: hover on a library method shows its parameters by the
+    /// names its source archive gives, else by type, never `argN`.
+    #[test]
+    fn a_library_method_hover_shows_source_names_or_else_types() {
+        let text = "import p.Box;\nclass U { void f(Box box) { box.put(\"k\", 1); } }";
+        for (source, expected) in [
+            (None, "put(String, int)"),
+            (
+                Some(crate::test_jar::BOX_SOURCE),
+                "put(String key, int count)",
+            ),
+        ] {
+            let (db, file, _dir) = crate::test_jar::nameless_box(text, source);
+            let offset = TextSize::from(text.find("put").unwrap() as u32 + 1);
+            let markdown = hover(db.db(), file, offset).unwrap().markdown;
+            assert!(markdown.contains(expected), "{markdown}");
+            assert!(!markdown.contains("arg0"), "{markdown}");
+        }
+    }
     use vlie_salsa::TestDb;
 
     use super::*;

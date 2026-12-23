@@ -1496,6 +1496,9 @@ fn parse_method(
         signature.param_types = params;
         signature.return_type = Some(return_type);
     }
+    // The descriptor's parameters, before a generic `Signature` replaces
+    // them, give the local-variable slot of each.
+    let descriptor_params = signature.param_types.clone();
 
     // Evaluated against the erased descriptor before reading member attributes
     // (`Signature` / annotations), matching javac 25's `ClassReader.readMethod`.
@@ -1593,6 +1596,23 @@ fn parse_method(
             signature.param_names = names;
         }
     }
+    // A class compiled with `-g` and without `-parameters` still names its
+    // parameters in the `LocalVariableTable` of a method with a body.
+    if signature.param_names.is_empty()
+        && let Some(mut names) = debug_parameter_names(method, &descriptor_params)
+    {
+        // An inner class's constructor takes its enclosing instance first in
+        // the descriptor, which the signature leaves out.
+        if inner_outer_fqn.is_some()
+            && name == "<init>"
+            && names.len() == signature.param_types.len() + 1
+        {
+            names = names[1..].into();
+        }
+        if names.len() == signature.param_types.len() && names.iter().any(Option::is_some) {
+            signature.param_names = names;
+        }
+    }
 
     Some(MemberStub {
         name: SmolStr::from(name),
@@ -1609,6 +1629,64 @@ fn parse_method(
         restricted: restricted(&method.attributes),
         polymorphic_signature,
     })
+}
+
+/// The parameter names the `LocalVariableTable` of `method`'s `Code`
+/// attribute gives (JVMS 4.7.13), in descriptor order: each parameter is the
+/// entry that is live from the first instruction in the parameter's local
+/// variable slot, after `this` for an instance method, a `long` or `double`
+/// taking two slots. `None` when the method has no body or no table, or the
+/// table names no parameter.
+fn debug_parameter_names(
+    method: &MethodInfo,
+    descriptor_params: &[TypeRef],
+) -> Option<Box<[Option<SmolStr>]>> {
+    use cafebabe::attributes::AttributeData;
+
+    let code = method.attributes.iter().find_map(|attr| match &attr.data {
+        AttributeData::Code(code) => Some(code),
+        _ => None,
+    })?;
+    let table: Vec<_> = code
+        .attributes
+        .iter()
+        .filter_map(|attr| match &attr.data {
+            AttributeData::LocalVariableTable(entries) => Some(entries),
+            _ => None,
+        })
+        .flatten()
+        .filter(|entry| entry.start_pc == 0)
+        .collect();
+    let mut slot = u16::from(!method.access_flags.contains(MethodAccessFlags::STATIC));
+    let mut names = Vec::with_capacity(descriptor_params.len());
+    for param in descriptor_params {
+        let wide = matches!(param, TypeRef::Single(t) if t == "long" || t == "double");
+        names.push(
+            table
+                .iter()
+                .find(|entry| entry.index == slot)
+                .map(|entry| entry.name.as_ref())
+                .filter(|name| !is_synthetic_parameter_name(name))
+                .map(SmolStr::new),
+        );
+        // A class file is untrusted: more parameters than slots is no table.
+        slot = slot.checked_add(if wide { 2 } else { 1 })?;
+    }
+    let names: Box<[Option<SmolStr>]> = names.into();
+    names.iter().any(Option::is_some).then_some(names)
+}
+
+/// Whether a `LocalVariableTable` name is one a compiler gives a parameter
+/// of its own making, not a name a source writes: javac's `this$0`, kotlinc's
+/// `$this$ext` (an extension receiver), `$receiver`, `$completion` and
+/// `<set-?>` (a default setter's value).
+fn is_synthetic_parameter_name(name: &str) -> bool {
+    name.starts_with('<')
+        || name.starts_with("this$")
+        || name.starts_with("$this")
+        || name.starts_with("$receiver")
+        || name.starts_with("$completion")
+        || name.starts_with("$enum$")
 }
 
 /// Whether a method carries `@jdk.internal.javac.Restricted`, which
@@ -2099,6 +2177,135 @@ mod tests {
         out.extend(method_flags.to_be_bytes());
         out.extend([0, 5, 0, 6, 0, 0, 0, 0]);
         out
+    }
+
+    /// A class file with one method `m` of `descriptor` whose body is a
+    /// `return` and whose `LocalVariableTable` holds `locals`, each a name
+    /// and the slot it is live in from the first instruction.
+    fn debug_class_bytes(
+        method_flags: u16,
+        method: &str,
+        descriptor: &str,
+        locals: &[(&str, u16)],
+    ) -> Vec<u8> {
+        let utf8 = |s: &str| {
+            let mut e = vec![1];
+            e.extend((s.len() as u16).to_be_bytes());
+            e.extend(s.as_bytes());
+            e
+        };
+        let mut pool = vec![
+            utf8("p/Box"),
+            vec![7, 0, 1],
+            utf8("java/lang/Object"),
+            vec![7, 0, 3],
+            utf8(method),
+            utf8(descriptor),
+            utf8("Code"),
+            utf8("LocalVariableTable"),
+            utf8("I"),
+        ];
+        pool.extend(locals.iter().map(|(name, _)| utf8(name)));
+        let mut table = (locals.len() as u16).to_be_bytes().to_vec();
+        for (i, (_, slot)) in locals.iter().enumerate() {
+            table.extend([0, 0, 0, 1]);
+            table.extend((10 + i as u16).to_be_bytes());
+            table.extend(9u16.to_be_bytes());
+            table.extend(slot.to_be_bytes());
+        }
+        let mut code = vec![0, 2, 0, 8, 0, 0, 0, 1, 0xB1, 0, 0, 0, 1];
+        code.extend(8u16.to_be_bytes());
+        code.extend((table.len() as u32).to_be_bytes());
+        code.extend(&table);
+        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 69];
+        out.extend((pool.len() as u16 + 1).to_be_bytes());
+        for entry in &pool {
+            out.extend(entry);
+        }
+        out.extend(0x0021u16.to_be_bytes());
+        out.extend([0, 2, 0, 4, 0, 0, 0, 0, 0, 1]);
+        out.extend(method_flags.to_be_bytes());
+        out.extend([0, 5, 0, 6, 0, 1, 0, 7]);
+        out.extend((code.len() as u32).to_be_bytes());
+        out.extend(code);
+        out.extend([0, 0]);
+        out
+    }
+
+    /// kotlinc's own names, `$this$ext` for an extension receiver and
+    /// `<set-?>` for a default setter's value, are no parameter names.
+    #[test]
+    fn a_compiler_made_debug_name_is_no_parameter_name() {
+        let stub = parse_class_from_bytes(&debug_class_bytes(
+            0x0009,
+            "m",
+            "(Ljava/lang/String;I)V",
+            &[("$this$ext", 0), ("count", 1)],
+        ))
+        .unwrap();
+        assert_eq!(
+            stub.members[0].signature.param_names.as_ref(),
+            [None, Some(SmolStr::new("count"))]
+        );
+        let stub = parse_class_from_bytes(&debug_class_bytes(
+            0x0001,
+            "setX",
+            "(I)V",
+            &[("<set-?>", 1)],
+        ))
+        .unwrap();
+        assert!(stub.members[0].signature.param_names.is_empty());
+    }
+
+    /// An inner class's constructor takes its enclosing instance first in
+    /// the descriptor, so its debug names start after `this$0`.
+    #[test]
+    fn an_inner_constructor_takes_its_debug_names_after_the_enclosing_instance() {
+        let bytes = debug_class_bytes(
+            0x0001,
+            "<init>",
+            "(Lp/Outer;I)V",
+            &[("this$0", 1), ("size", 2)],
+        );
+        let class_file = cafebabe::parse_class(&bytes).unwrap();
+        let member = parse_method(&class_file.methods[0], Some("p.Outer"), "p.Outer$Box").unwrap();
+        assert_eq!(member.signature.param_types.len(), 1);
+        assert_eq!(
+            member.signature.param_names.as_ref(),
+            [Some(SmolStr::new("size"))]
+        );
+    }
+
+    /// A class compiled with `-g` and without `-parameters` names its
+    /// parameters in the `LocalVariableTable`: the slots after `this`, a
+    /// `long` taking two, and a local that is not live from the first
+    /// instruction or sits in no parameter slot is no parameter.
+    #[test]
+    fn a_method_without_method_parameters_takes_its_debug_names() {
+        let stub = parse_class_from_bytes(&debug_class_bytes(
+            0x0001,
+            "m",
+            "(IJI)V",
+            &[("count", 1), ("wide", 2), ("flag", 4), ("local", 5)],
+        ))
+        .unwrap();
+        let names: Vec<_> = stub.members[0]
+            .signature
+            .param_names
+            .iter()
+            .map(|n| n.as_deref())
+            .collect();
+        assert_eq!(names, [Some("count"), Some("wide"), Some("flag")]);
+
+        let stub = parse_class_from_bytes(&debug_class_bytes(0x0009, "m", "(I)V", &[("first", 0)]))
+            .unwrap();
+        assert_eq!(
+            stub.members[0].signature.param_names.as_ref(),
+            [Some(SmolStr::new("first"))]
+        );
+
+        let stub = parse_class_from_bytes(&debug_class_bytes(0x0001, "m", "(I)V", &[])).unwrap();
+        assert!(stub.members[0].signature.param_names.is_empty());
     }
 
     /// javac 25's `ClassReader` sets `SIGNATURE_POLYMORPHIC` via

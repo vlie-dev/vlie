@@ -561,6 +561,42 @@ mod tests {
         TextSize::from((text.find(needle).unwrap() + needle.len()) as u32)
     }
 
+    /// The labels of the signature help at `needle`'s end in `text`, over the
+    /// nameless jar, beside a source archive when `source` is given.
+    fn nameless_labels(text: &str, needle: &str, source: Option<&str>) -> Vec<String> {
+        let (db, file, _dir) = crate::test_jar::nameless_box(text, source);
+        let help = signature_help(db.db(), file, at(text, needle)).unwrap();
+        let mut labels: Vec<String> = help.signatures.into_iter().map(|s| s.label).collect();
+        labels.sort();
+        labels
+    }
+
+    /// REQ-8706: signature help names a library method's or constructor's
+    /// parameters from the class's source archive, and shows their types
+    /// where it has none, never `argN`.
+    #[test]
+    fn a_library_signature_shows_source_names_or_else_types() {
+        let method = "import p.Box;\nclass U { void f(Box box) { box.put(\"k\", 1); } }";
+        let constructor = "import p.Box;\nclass U { void f() { new Box(\"a\", 1); } }";
+        assert_eq!(
+            nameless_labels(method, "box.put(", None),
+            ["put(String, int)"]
+        );
+        assert_eq!(
+            nameless_labels(constructor, "new Box(", None),
+            ["Box(String, int)"]
+        );
+        let source = Some(crate::test_jar::BOX_SOURCE);
+        assert_eq!(
+            nameless_labels(method, "box.put(", source),
+            ["put(String key, int count)"]
+        );
+        assert_eq!(
+            nameless_labels(constructor, "new Box(", source),
+            ["Box(String label, int size)"]
+        );
+    }
+
     #[test]
     fn early_signatures_use_source_overloads_and_named_arguments() {
         use vlie_salsa::AvailabilityLevel::*;

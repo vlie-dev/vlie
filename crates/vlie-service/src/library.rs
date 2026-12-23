@@ -196,19 +196,11 @@ pub fn library_document(
     let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
     let class_path = index.class_path_for(binary_name)?;
     let stub = class_stub(db, jar_index, &SmolStr::new(class_path))?;
-    let internal = binary_name.replace('.', "/");
-    let archive = document_archive(entry);
-    if let Some((text, language)) = source_text(entry, class_path, &internal) {
-        return Some(Arc::new(LibraryDocument {
-            archive,
-            binary_name: internal,
-            language,
-            text: text.into(),
-            from_source: true,
-        }));
+    if let Some(document) = source_document(entry, class_path, binary_name) {
+        return Some(document);
     }
     let nested: Vec<Arc<ClassStub>> = nested_classes(db, jar_index, &index, binary_name);
-    let binary_name = internal;
+    let binary_name = binary_name.replace('.', "/");
     let kotlin = stub.kotlin_info.is_some();
     let text = if kotlin {
         render_kotlin(&stub, &nested)
@@ -216,7 +208,7 @@ pub fn library_document(
         render_java(&stub, &nested)
     };
     Some(Arc::new(LibraryDocument {
-        archive,
+        archive: document_archive(entry),
         binary_name,
         language: if kotlin {
             Language::Kotlin
@@ -225,6 +217,24 @@ pub fn library_document(
         },
         text: text.into(),
         from_source: false,
+    }))
+}
+
+/// The document of the top-level class `binary_name`, dotted, when the
+/// archive `entry` has the class's source, read from its source archive.
+fn source_document(
+    entry: &vlie_salsa::JarEntry,
+    class_path: &str,
+    binary_name: &str,
+) -> Option<Arc<LibraryDocument>> {
+    let internal = binary_name.replace('.', "/");
+    let (text, language) = source_text(entry, class_path, &internal)?;
+    Some(Arc::new(LibraryDocument {
+        archive: document_archive(entry),
+        binary_name: internal,
+        language,
+        text: text.into(),
+        from_source: true,
     }))
 }
 
@@ -260,6 +270,185 @@ fn nested_classes(
         .iter()
         .filter_map(|(_, path)| class_stub(db, jar_index, &SmolStr::new(*path)))
         .collect()
+}
+
+/// The parameter names a source archive gives each member of a class, by
+/// the member's index in the class's stub.
+pub(crate) type MemberParameterNames = Arc<[Option<Arc<[SmolStr]>>]>;
+
+/// The parameter names of each member of the library class at `class_path`
+/// in the `jar_index`-th archive, by member index, that the class's source
+/// archive gives; `None` for a member the archive has no matching
+/// declaration of, and for every member when the class has no source.
+pub(crate) fn source_parameter_names(
+    db: &dyn Db,
+    jar_index: u32,
+    class_path: &SmolStr,
+) -> Option<MemberParameterNames> {
+    let classpath = db.classpath()?;
+    let jar = classpath.jars(db).get(jar_index as usize)?.jar_id(db);
+    let class_path = vlie_salsa::InternedPath::new(db, class_path.clone());
+    Some(source_parameters(db, jar, class_path))
+}
+
+/// [`source_parameter_names`], memoized per class so a completion over a
+/// class's methods reads and parses its source once.
+#[salsa::tracked(lru = 512, returns(clone))]
+fn source_parameters<'db>(
+    db: &'db dyn Db,
+    jar: vlie_salsa::JarId<'db>,
+    class_path: vlie_salsa::InternedPath<'db>,
+) -> MemberParameterNames {
+    let none: MemberParameterNames = Arc::from([]);
+    let Some(classpath) = db.classpath() else {
+        return none;
+    };
+    let Some(jar_index) = classpath
+        .jars(db)
+        .iter()
+        .position(|entry| entry.jar_id(db) == jar)
+    else {
+        return none;
+    };
+    let class_path = class_path.path(db);
+    let Some(stub) = class_stub(db, jar_index as u32, &class_path) else {
+        return none;
+    };
+    let (package, classes) = match stub.fqn.rsplit_once('.') {
+        Some((package, classes)) => (package, classes),
+        None => ("", stub.fqn.as_str()),
+    };
+    let classes: Box<[SmolStr]> = classes.split('$').map(SmolStr::new).collect();
+    let top = if package.is_empty() {
+        classes[0].to_string()
+    } else {
+        format!("{package}.{}", classes[0])
+    };
+    let Some(entry) = classpath.jars(db).get(jar_index) else {
+        return none;
+    };
+    let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
+    let Some(top_path) = index.class_path_for(&top) else {
+        return none;
+    };
+    let Some(document) = source_document(entry, top_path, &top) else {
+        return none;
+    };
+    let parsed = Parsed::of(&document);
+    let Some(class) =
+        vlie_def::class_item_for_fqn(&parsed.tree, &FqName::new(package.into(), classes))
+    else {
+        return none;
+    };
+    stub.members
+        .iter()
+        .map(|member| matching_parameter_names(class, member))
+        .collect()
+}
+
+/// The parameter names of the declaration in `class` that `member` is the
+/// compiled form of: the one of its name and arity, and where several share
+/// both, the one whose parameter types match `member`'s by simple name.
+fn matching_parameter_names(
+    class: &vlie_def::ClassItem,
+    member: &MemberStub,
+) -> Option<Arc<[SmolStr]>> {
+    let arity = member.signature.param_types.len();
+    let mut candidates = class
+        .members
+        .iter()
+        .filter_map(|item| match (item, &member.kind) {
+            (MemberItem::Method(f), MemberKind::Method { .. })
+                if f.name.as_str() == member.name.as_str() && f.params.len() == arity =>
+            {
+                Some((&*f.params, &*f.type_params))
+            }
+            (MemberItem::Constructor(c), MemberKind::Constructor { .. })
+                if c.params.len() == arity =>
+            {
+                Some((&*c.params, &*c.type_params))
+            }
+            _ => None,
+        });
+    let first = candidates.next()?;
+    let Some(second) = candidates.next() else {
+        return Some(
+            first
+                .0
+                .iter()
+                .map(|p| SmolStr::new(p.name.as_str()))
+                .collect(),
+        );
+    };
+    let overloads: Vec<_> = [first, second].into_iter().chain(candidates).collect();
+    // A class file keeps a type variable in its `Signature`, so the declared
+    // type names match exactly. A class file read from its descriptor alone
+    // erases the variable to its bound, which any type-parameter-typed
+    // declaration may stand for.
+    let fits = |loose: bool| {
+        overloads
+            .iter()
+            .filter(|(params, own)| {
+                params
+                    .iter()
+                    .zip(member.signature.param_types.iter())
+                    .all(|(param, ty)| {
+                        let written = source_type_name(&param.type_ref);
+                        let variable = |name: &str| {
+                            own.iter()
+                                .chain(class.type_params.iter())
+                                .any(|p| p.name.as_str() == name)
+                        };
+                        written == stub_type_name(ty)
+                            || (loose && variable(written.trim_end_matches("[]")))
+                    })
+            })
+            .collect::<Vec<_>>()
+    };
+    let exact = fits(false);
+    let found = if exact.is_empty() { fits(true) } else { exact };
+    let [chosen] = found.as_slice() else {
+        return None;
+    };
+    Some(
+        chosen
+            .0
+            .iter()
+            .map(|p| SmolStr::new(p.name.as_str()))
+            .collect(),
+    )
+}
+
+/// The simple name of a stub type, erased, with `[]` for each array
+/// dimension: `Supplier` for `java.util.function.Supplier<T>`.
+fn stub_type_name(ty: &vlie_stubs::TypeRef) -> String {
+    use vlie_stubs::TypeRef as T;
+    let simple = |name: &str| name.rsplit(['.', '$']).next().unwrap_or(name).to_owned();
+    match ty {
+        T::Single(name) | T::TypeVariable(name) | T::Generic { base: name, .. } => simple(name),
+        T::Array { inner, dims } => {
+            format!(
+                "{}{}",
+                stub_type_name(inner),
+                "[]".repeat(usize::from(*dims))
+            )
+        }
+    }
+}
+
+/// The simple name of a declared type, erased, with `[]` for each array
+/// dimension.
+fn source_type_name(ty: &vlie_def::TypeRef) -> String {
+    match ty {
+        vlie_def::TypeRef::Named { name, .. } => name.to_string(),
+        vlie_def::TypeRef::Array { element } => {
+            format!("{}[]", source_type_name(element))
+        }
+        primitive @ vlie_def::TypeRef::Primitive(_) => {
+            crate::hover::type_ref_text(primitive, false)
+        }
+        _ => String::new(),
+    }
 }
 
 /// The ranges of the declaration of `fqn`, or of `member` in it, in the

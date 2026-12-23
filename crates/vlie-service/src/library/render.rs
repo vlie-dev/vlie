@@ -20,6 +20,58 @@ fn stub_simple_name(fqn: &str) -> &str {
     class.rsplit('$').next().unwrap_or(class)
 }
 
+/// The name of the `index`-th parameter of `member`: the one its class file
+/// gives, else `arg<index>`, which a rendered declaration needs to parse.
+fn param_name(member: &MemberStub, index: usize) -> String {
+    member
+        .signature
+        .param_names
+        .get(index)
+        .and_then(Option::as_ref)
+        .map_or_else(|| format!("arg{index}"), ToString::to_string)
+}
+
+/// `name` as Kotlin writes it: in backticks where it is a hard keyword or
+/// holds a character an identifier cannot.
+fn kotlin_identifier(name: &str) -> String {
+    const HARD: &[&str] = &[
+        "as",
+        "break",
+        "class",
+        "continue",
+        "do",
+        "else",
+        "false",
+        "for",
+        "fun",
+        "if",
+        "in",
+        "interface",
+        "is",
+        "null",
+        "object",
+        "package",
+        "return",
+        "super",
+        "this",
+        "throw",
+        "true",
+        "try",
+        "typealias",
+        "typeof",
+        "val",
+        "var",
+        "when",
+        "while",
+    ];
+    let plain = name.chars().all(|c| c == '_' || c.is_alphanumeric());
+    if HARD.contains(&name) || !plain {
+        format!("`{name}`")
+    } else {
+        name.to_owned()
+    }
+}
+
 /// `stub` as Java with signatures and no bodies, and its member classes
 /// inside it.
 pub(super) fn render_java(stub: &ClassStub, nested: &[Arc<ClassStub>]) -> String {
@@ -129,7 +181,7 @@ fn java_member(stub: &ClassStub, member: &MemberStub, indent: &str, out: &mut St
                     }
                     _ => java_type(t),
                 };
-                format!("{ty} arg{i}")
+                format!("{ty} {}", param_name(member, i))
             })
             .collect::<Vec<_>>()
             .join(", ")
@@ -392,7 +444,13 @@ fn kotlin_member(stub: &ClassStub, member: &MemberStub, indent: &str, out: &mut 
             .param_types
             .iter()
             .enumerate()
-            .map(|(i, t)| format!("arg{i}: {}", kotlin_type(t)))
+            .map(|(i, t)| {
+                format!(
+                    "{}: {}",
+                    kotlin_identifier(&param_name(member, i)),
+                    kotlin_type(t)
+                )
+            })
             .collect::<Vec<_>>()
             .join(", ")
     };
