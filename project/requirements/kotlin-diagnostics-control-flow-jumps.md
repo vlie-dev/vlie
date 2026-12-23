@@ -101,7 +101,7 @@ When a Kotlin `break` inside a lambda or anonymous-function argument reaches its
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalContinueViaCrossinlineParamIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalContinueViaNoinlineParamIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalContinueViaNonInlineFunctionIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalContinueViaCrossinlineParamIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalContinueViaNoinlineParamIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalContinueViaNonInlineFunctionIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/LoopAndLambdaFramesEndBeforeSiblings.kt]
 
 When a Kotlin `continue` inside a lambda or anonymous-function argument reaches its target loop only by crossing a lambda boundary that is not inline-transparent (the callee is not `inline`, or the parameter is `noinline` or `crossinline`), the flow analysis MUST report K19011 NonLocalContinueInNonInlineLambda.
 
