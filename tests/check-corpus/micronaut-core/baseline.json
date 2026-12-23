@@ -3947,11 +3947,6 @@
     },
     {
       "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendInterceptor.kt",
-      "line": 33,
-      "code": "K06005"
-    },
-    {
-      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendInterceptor.kt",
       "line": 46,
       "code": "K06004"
     },
@@ -3984,11 +3979,6 @@
       "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendService.kt",
       "line": 69,
       "code": "K06004"
-    },
-    {
-      "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/SuspendService.kt",
-      "line": 69,
-      "code": "K06005"
     },
     {
       "file": "test-suite-kotlin/src/test/kotlin/io/micronaut/docs/server/suspend/multiple/MyRepositoryInterceptorImpl.kt",
