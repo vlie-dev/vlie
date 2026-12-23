@@ -20,12 +20,14 @@
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use gen_lsp_types::{
     Registration, RegistrationParams, RegistrationRequest, Unregistration, UnregistrationParams,
     UnregistrationRequest,
 };
+use parking_lot::RwLock;
 use serde_json::{Value, json};
 use vlie_vfs::{
     BackgroundScanner, Debouncer, DiskSender, NativeWatcher, RawFileEvent, ScanSnapshot,
@@ -71,9 +73,10 @@ pub(crate) struct Watch {
     /// The sink of the disk batcher, which the watcher and the scanner of
     /// this generation both feed. Dropping it, with theirs, ends the batcher.
     sink: Option<DiskSender>,
-    /// The extension configuration files the running watchers cover, to see
-    /// whether indexing changed them.
-    config_files: std::collections::BTreeSet<PathBuf>,
+    /// The extensions' configuration names and files the running watchers
+    /// cover. The native watcher reads it for every event, so a change of it
+    /// takes effect without restarting the watcher.
+    config: Arc<RwLock<ExtensionConfigWatch>>,
     /// The changes reported while indexing reads the workspace, which are
     /// replayed once the scan is installed (REQ-8633).
     buffered: Vec<RawFileEvent>,
@@ -90,7 +93,7 @@ impl Default for Watch {
             walk_every_n_cycles: DEFAULT_SCANNER_WALK_EVERY_N_CYCLES,
             trigger: None,
             sink: None,
-            config_files: std::collections::BTreeSet::new(),
+            config: Arc::default(),
             buffered: Vec::new(),
         }
     }
@@ -133,6 +136,12 @@ impl Watch {
         }
     }
 
+    /// Whether the background scanner runs.
+    #[cfg(test)]
+    pub(crate) fn scanner_running(&self) -> bool {
+        self.scanner.is_some()
+    }
+
     /// Drop the buffered changes, because a scan that reads the disk after
     /// them replaces what they would have changed.
     pub(crate) fn discard_buffered(&mut self) {
@@ -171,13 +180,13 @@ impl Watch {
 pub(crate) fn begin(state: &mut ServerState) {
     state.watch.stop();
     let (disk_tx, disk_rx) = vlie_vfs::disk_channel(vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY);
+    *state.watch.config.write() = ExtensionConfigWatch::of(state);
     let negotiated = state.client.filter().negotiated();
     if negotiated.watched_files_registration {
         register_client_watchers(state, negotiated.watched_files_relative);
     } else {
         watch_natively(state, disk_tx.clone());
     }
-    state.watch.config_files = ExtensionConfigWatch::of(state).files;
     // The scanner starts after indexing and feeds the same batcher, so it
     // runs whenever a folder gives the scanner something to walk.
     if state.watch.native.is_none() && state.roots.is_empty() {
@@ -204,26 +213,45 @@ pub(crate) fn begin(state: &mut ServerState) {
 /// Start the background scanner, once indexing has installed what it read,
 /// for a change no watcher reported or one the operating system dropped
 /// (REQ-1095, REQ-8259). The watchers started before indexing keep running,
-/// unless indexing changed the extensions' configuration files they cover,
-/// and then they start again to cover the new set.
+/// and cover what the extensions the indexing loaded read (REQ-1497).
 pub(crate) fn indexed(state: &mut ServerState) {
-    if ExtensionConfigWatch::of(state).files != state.watch.config_files {
-        register_watchers(state);
-    } else {
-        start_scanner(state);
+    refresh_config_watch(state);
+    start_scanner(state);
+}
+
+/// Cover the configuration names and files the loaded extensions read now,
+/// where the running watchers cover an earlier set: the native watcher takes
+/// the new names at once and watches each new file outside the folders, and a
+/// client registers again. Nothing restarts, so no change is lost meanwhile.
+fn refresh_config_watch(state: &mut ServerState) {
+    let now = ExtensionConfigWatch::of(state);
+    let before = std::mem::replace(&mut *state.watch.config.write(), now.clone());
+    if before == now {
+        return;
+    }
+    let negotiated = state.client.filter().negotiated();
+    if negotiated.watched_files_registration {
+        register_client_watchers(state, negotiated.watched_files_relative);
+        return;
+    }
+    let roots = state.roots.clone();
+    let Some(native) = state.watch.native.as_mut() else {
+        return;
+    };
+    for file in now.files.difference(&before.files) {
+        if roots.iter().any(|root| file.starts_with(root)) {
+            continue;
+        }
+        if let Err(e) = native.watch(file) {
+            window::log_error(
+                &state.client,
+                format!("the file watcher can't watch {}: {e}", file.display()),
+            );
+        }
     }
 }
 
-/// Watch the folders again from nothing, and start the scanner unless
-/// indexing is still reading them, which starts it when it ends.
-pub(crate) fn register_watchers(state: &mut ServerState) {
-    begin(state);
-    if state.indexing.is_none() {
-        start_scanner(state);
-    }
-}
-
-fn start_scanner(state: &mut ServerState) {
+pub(crate) fn start_scanner(state: &mut ServerState) {
     if let Some(sink) = state.watch.sink.clone() {
         spawn_background_scanner(state, sink);
     }
@@ -256,7 +284,7 @@ fn register_client_watchers(state: &ServerState, relative: bool) {
     watchers.extend(extension_config_watchers(
         &state.roots,
         relative,
-        &ExtensionConfigWatch::of(state),
+        &state.watch.config.read(),
     ));
     let registration = Registration {
         id: WATCHERS.to_owned(),
@@ -333,14 +361,15 @@ fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
     // The extensions' configuration files pass too, and each imported file
     // no folder holds is watched itself, never its directory's tree
     // (REQ-1497).
-    let config = ExtensionConfigWatch::of(state);
+    let config = state.watch.config.clone();
     let outside: Vec<PathBuf> = config
+        .read()
         .files
         .iter()
         .filter(|file| !state.roots.iter().any(|root| file.starts_with(root)))
         .cloned()
         .collect();
-    let keep = move |path: &Path| watched_by_server(path) || config.covers(path);
+    let keep = move |path: &Path| watched_by_server(path) || config.read().covers(path);
     let mut watcher = match NativeWatcher::forwarding(disk_tx, keep) {
         Ok(watcher) => watcher,
         Err(e) => {
@@ -451,6 +480,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
 /// What the extensions' configuration watch covers: the configuration file
 /// names the loaded extensions read, and every file their import lines
 /// name, on the disk (ADR-0688).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ExtensionConfigWatch {
     names: vlie_workspace::ConfigNames,
     files: std::collections::BTreeSet<PathBuf>,
@@ -502,7 +532,6 @@ pub(crate) fn reload_extension_config(state: &mut ServerState) {
     };
     let names = vlie_workspace::ConfigNames::of_db(&state.db);
     let config = vlie_workspace::read_extension_config(&root, &names);
-    let before = ExtensionConfigWatch::of(state).files;
     match state.db.extension_config_files() {
         Some(input)
             if input.files(&state.db) == &config.files
@@ -527,9 +556,7 @@ pub(crate) fn reload_extension_config(state: &mut ServerState) {
         }
     }
     // A new import line names a file the watchers don't cover yet.
-    if ExtensionConfigWatch::of(state).files != before {
-        register_watchers(state);
-    }
+    refresh_config_watch(state);
     crate::delivery::configuration_changed(state);
 }
 
@@ -749,6 +776,42 @@ mod tests {
         let paths: Vec<_> = watch.buffered.iter().map(|e| e.path.clone()).collect();
         assert_eq!(paths, roots);
         assert!(watch.buffered.iter().all(|e| e.kind == ChangeKind::Created));
+    }
+
+    /// REQ-1497: an extension an in-project directory adds names its own
+    /// configuration file, which the watchers started before indexing loaded
+    /// the extension don't cover until indexing ends, and then they do,
+    /// without restarting.
+    #[tokio::test]
+    async fn a_project_extensions_config_name_is_covered_once_indexing_loads_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let extension = root.join(".vlie/extensions/own");
+        std::fs::create_dir_all(&extension).unwrap();
+        std::fs::write(
+            extension.join("vlie-extension.toml"),
+            "[extension]\nid = \"own\"\nversion = \"1.0.0\"\napi = \">=1.5, <2.0\"\nkinds = [\"plugin\"]\ndescription = \"own\"\n\n[plugin]\nentry = \"own.star\"\nconfig = [\"own.config\"]\n\n[enable]\nprocessor = \"own.Processor\"\n",
+        )
+        .unwrap();
+        std::fs::write(extension.join("own.star"), "").unwrap();
+
+        let mut state = ServerState::for_test();
+        state.roots = vec![root.clone()];
+        begin(&mut state);
+        let own = root.join("own.config");
+        assert!(!state.watch.config.read().covers(&own));
+        let native = state.watch.native.is_some();
+        assert!(native);
+
+        let refused = vlie_workspace::apply_extensions(
+            &mut state.db,
+            &vlie_project::Config::default(),
+            &root,
+        );
+        assert!(refused.is_empty(), "{refused:?}");
+        indexed(&mut state);
+        assert!(state.watch.config.read().covers(&own));
+        assert!(state.watch.native.is_some(), "the watcher kept running");
     }
 
     /// A scanner of an earlier generation gets no snapshot, so it stops.

@@ -264,6 +264,8 @@ pub struct ServerState {
     pub(crate) indexing: Option<Progress>,
     /// Whether a source scan can still install reads older than disk notifications.
     pub(crate) scanning_sources: bool,
+    /// What holds a source scan after it read the workspace, for tests.
+    scan_hold: Option<ScanHold>,
     /// The source paths a close or a disk change brought up to date while
     /// the indexing in flight read the workspace. Its reads are older, so
     /// installing them would undo those changes, and each path is read
@@ -325,6 +327,7 @@ impl ServerState {
             rebuilds: crate::executor::Rebuilds::default(),
             indexing: None,
             scanning_sources: false,
+            scan_hold: None,
             synced_while_indexing: FxHashSet::default(),
             syncs: crate::sync::Syncs::default(),
             refresh: crate::refresh::Refresh::default(),
@@ -391,6 +394,12 @@ impl ServerState {
     /// the scanner's interval, so a test controls when a pass runs.
     pub fn set_scan_trigger(&mut self, trigger: vlie_vfs::ScanTrigger) {
         self.watch.set_trigger(trigger);
+    }
+
+    /// Hold each source scan, once it has read the workspace, until `hold`
+    /// is released, so a test changes the disk while a scan is in flight.
+    pub fn set_scan_hold(&mut self, hold: ScanHold) {
+        self.scan_hold = Some(hold);
     }
 
     /// The handle every outgoing message goes through.
@@ -579,6 +588,7 @@ impl ServerState {
         self.watch.discard_buffered();
         crate::workspace::begin_watching(self);
         let reader = self.vfs.disk_reader();
+        let hold = self.scan_hold.clone();
         let progress = progress.clone();
         let failed = progress.clone();
         let started = std::time::Instant::now();
@@ -610,6 +620,9 @@ impl ServerState {
                 }
                 if progress.is_cancelled() {
                     return Scanned::Cancelled(progress);
+                }
+                if let Some(hold) = &hold {
+                    hold.hold();
                 }
                 report_step(&progress, files.total, "reading the index store");
                 let indexes = vlie_service::workspace_indexes();
@@ -673,6 +686,7 @@ impl ServerState {
         if self.db.availability() == AvailabilityLevel::FullSemantic {
             self.indexing = None;
             self.synced_while_indexing.clear();
+            self.scan_left_database();
             return;
         }
         let progress = Progress::unreported(self.client.clone());
@@ -687,9 +701,17 @@ impl ServerState {
         });
     }
 
+    /// A scan ended without installing, so the database it would have
+    /// replaced stays: apply what the watchers reported while it ran, and
+    /// start the scanner the indexing stopped (REQ-8633, REQ-1095).
+    fn scan_left_database(&mut self) {
+        crate::workspace::replay_buffered(self);
+        crate::watch::start_scanner(self);
+    }
+
     fn failed_index(&mut self, progress: &Progress, message: String) {
         self.indexing = None;
-        self.watch.discard_buffered();
+        self.scan_left_database();
         progress.end("Indexing failed");
         crate::executor::indexing_failed(self, async_lsp::ErrorCode::INTERNAL_ERROR, message);
     }
@@ -984,6 +1006,50 @@ impl ServerState {
             self.open_files_parsed();
         }
         window::start_progress(self, "Indexing", Index);
+    }
+}
+
+/// A hold a test places on the source scan, once it has read the workspace.
+#[derive(Clone, Debug, Default)]
+pub struct ScanHold(Arc<(parking_lot::Mutex<HoldState>, parking_lot::Condvar)>);
+
+#[derive(Debug, Default)]
+struct HoldState {
+    held: bool,
+    released: bool,
+}
+
+impl ScanHold {
+    /// A hold no scan has reached.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Block the calling scan until [`ScanHold::release`].
+    fn hold(&self) {
+        let (state, changed) = &*self.0;
+        let mut state = state.lock();
+        state.held = true;
+        changed.notify_all();
+        while !state.released {
+            changed.wait(&mut state);
+        }
+    }
+
+    /// Wait until a scan has read the workspace and is held.
+    pub fn wait_until_held(&self) {
+        let (state, changed) = &*self.0;
+        let mut state = state.lock();
+        while !state.held {
+            changed.wait(&mut state);
+        }
+    }
+
+    /// Let the held scan, and every later one, go on.
+    pub fn release(&self) {
+        let (state, changed) = &*self.0;
+        state.lock().released = true;
+        changed.notify_all();
     }
 }
 

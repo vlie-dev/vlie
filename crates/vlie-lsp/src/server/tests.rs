@@ -339,6 +339,43 @@ async fn a_superseded_scan_drops_its_buffered_changes() {
     assert!(state.vfs.lookup(&created).is_none());
 }
 
+/// REQ-8633, REQ-1095: a scan that ends without installing, because it was
+/// cancelled over a database that is fully indexed or because it failed,
+/// leaves that database, so what the watchers reported meanwhile applies to
+/// it and the scanner the indexing stopped runs again.
+#[tokio::test]
+async fn a_scan_that_installs_nothing_still_applies_what_the_watchers_reported() {
+    for fail in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let created = root.join("Created.java");
+        let mut state = ServerState::for_test();
+        state.roots = vec![root];
+        state.db.set_availability(AvailabilityLevel::FullSemantic);
+        let progress = Progress::unreported(state.client.clone());
+        state.indexing = Some(progress.clone());
+        state.scanning_sources = true;
+        crate::watch::begin(&mut state);
+        assert!(!state.watch.scanner_running());
+
+        std::fs::write(&created, "class Created {}\n").unwrap();
+        crate::workspace::files_changed(
+            &mut state,
+            [(created.clone(), vlie_vfs::ChangeKind::Created)],
+        );
+        assert!(state.vfs.lookup(&created).is_none());
+
+        state.scanning_sources = false;
+        if fail {
+            state.failed_index(&progress, "failed".into());
+        } else {
+            state.cancelled_scan(&progress);
+        }
+        assert!(state.vfs.lookup(&created).is_some(), "fail={fail}");
+        assert!(state.watch.scanner_running(), "fail={fail}");
+    }
+}
+
 fn close_params(path: &Path) -> gen_lsp_types::DidCloseTextDocumentParams {
     gen_lsp_types::DidCloseTextDocumentParams {
         text_document: gen_lsp_types::TextDocumentIdentifier {

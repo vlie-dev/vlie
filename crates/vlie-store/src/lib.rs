@@ -35,13 +35,12 @@ mod sys;
 mod table;
 mod writer;
 
-use std::fs::TryLockError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use self::lock::{WRITE_LOCK_FILE, WRITE_LOCK_POLL, WRITE_LOCK_TIMEOUT, WriterLock};
+use self::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks, WriterLock};
 
 use heed::types::Bytes;
 use heed::{CommitOrAbort, Database, Env, EnvOpenOptions};
@@ -131,10 +130,12 @@ pub struct Store {
     /// The write lock file, locked by the one writer of every process at a
     /// time; the mutex serializes this process's threads, because one file
     /// handle can't tell them apart.
-    write_lock: Mutex<std::fs::File>,
+    write_lock: WriteLocks,
     /// Whether the last write waited the full timeout for a peer's write
     /// lock, so writes fail at once until one finds the lock free.
     read_only: AtomicBool,
+    /// The reader slots of dead processes this open cleared.
+    stale_readers: usize,
     /// The value format version this process declared for each table; every
     /// key of the table is read and written under it.
     versions: [AtomicU32; 9],
@@ -235,17 +236,19 @@ impl Store {
         };
         // A process killed while it read leaves its slot in the reader table,
         // which keeps LMDB from reusing the pages that reader saw.
-        match env.clear_stale_readers() {
-            Ok(0) => {}
-            Ok(cleared) => tracing::debug!(cleared, "cleared the readers of dead processes"),
-            Err(error) => tracing::warn!(%error, "could not clear stale readers"),
-        }
-        let write_lock = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(dir.join(WRITE_LOCK_FILE))?;
+        let stale_readers = match env.clear_stale_readers() {
+            Ok(cleared) => {
+                if cleared > 0 {
+                    tracing::debug!(cleared, "cleared the readers of dead processes");
+                }
+                cleared
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not clear stale readers");
+                0
+            }
+        };
+        let write_lock = WriteLocks::open(dir)?;
         let guard = sys::Guard::new(dir, &env)?;
         let mapping = guard.mapping(&env);
         if !sys::guarded(mapping, || guard.extent_intact(&env)).unwrap_or(false) {
@@ -255,7 +258,7 @@ impl Store {
         // The tables borrow the environment for the process lifetime. A
         // rejected mapping must drop first so the same path can reopen.
         let env: &'static Env = Box::leak(Box::new(env));
-        let (tables, meta) = match sys::guarded(mapping, || Store::create_tables(env)) {
+        let (tables, meta) = match sys::guarded(mapping, || Store::open_tables(env, &write_lock)) {
             Ok(created) => created?,
             Err(sys::Faulted) => {
                 std::fs::write(marker, b"1")?;
@@ -271,13 +274,82 @@ impl Store {
             corrupt: AtomicBool::new(false),
             guard,
             _lease: lease,
-            write_lock: Mutex::new(write_lock),
+            write_lock,
             read_only: AtomicBool::new(false),
+            stale_readers,
             versions: std::array::from_fn(|_| AtomicU32::new(0)),
             path: dir.to_path_buf(),
         };
         store.validate_format()?;
         Ok(store)
+    }
+
+    /// Open the tables and the meta table, creating the missing ones under
+    /// the write lock, which a peer that holds it for the whole wait leaves
+    /// this open to fail on, with [`StoreError::ReadOnly`] (REQ-8634). A store
+    /// whose tables exist opens from a read transaction, so a peer's
+    /// transaction never delays it.
+    fn open_tables(env: &'static Env, locks: &WriteLocks) -> Result<([Db; 9], Db), StoreError> {
+        loop {
+            match Store::existing_tables(env) {
+                Ok(Some(tables)) => return Ok(tables),
+                Ok(None) => break,
+                Err(heed::Error::Mdb(heed::MdbError::MapResized)) => {
+                    // SAFETY: the failed attempt consumed its transaction, the
+                    // store isn't shared yet, and no other code opens one on
+                    // this environment. A size of zero adopts the persisted
+                    // size.
+                    unsafe { env.resize(0)? };
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let _writer = match locks.acquire(WRITE_LOCK_TIMEOUT) {
+            Ok(held) => held,
+            Err(LockError::Contended) => {
+                return Err(StoreError::ReadOnly {
+                    holder: locks.holder(),
+                });
+            }
+            Err(LockError::Io(error)) => return Err(error.into()),
+        };
+        Store::create_tables(env)
+    }
+
+    /// The tables and the meta table when all of them exist.
+    fn existing_tables(env: &'static Env) -> Result<Option<([Db; 9], Db)>, heed::Error> {
+        let opened = env.open_databases_and_commit(
+            env.read_txn()?,
+            |opener, rtxn| -> Result<_, heed::Error> {
+                let open = |name: &str| opener.open_database::<Bytes, Bytes>(rtxn, Some(name));
+                let [a, b, c, d, e, f, g, h, i] = Table::ALL;
+                let tables = [
+                    open(a.name())?,
+                    open(b.name())?,
+                    open(c.name())?,
+                    open(d.name())?,
+                    open(e.name())?,
+                    open(f.name())?,
+                    open(g.name())?,
+                    open(h.name())?,
+                    open(i.name())?,
+                ];
+                let (Some(meta), Some(tables)) = (
+                    open("meta")?,
+                    tables.into_iter().collect::<Option<Vec<_>>>(),
+                ) else {
+                    return Ok(CommitOrAbort::Abort(()));
+                };
+                let Ok(tables) = <[Db; 9]>::try_from(tables) else {
+                    return Ok(CommitOrAbort::Abort(()));
+                };
+                Ok(CommitOrAbort::Commit((tables, meta)))
+            },
+        )?;
+        Ok(match opened {
+            CommitOrAbort::Commit(found) => Some(found),
+            CommitOrAbort::Abort(()) => None,
+        })
     }
 
     /// Create the tables and the meta table, or open them when they exist.
@@ -373,6 +445,12 @@ impl Store {
     /// write that finds the lock free ends the mode.
     pub fn is_read_only(&self) -> bool {
         self.read_only.load(Ordering::Relaxed)
+    }
+
+    /// How many reader slots of dead processes opening this store cleared.
+    #[doc(hidden)]
+    pub fn stale_readers_cleared(&self) -> usize {
+        self.stale_readers
     }
 
     /// Whether a read in this process found a value failing its checksum.
@@ -618,52 +696,36 @@ impl Store {
     /// Take the write lock every writer of the store shares, waiting up to
     /// [`WRITE_LOCK_TIMEOUT`] for a peer to release it (REQ-8634).
     ///
-    /// The lock is a file lock, which the operating system releases when its
-    /// holder exits however it exits, so the lock of a process that died is
-    /// free at once and never stale (REQ-8635). The holder records its process
-    /// id in the file, for the message of a writer that gives up. An instance
-    /// that gave up tries the lock once per write, instead of waiting again,
-    /// until it finds it free.
+    /// The wait ends at the first writer of a peer's turn, so none starves.
+    /// The operating system releases the lock of a process that died, so a
+    /// dead holder's lock is free at once and never stale (REQ-8635). The
+    /// holder records its process id in the file, for the message of a writer
+    /// that gives up. An instance that gave up tries the lock once per write,
+    /// instead of waiting again, until it finds it free.
     fn lock_writer(&self) -> Result<WriterLock<'_>, StoreError> {
         let wait = if self.is_read_only() {
             Duration::ZERO
         } else {
             WRITE_LOCK_TIMEOUT
         };
-        let deadline = Instant::now() + wait;
-        let contended = || {
-            if !self.read_only.swap(true, Ordering::Relaxed) {
-                tracing::warn!(
-                    path = %self.path.display(),
-                    "another instance holds the store's write lock, so this one runs read-only"
-                );
+        match self.write_lock.acquire(wait) {
+            Ok(held) => {
+                self.read_only.store(false, Ordering::Relaxed);
+                Ok(held)
             }
-            let holder = std::fs::read_to_string(self.path.join(WRITE_LOCK_FILE))
-                .ok()
-                .map(|pid| pid.trim().to_owned())
-                .filter(|pid| !pid.is_empty())
-                .unwrap_or_else(|| "unknown".to_owned());
-            StoreError::ReadOnly { holder }
-        };
-        let Some(file) = self.write_lock.try_lock_for(wait) else {
-            return Err(contended());
-        };
-        loop {
-            match file.try_lock() {
-                Ok(()) => break,
-                Err(TryLockError::WouldBlock) => {
-                    if Instant::now() >= deadline {
-                        return Err(contended());
-                    }
-                    std::thread::sleep(WRITE_LOCK_POLL);
+            Err(LockError::Contended) => {
+                if !self.read_only.swap(true, Ordering::Relaxed) {
+                    tracing::warn!(
+                        path = %self.path.display(),
+                        "another instance holds the store's write lock, so this one runs read-only"
+                    );
                 }
-                Err(TryLockError::Error(error)) => return Err(error.into()),
+                Err(StoreError::ReadOnly {
+                    holder: self.write_lock.holder(),
+                })
             }
+            Err(LockError::Io(error)) => Err(error.into()),
         }
-        let held = WriterLock { file };
-        self.read_only.store(false, Ordering::Relaxed);
-        held.record_holder();
-        Ok(held)
     }
 
     /// Double the map, with no transaction of this process active.
@@ -828,6 +890,31 @@ mod tests {
             });
             assert_eq!(count, Some(8));
         }
+    }
+
+    /// REQ-8634 limits the wait for a peer instance. A thread of this
+    /// process waits for another without a limit, and never turns the store
+    /// read-only.
+    #[test]
+    fn a_thread_waits_for_another_thread_past_the_peer_bound() {
+        let (_dir, store) = store();
+        let holder = {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                store
+                    .write(|_| {
+                        std::thread::sleep(WRITE_LOCK_TIMEOUT + Duration::from_millis(300));
+                        Ok(())
+                    })
+                    .unwrap();
+            })
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        store
+            .write(|w| w.put(Table::ItemTree, b"k", &1_u32))
+            .unwrap();
+        assert!(!store.is_read_only());
+        holder.join().unwrap();
     }
 
     #[test]
