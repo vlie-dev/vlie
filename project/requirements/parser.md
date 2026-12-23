@@ -1250,10 +1250,10 @@ The CST validator MUST report duplicate, conflicting, and misplaced Java modifie
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
 
-The CST validator MUST report the Kotlin structural errors for modifier violations, `break`, `continue`, and `return` outside their construct, invalid `const` and `lateinit` properties, misplaced or repeated companion objects and interface `init` blocks, abstract or external functions with bodies, misplaced or repeated varargs, `tailrec` on non-final functions, subjectless `when` entries without a condition, out-of-range literals, and undefined labels.
+The CST validator MUST report the Kotlin structural errors for modifier violations, `break`, `continue`, and `return` outside their construct, invalid `const` and `lateinit` properties, misplaced or repeated companion objects and interface `init` blocks, abstract or external functions with bodies, misplaced or repeated varargs, `tailrec` on non-final functions, subjectless `when` entries without a condition, out-of-range integer literals, and undefined labels.
 
 ## REQ-8150
 

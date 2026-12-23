@@ -43,10 +43,10 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                             |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **29** (`29 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K00001`–`K00019`, `K00024`, `K00026`–`K00028`, `K00030`–`K00035` (`K00020`–`K00023`, `K00025`, `K00029` unassigned) |
-| Emitting crate                | `vlie-parser` (`lexer/kotlin/{mod.rs,string.rs,number.rs}` for 26 lexer codes; `analysis/kotlin/literals.rs` for `K00016`, `K00018`, `K00019`)                                    |
+| Field                      | Value                                                                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Declared codes (`kind.rs`) | **29** error descriptors, of which **27** emit. `K00018` and `K00019` have no emitter.                                        |
+| Emitting crate             | `vlie-parser` (`lexer/kotlin/{mod.rs,string.rs,number.rs}` for 26 lexer codes and `analysis/kotlin/literals.rs` for `K00016`) |
 
 All 29 descriptors are declared in `crates/vlie-common/src/diagnostics/kind.rs` with `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc` (using `SYNTAX` for grammar-recovery rules without a dedicated FIR factory).
 
@@ -57,7 +57,7 @@ Theme `00` (`lexical`) covers Kotlin tokenization and literal-range errors: char
 ## Boundary
 
 - Twenty-six codes (`K00001`–`K00015`, `K00017`, `K00024`, `K00026`–`K00028`, `K00030`–`K00035`) are model by-products of the Kotlin lexer (`vlie-parser/src/lexer/kotlin/`), produced while `token_stream` tokenizes source text. Per-token scanners return an optional `DiagnosticKind` attached to the token's byte range. `lex_string_content` pushes sub-token diagnostics into the lexer's buffer. Unterminated EOF contexts emit a 1-byte diagnostic covering the final byte (`offset.saturating_sub(1)..offset`). All land in `LexOutput.diagnostics`, surfaced by `lexer_diagnostics` and composed into `syntax_diagnostics`.
-- Three literal-range codes (`K00016` `IntegerOverflow`, `K00018` `FloatOverflow`, `K00019` `FloatUnderflow`) are emitted by syntax analysis (`crates/vlie-parser/src/analysis/kotlin/literals.rs`), dispatched on `KT_LITERAL_EXPR`, and grouped in theme `00` by subject rather than by stage.
+- Syntax analysis emits `K00016` `IntegerOverflow` on `KT_LITERAL_EXPR` in `crates/vlie-parser/src/analysis/kotlin/literals.rs`.
 - Kotlin processes `\uXXXX` escapes inside single-line string and character literals. Each four-digit escape encodes one UTF-16 code unit, including surrogate values (`REQ-5525`). Java (`J`) and Kotlin (`K`) catalogs are separate (`SPC-0780`).
 - Codes `K00020`–`K00023`, `K00025`, and `K00029` are unassigned in this theme. Dollar signs outside a valid interpolation prefix remain literal string content (`REQ-5529`).
 
@@ -233,15 +233,11 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 ### K00018 FloatOverflow
 
-- **Trigger**: A `FLOAT_LITERAL` or `DOUBLE_LITERAL` token in a `KT_LITERAL_EXPR` that rounds to infinity as a `Double` (`REQ-5518`). An `f`/`F` literal is checked against the `Double` range only, as `kotlinc` accepts values beyond `Float.MAX_VALUE`.
-- **Message**: `"floating-point number too large"`
-- **Emission and detection**: Syntax analysis (`crates/vlie-parser/src/analysis/kotlin/literals.rs`), `FloatRangeCheck` dispatched on `KT_LITERAL_EXPR`. Compiler ref: `kotlinc` `FLOAT_LITERAL_OUT_OF_RANGE`.
+The descriptor maps to kotlinc's `FLOAT_LITERAL_OUT_OF_RANGE` and has no emitter. Kotlinc accepts valid `Float` and `Double` literals that round to infinity (`REQ-5518`).
 
 ### K00019 FloatUnderflow
 
-- **Trigger**: A positive `FLOAT_LITERAL` or `DOUBLE_LITERAL` token in a `KT_LITERAL_EXPR` whose value is subnormal as a `Double`, with or without an `f`/`F` suffix (`REQ-5519`).
-- **Message**: `"floating-point number too small"`
-- **Emission and detection**: Syntax analysis (`crates/vlie-parser/src/analysis/kotlin/literals.rs`), `FloatRangeCheck` dispatched on `KT_LITERAL_EXPR`. Compiler ref: `kotlinc` `FLOAT_LITERAL_OUT_OF_RANGE`.
+The descriptor maps to kotlinc's `FLOAT_LITERAL_OUT_OF_RANGE` and has no emitter. Kotlinc accepts valid `Float` and `Double` literals that round to zero or produce a representable subnormal (`REQ-5519`).
 
 ## Failure paths
 
@@ -254,4 +250,4 @@ Every code in this theme has `Error` severity and is non-configurable.
 - Numeric errors: `K00011` covers the prefix and any integer suffix. A following identifier starts its own token; `K00012` emits `INT_LITERAL` over `0x` and lexes the following characters as separate tokens; `K00013` emits `DOUBLE_LITERAL` or `FLOAT_LITERAL` with the empty exponent; `K00014`, `K00015`, `K00017`, `K00034`, and `K00035` retain the full literal as one token with its computed `SyntaxKind`.
 - `K00028` and `K00030` keep all emitted tokens and attach the diagnostic to the final byte at EOF.
 - `K00031` and `K00033` consume only the opening backtick as an `ERROR` token; `K00032` emits a zero-content `IDENT`.
-- `K00016`, `K00018`, and `K00019` emit and continue; the literal token remains in the CST and sibling expressions continue analyzing.
+- `K00016` emits and continues; the literal token remains in the CST and sibling expressions continue analyzing.

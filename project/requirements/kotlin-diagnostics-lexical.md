@@ -184,7 +184,7 @@ When the whole part, the fraction, or the exponent of a Kotlin floating-point li
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/00-lexical/FloatOverflow.kt, tests/diagnostics/kotlin/00-lexical/UnsignedAndFloat32LiteralsAccepted.kt]
 
-When a Kotlin floating-point literal rounds to infinity as a `Double`, with or without an `f` suffix, the syntax analysis MUST report K00018 FloatOverflow.
+For a valid Kotlin floating-point literal, rounding to infinity in its own type MUST NOT trigger K00018 FloatOverflow. Kotlinc accepts this conversion for both `Float` and `Double`.
 
 ## REQ-5519
 
@@ -192,9 +192,9 @@ When a Kotlin floating-point literal rounds to infinity as a `Double`, with or w
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/00-lexical/FloatUnderflow.kt]
+- tests: [tests/diagnostics/kotlin/00-lexical/FloatUnderflow.kt, tests/diagnostics/kotlin/00-lexical/RepresentableFloatLiterals.kt]
 
-When a positive Kotlin floating-point literal rounds to a subnormal value as a `Double`, with or without an `f` suffix, the syntax analysis MUST report K00019 FloatUnderflow.
+For a valid Kotlin floating-point literal, rounding to zero or producing a representable subnormal in its own type MUST NOT trigger K00019 FloatUnderflow. Kotlinc accepts both conversions for `Float` and `Double`.
 
 ## REQ-5524
 

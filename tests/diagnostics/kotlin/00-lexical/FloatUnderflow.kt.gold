@@ -1,7 +1,8 @@
 ## Source
-val n = 1e-310
-     // ^^^^^^ K00019
+//! expect: none
+val doubleUnderflow = 1e-325
+val floatUnderflow = 1e-50f
+val negativeFloatUnderflow = -1e-50F
 
 ## Diagnostics
-  (count: 1)
-K00019    KFloatUnderflow                      floating-point number too small                     1:9..1:15     "1e-310"
+  (count: 0)
