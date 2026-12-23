@@ -29,11 +29,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| Implementation state | Implemented                                                                                      |
+| Field                | Value                                                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                       |
 | Owning crate         | `vlie-workspace` (`bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `repo_group.rs`, `changes.rs`) |
-| Related crates       | `vlie-project`, `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                        |
+| Related crates       | `vlie-project`, `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                         |
 
 ## Scope
 
