@@ -908,7 +908,7 @@ A write in a protected block preserves the preceding value for a handler that ma
 
 When J43001 OptionalAsFieldOrParameterType is enabled and a Java field, or a method or constructor parameter, is declared with the type `java.util.Optional`, the analysis MUST report J43001 on the declared type.
 
-`Optional` is meant as a return type. A parameter of an overriding method takes the type of the method it overrides, so a method annotated `@Override` is never reported. A lambda parameter, a local variable and a record component are never reported. The code is off by default.
+`Optional` is meant as a return type. A parameter of an overriding method takes the type of the method it overrides, so a method annotated `@Override` is never reported. A parameter of a method that overrides a supertype's method by name and parameter count, an array of `Optional` written with `...` or dimensions after the name, a lambda parameter, a local variable and a record component are never reported. The code is off by default.
 
 ## REQ-8963
 
@@ -920,7 +920,7 @@ When J43001 OptionalAsFieldOrParameterType is enabled and a Java field, or a met
 
 When J43002 ReturnsNullInsteadOfEmpty is enabled and a Java method whose declared return type is an array, a `java.util.Collection` or a `java.util.Map` returns the `null` literal, the analysis MUST report J43002 on the literal.
 
-A subtype of `Collection` or `Map` counts as one. A method annotated `@Nullable`, `@CheckForNull` or `@NullableDecl`, a method annotated `@Override`, and a `return null` inside a lambda or a class declared in the body are never reported. The code is off by default.
+A subtype of `Collection` or `Map` counts as one, and a `null` counts through parentheses, casts, conditionals and switch expressions. A method annotated `@Nullable`, `@CheckForNull` or `@NullableDecl`, on the method or on its return type, a method that overrides a method only a library declares, and a `return null` inside a lambda or a class declared in the body are never reported. The code is off by default.
 
 ## REQ-8964
 
@@ -930,9 +930,9 @@ A subtype of `Collection` or `Map` counts as one. A method annotated `@Nullable`
 - verification: behavioural
 - tests: [tests/diagnostics/java/43-collections-arrays-and-optionals, crates/vlie-testsuite/tests/disabled_checks.rs]
 
-When J43003 OptionalOfCollection is enabled and a Java type names `java.util.Optional` with a type argument that is an array, a `java.util.Collection` or a `java.util.Map`, the analysis MUST report J43003 on the type argument.
+When J43003 OptionalOfCollection is enabled and a Java type, or a call to an `Optional` method, names `java.util.Optional` with a written type argument that is an array, a `java.util.Collection` or a `java.util.Map`, the analysis MUST report J43003 on the type argument.
 
-An empty array, collection or map already says that nothing is there. An `Optional` of any other type, including one that only wraps a collection through another generic type, is never reported. The code is off by default.
+An empty array, collection or map already says that nothing is there. An `Optional` of any other type, including one that only wraps a collection through another generic type, and a type argument that inference supplies, is never reported. The code is off by default.
 
 ## REQ-8965
 
@@ -966,6 +966,6 @@ The element, key or value type is the type argument. A generic type that is neit
 - verification: behavioural
 - tests: [tests/diagnostics/java/43-collections-arrays-and-optionals, crates/vlie-testsuite/tests/disabled_checks.rs]
 
-When J43006 MutableStaticFinalCollection is enabled and a Java `static final` field of a collection or map type is initialized with a `new` expression of a collection or map class, and the file uses the field's name only as the receiver of a call to a read-only method, the analysis MUST report J43006 on the initializer.
+When J43006 MutableStaticFinalCollection is enabled and a Java `static final` field, or interface field, of a collection or map type is initialized with a `new` expression of a collection or map class, and the file uses the field's name only as the receiver of a call to a read-only method or as the iterable of an enhanced `for` statement, the analysis MUST report J43006 on the initializer.
 
-The read-only methods are `contains`, `containsAll`, `containsKey`, `containsValue`, `equals`, `get`, `getOrDefault`, `hashCode`, `indexOf`, `isEmpty`, `lastIndexOf`, `size`, `stream` and `toString`. Any other use of the name in the file, including a same-named local, keeps the field silent, and so does an initializer that is not a `new` expression or has an anonymous class body. Other files are not read. The code is off by default.
+The read-only methods are `contains`, `containsAll`, `containsKey`, `containsValue`, `equals`, `forEach`, `get`, `getOrDefault`, `hashCode`, `indexOf`, `isEmpty`, `lastIndexOf`, `size`, `stream` and `toString`. Any other use of the name in the file, including a same-named local, keeps the field silent, and so does an initializer that is not a `new` expression or has an anonymous class body. Other files are not read. The code is off by default.

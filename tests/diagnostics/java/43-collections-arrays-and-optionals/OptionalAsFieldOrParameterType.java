@@ -1,5 +1,5 @@
 //! enable: J43001
-//! verdict: javac 25.0.5 accept h=a76a8867c61b484d
+//! verdict: javac 25.0.5 accept h=37ac809f51b31bba
 import java.util.Optional;
 
 class OptionalAsFieldOrParameterType {
@@ -12,4 +12,7 @@ class OptionalAsFieldOrParameterType {
     void rename(Optional<String> next) { //~ J43001 optional-field-or-parameter
         name = next;
     }
+
+    // Only the variable without dimensions is an Optional.
+    Optional<String> plain, many[]; //~ J43001 optional-field-or-parameter
 }

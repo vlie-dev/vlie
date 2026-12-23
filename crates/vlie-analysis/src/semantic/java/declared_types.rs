@@ -17,7 +17,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 
-use crate::semantic::common::ident_text;
+use crate::semantic::common::{ident_text, qualified_class_ref};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// The declared-type advice for `Optional` and collections.
@@ -43,6 +43,7 @@ const READ_ONLY_METHODS: &[&str] = &[
     "containsKey",
     "containsValue",
     "equals",
+    "forEach",
     "get",
     "getOrDefault",
     "hashCode",
@@ -97,6 +98,12 @@ impl SemanticVisitor for DeclaredTypeAdviceVisitor {
                 SyntaxKind::PARAM => advice.parameter(&n, out),
                 SyntaxKind::METHOD_DECL => advice.method(&n, out),
                 SyntaxKind::CLASS_TYPE => advice.type_arguments(&n, out),
+                SyntaxKind::TYPE_ARG_LIST
+                    if n.parent()
+                        .is_some_and(|p| p.kind() == SyntaxKind::CALL_EXPR) =>
+                {
+                    advice.call_type_arguments(&n, out);
+                }
                 _ => {}
             }
         }
@@ -125,6 +132,74 @@ impl Shape {
             Shape::Container { noun, .. } => Some(noun),
             Shape::Optional | Shape::Other => None,
         }
+    }
+}
+
+/// Whether a method overrides one, and where the overridden one is declared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Overrides {
+    No,
+    Source,
+    Library,
+}
+
+/// Whether `kind` is a class, interface, enum, record or annotation
+/// interface declaration.
+fn is_named_type_decl(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::CLASS_DECL
+            | SyntaxKind::INTERFACE_DECL
+            | SyntaxKind::ENUM_DECL
+            | SyntaxKind::RECORD_DECL
+            | SyntaxKind::ANNOTATION_DECL
+    )
+}
+
+/// The `null` literals the expression `expr` can yield: itself, through a
+/// parenthesis or a cast, either branch of a conditional, and each result of
+/// a switch expression, its arrow bodies and its `yield` statements.
+fn null_results(expr: &SyntaxNode, out: &mut Vec<SyntaxNode>) {
+    match expr.kind() {
+        SyntaxKind::LITERAL_EXPR if is_null_literal(expr) => out.push(expr.clone()),
+        SyntaxKind::PAREN_EXPR => expr.children().for_each(|c| null_results(&c, out)),
+        SyntaxKind::CAST_EXPR => {
+            if let Some(operand) = expr.children().last() {
+                null_results(&operand, out);
+            }
+        }
+        SyntaxKind::TERNARY_EXPR => expr.children().skip(1).for_each(|c| null_results(&c, out)),
+        SyntaxKind::SWITCH_EXPR => {
+            let mut work: Vec<SyntaxNode> = expr
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::SWITCH_BODY)
+                .collect();
+            while let Some(node) = work.pop() {
+                for child in node.children() {
+                    match child.kind() {
+                        SyntaxKind::SWITCH_RULE => {
+                            let after_arrow = child
+                                .children_with_tokens()
+                                .skip_while(|e| e.kind() != SyntaxKind::ARROW)
+                                .filter_map(|e| e.into_node());
+                            for body in after_arrow {
+                                if body.kind() == SyntaxKind::BLOCK {
+                                    work.push(body);
+                                } else {
+                                    null_results(&body, out);
+                                }
+                            }
+                        }
+                        SyntaxKind::YIELD_STMT => {
+                            child.children().for_each(|c| null_results(&c, out));
+                        }
+                        SyntaxKind::SWITCH_EXPR | SyntaxKind::LAMBDA_EXPR => {}
+                        _ => work.push(child),
+                    }
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -224,22 +299,54 @@ impl Advice<'_, '_> {
             })
     }
 
+    /// Whether `node` writes array dimensions of its own, after a variable
+    /// name or a method's parameter list, or marks a variable-arity
+    /// parameter, which make its declared type an array of what the type
+    /// names.
+    fn has_array_suffix(node: &SyntaxNode) -> bool {
+        node.children_with_tokens()
+            .any(|e| e.kind() == SyntaxKind::DIMENSIONS || e.kind() == SyntaxKind::ELLIPSIS)
+    }
+
+    /// Whether `field` is a field of an interface or an annotation interface,
+    /// which is implicitly `static` and `final` (JLS 9.3).
+    fn in_interface(field: &SyntaxNode) -> bool {
+        field
+            .parent()
+            .and_then(|body| body.parent())
+            .is_some_and(|owner| {
+                matches!(
+                    owner.kind(),
+                    SyntaxKind::INTERFACE_DECL | SyntaxKind::ANNOTATION_DECL
+                )
+            })
+    }
+
     /// J43001 on a field and J43006 on a `static final` collection.
     fn field(&self, root: &SyntaxNode, decl: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         let Some(ty) = Self::declared_type(decl) else {
             return;
         };
         let shape = self.shape(&ty);
-        if shape == Shape::Optional && self.on(DiagnosticKind::OptionalAsFieldOrParameterType) {
+        let plain = decl
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
+            .any(|d| !Self::has_array_suffix(&d));
+        if shape == Shape::Optional
+            && plain
+            && self.on(DiagnosticKind::OptionalAsFieldOrParameterType)
+        {
             out.push(Diagnostic::new(
                 DiagnosticKind::OptionalAsFieldOrParameterType,
                 ty.text_range(),
             ));
         }
+        let constant = Self::in_interface(decl)
+            || (Self::has_modifier(decl, SyntaxKind::STATIC_KW)
+                && Self::has_modifier(decl, SyntaxKind::FINAL_KW));
         if matches!(shape, Shape::Container { .. })
+            && constant
             && self.on(DiagnosticKind::MutableStaticFinalCollection)
-            && Self::has_modifier(decl, SyntaxKind::STATIC_KW)
-            && Self::has_modifier(decl, SyntaxKind::FINAL_KW)
         {
             self.mutable_static_final(root, decl, out);
         }
@@ -264,6 +371,9 @@ impl Advice<'_, '_> {
             else {
                 continue;
             };
+            if Self::has_array_suffix(&declarator) {
+                continue;
+            }
             let Some(init) = declarator
                 .children()
                 .find(|c| c.kind() == SyntaxKind::NEW_EXPR)
@@ -291,7 +401,8 @@ impl Advice<'_, '_> {
     /// J43001 on a method or constructor parameter. An override takes the
     /// parameter type of the method it overrides, so it stays silent.
     fn parameter(&self, param: &SyntaxNode, out: &mut Vec<Diagnostic>) {
-        if !self.on(DiagnosticKind::OptionalAsFieldOrParameterType) {
+        if !self.on(DiagnosticKind::OptionalAsFieldOrParameterType) || Self::has_array_suffix(param)
+        {
             return;
         }
         let Some(owner) = param
@@ -307,7 +418,9 @@ impl Advice<'_, '_> {
         else {
             return;
         };
-        if Self::annotated(&owner, &["Override"]) {
+        if Self::annotated(&owner, &["Override"])
+            || (owner.kind() == SyntaxKind::METHOD_DECL && self.overrides(&owner) != Overrides::No)
+        {
             return;
         }
         let Some(ty) = Self::declared_type(param) else {
@@ -321,13 +434,86 @@ impl Advice<'_, '_> {
         }
     }
 
+    /// What `method` overrides: a method declared in this workspace's
+    /// sources, one only a library declares, or none. A method of a local or
+    /// anonymous class, or one whose class has a supertype that doesn't
+    /// resolve, counts as overriding a library method, which errs towards
+    /// silence.
+    fn overrides(&self, method: &SyntaxNode) -> Overrides {
+        let cx = self.cx;
+        let db = cx.db();
+        let static_or_private = method
+            .children()
+            .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
+            .into_iter()
+            .flat_map(|m| m.children_with_tokens())
+            .any(|t| matches!(t.kind(), SyntaxKind::STATIC_KW | SyntaxKind::PRIVATE_KW));
+        if static_or_private {
+            return Overrides::No;
+        }
+        let Some(name) = method
+            .children()
+            .find(|c| c.kind() == SyntaxKind::NAME)
+            .and_then(|n| ident_text(&n))
+        else {
+            return Overrides::Library;
+        };
+        let arity = method
+            .children()
+            .find(|c| c.kind() == SyntaxKind::PARAM_LIST)
+            .map_or(0, |l| {
+                l.children()
+                    .filter(|c| c.kind() == SyntaxKind::PARAM)
+                    .count()
+            });
+        let Some(owner) = method
+            .parent()
+            .filter(|body| body.kind() == SyntaxKind::CLASS_BODY)
+            .and_then(|body| body.parent())
+            .filter(|decl| is_named_type_decl(decl.kind()))
+        else {
+            return Overrides::Library;
+        };
+        let Some(own) = qualified_class_ref(&owner)
+            .and_then(|r| vlie_resolve::resolve_type_ref_to_id(db, &cx.import_map(), &r))
+        else {
+            return Overrides::Library;
+        };
+        let mut seen = FxHashSet::default();
+        let mut work = vlie_infer::direct_supertypes(db, cx.view(), own);
+        let mut found = Overrides::No;
+        while let Some(tid) = work.pop() {
+            if !seen.insert(tid) {
+                continue;
+            }
+            let decl = cx.type_decl(tid);
+            let declares = decl
+                .members_by_name(db, &vlie_def::Name::new(name.as_str()))
+                .iter()
+                .any(|m| {
+                    matches!(&m.kind, vlie_def::MemberDeclKind::Method { params, .. }
+                        if decl.member_param_count(db, m.member_index).unwrap_or(params.len()) == arity)
+                        && m.visibility != vlie_def::Visibility::Private
+                        && !m.modifiers.contains(vlie_def::Modifiers::STATIC)
+                });
+            if declares {
+                if matches!(decl.origin(), vlie_salsa::DeclOrigin::Source(_)) {
+                    return Overrides::Source;
+                }
+                found = Overrides::Library;
+            }
+            work.extend(vlie_infer::direct_supertypes(db, cx.view(), tid));
+        }
+        found
+    }
+
     /// J43002 on each `return null;` of a method that returns an array,
-    /// collection or map. A method annotated as nullable returns `null` on
-    /// purpose, and an override answers to the contract of the method it
-    /// overrides, so both stay silent.
+    /// collection or map, including a null a conditional, a cast, a
+    /// parenthesis or a switch expression yields. A method annotated as
+    /// nullable returns `null` on purpose, and an override of a library
+    /// method answers to that method's contract, so both stay silent.
     fn method(&self, method: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         if !self.on(DiagnosticKind::ReturnsNullInsteadOfEmpty)
-            || Self::annotated(method, &["Override"])
             || Self::annotated(method, NULLABLE_ANNOTATIONS)
         {
             return;
@@ -335,9 +521,22 @@ impl Advice<'_, '_> {
         let Some(ty) = Self::declared_type(method) else {
             return;
         };
-        let Some(noun) = self.shape(&ty).container_noun() else {
+        if Self::type_use_nullable(&ty) {
+            return;
+        }
+        let shape = if Self::has_array_suffix(method) {
+            Shape::Array
+        } else {
+            self.shape(&ty)
+        };
+        let Some(noun) = shape.container_noun() else {
             return;
         };
+        let overridden = self.overrides(method);
+        let declared_override = Self::annotated(method, &["Override"]);
+        if overridden == Overrides::Library || (declared_override && overridden == Overrides::No) {
+            return;
+        }
         let Some(body) = method.children().find(|c| c.kind() == SyntaxKind::BLOCK) else {
             return;
         };
@@ -353,22 +552,95 @@ impl Advice<'_, '_> {
                     | SyntaxKind::ENUM_DECL
                     | SyntaxKind::RECORD_DECL => {}
                     SyntaxKind::RETURN_STMT => {
-                        if let Some(null) = child
-                            .children()
-                            .find(|c| c.kind() == SyntaxKind::LITERAL_EXPR)
-                            .filter(is_null_literal)
-                        {
-                            out.push(Diagnostic::with_args(
+                        let mut nulls = Vec::new();
+                        for result in child.children() {
+                            null_results(&result, &mut nulls);
+                        }
+                        out.extend(nulls.into_iter().map(|null| {
+                            Diagnostic::with_args(
                                 DiagnosticKind::ReturnsNullInsteadOfEmpty,
                                 null.text_range(),
                                 [SmolStr::new_static(noun)],
-                            ));
-                        }
+                            )
+                        }));
                     }
                     _ => work.push(child),
                 }
             }
         }
+    }
+
+    /// Whether the return type `ty` carries a nullable type-use annotation of
+    /// its own, such as `java.util.@Nullable List<String>` or
+    /// `String @Nullable []`, and not one on a type argument.
+    fn type_use_nullable(ty: &SyntaxNode) -> bool {
+        ty.descendants()
+            .filter(|a| a.kind() == SyntaxKind::ANNOTATION)
+            .filter(|a| {
+                !a.ancestors()
+                    .take_while(|n| n != ty)
+                    .any(|n| n.kind() == SyntaxKind::TYPE_ARG_LIST)
+            })
+            .filter_map(|a| annotation_name(&a))
+            .any(|name| NULLABLE_ANNOTATIONS.contains(&name.as_str()))
+    }
+
+    /// J43003 on an explicit type argument of a call to an `Optional`
+    /// method, as in `Optional.<List<String>>empty()`.
+    fn call_type_arguments(&self, list: &SyntaxNode, out: &mut Vec<Diagnostic>) {
+        if !self.on(DiagnosticKind::OptionalOfCollection) {
+            return;
+        }
+        let Some(receiver) = list
+            .parent()
+            .and_then(|access| access.first_child())
+            .filter(|r| {
+                matches!(
+                    r.kind(),
+                    SyntaxKind::NAME_EXPR | SyntaxKind::FIELD_ACCESS_EXPR
+                )
+            })
+        else {
+            return;
+        };
+        let written = vlie_parser::positioning::source_text(&receiver);
+        let mut names: Vec<&str> = written.split('.').collect();
+        let Some(last) = names.pop() else {
+            return;
+        };
+        let type_ref = vlie_def::TypeRef::named(
+            names
+                .into_iter()
+                .map(vlie_def::Name::new)
+                .collect::<Vec<_>>(),
+            vlie_def::Name::new(last),
+        );
+        if self
+            .cx
+            .resolve_type_ref_at(&receiver, &type_ref)
+            .is_none_or(|tid| !tid.is(self.cx.db(), WellKnownType::JavaUtilOptional))
+        {
+            return;
+        }
+        for arg in Self::type_argument_types(list) {
+            if let Some(noun) = self.shape(&arg).container_noun() {
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::OptionalOfCollection,
+                    arg.text_range(),
+                    [SmolStr::new_static(noun)],
+                ));
+            }
+        }
+    }
+
+    /// The class and array types a type-argument list names.
+    fn type_argument_types(list: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+        list.children()
+            .filter(|c| c.kind() == SyntaxKind::TYPE_ARG)
+            .filter_map(|a| {
+                a.children()
+                    .find(|c| matches!(c.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE))
+            })
     }
 
     /// J43003, J43004 and J43005 on the type arguments of the class type
@@ -392,14 +664,7 @@ impl Advice<'_, '_> {
         if !matches!(outer, Shape::Optional | Shape::Container { .. }) {
             return;
         }
-        for arg in list
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::TYPE_ARG)
-            .filter_map(|a| {
-                a.children()
-                    .find(|c| matches!(c.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE))
-            })
-        {
+        for arg in Self::type_argument_types(&list) {
             let inner = self.shape(&arg);
             let (kind, args) = match (&outer, &inner) {
                 (Shape::Optional, inner) if inner.container_noun().is_some() => (
@@ -474,6 +739,15 @@ fn is_read_only_receiver(reference: &SyntaxNode) -> bool {
         }
         _ => return false,
     };
+    // `for (T x : NAME)` only reads the collection.
+    if operand
+        .parent()
+        .is_some_and(|p| p.kind() == SyntaxKind::FOR_EACH_STMT)
+        && operand.kind() == SyntaxKind::NAME_EXPR
+        && operand.prev_sibling().is_some()
+    {
+        return true;
+    }
     let Some(access) = operand
         .parent()
         .filter(|p| p.kind() == SyntaxKind::FIELD_ACCESS_EXPR)

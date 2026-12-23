@@ -22,6 +22,29 @@ use vlie_common::counters::check_executions;
 use vlie_common::{DiagnosticKind, JavaVersion, Language, Severity, TargetVersions};
 use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
 
+/// The `java.util` types the declared-type advice reads, declared here so the
+/// result doesn't depend on the JDK a machine has.
+const OPTIONAL: (&str, Language, &str) = (
+    "java/util/Optional.java",
+    Language::Java,
+    "package java.util;\n\npublic class Optional<T> {}\n",
+);
+const COLLECTION: (&str, Language, &str) = (
+    "java/util/Collection.java",
+    Language::Java,
+    "package java.util;\n\npublic interface Collection<E> {}\n",
+);
+const LIST: (&str, Language, &str) = (
+    "java/util/List.java",
+    Language::Java,
+    "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
+);
+const ARRAY_LIST: (&str, Language, &str) = (
+    "java/util/ArrayList.java",
+    Language::Java,
+    "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
+);
+
 /// Files, as `(path, language, text)`, that run the check for `kind`.
 fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static str)] {
     match kind {
@@ -80,26 +103,7 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             "package test;\n\nclass Dead {\n    int f() {\n        int x = 1;\n        x = 2;\n        return x;\n    }\n}\n",
         )],
         DiagnosticKind::OptionalAsFieldOrParameterType => &[
-            (
-                "java/util/Optional.java",
-                Language::Java,
-                "package java.util;\n\npublic class Optional<T> {}\n",
-            ),
-            (
-                "java/util/Collection.java",
-                Language::Java,
-                "package java.util;\n\npublic interface Collection<E> {}\n",
-            ),
-            (
-                "java/util/List.java",
-                Language::Java,
-                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
-            ),
-            (
-                "java/util/ArrayList.java",
-                Language::Java,
-                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
-            ),
+            OPTIONAL,
             (
                 "test/Advice.java",
                 Language::Java,
@@ -107,26 +111,8 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             ),
         ],
         DiagnosticKind::ReturnsNullInsteadOfEmpty => &[
-            (
-                "java/util/Optional.java",
-                Language::Java,
-                "package java.util;\n\npublic class Optional<T> {}\n",
-            ),
-            (
-                "java/util/Collection.java",
-                Language::Java,
-                "package java.util;\n\npublic interface Collection<E> {}\n",
-            ),
-            (
-                "java/util/List.java",
-                Language::Java,
-                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
-            ),
-            (
-                "java/util/ArrayList.java",
-                Language::Java,
-                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
-            ),
+            COLLECTION,
+            LIST,
             (
                 "test/Advice.java",
                 Language::Java,
@@ -134,26 +120,9 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             ),
         ],
         DiagnosticKind::OptionalOfCollection => &[
-            (
-                "java/util/Optional.java",
-                Language::Java,
-                "package java.util;\n\npublic class Optional<T> {}\n",
-            ),
-            (
-                "java/util/Collection.java",
-                Language::Java,
-                "package java.util;\n\npublic interface Collection<E> {}\n",
-            ),
-            (
-                "java/util/List.java",
-                Language::Java,
-                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
-            ),
-            (
-                "java/util/ArrayList.java",
-                Language::Java,
-                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
-            ),
+            OPTIONAL,
+            COLLECTION,
+            LIST,
             (
                 "test/Advice.java",
                 Language::Java,
@@ -161,26 +130,7 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             ),
         ],
         DiagnosticKind::NestedOptionalType => &[
-            (
-                "java/util/Optional.java",
-                Language::Java,
-                "package java.util;\n\npublic class Optional<T> {}\n",
-            ),
-            (
-                "java/util/Collection.java",
-                Language::Java,
-                "package java.util;\n\npublic interface Collection<E> {}\n",
-            ),
-            (
-                "java/util/List.java",
-                Language::Java,
-                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
-            ),
-            (
-                "java/util/ArrayList.java",
-                Language::Java,
-                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
-            ),
+            OPTIONAL,
             (
                 "test/Advice.java",
                 Language::Java,
@@ -188,26 +138,9 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             ),
         ],
         DiagnosticKind::OptionalAsCollectionElement => &[
-            (
-                "java/util/Optional.java",
-                Language::Java,
-                "package java.util;\n\npublic class Optional<T> {}\n",
-            ),
-            (
-                "java/util/Collection.java",
-                Language::Java,
-                "package java.util;\n\npublic interface Collection<E> {}\n",
-            ),
-            (
-                "java/util/List.java",
-                Language::Java,
-                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
-            ),
-            (
-                "java/util/ArrayList.java",
-                Language::Java,
-                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
-            ),
+            OPTIONAL,
+            COLLECTION,
+            LIST,
             (
                 "test/Advice.java",
                 Language::Java,
@@ -215,26 +148,9 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             ),
         ],
         DiagnosticKind::MutableStaticFinalCollection => &[
-            (
-                "java/util/Optional.java",
-                Language::Java,
-                "package java.util;\n\npublic class Optional<T> {}\n",
-            ),
-            (
-                "java/util/Collection.java",
-                Language::Java,
-                "package java.util;\n\npublic interface Collection<E> {}\n",
-            ),
-            (
-                "java/util/List.java",
-                Language::Java,
-                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
-            ),
-            (
-                "java/util/ArrayList.java",
-                Language::Java,
-                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
-            ),
+            COLLECTION,
+            LIST,
+            ARRAY_LIST,
             (
                 "test/Advice.java",
                 Language::Java,

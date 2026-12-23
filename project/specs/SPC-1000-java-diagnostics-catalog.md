@@ -24,8 +24,8 @@ states:
 
 | Field                         | Value                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **683** total (**546** `Error`, **135** `Warning`, **1** `Information`, **1** `Hint`): 672 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), and 2 in internal band `90` (`J90001`, `J90002`)                                                                                                                                          |
-| Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`) and `50` (`J50001`–`J50003`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`54`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes                                                       |
+| Implemented codes (`kind.rs`) | **683** total (**546** `Error`, **135** `Warning`, **1** `Information`, **1** `Hint`): 672 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), and 2 in internal band `90` (`J90001`, `J90002`)                                                                                            |
+| Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`) and `50` (`J50001`–`J50003`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`54`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes              |
 | Emitting crates               | `vlie-parser` (lexer, parser, CST syntax analysis, version gates), `vlie-resolve` (import map, name resolution), `vlie-infer` (type inference, call resolution), `vlie-cfg` (control flow, dataflow, exhaustiveness), `vlie-analysis` (semantic analysis, JPMS module graph, compilation options, class-file checks, extension diagnostics, panic and depth recovery) |
 
 All 29 populated compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`) and `50` (`J50001`–`J50003`), and the internal band (`J90001`–`J90002`) have active descriptors in `crates/vlie-common/src/diagnostics/kind.rs`. Automated tests in `crates/vlie-common/src/diagnostics/tests.rs` and `crates/vlie-testsuite/tests/it/` enforce code uniqueness, theme-language alignment, `javac` lint category rules, per-code requirements, condition coverage, and `javac` counterpart and range agreement.
@@ -96,7 +96,7 @@ A numbered theme holds either compiler rules (`00`–`33`, mirroring `javac` err
 | `40` | Equality and comparison              | advisory      | —          | 0                                |
 | `41` | Numeric pitfalls                     | advisory      | —          | 0                                |
 | `42` | Strings, formats and patterns        | advisory      | —          | 0                                |
-| `43` | Collections, arrays and optionals | advisory | `SPC-1843` | 6 (5 `Warning`, 1 `Hint`) |
+| `43` | Collections, arrays and optionals    | advisory      | `SPC-1843` | 6 (5 `Warning`, 1 `Hint`)        |
 | `44` | Control flow and conditions          | advisory      | —          | 0                                |
 | `45` | Ignored results and API misuse       | advisory      | —          | 0                                |
 | `46` | Nullness                             | advisory      | —          | 0                                |
@@ -122,7 +122,7 @@ A numbered theme holds either compiler rules (`00`–`33`, mirroring `javac` err
 | `82` | Documentation comments               | advisory      | —          | 0                                |
 | `83` | Design                               | advisory      | —          | 0                                |
 
-Outside the numbered themes, the internal band (`90`) holds 2 `Error` codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the total in `crates/vlie-common/src/diagnostics/kind.rs` to **677** Java descriptors.
+Outside the numbered themes, the internal band (`90`) holds 2 `Error` codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the total in `crates/vlie-common/src/diagnostics/kind.rs` to **683** Java descriptors.
 
 ### Compiler parity
 

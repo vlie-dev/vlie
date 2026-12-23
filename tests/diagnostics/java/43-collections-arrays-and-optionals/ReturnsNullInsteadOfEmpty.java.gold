@@ -1,8 +1,12 @@
 ## Source
 //! enable: J43002
-//! verdict: javac 25.0.5 accept h=194d33d6b524a32a
+//! verdict: javac 25.0.5 accept h=44d45e18275d4189
 import java.util.List;
 import java.util.Map;
+
+interface Names {
+    List<String> names();
+}
 
 class ReturnsNullInsteadOfEmpty {
     int[] array(boolean b) {
@@ -19,10 +23,51 @@ class ReturnsNullInsteadOfEmpty {
     Map<String, Integer> map() {
         return null; //~ J43002 returns-null-for-container
     }
+
+    List<String> conditional(boolean b, List<String> other) {
+        return b ? null : other; //~ J43002 returns-null-for-container
+    }
+
+    List<String> parenthesized() {
+        return (null); //~ J43002 returns-null-for-container
+    }
+
+    List<String> cast() {
+        return (List<String>) null; //~ J43002 returns-null-for-container
+    }
+
+    List<String> switched(int i, List<String> other) {
+        return switch (i) {
+            case 0 -> null; //~ J43002 returns-null-for-container
+            case 1 -> {
+                yield null; //~ J43002 returns-null-for-container
+            }
+            default -> other;
+        };
+    }
+
+    String cStyle()[] {
+        return null; //~ J43002 returns-null-for-container
+    }
+
+    // An override of a method this project declares answers to its contract.
+    static class Implementation implements Names {
+        @Override
+        public List<String> names() {
+            return null; //~ J43002 returns-null-for-container
+        }
+    }
 }
 
 ## Diagnostics
-  (count: 3)
-J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this array-returning method check for it. Return an empty array instead.  9:20..9:24    "null"
-J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  15:16..15:20  "null"
-J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this map-returning method check for it. Return an empty map instead.  19:16..19:20  "null"
+  (count: 10)
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this array-returning method check for it. Return an empty array instead.  13:20..13:24  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  19:16..19:20  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this map-returning method check for it. Return an empty map instead.  23:16..23:20  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  27:20..27:24  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  31:17..31:21  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  35:31..35:35  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  40:23..40:27  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  42:23..42:27  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this array-returning method check for it. Return an empty array instead.  49:16..49:20  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  56:20..56:24  "null"

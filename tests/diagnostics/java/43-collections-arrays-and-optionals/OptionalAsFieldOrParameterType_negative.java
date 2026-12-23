@@ -1,7 +1,7 @@
 //! tests: J43001 optional-as-return-type
 //! expect: none
 //! enable: J43001
-//! verdict: javac 25.0.5 accept h=a09303ca1915116b
+//! verdict: javac 25.0.5 accept h=24ea304479e71d33
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -9,7 +9,11 @@ interface Source<T> {
     void accept(T value);
 }
 
-class OptionalAsFieldOrParameterType_negative implements Source<Optional<String>> {
+interface Store<T> {
+    void put(T value);
+}
+
+class OptionalAsFieldOrParameterType_negative implements Source<Optional<String>>, Store<Optional<String>> {
     private String name;
 
     // An Optional is meant as a return type.
@@ -21,6 +25,27 @@ class OptionalAsFieldOrParameterType_negative implements Source<Optional<String>
     @Override
     public void accept(Optional<String> value) {
         name = value.orElse(null);
+    }
+
+    // An array of Optional is an array.
+    Optional<String>[] array;
+    Optional<String> dimensions[];
+
+    // An override without the annotation still takes its parameter type.
+    public void put(Optional<String> value) {}
+
+    void arrays(Optional<String>... varargs) {}
+
+    void cStyle(Optional<String> xs[]) {}
+
+    // A record component and a catch parameter aren't parameters of a method.
+    record Pair(Optional<String> first) {}
+
+    void caught() {
+        try {
+            name = null;
+        } catch (RuntimeException e) {
+        }
     }
 
     void locals() {

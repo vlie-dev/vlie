@@ -10,11 +10,11 @@ states: [REQ-8962, REQ-8963, REQ-8964, REQ-8965, REQ-8966, REQ-8967]
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                      |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme metadata                | Theme `43` (`Category::CollectionsArraysAndOptionals`), slug `collections-arrays-and-optionals`, directory `43-collections-arrays-and-optionals`, kind `ThemeKind::Advisory` (`crates/vlie-common/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                |
+| Field                         | Value                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme metadata                | Theme `43` (`Category::CollectionsArraysAndOptionals`), slug `collections-arrays-and-optionals`, directory `43-collections-arrays-and-optionals`, kind `ThemeKind::Advisory` (`crates/vlie-common/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                                |
 | Implemented codes (`kind.rs`) | `6` (`J43001 OptionalAsFieldOrParameterType`: `REQ-8962`; `J43002 ReturnsNullInsteadOfEmpty`: `REQ-8963`; `J43003 OptionalOfCollection`: `REQ-8964`; `J43004 NestedOptionalType`: `REQ-8965`; `J43005 OptionalAsCollectionElement`: `REQ-8966`; `J43006 MutableStaticFinalCollection`: `REQ-8967`), `3` gold fixtures each |
-| Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/declared_types.rs`)                                                                                                                                                                                               |
+| Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/declared_types.rs`)                                                                                                                                                                                                                                               |
 
 ## Scope
 
@@ -23,7 +23,7 @@ Theme `43` (`Category::CollectionsArraysAndOptionals`, `ThemeKind::Advisory`) ho
 ## Boundary
 
 - `Category::CollectionsArraysAndOptionals` maps to theme number `43`, slug `collections-arrays-and-optionals`, directory name `43-collections-arrays-and-optionals`, and `ThemeKind::Advisory`.
-- A user turns the theme on or re-levels it in `.vlie.toml` under `[lint.categories]` using its slug, and overrides individual codes (`J43001` to `J43006`) under `[lint.rules]` (`SPC-0770`). Naming a default-off code there with a level turns it on (`SPC-0250`).
+- A user disables or re-levels the whole theme in `.vlie.toml` under `[lint.categories]` using its slug `collections-arrays-and-optionals` (`SPC-0770`). Only a `[lint.rules]` level for a code (`J43001` to `J43006`) turns it on, and a code turned on keeps its own level over its category's; a category level turns none of them on (`SPC-0250`).
 - Individual codes can be suppressed inline with `@SuppressWarnings("J43001")` or `// noinspection J43001` (`SPC-0240`).
 
 ## Behaviour
@@ -39,18 +39,19 @@ The check resolves each type as written at its position (`SemanticContext::resol
 ### J43001 OptionalAsFieldOrParameterType
 
 - **Rule**: A field, or a method or constructor parameter, whose declared type is `java.util.Optional` fires on the declared type (`REQ-8962`).
-- **Exclusions**: A parameter of a method annotated `@Override` stays silent, because the method it overrides decides its type. A lambda parameter, a local variable, a catch parameter, a record component and an `Optional` return type never fire.
+- **Exclusions**: A parameter of a method annotated `@Override`, or of one that overrides a method of a supertype by name and parameter count, stays silent, because the method it overrides decides its type. A parameter written with `...` or with dimensions after its name, and a field with dimensions after its name, is an array of `Optional`, which no code of the theme reads as `Optional`. A lambda parameter, a local variable, a catch parameter, a record component and an `Optional` return type never fire.
 - **Level and message**: `Warning`. `"This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary."`.
 
 ### J43002 ReturnsNullInsteadOfEmpty
 
-- **Rule**: A `return null;` in a method whose declared return type is an array, a collection or a map fires on the `null` literal (`REQ-8963`).
-- **Exclusions**: A method annotated `@Nullable`, `@CheckForNull` or `@NullableDecl`, or `@Override`, stays silent. A `return null;` inside a lambda or a class declared in the body belongs to that lambda or class and is read for its own method only. A return type of any other kind never fires.
+- **Rule**: A `null` literal that a `return` statement yields in a method whose declared return type is an array, a collection or a map fires on the literal (`REQ-8963`). A return type written with dimensions after the parameter list is an array. The literal counts through parentheses and casts, either branch of a conditional, and each arrow result and `yield` of a switch expression.
+- **Exclusions**: A method annotated `@Nullable`, `@CheckForNull` or `@NullableDecl`, whether the annotation names the method or the return type itself (`String @Nullable []`, `java.util.@Nullable List<String>`), stays silent, and so does one that overrides a method only a library declares or that is annotated `@Override` with no supertype method found. An override of a method this workspace's sources declare is read like any other method. A `return null;` inside a lambda or a class declared in the body belongs to that lambda or class and is read for its own method only. A return type of any other kind never fires.
 - **Level and message**: `Warning`. `"Returning null here makes callers of this {0}-returning method check for it. Return an empty {0} instead."`, where `{0}` is `array`, `collection` or `map`.
 
 ### J43003 OptionalOfCollection
 
-- **Rule**: A type that names `java.util.Optional` with a type argument that is an array, a collection or a map fires on the type argument (`REQ-8964`).
+- **Rule**: A type that names `java.util.Optional` with a type argument that is an array, a collection or a map fires on the type argument, and so does an explicit type argument of a call to an `Optional` method, as in `Optional.<List<String>>empty()` (`REQ-8964`).
+- **Exclusions**: A type argument that inference supplies, as in `Optional.of(names)`, is not written in the file and is not read.
 - **Level and message**: `Warning`. `"An 'Optional' of {0} adds a second way to say nothing, because the {0} can be empty. Drop the 'Optional'."`, where `{0}` is `array`, `collection` or `map`.
 
 ### J43004 NestedOptionalType
@@ -66,7 +67,7 @@ The check resolves each type as written at its position (`SemanticContext::resol
 
 ### J43006 MutableStaticFinalCollection
 
-- **Rule**: A `static final` field of a collection or map type whose declarator is initialized with a `new` expression of a collection or map class, and whose name the file uses only as the receiver of a call to `contains`, `containsAll`, `containsKey`, `containsValue`, `equals`, `get`, `getOrDefault`, `hashCode`, `indexOf`, `isEmpty`, `lastIndexOf`, `size`, `stream` or `toString`, fires on the initializer (`REQ-8967`).
+- **Rule**: A `static final` field, or a field of an interface or an annotation interface, which is implicitly `static final`, of a collection or map type whose declarator is initialized with a `new` expression of a collection or map class, and whose name the file uses only as the receiver of a call to `contains`, `containsAll`, `containsKey`, `containsValue`, `equals`, `forEach`, `get`, `getOrDefault`, `hashCode`, `indexOf`, `isEmpty`, `lastIndexOf`, `size`, `stream` or `toString`, or as the iterable of an enhanced `for` statement, fires on the initializer (`REQ-8967`).
 - **Exclusions**: Any other use of the name in the file, such as a mutating call, an argument, a return or a same-named local, keeps the field silent. So does an initializer that is not a `new` expression, such as `Collections.unmodifiableList(...)` or `List.of(...)`, and a `new` expression with an anonymous class body. Other files are not read.
 - **Level and message**: `Hint`. `"The collection in '{0}' is never mutated in this file. Wrap it as unmodifiable, or build it with an immutable factory."`, where `{0}` is the field's name.
 
@@ -74,26 +75,26 @@ The check resolves each type as written at its position (`SemanticContext::resol
 
 Each condition the code's rule has, and so each fixture the theme needs (`REQ-9433`, `REQ-8916`). A near miss is a condition the rule accepts, tested by a fixture that names it with `//! tests:` and expects nothing. The `off-by-default` fixture of each code is its positive source with the code left at its default.
 
-| Code     | Condition                            | What the fixture shows                                                                                                    |
-| -------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `J43001` | `optional-field-or-parameter`        | an `Optional` field, constructor parameter and method parameter                                                           |
-| `J43001` | `optional-as-return-type`            | near miss: an `Optional` return type, an overriding parameter, a lambda parameter and a local                             |
-| `J43001` | `off-by-default`                     | near miss: the positive source with nothing enabled                                                                       |
-| `J43002` | `returns-null-for-container`         | `return null` from an array, a `List` and a `Map` method                                                                  |
-| `J43002` | `nullable-or-nested-return`          | near miss: a `@Nullable` method, a `String` method, a lambda, an anonymous class and an override                          |
-| `J43002` | `off-by-default`                     | near miss: the positive source with nothing enabled                                                                       |
-| `J43003` | `optional-of-container`              | an `Optional` of a `List`, of an array and of a `Map`                                                                     |
-| `J43003` | `optional-of-other-type`             | near miss: an `Optional` of a `String`, of a `StringBuilder` and of an `Object`, and a `List` of `Optional`               |
-| `J43003` | `off-by-default`                     | near miss: the positive source with nothing enabled                                                                       |
-| `J43004` | `optional-of-optional`               | an `Optional<Optional<...>>` field and return type                                                                        |
-| `J43004` | `optional-of-other-type`             | near miss: an `Optional` of a `String`, of an `Integer` and of a holder whose argument is an `Optional`                   |
-| `J43004` | `off-by-default`                     | near miss: the positive source with nothing enabled                                                                       |
-| `J43005` | `optional-collection-element`        | a `List`, a `Map` value and a `Set` of `Optional`                                                                         |
-| `J43005` | `optional-outside-collection`        | near miss: collections of other types, a bare `Optional` and a non-collection generic holding an `Optional`               |
-| `J43005` | `off-by-default`                     | near miss: the positive source with nothing enabled                                                                       |
-| `J43006` | `unmutated-static-final-collection`  | a `static final` `List` and `Map` built with `new`, read only through `size` and `get`                                    |
-| `J43006` | `mutated-or-immutable`               | near miss: a field filled in a static initializer, mutated by a qualified call or handed out, an unmodifiable wrapper, an instance field and a non-final field |
-| `J43006` | `off-by-default`                     | near miss: the positive source with nothing enabled                                                                       |
+| Code     | Condition                           | What the fixture shows                                                                                                                                                                                                                  |
+| -------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J43001` | `optional-field-or-parameter`       | an `Optional` field, constructor parameter and method parameter                                                                                                                                                                         |
+| `J43001` | `optional-as-return-type`           | near miss: an `Optional` return type, overriding parameters with and without `@Override`, arrays of `Optional` by `...`, brackets and `[]` after the name, a record component, a catch parameter, a lambda parameter and a local        |
+| `J43001` | `off-by-default`                    | near miss: the positive source with nothing enabled                                                                                                                                                                                     |
+| `J43002` | `returns-null-for-container`        | `return null` from an array, a `List` and a `Map` method, a null through a conditional, a parenthesis, a cast and a switch expression, a `String f()[]` method, and an override of a source-declared method                             |
+| `J43002` | `nullable-or-nested-return`         | near miss: methods annotated `@Nullable`, `@CheckForNull` and `@NullableDecl`, type-use `@Nullable` on an array and on a qualified `List`, a `String` method, a lambda, an anonymous class and an override of a library method          |
+| `J43002` | `off-by-default`                    | near miss: the positive source with nothing enabled                                                                                                                                                                                     |
+| `J43003` | `optional-of-container`             | an `Optional` of a `List`, of an array and of a `Map`, and `Optional.<List<String>>empty()`                                                                                                                                             |
+| `J43003` | `optional-of-other-type`            | near miss: an `Optional` of a `String`, of a `StringBuilder` and of an `Object`, and a `List` of `Optional`, `Optional.<String>empty()` and an inferred `Optional.of(names)`                                                            |
+| `J43003` | `off-by-default`                    | near miss: the positive source with nothing enabled                                                                                                                                                                                     |
+| `J43004` | `optional-of-optional`              | an `Optional<Optional<...>>` field and return type                                                                                                                                                                                      |
+| `J43004` | `optional-of-other-type`            | near miss: an `Optional` of a `String`, of an `Integer` and of a holder whose argument is an `Optional`                                                                                                                                 |
+| `J43004` | `off-by-default`                    | near miss: the positive source with nothing enabled                                                                                                                                                                                     |
+| `J43005` | `optional-collection-element`       | a `List`, a `Map` value and a `Set` of `Optional`                                                                                                                                                                                       |
+| `J43005` | `optional-outside-collection`       | near miss: collections of other types, a bare `Optional` and a non-collection generic holding an `Optional`                                                                                                                             |
+| `J43005` | `off-by-default`                    | near miss: the positive source with nothing enabled                                                                                                                                                                                     |
+| `J43006` | `unmutated-static-final-collection` | a `static final` `List` and `Map` built with `new`, read only through `size` and `get`, one read by a `for` loop and one by `forEach`, and an interface constant                                                                        |
+| `J43006` | `mutated-or-immutable`              | near miss: a field filled in a static initializer, mutated by a qualified call or handed out, an unmodifiable wrapper, an instance field, a non-final field, a same-named local, a double-brace initializer and a `List.of` initializer |
+| `J43006` | `off-by-default`                    | near miss: the positive source with nothing enabled                                                                                                                                                                                     |
 
 ## Failure paths
 

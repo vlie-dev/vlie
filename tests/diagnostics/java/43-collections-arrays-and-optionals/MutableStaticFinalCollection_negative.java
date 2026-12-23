@@ -1,7 +1,7 @@
 //! tests: J43006 mutated-or-immutable
 //! expect: none
 //! enable: J43006
-//! verdict: javac 25.0.5 accept h=e072fdcd3c3f376e
+//! verdict: javac 25.0.5 accept h=5f2b60da98b44892
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -27,6 +27,25 @@ class MutableStaticFinalCollection_negative {
 
     // Handed out, where the receiver may change it.
     static final List<String> ESCAPED = new ArrayList<>();
+
+    // A local of the same name makes a use the check can't tell apart.
+    static final List<String> SHADOWED = new ArrayList<>();
+
+    // A double-brace initializer has a class body.
+    static final List<String> BRACES = new ArrayList<>() {
+        {
+            add("a");
+        }
+    };
+
+    // A factory result is already immutable.
+    static final List<String> FACTORY = List.of("a");
+
+    int shadow() {
+        List<String> SHADOWED = new ArrayList<>();
+        SHADOWED.add("a");
+        return SHADOWED.size();
+    }
 
     void record() {
         MutableStaticFinalCollection_negative.COUNTS.put("a", 1);
