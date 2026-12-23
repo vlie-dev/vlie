@@ -181,7 +181,7 @@ mod tests {
     fn report(totals: (usize, usize), projects: &str) -> StoredReport {
         let (panics, failed) = totals;
         StoredReport::parse(&format!(
-            r#"{{"schema_version":3,"totals":{{"read_errors":0,"panics":{panics},"failed_units":{failed},"hir_unexpected_missing":0,"hir_arena_violations":0}},"projects":[{projects}]}}"#
+            r#"{{"schema_version":4,"totals":{{"read_errors":0,"panics":{panics},"failed_units":{failed},"hir_unexpected_missing":0,"hir_arena_violations":0}},"projects":[{projects}]}}"#
         ))
         .unwrap()
     }

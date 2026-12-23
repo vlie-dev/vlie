@@ -153,14 +153,13 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
 
     let parent_map = vlie_parser::analysis::ParentMap::build(&root);
     let checks = vlie_parser::analysis::builtin_syntax_checks(unit.language);
-    let analysis_diagnostics = vlie_parser::analysis::run_enabled_checks(
+    let analysis_diagnostics = vlie_parser::analysis::run_checks(
         &root,
         &parent_map,
         vlie_common::FileId::new(0),
         unit.language,
         checks,
         vlie_common::TargetVersions::default(),
-        &|kind| kind.enabled_by_default(),
     );
     diagnostics.extend(diagnostic_records(
         &analysis_diagnostics,

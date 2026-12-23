@@ -45,7 +45,7 @@ fn absolute_directory_checks_only_the_requested_sources() {
         );
         let report: serde_json::Value =
             serde_json::from_slice(&fs::read(root.join("report.json")).unwrap()).unwrap();
-        assert_eq!(report["schema_version"], 3);
+        assert_eq!(report["schema_version"], 4);
         let projects = report["projects"].as_array().unwrap();
         assert_eq!(projects.len(), 2);
         for (project, name) in projects.iter().zip(["A.java", "sub/B.kt"]) {

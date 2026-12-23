@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn rejects_input_that_is_not_a_report() {
-        for raw in ["{}", "[]", "null", r#"{"schema_version":3,"foo":1}"#] {
+        for raw in ["{}", "[]", "null", r#"{"schema_version":4,"foo":1}"#] {
             assert!(StoredReport::parse(raw).is_err(), "{raw}");
         }
     }

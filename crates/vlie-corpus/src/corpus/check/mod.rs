@@ -31,7 +31,7 @@ mod stored;
 mod structural;
 mod unit;
 
-pub(crate) const REPORT_SCHEMA_VERSION: u32 = 3;
+pub(crate) const REPORT_SCHEMA_VERSION: u32 = 4;
 const ALLOWLIST_PATH: &str = "tests/corpus-allowlist.json";
 pub(crate) const JAVAC_MANIFEST_PATH: &str = "tests/corpus-javac-manifest.json";
 
@@ -216,20 +216,15 @@ fn accumulate_totals(totals: &mut ReportTotals, project: &ProjectReport) {
     totals.hir_arena_violations += project.hir_arena_violations as usize;
     // A panicked unit has no unit report but is still one of the project's units.
     totals.units += project.unit_panics.len();
-    if project
-        .units
-        .iter()
-        .any(|unit| !unit.diagnostics.is_empty())
-    {
+    let diagnostics = || project.units.iter().flat_map(|unit| &unit.diagnostics);
+    if diagnostics().any(|diagnostic| diagnostic.enabled_by_default) {
         totals.diagnostic_files += 1;
     }
-    if project
-        .units
-        .iter()
-        .flat_map(|unit| &unit.diagnostics)
-        .any(|diagnostic| diagnostic.is_error)
-    {
+    if diagnostics().any(|diagnostic| diagnostic.enabled_by_default && diagnostic.is_error) {
         totals.diagnostic_error_files += 1;
+    }
+    if diagnostics().any(|diagnostic| !diagnostic.enabled_by_default) {
+        totals.opt_in_diagnostic_files += 1;
     }
 
     if let Some(javac) = &project.javac {
@@ -248,7 +243,13 @@ fn accumulate_totals(totals: &mut ReportTotals, project: &ProjectReport) {
         if unit.skipped_reason.is_some() {
             totals.units_skipped += 1;
         }
-        totals.diagnostics += unit.diagnostics.len();
+        let opt_in = unit
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| !diagnostic.enabled_by_default)
+            .count();
+        totals.diagnostics += unit.diagnostics.len() - opt_in;
+        totals.opt_in_diagnostics += opt_in;
         totals.diagnostics_suppressed += unit.diagnostics_suppressed;
         if unit.roundtrip_failure.is_some() || !unit.structural_failures.is_empty() {
             totals.failed_units += 1;
@@ -521,6 +522,37 @@ mod tests {
     }
 
     #[test]
+    fn real_source_with_a_dangling_doc_comment_counts_as_opt_in() {
+        let totals_for = |source: &str| {
+            let (project, unit) = project_and_unit(Language::Java, source);
+            let project = CorpusProject {
+                units: vec![unit],
+                ..project
+            };
+            let report = check_project(
+                project,
+                &Allowlist::default(),
+                &JavacVerdicts::default(),
+                None,
+            );
+            let mut totals = ReportTotals::default();
+            accumulate_totals(&mut totals, &report);
+            totals
+        };
+
+        let opt_in = totals_for("/** one */ /** two */ class Docs {}");
+        assert_eq!(opt_in.opt_in_diagnostic_files, 1);
+        assert!(opt_in.opt_in_diagnostics >= 1);
+        assert_eq!(opt_in.diagnostic_files, 0);
+        assert_eq!(opt_in.diagnostics, 0);
+
+        let both = totals_for("/** one */ /** two */ class Docs { int y = ; }");
+        assert_eq!(both.opt_in_diagnostic_files, 1);
+        assert_eq!(both.diagnostic_files, 1);
+        assert!(both.diagnostics >= 1);
+    }
+
+    #[test]
     fn unit_panics_count_as_panics_and_units() {
         let (project, unit) = project_and_unit(Language::Java, "class A {}");
         let panic = isolate_unit(&project, &unit, || panic!("boom")).unwrap_err();
@@ -562,6 +594,36 @@ mod tests {
         assert_eq!(totals.diagnostic_error_files, 1);
         assert_eq!(totals.diagnostics, 5);
         assert!(ensure_no_failures(&totals).is_ok());
+    }
+
+    #[test]
+    fn opt_in_diagnostics_count_apart_from_default_ones() {
+        let range = rowan::TextRange::at(0.into(), 1.into());
+        let opt_in = diagnostic_records(
+            &[Diagnostic::new(DiagnosticKind::DanglingDocComment, range)],
+            DiagnosticStage::SyntaxAnalysis,
+        );
+        assert!(!opt_in[0].enabled_by_default);
+
+        let mut only_opt_in = unit_report("A.java");
+        only_opt_in.diagnostics = opt_in.clone();
+        let mut both = unit_report("B.java");
+        both.diagnostics = opt_in;
+        both.diagnostics.push(diagnostic());
+
+        let mut totals = ReportTotals::default();
+        accumulate_totals(&mut totals, &project_report(vec![only_opt_in]));
+        assert_eq!(totals.diagnostic_files, 0);
+        assert_eq!(totals.diagnostics, 0);
+        assert_eq!(totals.opt_in_diagnostic_files, 1);
+        assert_eq!(totals.opt_in_diagnostics, 1);
+
+        accumulate_totals(&mut totals, &project_report(vec![both]));
+        assert_eq!(totals.diagnostic_files, 1);
+        assert_eq!(totals.diagnostic_error_files, 1);
+        assert_eq!(totals.diagnostics, 1);
+        assert_eq!(totals.opt_in_diagnostic_files, 2);
+        assert_eq!(totals.opt_in_diagnostics, 2);
     }
 
     #[test]
