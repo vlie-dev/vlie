@@ -28,13 +28,14 @@ const SYNC_FINGERPRINT: &str = env!("VLIE_CORPUS_SYNC_FINGERPRINT");
 /// Runs `vlie sync` against `repo_dir` (the full downloaded repo) unless the
 /// sync built now already wrote a model whose archives all exist. Returns
 /// `Ok` if a project.json is available (freshly synced or already present)
-/// afterward, and otherwise the error the sync gave, so a report can say why
-/// the project was checked without a classpath.
+/// afterward, holding the error when refreshing a stale model failed and the
+/// last one stays in use. Otherwise returns the error the sync gave, so a
+/// report can say why the project was checked without a classpath.
 pub(crate) fn ensure_synced(
     project: &Project,
     repo_dir: &Path,
     resync: bool,
-) -> Result<(), vlie_project::SyncError> {
+) -> Result<Option<String>, vlie_project::SyncError> {
     // The Gradle/Maven wrapper commands run with `current_dir` set to the
     // project (or module) root; a relative `repo_dir` would then have the
     // wrapper's own relative executable path resolve against that new cwd
@@ -67,26 +68,27 @@ pub(crate) fn ensure_synced(
     // interrupted output of an earlier run can't stand in for a new one.
     let plain = sync_options(repo_dir);
     let from_scratch = plain.clone().resync();
+    let synced = |options| sync_and_stamp(project, options).map(|()| None);
     if resync {
-        return sync_and_stamp(project, &from_scratch);
+        return synced(&from_scratch);
     }
     match vlie_project::load_project_config(repo_dir) {
-        Ok(None) => sync_and_stamp(project, &plain),
+        Ok(None) => synced(&plain),
         Err(e) => {
             println!("{}'s model doesn't load ({e}); syncing again", project.name);
-            sync_and_stamp(project, &from_scratch)
+            synced(&from_scratch)
         }
         Ok(Some(_)) if !synced_by(repo_dir, SYNC_FINGERPRINT) => {
             println!(
                 "{} was synced by an older sync; syncing again",
                 project.name
             );
-            sync_and_stamp(project, &from_scratch)
+            synced(&from_scratch)
         }
         Ok(Some(config)) => {
             let missing = missing_archives(&config, repo_dir);
             if missing.is_empty() {
-                return refresh_if_stale(project, repo_dir);
+                return Ok(refresh_if_stale(project, repo_dir));
             }
             println!(
                 "{}'s model names {} archive(s) that no longer exist, such as {}; syncing again",
@@ -94,7 +96,7 @@ pub(crate) fn ensure_synced(
                 missing.len(),
                 missing[0]
             );
-            sync_and_stamp(project, &from_scratch)
+            synced(&from_scratch)
         }
     }
 }
@@ -115,22 +117,30 @@ fn sync_options(repo_dir: &Path) -> vlie_project::SyncOptions {
 /// with `--no-sync`: the checks run several at once, and a check that found
 /// stale hashes would either refuse, having no trust of its own, or start a
 /// build beside another project's (REQ-3751). A refresh that fails leaves
-/// the last model, which the check then answers from, and says so.
-fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Result<(), vlie_project::SyncError> {
+/// the last model, which the check then answers from, and returns the error,
+/// as does every later call while the build files are unchanged (REQ-7925).
+fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
     use vlie_project::ModelSyncOutcome;
 
     let outcome = vlie_project::ensure_model_current(
         repo_dir,
         &sync_options(repo_dir),
         vlie_project::SyncCheckMode::AutoSync,
-    )?;
+    );
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(error) => ModelSyncOutcome::SyncFailed {
+            error: error.to_string(),
+        },
+    };
     match outcome {
-        ModelSyncOutcome::Current | ModelSyncOutcome::NotSynced | ModelSyncOutcome::Skipped => {}
+        ModelSyncOutcome::Current | ModelSyncOutcome::NotSynced | ModelSyncOutcome::Skipped => None,
         ModelSyncOutcome::Synced { modules } => {
             println!(
                 "{}'s build files changed since its sync; synced {modules} module(s) again",
                 project.name
             );
+            None
         }
         ModelSyncOutcome::SyncFailed { error } | ModelSyncOutcome::FailedSyncCached { error } => {
             eprintln!(
@@ -138,9 +148,9 @@ fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Result<(), vlie_proje
                  so it is checked against the last model: {error}",
                 project.name
             );
+            Some(error)
         }
     }
-    Ok(())
 }
 
 /// Writes one line the sync reported to this command's stderr, where
@@ -239,6 +249,7 @@ fn missing_archives(config: &vlie_project::ProjectConfig, project: &Path) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::check_corpus::projects;
 
     /// REQ-8698: loading a model with a failed Maven module must not
     /// produce the same console summary as a fully resolved build.
@@ -325,7 +336,7 @@ mod tests {
             "owner/fixture",
             "main",
             "0",
-            crate::check_corpus::projects::Language::Java,
+            projects::Language::Java,
         );
         let run_count = || std::fs::read_to_string(&runs).map_or(0, |text| text.lines().count());
 
@@ -344,6 +355,45 @@ mod tests {
             "the check that follows finds the model current"
         );
         assert!(synced_by(&root, SYNC_FINGERPRINT));
+    }
+
+    /// REQ-7925: a stale model whose refresh fails stays in use, and every
+    /// preparation gives the failure, the cached one included.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_refresh_gives_its_error_and_keeps_the_last_model() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n").unwrap();
+        let model = r#"{"version":2,"build_system":"gradle","modules":[]}"#;
+        std::fs::write(
+            root.join("gradlew"),
+            format!(
+                "#!/bin/sh\n\
+                 case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+                 if [ -f broken ]; then echo '* What went wrong:' >&2; \
+                 echo 'script blew up' >&2; exit 1; fi\n\
+                 mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        let project = projects::all().next().unwrap();
+        assert_eq!(ensure_synced(project, &root, false).unwrap(), None);
+
+        std::fs::write(root.join("broken"), "").unwrap();
+        std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n// v2\n").unwrap();
+        for run in ["the failing refresh", "its cached failure"] {
+            let error = ensure_synced(project, &root, false).unwrap();
+            assert!(
+                error.as_ref().is_some_and(|e| e.contains("script blew up")),
+                "{run}: {error:?}"
+            );
+            assert!(vlie_project::load_project_config(&root).unwrap().is_some());
+        }
     }
 
     /// A model is current only when its stamp names the sync built now; a
@@ -379,8 +429,8 @@ mod tests {
             repo: "example/stale",
             branch: "main",
             commit: "0000000000000000000000000000000000000000",
-            language: super::super::projects::Language::Java,
-            model: super::super::projects::Model::Sync,
+            language: projects::Language::Java,
+            model: projects::Model::Sync,
         };
         let result = ensure_synced(&project, root, true);
         assert!(matches!(result, Err(vlie_project::SyncError::NoBuild)));
@@ -435,7 +485,7 @@ mod tests {
     #[test]
     fn a_sync_reports_its_build_runs_to_the_sink() {
         let dir = fake_maven_project();
-        let project = super::super::projects::all().next().unwrap();
+        let project = projects::all().next().unwrap();
         let (sent, received) = std::sync::mpsc::channel();
 
         let options = sync_options(dir.path()).with_progress(move |line| {

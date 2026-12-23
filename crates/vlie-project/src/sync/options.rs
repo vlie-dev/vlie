@@ -47,6 +47,10 @@ pub enum SyncError {
     /// An existing project model could not be loaded.
     #[error(transparent)]
     ProjectConfig(#[from] super::config::ProjectConfigError),
+    /// The model the sync built breaks a rule the loader enforces, so none was
+    /// written: it would load as no model at all.
+    #[error("the sync built a project model that breaks a rule, so none was written: {0}")]
+    InvalidModel(#[from] super::refinement::ModelViolation),
     /// The caller and the user trust list did not authorize this build root.
     #[error(
         "this workspace isn't trusted, so its {build_tool} build won't run; \

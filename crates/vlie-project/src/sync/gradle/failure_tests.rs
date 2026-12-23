@@ -303,6 +303,27 @@ fn a_failed_build_with_truncated_output_reports_gradles_error() {
     assert!(!root.join(".vlie/project.json").exists());
 }
 
+/// REQ-1127: a built model that breaks a rule fails the sync with the rule
+/// and module, whether Gradle then exits zero or not, and nothing is kept.
+#[cfg(unix)]
+#[test]
+fn a_built_model_breaking_a_rule_fails_the_sync_whatever_the_exit_code() {
+    for code in [0, 1] {
+        let (_tmp, root) = build(&format!(
+            "{}\necho '* What went wrong:' >&2\necho 'late failure' >&2\nexit {code}",
+            writes(&model(&["../outside/src"]))
+        ));
+        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+        let Err(SyncError::InvalidModel(violation)) = synced else {
+            panic!("exit {code}: {synced:?}");
+        };
+        assert_eq!(violation.module.as_deref(), Some(":app"), "exit {code}");
+        assert_eq!(violation.rule, "invalid source path or archive reference");
+        assert!(!root.join(".vlie/sync-output.json").exists());
+        assert!(!root.join(".vlie/project.json").exists());
+    }
+}
+
 /// REQ-9907: a Gradle sync keeps the working set the model on disk names,
 /// in the model it writes and in the one it returns.
 #[cfg(unix)]
@@ -369,4 +390,33 @@ fn a_gradle_resync_replaces_the_model_and_keeps_the_working_set() {
     assert_eq!(written.modules.len(), 1);
     assert_eq!(written.modules[0].id, ":app");
     assert_eq!(written.working_set, [":core"]);
+}
+
+/// REQ-1127: a sync that ends because its model breaks a rule keeps no raw
+/// model, so the next sync runs Gradle again instead of recovering the one
+/// that was rejected.
+#[cfg(unix)]
+#[test]
+fn a_rejected_model_is_not_recovered_by_the_next_sync() {
+    let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
+    let options =
+        SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    let mut flight = super::super::InFlight::starting();
+    super::super::build_model(
+        &root,
+        &options,
+        crate::BuildSystem::Gradle,
+        None,
+        None,
+        &mut flight,
+    )
+    .unwrap();
+    assert!(root.join(".vlie/sync-output.json").exists());
+
+    let rejected = crate::sync::refinement::validate_version(0).unwrap_err();
+    let _ = flight.record_failure(rejected.into());
+
+    assert!(!root.join(".vlie/sync-output.json").exists());
+    sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    assert_eq!(model_runs(&root), 2);
 }

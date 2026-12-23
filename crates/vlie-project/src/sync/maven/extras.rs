@@ -7,7 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use super::compiler::{
-    JavaLevel, compiler_plugin_args, has_empty_child, java_level_number, read_compiler_args,
+    JavaLevel, compiler_plugin_args, has_empty_child, java_level_number, normalize_pom_path,
+    read_compiler_args,
 };
 
 /// An extra `maven-compiler-plugin` execution (other than `default-compile` /
@@ -37,11 +38,12 @@ pub(super) fn parse_compiler_extras(
     };
     let resolve_dir = |raw: &str| -> PathBuf {
         let p = Path::new(raw);
-        if p.is_absolute() {
+        let joined = if p.is_absolute() {
             p.to_path_buf()
         } else {
             module_root.join(p)
-        }
+        };
+        normalize_pom_path(&joined.to_string_lossy())
     };
     let Some(plugin) = build
         .children()

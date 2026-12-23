@@ -54,17 +54,33 @@ pub(super) fn java_level_number(text: &str) -> Option<u8> {
     text.strip_prefix("1.").unwrap_or(text).parse().ok()
 }
 
-pub(super) fn source_root_config(path: String, kind: &str) -> SourceRootConfig {
+/// `raw` with its `.` and `..` segments resolved lexically, as Maven reads a
+/// POM's paths, so a source directory a module takes from a sibling
+/// (`${project.basedir}/../common/src/main/java`) has one path. A `..` with
+/// nothing left to climb stays.
+pub(super) fn normalize_pom_path(raw: &str) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in Path::new(&raw.replace('\\', "/")).components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp);
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+pub(super) fn source_root_config(path: &str, kind: &str) -> SourceRootConfig {
     source_root_config_impl(path, kind, false)
 }
 
-pub(super) fn source_root_config_impl(
-    path: String,
-    kind: &str,
-    generated: bool,
-) -> SourceRootConfig {
+pub(super) fn source_root_config_impl(path: &str, kind: &str, generated: bool) -> SourceRootConfig {
     SourceRootConfig {
-        path,
+        path: normalize_pom_path(path).to_string_lossy().into_owned(),
         kind: kind.to_string(),
         language: Some("java".to_string()),
         generated,
@@ -91,10 +107,10 @@ pub(super) fn parse_project_model(
     let mut main_roots: Vec<SourceRootConfig> = Vec::new();
     let mut test_roots: Vec<SourceRootConfig> = Vec::new();
     if let Some(path) = child_text(build, "sourceDirectory") {
-        main_roots.push(source_root_config(path, "source"));
+        main_roots.push(source_root_config(&path, "source"));
     }
     if let Some(path) = child_text(build, "testSourceDirectory") {
-        test_roots.push(source_root_config(path, "test"));
+        test_roots.push(source_root_config(&path, "test"));
     }
 
     let level_of = |node: roxmltree::Node, release: &str, source: &str| JavaLevel {
@@ -183,7 +199,7 @@ pub(super) fn parse_project_model(
                 } else {
                     &mut main_roots
                 };
-                target.push(source_root_config_impl(path, kind, true));
+                target.push(source_root_config_impl(&path, kind, true));
             }
         }
     }
@@ -278,14 +294,16 @@ pub(super) fn parse_project_model(
                 } else {
                     module_root.join(dir)
                 };
-                let path = path.to_string_lossy().into_owned();
+                let path = normalize_pom_path(&path.to_string_lossy())
+                    .to_string_lossy()
+                    .into_owned();
                 let known = target
                     .iter()
                     .any(|r| r.path == path && r.language.as_deref() == Some("kotlin"));
                 if Path::new(&path).is_dir() && !known {
                     target.push(SourceRootConfig {
                         language: Some("kotlin".to_string()),
-                        ..source_root_config(path, kind)
+                        ..source_root_config(&path, kind)
                     });
                 }
             }

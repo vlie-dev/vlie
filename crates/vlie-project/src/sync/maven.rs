@@ -173,14 +173,14 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         for (dir, kind) in &project_info.custom_generated_dirs {
             let path = dir.to_string_lossy().into_owned();
             if dir.is_dir() && !source_roots.iter().any(|r| r.path == path) && dir_has_source(dir) {
-                source_roots.push(source_root_config_impl(path, kind, true));
+                source_roots.push(source_root_config_impl(&path, kind, true));
             }
         }
         for extra in &project_info.extra_executions {
             let kind = if extra.is_test { "test" } else { "source" };
             for root_path in &extra.source_roots {
                 if !source_roots.iter().any(|r| r.path == *root_path) {
-                    source_roots.push(source_root_config(root_path.clone(), kind));
+                    source_roots.push(source_root_config(root_path, kind));
                 }
             }
         }

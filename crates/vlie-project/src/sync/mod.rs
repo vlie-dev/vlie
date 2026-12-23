@@ -36,6 +36,7 @@ pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::collect_build_file_hashes;
 pub use options::BuildTool as BuildSystemOverride;
 pub use options::{BuildTool, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions};
+pub use refinement::ModelViolation;
 
 use inputs::BuildFiles;
 use run::{RunRecord, RunState, SyncLockGuard, SyncRequest, acquire_sync_lock};
@@ -587,7 +588,7 @@ impl InFlight {
 
     /// The model is discarded: no raw model of the attempt may stand in for
     /// a build run.
-    fn discard(self) {
+    fn discard(&self) {
         for raw_output in self.builds.iter().filter_map(|b| b.raw_output.as_ref()) {
             let _ = fs::remove_file(raw_output);
         }
@@ -595,7 +596,9 @@ impl InFlight {
 
     /// Record that the sync failed with `err` on the build files the
     /// outermost build began with, and return the error the sync ends with:
-    /// `err`, or one that also says the record couldn't be written. A
+    /// `err`, or one that also says the record couldn't be written. A model
+    /// that broke a rule is discarded with its raw models, which a later
+    /// sync would otherwise recover into the same model. A
     /// refusal or a sync that never read a build is no failure of the build,
     /// so it is recorded nowhere.
     fn record_failure(self, err: SyncError) -> SyncError {
@@ -605,6 +608,9 @@ impl InFlight {
         let Some(outermost) = self.builds.first() else {
             return err;
         };
+        if matches!(err, SyncError::InvalidModel(_)) {
+            self.discard();
+        }
         let failed = outermost.record.in_state(RunState::Failed {
             error: err.to_string(),
         });

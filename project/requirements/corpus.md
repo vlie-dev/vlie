@@ -667,8 +667,10 @@ One reusable workflow keeps action commit pins, tool versions, matrix execution,
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/main.rs, crates/vlie-corpus/src/check_corpus/check.rs]
 
 When a corpus project has no project model, `check-corpus` MUST mark its result `NOT SYNCED - no classpath`.
+
+When a project's sync fails or its model doesn't load, `check-corpus` MUST print the error in the project's report and record it in the run artifact's `sync_error`.

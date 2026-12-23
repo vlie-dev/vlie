@@ -182,13 +182,20 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
             projects::Model::Sync | projects::Model::SyncExcluding(_) => {
                 sync::ensure_synced(project, &dir, args.resync).map_err(|e| e.to_string())
             }
-            projects::Model::OpenJdk { feature } => {
-                openjdk::ensure_model(&dir, feature).map_err(|e| format!("{e:#}"))
-            }
+            projects::Model::OpenJdk { feature } => openjdk::ensure_model(&dir, feature)
+                .map(|()| None)
+                .map_err(|e| format!("{e:#}")),
         };
-        if let Err(error) = modeled {
-            unsynced.push(project.name);
-            sync_errors.insert(project.name, error);
+        match modeled {
+            Ok(None) => {}
+            // The last model stays in use, so the project isn't model-less.
+            Ok(Some(stale)) => {
+                sync_errors.insert(project.name, stale);
+            }
+            Err(error) => {
+                unsynced.push(project.name);
+                sync_errors.insert(project.name, error);
+            }
         }
         prepared.push((*project, dir));
     }
@@ -261,7 +268,8 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
         prepared
             .par_iter()
             .map(|(project, dir)| {
-                let report = check_one(&binary, project, dir, &root, args, workers);
+                let sync_error = sync_errors.get(project.name).map(String::as_str);
+                let report = check_one(&binary, project, dir, &root, args, workers, sync_error);
                 // Progress on stderr, so a long run still says what it is doing
                 // even though the reports themselves are held back for ordering.
                 let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -294,7 +302,6 @@ pub fn run(args: &CheckCorpusArgs) -> Result<ExitCode> {
     let commit = artifact::current_commit();
     for (project, report) in &mut by_project {
         report.artifact.commit = commit.clone();
-        report.artifact.sync_error = sync_errors.get(project.name).cloned();
         println!(
             "\n=== {} ({} {} at {}) ===",
             project.name,

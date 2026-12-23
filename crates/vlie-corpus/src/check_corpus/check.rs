@@ -200,6 +200,7 @@ pub(super) fn check_one(
     root: &Path,
     args: &CheckCorpusArgs,
     workers: usize,
+    sync_error: Option<&str>,
 ) -> Result<ProjectReport> {
     use std::fmt::Write as _;
     let mut out = String::new();
@@ -209,7 +210,17 @@ pub(super) fn check_one(
     let path = baseline_path(project.name);
     // A model that doesn't load gives `vlie check` no classpath, so the
     // project counts as unsynced.
-    let model = vlie_project::load_project_config(dir).ok().flatten();
+    let (model, load_error) = match vlie_project::load_project_config(dir) {
+        Ok(model) => (model, None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    // The preparation's error is the cause when both exist: a failed sync
+    // leaves a model that is stale, unloadable or missing. It opens the
+    // report, so every way out of this function shows it.
+    let sync_error = sync_error.map(str::to_owned).or(load_error);
+    if let Some(error) = &sync_error {
+        let _ = writeln!(out, "  sync or model load failed: {error}");
+    }
     let sync = if model.is_some() {
         artifact::SyncStatus::Synced
     } else {
@@ -281,7 +292,15 @@ pub(super) fn check_one(
             stderr: err,
             crashed: false,
             regressed: differs,
-            artifact: blank_artifact(project.name, sync, started, &run, cache_hit, &failed_builds),
+            artifact: blank_artifact(
+                project.name,
+                sync,
+                started,
+                &run,
+                cache_hit,
+                &failed_builds,
+                sync_error.as_deref(),
+            ),
         });
     }
 
@@ -308,8 +327,15 @@ pub(super) fn check_one(
             .rev()
             .collect::<Vec<_>>()
             .join("\n");
-        let mut artifact =
-            blank_artifact(project.name, sync, started, &run, cache_hit, &failed_builds);
+        let mut artifact = blank_artifact(
+            project.name,
+            sync,
+            started,
+            &run,
+            cache_hit,
+            &failed_builds,
+            sync_error.as_deref(),
+        );
         let _ = writeln!(
             err,
             "{} on {} — treating as a crash",
@@ -353,8 +379,15 @@ pub(super) fn check_one(
             baseline.entries.len(),
             stats.by_code.len()
         );
-        let mut artifact =
-            blank_artifact(project.name, sync, started, &run, cache_hit, &failed_builds);
+        let mut artifact = blank_artifact(
+            project.name,
+            sync,
+            started,
+            &run,
+            cache_hit,
+            &failed_builds,
+            sync_error.as_deref(),
+        );
         apply_stats(&mut artifact, &stats, run.lines, diagnostics.len(), 0);
         return Ok(ProjectReport {
             stdout: out,
@@ -465,7 +498,15 @@ pub(super) fn check_one(
         }
     }
 
-    let mut artifact = blank_artifact(project.name, sync, started, &run, cache_hit, &failed_builds);
+    let mut artifact = blank_artifact(
+        project.name,
+        sync,
+        started,
+        &run,
+        cache_hit,
+        &failed_builds,
+        sync_error.as_deref(),
+    );
     apply_stats(
         &mut artifact,
         &stats,
@@ -497,6 +538,7 @@ fn blank_artifact(
     run: &CheckRun,
     cache_hit: bool,
     failed_builds: &[String],
+    sync_error: Option<&str>,
 ) -> artifact::ProjectArtifact {
     artifact::ProjectArtifact {
         name: name.to_string(),
@@ -524,7 +566,7 @@ fn blank_artifact(
         fixed_entries: Vec::new(),
         exit_code: run.signal.is_none().then_some(run.exit_code),
         signal: run.signal,
-        sync_error: None,
+        sync_error: sync_error.map(str::to_owned),
         failed_builds: failed_builds.to_vec(),
     }
 }
@@ -570,6 +612,77 @@ mod tests {
             parse_terminating_signal("Analyzed 3 file(s), 10 line(s)"),
             None
         );
+    }
+
+    /// Checks the project in `dir` with a stand-in `vlie` that runs `script`,
+    /// after a preparation that ended with `sync_error`.
+    #[cfg(unix)]
+    fn report_of(
+        dir: &Path,
+        script: &str,
+        verify_determinism: bool,
+        sync_error: Option<&str>,
+    ) -> ProjectReport {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tools = tempfile::TempDir::new().unwrap();
+        let binary = tools.path().join("vlie");
+        std::fs::write(&binary, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let args = CheckCorpusArgs {
+            update_baseline: false,
+            project: None,
+            language: None,
+            verify_determinism,
+            no_cache: true,
+            resync: false,
+            detach: false,
+            profile: "release".to_string(),
+            vlie: None,
+            jobs: None,
+            prepare: false,
+            list: false,
+        };
+        let project = projects::all().next().unwrap();
+        check_one(&binary, project, dir, tools.path(), &args, 1, sync_error).unwrap()
+    }
+
+    /// REQ-7925: a model that doesn't load, and a preparation that failed, are
+    /// named in the project's printed report and in its artifact, however the
+    /// check ends. The preparation's error wins over the load error.
+    #[test]
+    #[cfg(unix)]
+    fn the_report_and_artifact_name_why_a_project_has_no_model() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(".vlie")).unwrap();
+        let invalid = r#"{"version": 3, "modules": [{"id": ":nested",
+            "source_roots": [{"path": "../outside/src", "kind": "main"}]}]}"#;
+        std::fs::write(dir.path().join(".vlie/project.json"), invalid).unwrap();
+        let rule = "invalid source path or archive reference (module `:nested`)";
+
+        // A completed run, a crash, and the determinism comparison.
+        for (script, verify) in [("exit 0", false), ("exit 101", false), ("exit 0", true)] {
+            let report = report_of(dir.path(), script, verify, None);
+            assert!(report.stdout.contains(rule), "{}", report.stdout);
+            let recorded = report.artifact.sync_error.unwrap();
+            assert!(recorded.contains(rule), "{recorded}");
+            assert_eq!(report.artifact.sync, artifact::SyncStatus::Unsynced);
+        }
+
+        // What a sync that built that model ends with, having written nothing.
+        std::fs::remove_file(dir.path().join(".vlie/project.json")).unwrap();
+        let model: vlie_project::ProjectConfig = serde_json::from_str(invalid).unwrap();
+        let error = vlie_project::write_project_config(dir.path(), &model)
+            .unwrap_err()
+            .to_string();
+        for load_fails in [false, true] {
+            if load_fails {
+                std::fs::write(dir.path().join(".vlie/project.json"), "{").unwrap();
+            }
+            let report = report_of(dir.path(), "exit 0", false, Some(&error));
+            assert!(report.stdout.contains(&error), "{}", report.stdout);
+            assert_eq!(report.artifact.sync_error.as_ref(), Some(&error));
+        }
     }
 
     #[test]

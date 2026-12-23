@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use super::super::config::{SourceRootConfig, excluded_by};
+use super::compiler::normalize_pom_path;
 use super::toolchain::JarArtifact;
 use super::tree::artifact_extension;
 
@@ -157,22 +158,6 @@ fn is_pre_compile_phase(phase: &str) -> bool {
                 | "generate-resources"
                 | "process-resources"
         )
-}
-
-fn normalize_pom_path(raw: &str) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in Path::new(&raw.replace('\\', "/")).components() {
-        match comp {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                if !out.pop() {
-                    out.push(comp);
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 fn interpolate_build_path(
