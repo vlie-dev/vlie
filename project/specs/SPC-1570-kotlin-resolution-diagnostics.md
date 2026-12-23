@@ -35,17 +35,17 @@ states:
 ## Status
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06008`, `K06010`–`K06017` (118 fixtures in `tests/diagnostics/kotlin/06-resolution/`: 61 firing `K06*` across 14 codes, 51 clean negatives and 6 firing only codes of other themes; `K06013` and `K06014` are verified by byte-level unit tests over temporary JARs).
-- **1 registered without an emission site:** `K06009 NoCompanionObject` (`REQ-9947`, 0 fixtures; bare class names in value position emit `K06005`).
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (141 fixtures in `tests/diagnostics/kotlin/06-resolution/`: 73 firing `K06*` across 14 codes, 63 clean negatives and 5 firing only codes of other themes; `K06013` and `K06014` are verified by byte-level unit tests over temporary JARs).
+- **1 registered without an emission site:** `K06005 ResolutionToClassifier` (`REQ-5855`). A bare classifier in value position reports `K06009`; `K06005` stays registered for `kotlinc`'s call-resolution `RESOLUTION_TO_CLASSIFIER`, which no rule emits.
 - **Emitting crates:**
-- `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`, `walk/overload.rs`, `walk/func.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/flow.rs`): `K06004`–`K06008`, `K06011`, `K06012`, `K06015`–`K06017`.
+- `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`, `walk/overload.rs`, `walk/func.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/flow.rs`): `K06004`, `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.
 - `vlie-analysis` (`semantic/kotlin/resolution.rs`, `semantic/kotlin/resolution_labels.rs`): `K06001`–`K06003`, `K06010`.
 - `vlie-resolve` (`import_map.rs`): `K06013`, `K06014`.
 - `vlie-service` (`fixes.rs`) attaches the `AddImport` quick fix to `K06001` and `K06004` and emits no diagnostics.
 
 ## Scope
 
-Theme `06` covers Kotlin names that fail to bind: unresolved references, types, members, and labels; references to the wrong kind of entity; ambiguity between equally applicable candidates; and corrupt or incomplete classpath dependencies. It defines 17 descriptors (`K06001` through `K06017`), of which 16 are emitted and 1 (`K06009`) is registered in `kind.rs` without an emission site.
+Theme `06` covers Kotlin names that fail to bind: unresolved references, types, members, and labels; references to the wrong kind of entity; ambiguity between equally applicable candidates; and corrupt or incomplete classpath dependencies. It defines 17 descriptors (`K06001` through `K06017`), of which 16 are emitted and 1 (`K06005`) is registered in `kind.rs` without an emission site.
 
 ## Boundary
 
@@ -65,11 +65,11 @@ Every descriptor in this theme has severity `Error` and carries `Counterpart::Ko
 | `K06002` | `KUnresolvedLabel`                     | Error | `kotlinc["UNRESOLVED_LABEL"]`                                                                                                                           | Semantic analysis | Emitted                |
 | `K06003` | `KEnumEntryAsType`                     | Error | `kotlinc["ENUM_ENTRY_AS_TYPE"]`                                                                                                                         | Semantic analysis | Emitted                |
 | `K06004` | `KUnresolvedReference`                 | Error | `kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING"]`                                                                                   | Inference         | Emitted                |
-| `K06005` | `KResolutionToClassifier`              | Error | `kotlinc["RESOLUTION_TO_CLASSIFIER"]`                                                                                                                   | Inference         | Emitted                |
+| `K06005` | `KResolutionToClassifier`              | Error | `kotlinc["RESOLUTION_TO_CLASSIFIER"]`                                                                                                                   | —                 | Registered (unemitted) |
 | `K06006` | `KNestedClassViaInstance`              | Error | `kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE"]`                                                                                               | Inference         | Emitted                |
 | `K06007` | `KFunctionExpected`                    | Error | `kotlinc["FUNCTION_EXPECTED"]`                                                                                                                          | Inference         | Emitted                |
 | `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY"]`                                                                                                              | Inference         | Emitted                |
-| `K06009` | `KNoCompanionObject`                   | Error | `kotlinc["NO_COMPANION_OBJECT"]`                                                                                                                        | —                 | Registered (unemitted) |
+| `K06009` | `KNoCompanionObject`                   | Error | `kotlinc["NO_COMPANION_OBJECT"]`                                                                                                                        | Inference         | Emitted                |
 | `K06010` | `KExpressionExpectedPackageFound`      | Error | `kotlinc["EXPRESSION_EXPECTED_PACKAGE_FOUND"]`                                                                                                          | Semantic analysis | Emitted                |
 | `K06011` | `KUnresolvedReferenceWrongReceiver`    | Error | `kotlinc["UNRESOLVED_REFERENCE_WRONG_RECEIVER"]`                                                                                                        | Inference         | Emitted                |
 | `K06012` | `KCallableReferenceLhsNotAClass`       | Error | `kotlinc["CALLABLE_REFERENCE_LHS_NOT_A_CLASS", "CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR"]`                                                         | Inference         | Emitted                |
@@ -79,7 +79,7 @@ Every descriptor in this theme has severity `Error` and carries `Counterpart::Ko
 | `K06016` | `KContextSensitiveResolutionAmbiguity` | Error | `kotlinc["CONTEXT_SENSITIVE_RESOLUTION_AMBIGUITY"]`                                                                                                     | Inference         | Emitted                |
 | `K06017` | `KAmbiguousContextArgument`            | Error | `kotlinc["AMBIGUOUS_CONTEXT_ARGUMENT"]`                                                                                                                 | Inference         | Emitted                |
 
-Taken together, the codes in this theme report unresolved references at callees, bare names, dotted qualifier segments, and member accesses without flagging constructor properties, `it`, context parameters, top-level properties, enum entries, companion members, or matching extensions (`K06004`) (REQ-8495); report wrong-kind references — an enum entry used as a type (`K06003`), a classifier used as a value (`K06005`; `K06009` is declared in `kind.rs` for companionless classes without an emission site, `REQ-9947`), a nested class reached through an instance (`K06006`), a package name in expression position (`K06010`), and a callable reference to an annotation constructor (`K06012`) (REQ-8496); and report overload resolution ambiguity (`K06008`) and an extension called on an incompatible receiver type (`K06011`) (REQ-8498).
+Taken together, the codes in this theme report unresolved references at callees, bare names, dotted qualifier segments, and member accesses without flagging constructor properties, `it`, context parameters, top-level properties, enum entries, companion members, or matching extensions (`K06004`) (REQ-8495); report wrong-kind references — an enum entry used as a type (`K06003`), a classifier used as a value that has no companion object (`K06009`), a nested class reached through an instance (`K06006`), a package name in expression position (`K06010`), and a callable reference to an annotation constructor (`K06012`) (REQ-8496); and report overload resolution ambiguity (`K06008`) and an extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 ### K06001 UnresolvedTypeRef
 
@@ -115,9 +115,9 @@ Taken together, the codes in this theme report unresolved references at callees,
 
 ### K06005 ResolutionToClassifier
 
-- Trigger: value-namespace resolution of a bare path misses, the name resolves to a type (`ResolvedName::Type`) in bare value position (not a dot receiver, call callee, or callable-reference left-hand side), and the classifier is not an `object` or `companion object`. Classifier kind comes from the item tree for source types, from the name for builtins (`kotlin.Unit` is the one builtin `object`), and from Kotlin metadata for classpath types. (REQ-5855)
+- Trigger: none. The descriptor is registered for `kotlinc`'s `RESOLUTION_TO_CLASSIFIER`, a call-resolution error; a classifier name in bare value position reports `K06009` instead, so no rule emits `K06005`. (REQ-5855)
 - Message: `"Resolution to the classifier '{0}' is not appropriate here. Use a value, a constructor call '{0}(...)', or the companion object."`
-- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR `RESOLUTION_TO_CLASSIFIER`.
+- Emission: none; FIR `RESOLUTION_TO_CLASSIFIER`.
 
 ### K06006 NestedClassViaInstance
 
@@ -136,6 +136,12 @@ Taken together, the codes in this theme report unresolved references at callees,
 - Trigger: `kotlin_overload_ambiguity` reads the applicable candidates from call selection, including imported library overloads. At least two signatures apply and none dominates by subtyping. An unresolved argument or receiver cannot establish ambiguity (REQ-5858).
 - Message: `"Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload."`
 - Emission: inference (`crates/vlie-infer/src/walk/overload.rs`); FIR `OVERLOAD_RESOLUTION_AMBIGUITY`.
+
+### K06009 NoCompanionObject
+
+- Trigger: value-namespace resolution of a bare path misses, the name resolves to a type (`ResolvedName::Type`) in bare value position of a Kotlin or KotlinScript file (not a dot receiver, call callee, or callable-reference left-hand side), and `classify_classifier_value` finds a class, interface, fun interface, enum class, or annotation class that is proven to declare no companion object. The declaration answers through `DeclProvider::companion_fact`: a source type from its item tree, a bytecode type from Kotlin metadata, a builtin from its table (`Byte`, `Short`, `Int`, `Long`, `Float`, `Double`, `Char`, `Boolean`, `String`, and `Enum` have a `Companion`). A readable class file with no `@Metadata` is a Java class and reports `CompanionFact::Absent`, so a Java library class, a Java source class, and a Java record are flagged; a class file javac cannot read, Kotlin metadata that failed to decode, and an unresolved or synthetic type report `CompanionFact::Unknown` and are not flagged. The declaration is the one the reader sees: a platform compilation reads the companion object of the `actual` class, and the common one that of the `expect` class (REQ-2547). A class, interface, fun interface, enum class, annotation class, value class, or record is classified; a type alias is not. A classifier name wins over a same-named function (a source or library factory such as `fun Shape(n: Int)` or `List(...)`), because a bare Kotlin name is never a function value. A name wrapped in parentheses is classified like the bare name. An `object`, a `companion object`, and `kotlin.Unit` are values. Member access, a call, and a callable reference through the name are not value uses; `Foo.bar` without a companion reports `K06004` (REQ-9948). (REQ-9947, REQ-5855)
+- Message: `"Classifier '{0}' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance."`
+- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR `NO_COMPANION_OBJECT`.
 
 ### K06010 ExpressionExpectedPackageFound
 
@@ -194,7 +200,7 @@ Taken together, the codes in this theme report unresolved references at callees,
 - `K06001`, `K06004`: the node types as `TypeKind::Error` (absorbing), and `K06004` records considered candidates for a did-you-mean quick fix.
 - `K06002`: the jump recovers as a plain `return`.
 - `K06003`: resolves to the enum type.
-- `K06005`: keeps the classifier binding typed as its `Applied` form.
+- `K06009`: types the name as `TypeKind::Error` and keeps the type-name binding for navigation. A classifier with a companion object types as the companion's type (`Holder.Fac`, `String.Companion`, `UInt.Companion`), or as the classifier itself when the companion's type cannot be named.
 - `K06006`: resolves to the nested class.
 - `K06007`: types the call as `TypeKind::Error` and keeps the value binding.
 - `K06010`, `K06012`: bind to an error value or reference.

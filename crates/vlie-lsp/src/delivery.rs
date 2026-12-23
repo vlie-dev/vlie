@@ -28,7 +28,6 @@ use gen_lsp_types::{
     WorkspaceFullDocumentDiagnosticReport, WorkspaceUnchangedDocumentDiagnosticReport,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
-use tokio::sync::oneshot;
 use vlie_analysis::{Jobs, Schedule, UnitReport};
 use vlie_common::FileId;
 use vlie_salsa::{Db, DiagnosticsConfig, SourceFile, VlieDatabase};
@@ -573,11 +572,6 @@ pub fn register(router: &mut Router<ServerState>) {
             }
         })
         .request::<WorkspaceDiagnosticRequest, _>(workspace_pull)
-        .event::<PartialResultsSent>(|_, PartialResultsSent(sent)| {
-            // The request that waits may have been cancelled.
-            let _ = sent.send(());
-            ControlFlow::Continue(())
-        })
         .event::<DebounceElapsed>(|state, DebounceElapsed(generation)| {
             if generation == state.delivery.debounce {
                 if generation == state.delivery.generation && state.delivery.mode == Mode::Push {
@@ -623,8 +617,7 @@ fn workspace_pull(
     let batch = Batch::new(state, targets);
     let token = params.partial_result_params.partial_result_token;
     let client = state.client.clone();
-    let (waiting, streams) = (client.clone(), token.is_some());
-    let answered = on_snapshot::<WorkspaceDiagnosticRequest, _, _>(
+    on_snapshot::<WorkspaceDiagnosticRequest, _, _>(
         state,
         WorkspaceDiagnosticReport { items: Vec::new() },
         move |db| {
@@ -674,35 +667,7 @@ fn workspace_pull(
             }
             WorkspaceDiagnosticReport { items }
         },
-    );
-    after_partial_results(waiting, streams, answered)
-}
-
-/// The main loop reached every message queued before this event.
-struct PartialResultsSent(oneshot::Sender<()>);
-
-/// Answer a request that `streams` partial results to `client` once the
-/// notifications that carry them are on their way (REQ-9827).
-///
-/// The main loop writes a response that is ready before the notifications
-/// already queued, and a client drops what arrives for a token after its
-/// request was answered. The event takes the notifications' queue, so the main
-/// loop reaches it after them.
-pub(crate) async fn after_partial_results<T>(
-    client: Client,
-    streams: bool,
-    answered: impl Future<Output = T>,
-) -> T {
-    let answer = answered.await;
-    if streams {
-        let (sent, all_sent) = oneshot::channel();
-        if client.emit(PartialResultsSent(sent)).is_ok() {
-            // An error means the main loop has stopped, and nothing more is
-            // written.
-            let _ = all_sent.await;
-        }
-    }
-    answer
+    )
 }
 
 /// Report `items` through `$/progress` under `token`, in chunks, as a

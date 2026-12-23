@@ -558,7 +558,7 @@ When the client cancels a server-initiated work-done progress through `window/wo
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/session/diagnostics.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-service/src/references.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/partial.rs, crates/vlie-service/src/references.rs]
 
 When a references, workspace symbol, call hierarchy or workspace diagnostic request carries a `partialResultToken`, the LSP server MUST report its results through `$/progress` as they are found, all of them before the response, and return an empty final result.
 

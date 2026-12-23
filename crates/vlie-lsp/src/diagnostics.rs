@@ -230,8 +230,13 @@ fn merged_views_from(
     let resolve = |view: SourceFile, kind: vlie_common::DiagnosticKind| {
         let base = vlie_salsa::diagnostic_level(db, view.file_id(db), kind);
         match config {
-            Some(config) => config.resolve_severity(db, kind, base),
-            None => Some(base),
+            Some(config) => config.resolve_severity_in(
+                db,
+                kind,
+                base,
+                vlie_salsa::source_origin(db, view.file_id(db)),
+            ),
+            None => vlie_salsa::source_origin(db, view.file_id(db)).unconfigured_level(kind, base),
         }
     };
     use vlie_analysis::views as report_views;
@@ -470,6 +475,74 @@ mod tests {
     #[test]
     fn equal_items_have_equal_result_ids() {
         assert_eq!(result_id(&[]), result_id(&[]));
+    }
+
+    /// REQ-7423: an editor reports a generated file's compilation errors as
+    /// it does a written one's, and its configurable diagnostics only where
+    /// `[lint].generated` is on, with no configuration or with one.
+    #[test]
+    fn a_generated_file_reports_errors_and_lints_only_on_request() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use vlie_common::Language;
+        use vlie_salsa::TestDb;
+
+        // The kinds a written file and a generated one report, each holding
+        // a Kotlin nullable-type warning and a syntax error.
+        let report = |lint_generated: Option<bool>| {
+            let mut db = TestDb::new();
+            let src = "package test\n\nclass A\n\nfun f(a: A??) {}\n\nfun g( {\n";
+            let (written, _) = db.add_file_at("src/main/kotlin/W.kt", src, Language::Kotlin);
+            let (generated, _) = db.add_file_at(
+                "build/generated/source/kapt/main/G.kt",
+                src,
+                Language::Kotlin,
+            );
+            db.seal_workspace();
+            let config = lint_generated.map(|on| {
+                let config = DiagnosticsConfig::builder(
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    BTreeMap::new(),
+                    BTreeMap::new(),
+                    true,
+                    None,
+                    None,
+                )
+                .lint_generated(on)
+                .new(db.db());
+                db.db_mut().set_diagnostics_config(config);
+                config
+            });
+            let kinds = |file| -> Vec<DiagnosticKind> {
+                file_diagnostics(db.db(), &[file], config, Rendering::default())
+                    .sources
+                    .iter()
+                    .map(|d| d.kind)
+                    .collect()
+            };
+            (kinds(written), kinds(generated))
+        };
+        let errors = |kinds: &[DiagnosticKind]| -> Vec<DiagnosticKind> {
+            let mut errors: Vec<_> = kinds
+                .iter()
+                .copied()
+                .filter(|k| k.default_severity() == vlie_common::Severity::Error)
+                .collect();
+            errors.sort_by_key(|k| k.code());
+            errors
+        };
+        let lint = DiagnosticKind::KNullableTypeMultiple;
+
+        for setting in [None, Some(false)] {
+            let (written, generated) = report(setting);
+            assert!(written.contains(&lint), "{setting:?}");
+            assert!(!generated.contains(&lint), "{setting:?}: {generated:?}");
+            assert!(!errors(&written).is_empty(), "{setting:?}");
+            assert_eq!(errors(&written), errors(&generated), "{setting:?}");
+        }
+        let (written, generated) = report(Some(true));
+        assert!(generated.contains(&lint));
+        assert_eq!(written.len(), generated.len());
     }
 
     /// REQ-3418, REQ-3425: when one physical file participates in two

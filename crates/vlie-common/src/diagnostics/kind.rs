@@ -1437,7 +1437,7 @@ diagnostics! {
     // Generics & Type Arguments
     // ════════════════════════════════════════════════════════════
     /// A member is selected from a type variable, e.g. `T.member`.
-    CannotSelectFromTypeVariable = "J09001" => javac["type.var.cant.be.deref"], "Cannot select from the type variable '{0}'. Type variables are erased at runtime — pass a 'Class<T>' instead.";
+    CannotSelectFromTypeVariable = "J09001" => javac["type.var.cant.be.deref", "cant.resolve.location", "cant.resolve.location.args", "report.access"], "Cannot select from the type variable '{0}'. Type variables are erased at runtime — pass a 'Class<T>' instead.";
     /// A static member type is selected through a parameterized outer type.
     StaticClassFromParameterizedType = "J09002" => javac["cant.select.static.class.from.param.type"], "Cannot select the static nested type '{0}' from a parameterized type. Drop the type arguments on the outer type and use the raw form.";
     /// An explicit type argument violates a type variable's declared bound.

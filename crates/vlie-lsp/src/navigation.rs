@@ -265,16 +265,14 @@ pub fn register(router: &mut Router<ServerState>) {
             on_snapshot::<WorkspaceSymbolRequest, _, _>(state, Ok(Vec::new()), move |db| {
                 workspace_symbols(db, &params.query, &uris, encoding)
             });
-        let (waiting, streams) = (client.clone(), token.is_some());
-        let answered = async move {
+        async move {
             let mut found = answered.await??;
             if let Some(token) = &token {
                 crate::delivery::stream_partial(&client, token, &found);
                 found.clear();
             }
             Ok(Some(WorkspaceSymbolResponse::WorkspaceSymbolList(found)))
-        };
-        crate::delivery::after_partial_results(waiting, streams, answered)
+        }
     });
     // Every symbol already carries its full location.
     router.request::<WorkspaceSymbolResolveRequest, _>(|_, symbol| async move { Ok(symbol) });
@@ -290,7 +288,6 @@ pub fn register(router: &mut Router<ServerState>) {
                 token,
                 sent: Arc::default(),
             });
-        let (waiting, streams) = (state.client().clone(), partial.is_some());
         let answered = on_document::<ReferencesRequest, _, _>(
             state,
             &at.text_document.uri,
@@ -335,7 +332,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 out.finish().map(Some)
             },
         );
-        crate::delivery::after_partial_results(waiting, streams, async move { answered.await? })
+        async move { answered.await? }
     });
     go_to::<DefinitionRequest, _, _>(
         router,

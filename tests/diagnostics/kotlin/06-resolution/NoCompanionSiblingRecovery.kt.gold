@@ -1,0 +1,19 @@
+## Source
+class Widget
+
+fun take(a: Any, b: Int) {}
+
+fun f() {
+    val w = Widget
+         // ^^^^^^ K06009
+    w.missing
+    take(Widget, 1)
+      // ^^^^^^ K06009
+    val ok = 1 + 2
+    take(ok, ok)
+}
+
+## Diagnostics
+  (count: 2)
+K06009    KNoCompanionObject                   Classifier 'Widget' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  6:13..6:19    "Widget"
+K06009    KNoCompanionObject                   Classifier 'Widget' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  9:10..9:16    "Widget"

@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+
+"""Write CycloneDX 1.5 inventories for the shipped server and VSIX content."""
+
+import argparse
+import base64
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC_VERSION = "1.5"
+
+
+def purl(kind, name, version):
+    if kind == "npm" and name.startswith("@"):
+        scope, _, rest = name.partition("/")
+        return f"pkg:npm/{quote(scope)}/{quote(rest)}@{version}"
+    return f"pkg:{kind}/{quote(name)}@{version}"
+
+
+def licenses(expression):
+    if not expression:
+        return []
+    return [{"expression": expression.replace("/", " OR ")}]
+
+
+def component(kind, name, version, license_expression):
+    entry = {
+        "type": "library",
+        "bom-ref": purl(kind, name, version),
+        "name": name,
+        "version": version,
+        "purl": purl(kind, name, version),
+        "scope": "required",
+    }
+    found = licenses(license_expression)
+    if found:
+        entry["licenses"] = found
+    return entry
+
+
+def document(subject, version, components, dependencies):
+    unique = {entry["bom-ref"]: entry for entry in components}
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": SPEC_VERSION,
+        "version": 1,
+        "metadata": {
+            "component": {
+                "type": "application",
+                "bom-ref": f"pkg:generic/{quote(subject)}@{version}",
+                "name": subject,
+                "version": version,
+            },
+            "tools": {"components": [{"type": "application", "name": "release-sbom.py"}]},
+        },
+        "components": [unique[ref] for ref in sorted(unique)],
+        "dependencies": sorted(dependencies, key=lambda entry: entry["ref"]),
+    }
+
+
+def server(metadata, target_resolve, version, root_name="vlie", linked=None):
+    """Inventory the packages the `vlie` binary links: its normal dependency closure.
+
+    `linked` is the set of (name, version) pairs `cargo tree -p vlie` resolves; cargo metadata
+    unifies features across the whole workspace, so it alone overstates the closure.
+    """
+    packages = {package["id"]: package for package in metadata["packages"]}
+    nodes = {node["id"]: node for node in target_resolve["nodes"]}
+    root = next(package["id"] for package in metadata["packages"] if package["name"] == root_name)
+    seen, order, work = {root}, [], [root]
+    while work:
+        current = work.pop()
+        order.append(current)
+        for dep in nodes[current]["deps"]:
+            normal = any(kind["kind"] is None for kind in dep["dep_kinds"])
+            known = linked is None or (
+                (packages[dep["pkg"]]["name"], packages[dep["pkg"]]["version"]) in linked
+            )
+            if normal and known and dep["pkg"] not in seen:
+                seen.add(dep["pkg"])
+                work.append(dep["pkg"])
+    refs = {}
+    components = []
+    for pkg_id in order:
+        package = packages[pkg_id]
+        if pkg_id == root:
+            refs[pkg_id] = f"pkg:generic/{quote(root_name)}@{version}"
+            continue
+        entry = component("cargo", package["name"], package["version"], package.get("license"))
+        if package.get("source") is None:
+            entry["properties"] = [{"name": "vlie:source", "value": "workspace"}]
+        refs[pkg_id] = entry["bom-ref"]
+        components.append(entry)
+    dependencies = [
+        {
+            "ref": refs[pkg_id],
+            "dependsOn": sorted(
+                refs[dep["pkg"]]
+                for dep in nodes[pkg_id]["deps"]
+                if dep["pkg"] in refs and any(kind["kind"] is None for kind in dep["dep_kinds"])
+            ),
+        }
+        for pkg_id in order
+    ]
+    return document(root_name, version, components, dependencies)
+
+
+def with_lock_checksums(bom, lock_text):
+    """Attach the registry checksums recorded in Cargo.lock to the crates they name."""
+    for block in lock_text.split("[[package]]")[1:]:
+        fields = dict(re.findall(r'^(name|version|checksum) = "([^"]+)"', block, re.M))
+        if "checksum" not in fields:
+            continue
+        ref = purl("cargo", fields["name"], fields["version"])
+        for entry in bom["components"]:
+            if entry["bom-ref"] == ref:
+                entry["hashes"] = [{"alg": "SHA-256", "content": fields["checksum"]}]
+    return bom
+
+
+def npm_components(lock):
+    """The production packages in a package-lock.json, keyed by install path."""
+    out = []
+    for path, package in lock["packages"].items():
+        if not path or package.get("dev") or package.get("devOptional") or package.get("optional"):
+            continue
+        name = path.rsplit("node_modules/", 1)[-1]
+        entry = component("npm", name, package["version"], package.get("license"))
+        integrity = package.get("integrity", "")
+        if integrity.startswith("sha512-"):
+            digest = base64.b64decode(integrity[len("sha512-") :]).hex()
+            entry["hashes"] = [{"alg": "SHA-512", "content": digest}]
+        out.append(entry)
+    return out
+
+
+def vsix(server_bom, lock, version, platform):
+    """The extension's bundled npm packages plus everything the bundled server links."""
+    subject = f"vlie-vscode-{platform}"
+    server_ref = server_bom["metadata"]["component"]["bom-ref"]
+    npm = npm_components(lock)
+    server_entry = {
+        "type": "application",
+        "bom-ref": server_ref,
+        "name": "vlie",
+        "version": version,
+    }
+    components = [server_entry, *server_bom["components"], *npm]
+    dependencies = list(server_bom["dependencies"])
+    extension_ref = f"pkg:generic/{quote(subject)}@{version}"
+    dependencies.append(
+        {"ref": extension_ref, "dependsOn": sorted([server_ref, *(entry["bom-ref"] for entry in npm)])}
+    )
+    return document(subject, version, components, dependencies)
+
+
+def write(bom, out):
+    Path(out).write_text(json.dumps(bom, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def cargo_metadata(target):
+    # The output is UTF-8 whatever the host's locale codec is, so it is parsed as bytes.
+    raw = subprocess.check_output(
+        ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target],
+        cwd=ROOT,
+    )
+    return json.loads(raw.decode("utf-8"))
+
+
+def parse_tree(text):
+    """The (name, version) pairs in `cargo tree --prefix none --format {p}` output."""
+    return {match.groups() for match in re.finditer(r"^(\S+) v(\S+)", text, re.M)}
+
+
+def cargo_linked(target):
+    raw = subprocess.check_output(
+        ["cargo", "tree", "--locked", "-p", "vlie", "-e", "normal", "--target", target,
+         "--prefix", "none", "--format", "{p}"],
+        cwd=ROOT,
+    )
+    return parse_tree(raw.decode("utf-8"))
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    srv = sub.add_parser("server", help="inventory the server binary for one Rust target")
+    srv.add_argument("--target", required=True)
+    srv.add_argument("--version", required=True)
+    srv.add_argument("--out", required=True)
+    ext = sub.add_parser("vsix", help="inventory one platform VSIX")
+    ext.add_argument("--server-sbom", required=True)
+    ext.add_argument("--package-lock", default=str(ROOT / "editors/vscode/package-lock.json"))
+    ext.add_argument("--platform", required=True)
+    ext.add_argument("--version", required=True)
+    ext.add_argument("--out", required=True)
+    args = parser.parse_args(argv)
+    if args.command == "server":
+        metadata = cargo_metadata(args.target)
+        bom = server(metadata, metadata["resolve"], args.version, linked=cargo_linked(args.target))
+        bom = with_lock_checksums(bom, (ROOT / "Cargo.lock").read_text(encoding="utf-8"))
+    else:
+        server_bom = json.loads(Path(args.server_sbom).read_text(encoding="utf-8"))
+        lock = json.loads(Path(args.package_lock).read_text(encoding="utf-8"))
+        bom = vsix(server_bom, lock, args.version, args.platform)
+    write(bom, args.out)
+    print(f"{args.out}: {len(bom['components'])} components")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

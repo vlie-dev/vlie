@@ -58,14 +58,23 @@ pub(crate) fn record<'db>(
 }
 
 /// Whether the name `node` is the receiver of a `.`, the callee of a call or
-/// the left side of a callable reference.
+/// the left side of a callable reference, looking through the parentheses
+/// that wrap it (`(Foo)::class`).
 fn in_qualifier_position(node: &SyntaxNode) -> bool {
-    node.parent().is_some_and(|parent| {
-        matches!(
-            parent.kind(),
-            SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_CALL_EXPR | SyntaxKind::KT_CALLABLE_REF
-        ) && parent.children().next().as_ref() == Some(node)
-    })
+    let mut operand = node.clone();
+    while let Some(parent) = operand.parent() {
+        if parent.children().next().as_ref() != Some(&operand) {
+            return false;
+        }
+        match parent.kind() {
+            SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_CALL_EXPR | SyntaxKind::KT_CALLABLE_REF => {
+                return true;
+            }
+            SyntaxKind::KT_PAREN_EXPR => operand = parent,
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// Whether each lambda declares no parameter list, which gives it the

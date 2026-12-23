@@ -26,7 +26,9 @@ See [the project record](project/README.md) for precise behavior and coverage.
 ## Try it
 
 Download a matching binary from [GitHub Releases](https://github.com/vlie-dev/vlie/releases)
-when available.
+when available. Releases with attestations list the command that verifies a
+single download (`gh attestation verify <asset> --repo vlie-dev/vlie`, GitHub
+CLI 2.68 or later) in their notes.
 
 On macOS, check a download with
 `tools/verify-macos-release.sh <dir> <version> <platform>`, run from a checkout
@@ -65,6 +67,11 @@ trusted build tool to capture modules, compiler options, classpaths, and source
 roots, including generated sources exposed by the build. Vlie then analyzes that
 model natively. Trust grants are per workspace and can be listed or revoked with
 `vlie trust`.
+
+Generated sources, such as `target/generated-sources/` and `build/generated/`, are
+indexed for completion, navigation, and resolution, and their compilation errors are
+always reported. Lints and compiler warnings on them are off unless `.vlie.toml`
+sets `[lint] generated = true`.
 
 Run `vlie fmt --check` to verify formatting or `vlie check --format sarif` to export
 diagnostics. See the [CLI specification](project/specs/SPC-0750-cli-command-surface.md)

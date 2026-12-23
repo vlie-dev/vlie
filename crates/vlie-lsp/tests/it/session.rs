@@ -96,11 +96,37 @@ impl TestClient {
             if !interrupted(&response) || attempt == RETRIES {
                 return response;
             }
-            // The next attempt reports from the start, so what this one
-            // streamed before it was interrupted is no part of its results.
-            if let Some(token) = params.get("partialResultToken") {
-                self.skipped
-                    .retain(|m| m["method"] != "$/progress" || m["params"]["token"] != *token);
+        }
+        unreachable!("the attempts end at the last")
+    }
+
+    /// The response to a request that takes its results through `$/progress`
+    /// (REQ-9827), and the value of each partial result received before it.
+    /// A client stops listening to a token once it has the answer, so a
+    /// later one is lost. Each attempt has its own token, because the results
+    /// of an attempt a server change interrupted go with it.
+    pub(crate) async fn streamed(
+        &mut self,
+        id: i64,
+        method: &str,
+        mut params: Value,
+    ) -> (Value, Vec<Value>) {
+        let deadline = deadline();
+        let awaited = format!("the response to {method} {id}");
+        for attempt in 1.. {
+            let token = json!(format!("partial-{id}-{attempt}"));
+            params["partialResultToken"] = token.clone();
+            self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            let response = self.response_by(id, deadline, &awaited).await;
+            if !interrupted(&response) || attempt == RETRIES {
+                let partial = self
+                    .skipped
+                    .extract_if(.., |m| {
+                        m["method"] == "$/progress" && m["params"]["token"] == token
+                    })
+                    .map(|mut progress| progress["params"]["value"].take())
+                    .collect();
+                return (response, partial);
             }
         }
         unreachable!("the attempts end at the last")
@@ -614,7 +640,16 @@ pub(crate) async fn session_on(
     files: &[(&str, &str)],
     capabilities: Value,
 ) -> (TestClient, tempfile::TempDir, Vec<String>) {
-    let workspace = tempfile::tempdir().unwrap();
+    session_in(tempfile::tempdir().unwrap(), files, capabilities).await
+}
+
+/// [`session_on`] in `workspace`, which may hold files already, such as a
+/// project model.
+pub(crate) async fn session_in(
+    workspace: tempfile::TempDir,
+    files: &[(&str, &str)],
+    capabilities: Value,
+) -> (TestClient, tempfile::TempDir, Vec<String>) {
     let mut uris = Vec::new();
     for (path, text) in files {
         let path = workspace.path().join(path);
@@ -2815,6 +2850,71 @@ async fn definition_crosses_files() {
     );
 }
 
+/// REQ-7421, REQ-7028: definition reaches a class under each conventional
+/// generated-source directory, with no project model.
+#[tokio::test]
+async fn definition_reaches_generated_sources_in_an_unsynced_workspace() {
+    let a_text = "class A { Maven m; Gradle g; }\n";
+    let files = [
+        ("src/A.java", a_text),
+        (
+            "target/generated-sources/annotations/Maven.java",
+            "class Maven {}\n",
+        ),
+        (
+            "build/generated/sources/annotationProcessor/Gradle.java",
+            "class Gradle {}\n",
+        ),
+    ];
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+    for (id, needle, target) in [(2, "Maven", &uris[1]), (3, "Gradle", &uris[2])] {
+        let found = client
+            .request(
+                id,
+                "textDocument/definition",
+                json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, needle)}),
+            )
+            .await;
+        assert_eq!(found["result"][0]["targetUri"], json!(target), "{found}");
+    }
+}
+
+/// REQ-7421, REQ-7028: definition reaches a class under a source root the
+/// project model declares generated, wherever the root lies.
+#[tokio::test]
+async fn definition_reaches_a_declared_generated_root_in_a_synced_workspace() {
+    let workspace = tempfile::tempdir().unwrap();
+    let model = json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [
+            {"path": "java", "kind": "source", "language": "java"},
+            {"path": "emitted", "kind": "source", "language": "java", "generated": true}
+        ]
+    }]});
+    std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+    std::fs::write(
+        workspace.path().join(".vlie/project.json"),
+        model.to_string(),
+    )
+    .unwrap();
+    let a_text = "class A { Emitted e; }\n";
+    let files = [
+        ("java/A.java", a_text),
+        ("emitted/Emitted.java", "class Emitted {}\n"),
+    ];
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) = session_in(workspace, &files, capabilities).await;
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, "Emitted")}),
+        )
+        .await;
+    assert_eq!(found["result"][0]["targetUri"], json!(uris[1]), "{found}");
+}
+
 /// REQ-9928, ADR-0462: definition, workspace symbols and document symbols
 /// name one declaration by one selection, its name, and a definition link
 /// starts from the name the request was made on.
@@ -4426,19 +4526,13 @@ async fn references_cross_files() {
     // REQ-9827: a request with a partial result token gets its results
     // through `$/progress`, one batch per file searched, and an empty
     // final result.
-    let mut partial = ask(true);
-    partial["partialResultToken"] = json!("refs");
-    let streamed = client.request(4, "textDocument/references", partial).await;
+    let (streamed, batches) = client
+        .streamed(4, "textDocument/references", ask(true))
+        .await;
     assert_eq!(streamed["result"], json!([]), "{streamed}");
-    let mut batches = Vec::new();
-    while batches.iter().map(Vec::len).sum::<usize>() < 3 {
-        let progress = client.notification("$/progress").await;
-        assert_eq!(progress["params"]["token"], json!("refs"));
-        let batch = progress["params"]["value"].as_array().cloned();
-        batches.push(batch.unwrap_or_else(|| panic!("{progress}")));
-    }
     let mut files: Vec<Vec<&Value>> = batches
         .iter()
+        .filter_map(|batch| batch.as_array())
         .map(|batch| batch.iter().map(|l| &l["uri"]).collect())
         .collect();
     files.sort_by_key(Vec::len);
@@ -4483,6 +4577,25 @@ async fn hierarchy_items_round_trip() {
         incoming["result"][0]["fromRanges"][0]["start"],
         json!({"line": 1, "character": 32})
     );
+    // REQ-9827: with a partial result token the calls stream instead.
+    let (answer, partial) = client
+        .streamed(6, "callHierarchy/incomingCalls", json!({"item": item}))
+        .await;
+    assert_eq!(answer["result"], json!([]), "{answer}");
+    assert_eq!(partial, [incoming["result"].clone()]);
+}
+
+/// REQ-9827: workspace symbols stream before the empty final result.
+#[tokio::test]
+async fn workspace_symbols_stream_before_the_response() {
+    let files = [("A.java", "class Widget {}\n")];
+    let (mut client, _workspace, _uris) = session_on(&files, json!({})).await;
+    let query = json!({"query": "Widget"});
+    let whole = client.request(2, "workspace/symbol", query.clone()).await;
+    assert_eq!(whole["result"][0]["name"], json!("Widget"), "{whole}");
+    let (answer, partial) = client.streamed(3, "workspace/symbol", query).await;
+    assert_eq!(answer["result"], json!([]), "{answer}");
+    assert_eq!(partial, [whole["result"].clone()]);
 }
 
 /// REQ-9878: past the last parameter, `activeParameter` is `null` for a
@@ -6166,5 +6279,98 @@ async fn formatting_range_formatting_and_format_on_save_work_in_java_and_kotlin(
             .unwrap_or_else(|| panic!("{name}: {on_save}"));
         assert_eq!(save_edits.len(), 1, "{name}: {on_save}");
         assert_eq!(save_edits[0]["newText"], expected_full, "{name}: {on_save}");
+    }
+}
+
+/// REQ-7423: a running server follows `[lint].generated` on a generated
+/// document, for a client it publishes to and for one that pulls: the lint
+/// comes and goes with the setting and the compilation error stays.
+#[tokio::test]
+async fn a_changed_generated_lint_setting_reaches_push_and_pull_clients() {
+    let files = [
+        (
+            "target/generated-sources/annotations/A.java",
+            "import p.Helper;\nclass A { void f() { break; } }\n",
+        ),
+        ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+    ];
+    let lint = "J50001".to_owned();
+    fn codes(diagnostics: &Value) -> Vec<String> {
+        diagnostics
+            .as_array()
+            .unwrap_or_else(|| panic!("{diagnostics}"))
+            .iter()
+            .filter_map(|d| d["code"].as_str().map(str::to_owned))
+            .collect()
+    }
+    for pulls in [false, true] {
+        let capabilities = if pulls {
+            json!({
+                "textDocument": {"diagnostic": {}},
+                "workspace": {"diagnostics": {"refreshSupport": true}}
+            })
+        } else {
+            json!({})
+        };
+        let (mut client, workspace, uris) = session_on(&files, capabilities).await;
+        let config = workspace.path().join(".vlie.toml");
+        let config_uri = vlie_lsp::uri::from_path(&config).0;
+        let mut errors = Vec::new();
+        // The setting unset, on, and off again, with the change that says so.
+        for (step, (setting, change)) in [(None, 0), (Some(true), 1), (Some(false), 2)]
+            .into_iter()
+            .enumerate()
+        {
+            let on = setting == Some(true);
+            if let Some(on) = setting {
+                std::fs::write(&config, format!("[lint]\ngenerated = {on}\n")).unwrap();
+                client.skipped.clear();
+                client
+                    .notify(
+                        "workspace/didChangeWatchedFiles",
+                        json!({"changes": [{"uri": config_uri, "type": change}]}),
+                    )
+                    .await;
+            }
+            let shown = if pulls {
+                if setting.is_some() {
+                    client.server_request("workspace/diagnostic/refresh").await;
+                }
+                let pulled = client
+                    .request(
+                        2 + step as i64,
+                        "textDocument/diagnostic",
+                        json!({"textDocument": {"uri": uris[0]}}),
+                    )
+                    .await;
+                codes(&pulled["result"]["items"])
+            } else {
+                let deadline = deadline();
+                loop {
+                    let published = client
+                        .notification_by("textDocument/publishDiagnostics", deadline)
+                        .await;
+                    if published["params"]["uri"] != json!(uris[0]) {
+                        continue;
+                    }
+                    let shown = codes(&published["params"]["diagnostics"]);
+                    if !shown.is_empty() && shown.contains(&lint) == on {
+                        break shown;
+                    }
+                }
+            };
+            assert_eq!(
+                shown.contains(&lint),
+                on,
+                "pulls {pulls}, {setting:?}: {shown:?}"
+            );
+            let kept: Vec<String> = shown.into_iter().filter(|c| *c != lint).collect();
+            assert!(!kept.is_empty(), "pulls {pulls}: the error is reported");
+            if step == 0 {
+                errors = kept;
+            } else {
+                assert_eq!(kept, errors, "pulls {pulls}, {setting:?}");
+            }
+        }
     }
 }

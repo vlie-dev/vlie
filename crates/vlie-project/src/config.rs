@@ -84,6 +84,9 @@ pub enum RuleSetting {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LintSection {
     pub enabled: Option<bool>,
+    /// `[lint].generated`: whether configurable diagnostics, lints and compiler
+    /// warnings, also run on generated source. `None` leaves them off there.
+    pub generated: Option<bool>,
     pub severity: Option<Severity>,
     pub categories: BTreeMap<Category, RuleSetting>,
     pub rules: BTreeMap<String, RuleSetting>,
@@ -179,6 +182,7 @@ struct RawProjectSection {
 #[derive(Debug, Deserialize, Default)]
 struct RawLintSection {
     enabled: Option<bool>,
+    generated: Option<bool>,
     severity: Option<String>,
     #[serde(default)]
     categories: BTreeMap<String, String>,
@@ -262,6 +266,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
         },
         lint: LintSection {
             enabled: raw.lint.enabled,
+            generated: raw.lint.generated,
             severity,
             categories,
             rules,
@@ -380,6 +385,21 @@ mod tests {
         .unwrap();
         assert_eq!(config.lint.enabled, Some(false));
         assert_eq!(config.lint.severity, Some(Severity::Warning));
+    }
+
+    #[test]
+    fn parses_lint_generated_toggle() {
+        let on = parse_str("[lint]\ngenerated = true\n").unwrap();
+        assert_eq!(on.lint.generated, Some(true));
+        let off = parse_str("[lint]\ngenerated = false\n").unwrap();
+        assert_eq!(off.lint.generated, Some(false));
+        assert_eq!(parse_str("[lint]\n").unwrap().lint.generated, None);
+    }
+
+    #[test]
+    fn rejects_a_non_boolean_lint_generated_toggle() {
+        assert!(parse_str("[lint]\ngenerated = \"yes\"\n").is_err());
+        assert!(parse_str("[lint]\ngenerated = 1\n").is_err());
     }
 
     #[test]

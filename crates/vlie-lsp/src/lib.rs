@@ -38,6 +38,7 @@ pub mod lifecycle;
 pub mod logging;
 pub mod navigation;
 pub mod notebooks;
+pub mod partial;
 pub mod position;
 pub mod priority;
 pub mod recency;
@@ -71,6 +72,7 @@ use crate::cancellation::SalsaCancellationLayer;
 use crate::capabilities::CapabilityFilter;
 use crate::concurrency::ConcurrencyLayer;
 use crate::lifecycle::{ExitStatus, LifecycleLayer};
+use crate::partial::PartialResultsLayer;
 use crate::priority::PriorityLayer;
 use crate::router::Router;
 use crate::server::ServerState;
@@ -176,6 +178,7 @@ async fn serve_with_priority(
             .layer(ClientProcessMonitorLayer::new(client.socket().clone()))
             .layer(CatchUnwindLayer::default())
             .layer(ConcurrencyLayer)
+            .layer(PartialResultsLayer::new(client.clone()))
             .layer(SalsaCancellationLayer::new(client.clone()))
             .layer(priority.clone())
             .service({

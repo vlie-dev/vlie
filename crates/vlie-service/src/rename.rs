@@ -219,11 +219,7 @@ fn renamable<'db>(
             }
         };
         let source = db.lookup_file(id).ok_or(RenameError::NoSymbol)?;
-        if db
-            .module_assignments()
-            .is_some_and(|ma| ma.is_generated(db, source))
-            || plugin_declaration(db, source, member)
-        {
+        if vlie_salsa::is_generated(db, source) || plugin_declaration(db, source, member) {
             return Err(RenameError::NotRenamable {
                 reason: "a generated declaration",
             });

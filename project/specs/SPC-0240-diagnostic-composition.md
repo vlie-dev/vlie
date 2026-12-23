@@ -56,7 +56,7 @@ pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
 pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]>;
 ```
 
-`vlie check` and `vlie lsp` use the analysis driver (`SPC-0130`) to collect `all_diagnostics` for each source view. Both consumers resolve each view's per-file base level via `vlie_salsa::diagnostic_level` and display severity via `DiagnosticsConfig::resolve_severity`, and merge the views of each physical file. During startup, the editor uses the stages available at the current level.
+`vlie check` and `vlie lsp` use the analysis driver (`SPC-0130`) to collect `all_diagnostics` for each source view. Both consumers resolve each view's per-file base level via `vlie_salsa::diagnostic_level` and display severity via `DiagnosticsConfig::resolve_severity_in` with the view's `vlie_salsa::source_origin`, and merge the views of each physical file. During startup, the editor uses the stages available at the current level.
 
 ## Behaviour
 
@@ -130,8 +130,8 @@ Only diagnostics configurable at the file's base level can be suppressed. Intern
 
 ### Multi-compilation merging, availability gating, and consumer filtering
 
-- **Multi-compilation views**: When one file belongs to multiple compilations, both `src/lib.rs` (`merge_views`) and `crates/vlie-lsp/src/diagnostics.rs` (`merged_views_from`) resolve each view's own per-file base level (`vlie_salsa::diagnostic_level`) and configured severity (`DiagnosticsConfig::resolve_severity`) before deduplicating identical diagnostics across views, keeping the most severe level when views disagree on a feature-gated level and appending ` [only in <compilations>]` when only a subset of compilations report a diagnostic.
-- **Consumer severity resolution**: `vlie check` and `vlie lsp` apply `DiagnosticsConfig::resolve_severity(db, kind, base)` after `all_diagnostics` to compute display severity and drop disabled codes.
+- **Multi-compilation views**: When one file belongs to multiple compilations, both `src/lib.rs` (`merge_views`) and `crates/vlie-lsp/src/diagnostics.rs` (`merged_views_from`) resolve each view's own per-file base level (`vlie_salsa::diagnostic_level`) and configured severity (`DiagnosticsConfig::resolve_severity_in`, with the view's `vlie_salsa::source_origin`) before deduplicating identical diagnostics across views, keeping the most severe level when views disagree on a feature-gated level and appending ` [only in <compilations>]` when only a subset of compilations report a diagnostic.
+- **Consumer severity resolution**: `vlie check` and `vlie lsp` apply `DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)` after `all_diagnostics` to compute display severity and drop disabled codes, where `origin` is the file's `vlie_salsa::source_origin`. A diagnostic of a whole compilation or of a class file has no file and resolves as hand-written (`DiagnosticsConfig::resolve_severity`).
 - **LSP availability gating (`SPC-0262`)**: For clients supporting dynamic capability registration, `vlie-lsp/src/registration.rs` registers `textDocument/diagnostic` once `AvailabilityLevel::FullSemantic` is reached. `file_diagnostics_from_reports` renders the driver's per-view reports.
 
 ## Failure paths

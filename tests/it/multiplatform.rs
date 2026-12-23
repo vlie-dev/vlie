@@ -533,3 +533,37 @@ fn an_import_of_two_declared_classes_stays_ambiguous() {
     );
     assert_eq!(check(dir.path()), ["app/jvmMain/J.kt:2 K03007"]);
 }
+
+/// A class name used as a value is its companion object, looked up in the
+/// class the reader sees: the `actual` class in a platform compilation, the
+/// `expect` class in the common one.
+#[test]
+fn a_class_name_is_a_value_by_the_companion_the_reader_sees() {
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[
+            (
+                "app/commonMain/Api.kt",
+                "package p\n\nexpect class Plain()\n\n\
+                 expect class Named() {\n    companion object\n}\n\n\
+                 fun plain(): Any = Plain\n\nfun named(): Any = Named\n",
+            ),
+            (
+                "app/jvmMain/Jvm.kt",
+                "package p\n\nactual class Plain actual constructor() {\n    \
+                 companion object\n}\n\n\
+                 actual class Named actual constructor() {\n    \
+                 actual companion object\n}\n\nclass Bare\n\n\
+                 fun ownPlain(): Any = Plain\n\nfun ownNamed(): Any = Named\n\n\
+                 fun ownBare(): Any = Bare\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Api.kt:8 K06009",
+            "app/jvmMain/Jvm.kt:16 K06009"
+        ]
+    );
+}

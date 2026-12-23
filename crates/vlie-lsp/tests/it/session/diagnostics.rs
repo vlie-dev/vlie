@@ -3,7 +3,7 @@
 
 //! Push and workspace pulls over the session transport.
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{ActionSession, start};
 
@@ -117,41 +117,17 @@ async fn workspace_pull_streams_open_views_first_and_descriptors_last() {
             "languageId": "java", "version": 7, "text": format!("class A{i} {{ Missing field; }}")
         }})).await;
     }
-    // The opens' own writes may cancel a pull after it streamed a chunk. Each
-    // attempt has its own token, so only the answered one's chunks are read.
-    let mut id = 2;
-    let (response, token) = loop {
-        let token = format!("batch-{id}");
-        client.send(&json!({
-            "jsonrpc": "2.0", "id": id, "method": "workspace/diagnostic",
-            "params": {"previousResultIds": [], "partialResultToken": token}
-        }));
-        let response = client.response(id).await;
-        if !super::interrupted(&response) {
-            break (response, token);
-        }
-        id += 1;
-    };
+    let (response, batches) = client
+        .streamed(2, "workspace/diagnostic", json!({"previousResultIds": []}))
+        .await;
     assert_eq!(response["result"]["items"], json!([]), "{response}");
-    // A client drops a partial result that comes after the response.
-    let streamed = client
-        .skipped
+    let batches: Vec<&Vec<Value>> = batches
         .iter()
-        .filter(|m| m["method"] == "$/progress" && m["params"]["token"] == token.as_str())
-        .count();
-    assert_eq!(streamed, 2);
-    let mut reports = Vec::new();
-    for length in [64, 2] {
-        let progress = loop {
-            let progress = client.notification("$/progress").await;
-            if progress["params"]["token"] == token.as_str() {
-                break progress;
-            }
-        };
-        let items = progress["params"]["value"]["items"].as_array().unwrap();
-        assert_eq!(items.len(), length);
-        reports.extend_from_slice(items);
-    }
+        .filter_map(|batch| batch["items"].as_array())
+        .collect();
+    let lengths: Vec<usize> = batches.iter().map(|batch| batch.len()).collect();
+    assert_eq!(lengths, [64, 2]);
+    let reports: Vec<Value> = batches.into_iter().flatten().cloned().collect();
     for (report, suffix) in reports.iter().zip(["/A5.java", "/A3.java"]) {
         assert!(
             report["uri"].as_str().unwrap().ends_with(suffix),
@@ -175,7 +151,7 @@ async fn workspace_pull_streams_open_views_first_and_descriptors_last() {
         .collect();
     let next = client
         .request(
-            id + 1,
+            3,
             "workspace/diagnostic",
             json!({"previousResultIds": previous}),
         )

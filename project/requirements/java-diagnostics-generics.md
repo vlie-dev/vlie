@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-generics
-revised: 2026-12-19
+revised: 2026-12-22
 ---
 
 # Java Diagnostics Generics requirements
@@ -10,11 +10,11 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_002.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_003.java]
+- tests: [tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_002.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_003.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_staticCallThroughRawEnumBound_negative.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_staticMemberThroughBound_negative.java, tests/diagnostics/java/09-generics-and-type-arguments/CannotSelectFromTypeVariable_rejectedSelectionThroughBound.java]
 
-When a member is selected from a target that resolves to a type variable, such as `T.class`, semantic analysis MUST report `J09001 CannotSelectFromTypeVariable`. A type selected from a type variable in the `extends` or `implements` clause of the class that declares it (`class Holder<T> extends Base<T.foo>`) MUST also be reported as `J09001` at the type variable's name, whereas elsewhere a type selected from a type variable names a member type of its bounds and an absent member reports `J06007`.
+When a member is selected from a target that resolves to a type variable, such as `T.class`, semantic analysis MUST report `J09001 CannotSelectFromTypeVariable`, except for a non-private method (in `T.name(..)`), field or member type (otherwise) that a bound of the type variable declares or inherits, such as `T.valueOf(..)` with `T extends Enum` or `T.Member.d`, which resolves through the bound and is checked as the same selection from the bound's class is. A type selected from a type variable in the `extends` or `implements` clause of the class that declares it (`class Holder<T> extends Base<T.foo>`) MUST also be reported as `J09001` at the type variable's name, whereas elsewhere a type selected from a type variable names a member type of its bounds and an absent member reports `J06007`.
 
 ## REQ-4551
 
