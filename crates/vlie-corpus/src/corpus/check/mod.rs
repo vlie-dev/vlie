@@ -17,7 +17,7 @@ use self::report::{
     language_label, print_report, write_json_report,
 };
 use self::structural::panic_to_string;
-use self::unit::check_unit;
+use self::unit::{CheckedUnit, check_unit};
 use super::check_common::{
     CACHE_BASE, CorpusProject, SourceUnit, collect_files, extract_project, resolve_scan_dir,
 };
@@ -285,12 +285,21 @@ fn check_project(
         hir.diagnostics.into_iter().collect();
 
     let mut unit_reports: Vec<UnitReport> = Vec::with_capacity(project.units.len());
+    let mut reconstructed: FxHashMap<String, String> = FxHashMap::default();
     let mut unit_panics: Vec<FilePanic> = Vec::new();
     for unit in &project.units {
         match isolate_unit(&project, unit, || {
-            check_unit(&project, unit, allowlist, &hir_diag_map, failures_dir)
+            check_unit(&project, unit, allowlist, &hir_diag_map)
         }) {
-            Ok(report) => unit_reports.push(report),
+            Ok(CheckedUnit {
+                report,
+                reconstructed: text,
+            }) => {
+                if let Some(text) = text {
+                    reconstructed.insert(report.name.clone(), text);
+                }
+                unit_reports.push(report);
+            }
             Err(panic) => unit_panics.push(panic),
         }
     }
@@ -315,6 +324,12 @@ fn check_project(
     }
 
     let javac = compare_with_javac(&project, &unit_reports, allowlist, javac);
+
+    // Save after the HIR failures are attached, so the artifacts cover every
+    // failure `totals.failed_units` counts.
+    if let Some(dir) = failures_dir {
+        save_failure_artifacts(dir, &project, &unit_reports, &reconstructed);
+    }
 
     ProjectReport {
         path: project.path,
@@ -361,6 +376,36 @@ fn compare_with_javac(
     Some(comparison)
 }
 
+/// Brings the failure artifacts of each reported unit in line with its final
+/// result (`REQ-8938`); a write error is a warning, not a failed check.
+fn save_failure_artifacts(
+    dir: &Path,
+    project: &CorpusProject,
+    reports: &[UnitReport],
+    reconstructed: &FxHashMap<String, String>,
+) {
+    for report in reports {
+        let Some(unit) = project.units.iter().find(|u| u.name == report.name) else {
+            continue;
+        };
+        let failures: Vec<String> = report
+            .roundtrip_failure
+            .iter()
+            .chain(&report.structural_failures)
+            .cloned()
+            .collect();
+        if let Err(error) = failures::record(
+            dir,
+            project,
+            unit,
+            reconstructed.get(&report.name).map(String::as_str),
+            &failures,
+        ) {
+            eprintln!("warning: {error:#}");
+        }
+    }
+}
+
 /// Runs one unit's checks so that a panic fails only that unit (`REQ-3700`).
 ///
 /// The closure runs standalone parsing and CST checks with no Salsa database
@@ -369,8 +414,8 @@ fn compare_with_javac(
 fn isolate_unit(
     project: &CorpusProject,
     unit: &SourceUnit,
-    checks: impl FnOnce() -> UnitReport + UnwindSafe,
-) -> Result<UnitReport, FilePanic> {
+    checks: impl FnOnce() -> CheckedUnit + UnwindSafe,
+) -> Result<CheckedUnit, FilePanic> {
     catch_unwind(checks).map_err(|payload| FilePanic {
         path: project.path.clone(),
         unit: unit.name.clone(),
@@ -476,8 +521,84 @@ mod tests {
         assert_eq!(panic.stage, "unit");
         assert!(panic.reason.contains("parser blew up"), "{}", panic.reason);
 
-        let report = isolate_unit(&project, &unit, || unit_report("A.java")).unwrap();
-        assert_eq!(report.name, "A.java");
+        let checked = isolate_unit(&project, &unit, || CheckedUnit {
+            report: unit_report("A.java"),
+            reconstructed: None,
+        })
+        .unwrap();
+        assert_eq!(checked.report.name, "A.java");
+    }
+
+    fn artifact_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_unit_failing_only_in_hir_gets_failure_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, unit) = project_and_unit(Language::Java, "class A {}");
+        let project = CorpusProject {
+            units: vec![unit],
+            ..project
+        };
+        let mut report = unit_report("A.java");
+        report
+            .structural_failures
+            .push("hir_unexpected_missing: m".to_string());
+        save_failure_artifacts(dir.path(), &project, &[report], &FxHashMap::default());
+
+        let names = artifact_names(dir.path());
+        assert_eq!(names.len(), 2, "{names:?}");
+        let failures = names.iter().find(|n| n.ends_with(".failures.txt")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(failures)).unwrap(),
+            "hir_unexpected_missing: m"
+        );
+        assert!(names.iter().any(|n| n.ends_with(".source")));
+    }
+
+    #[test]
+    fn a_round_trip_failure_saves_the_reconstruction_beside_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, unit) = project_and_unit(Language::Java, "class A {}");
+        let project = CorpusProject {
+            units: vec![unit],
+            ..project
+        };
+        let mut report = unit_report("A.java");
+        report.roundtrip_failure = Some("first diff at byte 9".to_string());
+        let reconstructed = FxHashMap::from_iter([("A.java".to_string(), "class A {".to_string())]);
+        save_failure_artifacts(dir.path(), &project, &[report], &reconstructed);
+        assert_eq!(artifact_names(dir.path()).len(), 3);
+    }
+
+    #[test]
+    fn a_passing_project_writes_no_failure_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("failures");
+        let (project, unit) = project_and_unit(Language::Java, "class A { void m() {} }");
+        let project = CorpusProject {
+            units: vec![unit],
+            ..project
+        };
+        let report = check_project(
+            project,
+            &Allowlist::default(),
+            &JavacVerdicts::default(),
+            Some(&target),
+        );
+        assert_eq!(report.units.len(), 1);
+        assert!(report.units[0].roundtrip_failure.is_none());
+        assert!(report.units[0].structural_failures.is_empty());
+        assert!(!target.exists());
     }
 
     #[test]

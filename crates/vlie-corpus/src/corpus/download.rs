@@ -55,8 +55,8 @@ pub(crate) fn download(lang: &str) -> Result<()> {
         // extraction at the same ref is not fetched again and an interrupted
         // one is.
         let record = cache.join(revision_record(source));
-        if std::fs::read_to_string(&record).is_ok_and(|r| r.trim() == source.git_ref) {
-            println!("{name_label} is already at {}", source.git_ref);
+        if std::fs::read_to_string(&record).is_ok_and(|r| r.trim() == source.pin.name()) {
+            println!("{name_label} is already at {}", source.pin.name());
             continue;
         }
 
@@ -64,13 +64,10 @@ pub(crate) fn download(lang: &str) -> Result<()> {
             "Downloading {} test files from {} @ {}",
             name_label,
             source.paths.join(", "),
-            source.git_ref
+            source.pin.name()
         );
 
-        let url = format!(
-            "https://github.com/{}/archive/{}.tar.gz",
-            source.repo, source.git_ref
-        );
+        let url = source.pin.archive_url(source.repo);
 
         println!("Fetching {url}...");
         let body = fetch(&url)?;
@@ -118,7 +115,7 @@ pub(crate) fn download(lang: &str) -> Result<()> {
             extracted += 1;
         }
 
-        fs::write(&record, format!("{}\n", source.git_ref))?;
+        fs::write(&record, format!("{}\n", source.pin.name()))?;
         println!(
             "Extracted {extracted} .{} files from {name_label}",
             source.extension,

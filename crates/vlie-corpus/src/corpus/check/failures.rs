@@ -11,29 +11,43 @@ use anyhow::{Context, Result};
 
 use crate::corpus::check_common::{CorpusProject, SourceUnit};
 
-/// Saves the unit's source, the text its tree reconstructs, and the failure
-/// messages under `dir`, in files named after the project and the unit.
-///
-/// The reconstructed text is `None` when the round trip held. Each call
-/// overwrites the files of an earlier run for the same unit.
-pub(super) fn save(
+/// Brings the unit's files under `dir` in line with its final result: saves
+/// the unit's source, the text its tree reconstructs (only when the round trip
+/// failed), and the failure messages when `failures` is not empty, and removes
+/// the files of an earlier run when the unit now passes.
+pub(super) fn record(
     dir: &Path,
     project: &CorpusProject,
     unit: &SourceUnit,
     reconstructed: Option<&str>,
     failures: &[String],
 ) -> Result<()> {
-    std::fs::create_dir_all(dir)
-        .with_context(|| format!("failed to create failures directory {}", dir.display()))?;
     let stem = file_stem(&project.path, &unit.name);
+    let path = |suffix: &str| dir.join(format!("{stem}.{suffix}"));
     let write = |suffix: &str, text: &str| -> Result<()> {
-        let path = dir.join(format!("{stem}.{suffix}"));
+        let path = path(suffix);
         std::fs::write(&path, text)
             .with_context(|| format!("failed to write failure artifact {}", path.display()))
     };
+    let remove = |suffix: &str| -> Result<()> {
+        let path = path(suffix);
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error)
+                .with_context(|| format!("failed to remove failure artifact {}", path.display())),
+            _ => Ok(()),
+        }
+    };
+    if failures.is_empty() {
+        return ["source", "reconstructed", "failures.txt"]
+            .into_iter()
+            .try_for_each(remove);
+    }
+    std::fs::create_dir_all(dir)
+        .with_context(|| format!("failed to create failures directory {}", dir.display()))?;
     write("source", &unit.source)?;
-    if let Some(text) = reconstructed {
-        write("reconstructed", text)?;
+    match reconstructed {
+        Some(text) => write("reconstructed", text)?,
+        None => remove("reconstructed")?,
     }
     write("failures.txt", &failures.join("\n"))
 }
@@ -83,35 +97,74 @@ mod tests {
         (project, unit)
     }
 
+    fn read(
+        dir: &Path,
+        project: &CorpusProject,
+        unit: &SourceUnit,
+        suffix: &str,
+    ) -> Option<String> {
+        let stem = file_stem(&project.path, &unit.name);
+        std::fs::read_to_string(dir.join(format!("{stem}.{suffix}"))).ok()
+    }
+
     #[test]
     fn saves_source_reconstruction_and_failures() {
         let dir = tempfile::tempdir().unwrap();
         let (project, unit) = fixture();
-        save(
-            dir.path(),
-            &project,
-            &unit,
-            Some("fun a() {"),
-            &["first diff at byte 9".to_string(), "CONTIG x".to_string()],
-        )
-        .unwrap();
-        let stem = file_stem(&project.path, &unit.name);
-        let read = |suffix: &str| {
-            std::fs::read_to_string(dir.path().join(format!("{stem}.{suffix}"))).unwrap()
-        };
-        assert_eq!(read("source"), "fun a() {}");
-        assert_eq!(read("reconstructed"), "fun a() {");
-        assert_eq!(read("failures.txt"), "first diff at byte 9\nCONTIG x");
+        let failures = ["first diff at byte 9".to_string(), "CONTIG x".to_string()];
+        record(dir.path(), &project, &unit, Some("fun a() {"), &failures).unwrap();
+        let read = |suffix| read(dir.path(), &project, &unit, suffix);
+        assert_eq!(read("source").as_deref(), Some("fun a() {}"));
+        assert_eq!(read("reconstructed").as_deref(), Some("fun a() {"));
+        assert_eq!(
+            read("failures.txt").as_deref(),
+            Some("first diff at byte 9\nCONTIG x")
+        );
     }
 
     #[test]
-    fn omits_the_reconstruction_when_the_round_trip_held() {
+    fn a_later_structural_only_failure_drops_the_stale_reconstruction() {
         let dir = tempfile::tempdir().unwrap();
         let (project, unit) = fixture();
-        save(dir.path(), &project, &unit, None, &["CONTIG x".to_string()]).unwrap();
-        let stem = file_stem(&project.path, &unit.name);
-        assert!(dir.path().join(format!("{stem}.source")).is_file());
-        assert!(!dir.path().join(format!("{stem}.reconstructed")).exists());
+        record(
+            dir.path(),
+            &project,
+            &unit,
+            Some("x"),
+            &["first diff".to_string()],
+        )
+        .unwrap();
+        record(dir.path(), &project, &unit, None, &["CONTIG x".to_string()]).unwrap();
+        assert_eq!(read(dir.path(), &project, &unit, "reconstructed"), None);
+        assert_eq!(
+            read(dir.path(), &project, &unit, "failures.txt").as_deref(),
+            Some("CONTIG x")
+        );
+    }
+
+    #[test]
+    fn a_unit_that_passes_again_loses_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, unit) = fixture();
+        record(
+            dir.path(),
+            &project,
+            &unit,
+            Some("x"),
+            &["first diff".to_string()],
+        )
+        .unwrap();
+        record(dir.path(), &project, &unit, None, &[]).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_passing_unit_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("failures");
+        let (project, unit) = fixture();
+        record(&target, &project, &unit, None, &[]).unwrap();
+        assert!(!target.exists());
     }
 
     #[test]

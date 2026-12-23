@@ -77,13 +77,13 @@ fn ensure_cache_at_pins(cache: &Path, sources: &[UpstreamSource]) -> Result<()> 
     for source in sources {
         let record = cache.join(revision_record(source));
         let found = std::fs::read_to_string(&record).ok();
-        if found.as_deref().map(str::trim) != Some(source.git_ref) {
+        if found.as_deref().map(str::trim) != Some(source.pin.name()) {
             anyhow::bail!(
                 "the Java cache holds {} at {}, not the pinned {}; run \
                  `cargo xtask corpus download java` first",
                 source.repo,
                 found.as_deref().map_or("no revision", str::trim),
-                source.git_ref
+                source.pin.name()
             );
         }
     }
@@ -234,7 +234,7 @@ mod tests {
         for source in &sources {
             std::fs::write(
                 cache.path().join(revision_record(source)),
-                format!("{}\n", source.git_ref),
+                format!("{}\n", source.pin.name()),
             )
             .unwrap();
         }

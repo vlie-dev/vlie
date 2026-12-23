@@ -218,7 +218,7 @@ One `cargo xtask corpus` command MUST drive every conformance check, with one ma
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check/failures.rs]
+- tests: [crates/vlie-corpus/src/corpus/check/failures.rs, crates/vlie-corpus/src/corpus/check/mod.rs]
 
 When `corpus check` finds a round-trip or structural failure in a unit, the harness SHOULD save the unit's source, the text its tree reconstructs, and the failure messages to a failures directory for local investigation.
 

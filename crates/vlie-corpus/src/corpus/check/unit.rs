@@ -4,61 +4,48 @@
 //! Per-unit parse and checks: lexing, parsing, syntax analysis, round-trip,
 //! and structural validation.
 
-use std::path::Path;
-
 use rustc_hash::FxHashMap;
 use vlie_common::Language;
 use vlie_parser::AstNode;
 use vlie_parser::parser::Parse;
 
-use super::failures;
 use super::report::{
     Allowlist, DiagnosticRecord, DiagnosticStage, UnitReport, diagnostic_records, language_label,
 };
 use super::structural::{check_contiguity, check_hierarchy, check_monotonicity, find_first_diff};
 use crate::corpus::check_common::{CorpusProject, SourceUnit};
 
+/// A unit's report with the text its tree reconstructs.
+#[derive(Debug)]
+pub(super) struct CheckedUnit {
+    pub(super) report: UnitReport,
+    /// Kept only when the round trip failed, for the failure artifacts.
+    pub(super) reconstructed: Option<String>,
+}
+
 pub(super) fn check_unit(
     project: &CorpusProject,
     unit: &SourceUnit,
     allowlist: &Allowlist,
     hir_diag_map: &FxHashMap<String, Vec<DiagnosticRecord>>,
-    failures_dir: Option<&Path>,
-) -> UnitReport {
+) -> CheckedUnit {
     let Some(parsed) = parse_unit(unit) else {
-        return UnitReport {
-            name: unit.name.clone(),
-            language: language_label(unit.language),
-            diagnostics: Vec::new(),
-            diagnostics_suppressed: 0,
-            first_parse_error: None,
-            parse_errors_allowlisted: false,
-            error_nodes: 0,
-            roundtrip_failure: None,
-            structural_failures: Vec::new(),
-            skipped_reason: Some(format!("unsupported language: {:?}", unit.language)),
+        return CheckedUnit {
+            report: UnitReport {
+                name: unit.name.clone(),
+                language: language_label(unit.language),
+                diagnostics: Vec::new(),
+                diagnostics_suppressed: 0,
+                first_parse_error: None,
+                parse_errors_allowlisted: false,
+                error_nodes: 0,
+                roundtrip_failure: None,
+                structural_failures: Vec::new(),
+                skipped_reason: Some(format!("unsupported language: {:?}", unit.language)),
+            },
+            reconstructed: None,
         };
     };
-
-    if let Some(dir) = failures_dir {
-        let failures: Vec<String> = parsed
-            .roundtrip_failure
-            .iter()
-            .chain(&parsed.structural_failures)
-            .cloned()
-            .collect();
-        if !failures.is_empty()
-            && let Err(error) = failures::save(
-                dir,
-                project,
-                unit,
-                parsed.reconstructed.as_deref(),
-                &failures,
-            )
-        {
-            eprintln!("warning: {error:#}");
-        }
-    }
 
     let mut diagnostics = parsed.diagnostics;
     if let Some(hir_diags) = hir_diag_map.get(&unit.name) {
@@ -88,17 +75,20 @@ pub(super) fn check_unit(
         listed,
     ));
 
-    UnitReport {
-        name: unit.name.clone(),
-        language: language_label(unit.language),
-        diagnostics,
-        diagnostics_suppressed,
-        first_parse_error,
-        parse_errors_allowlisted,
-        error_nodes: parsed.error_nodes,
-        roundtrip_failure: parsed.roundtrip_failure,
-        structural_failures,
-        skipped_reason: None,
+    CheckedUnit {
+        report: UnitReport {
+            name: unit.name.clone(),
+            language: language_label(unit.language),
+            diagnostics,
+            diagnostics_suppressed,
+            first_parse_error,
+            parse_errors_allowlisted,
+            error_nodes: parsed.error_nodes,
+            roundtrip_failure: parsed.roundtrip_failure,
+            structural_failures,
+            skipped_reason: None,
+        },
+        reconstructed: parsed.reconstructed,
     }
 }
 
@@ -246,7 +236,7 @@ pub(super) mod tests {
         unit: &SourceUnit,
         allowlist: &Allowlist,
     ) -> UnitReport {
-        check_unit(project, unit, allowlist, &FxHashMap::default(), None)
+        check_unit(project, unit, allowlist, &FxHashMap::default()).report
     }
 
     #[test]
@@ -280,6 +270,31 @@ pub(super) mod tests {
                 .any(|d| d.code == "K20002")
         );
         assert_eq!(report.hir_functions, 3);
+    }
+
+    #[test]
+    fn a_tree_that_loses_text_is_a_round_trip_failure_with_its_reconstruction() {
+        let (_, unit) = project_and_unit(Language::Kotlin, "fun a() {}\nfun b() {}");
+        // Parse a prefix of the source, as a lexer that dropped a token would.
+        let parse = vlie_parser::parse_kotlin("fun a() {}\nfun b(", vlie_parser::ParseMode::Full);
+        let parsed = check_parse(&unit, &parse);
+        assert_eq!(
+            parsed.roundtrip_failure.as_deref(),
+            Some("first diff at byte 17")
+        );
+        assert_eq!(parsed.reconstructed.as_deref(), Some("fun a() {}\nfun b("));
+    }
+
+    #[test]
+    fn a_tree_that_keeps_every_byte_round_trips_for_each_language() {
+        for (language, source) in [
+            (Language::Kotlin, "fun a(x: Int) = x >> 2 // end\n"),
+            (Language::Java, "class A { int x = 1 >> 2; /* c */ }"),
+        ] {
+            let (project, unit) = project_and_unit(language, source);
+            let report = run(&project, &unit, &Allowlist::default());
+            assert_eq!(report.roundtrip_failure, None, "{language:?}");
+        }
     }
 
     #[test]

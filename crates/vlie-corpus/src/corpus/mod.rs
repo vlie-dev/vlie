@@ -82,14 +82,43 @@ pub enum CorpusAction {
     Toolchains,
 }
 
+/// An immutable revision of an upstream repository.
+///
+/// The kind picks the archive URL, so a tag is fetched only through
+/// `refs/tags/` and a branch name of the same spelling fails to download.
+#[derive(Clone, Copy)]
+pub(crate) enum Pin {
+    /// A release tag.
+    Tag(&'static str),
+    /// A full 40-digit commit SHA.
+    Commit(&'static str),
+}
+
+impl Pin {
+    /// The tag name or commit SHA.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Pin::Tag(name) | Pin::Commit(name) => name,
+        }
+    }
+
+    /// The GitHub source archive of `repo` at this revision.
+    pub(crate) fn archive_url(self, repo: &str) -> String {
+        match self {
+            Pin::Tag(tag) => format!("https://github.com/{repo}/archive/refs/tags/{tag}.tar.gz"),
+            Pin::Commit(sha) => format!("https://github.com/{repo}/archive/{sha}.tar.gz"),
+        }
+    }
+}
+
 /// Upstream source definitions.
 pub(crate) struct UpstreamSource {
     /// GitHub repo (owner/repo).
     pub(crate) repo: &'static str,
     /// Short name for namespacing under the cache dir. Empty = no prefix.
     pub(crate) name: &'static str,
-    /// The tag or commit the files are fetched at, never a branch.
-    pub(crate) git_ref: &'static str,
+    /// The release tag or commit the files are fetched at, never a branch.
+    pub(crate) pin: Pin,
     /// Paths within the repo to fetch.
     pub(crate) paths: &'static [&'static str],
     /// File extension to match.
@@ -105,7 +134,7 @@ pub(crate) fn upstream_sources(lang: &str) -> Result<Vec<UpstreamSource>> {
                 name: "",
                 // A commit of `master`, because the branch moves under the
                 // allowlists that name its files.
-                git_ref: "db008b3396628199168463ea44de5402b936736e",
+                pin: Pin::Commit("db008b3396628199168463ea44de5402b936736e"),
                 paths: &[
                     "test/langtools/tools/javac",
                     "test/langtools/jdk",
@@ -119,21 +148,21 @@ pub(crate) fn upstream_sources(lang: &str) -> Result<Vec<UpstreamSource>> {
             UpstreamSource {
                 repo: "junit-team/junit5",
                 name: "junit5",
-                git_ref: "r5.11.0",
+                pin: Pin::Tag("r5.11.0"),
                 paths: &["jupiter-tests/src/test/java", "documentation/src/test/java"],
                 extension: "java",
             },
             UpstreamSource {
                 repo: "google/guava",
                 name: "guava",
-                git_ref: "v33.2.0",
+                pin: Pin::Tag("v33.2.0"),
                 paths: &["guava-tests/test"],
                 extension: "java",
             },
             UpstreamSource {
                 repo: "spring-projects/spring-boot",
                 name: "spring-boot",
-                git_ref: "v3.3.0",
+                pin: Pin::Tag("v3.3.0"),
                 paths: &[
                     "spring-boot-project/spring-boot/src/test/java",
                     "spring-boot-project/spring-boot-autoconfigure/src/test/java",
@@ -144,7 +173,7 @@ pub(crate) fn upstream_sources(lang: &str) -> Result<Vec<UpstreamSource>> {
         "kotlin" => Ok(vec![UpstreamSource {
             repo: "JetBrains/kotlin",
             name: "",
-            git_ref: "v2.4.0",
+            pin: Pin::Tag("v2.4.0"),
             paths: &["compiler/testData"],
             extension: "kt",
         }]),
@@ -186,32 +215,41 @@ pub fn run(args: CorpusArgs) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// A ref that cannot move: a 40-digit commit SHA or a release tag with a digit.
-    fn is_immutable_ref(git_ref: &str) -> bool {
-        let is_sha = git_ref.len() == 40 && git_ref.bytes().all(|b| b.is_ascii_hexdigit());
-        let is_release_tag = git_ref.bytes().any(|b| b.is_ascii_digit())
-            && git_ref.starts_with(|c: char| c == 'v' || c == 'r' || c.is_ascii_digit());
-        is_sha || is_release_tag
+    fn all_sources() -> Vec<UpstreamSource> {
+        ["java", "kotlin"]
+            .into_iter()
+            .flat_map(|lang| upstream_sources(lang).unwrap())
+            .collect()
     }
 
     #[test]
-    fn every_upstream_source_is_pinned_to_a_tag_or_commit() {
-        for lang in ["java", "kotlin"] {
-            for source in upstream_sources(lang).unwrap() {
+    fn every_commit_pin_is_a_full_sha() {
+        for source in all_sources() {
+            if let Pin::Commit(sha) = source.pin {
                 assert!(
-                    is_immutable_ref(source.git_ref),
-                    "{} is pinned to the movable ref {:?}",
-                    source.repo,
-                    source.git_ref
+                    sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
+                    "{} pins {sha:?}, which is not a full commit SHA",
+                    source.repo
                 );
             }
         }
     }
 
     #[test]
-    fn the_pin_check_rejects_branch_names() {
-        for branch in ["master", "main", "HEAD", "release"] {
-            assert!(!is_immutable_ref(branch), "{branch}");
-        }
+    fn a_tag_downloads_only_through_the_tag_namespace() {
+        assert_eq!(
+            Pin::Tag("v2.4.0").archive_url("o/r"),
+            "https://github.com/o/r/archive/refs/tags/v2.4.0.tar.gz"
+        );
+        assert_eq!(
+            Pin::Commit("0123456789012345678901234567890123456789").archive_url("o/r"),
+            "https://github.com/o/r/archive/0123456789012345678901234567890123456789.tar.gz"
+        );
+    }
+
+    #[test]
+    fn the_kotlin_corpus_is_pinned_to_a_release_tag() {
+        let sources = upstream_sources("kotlin").unwrap();
+        assert!(matches!(sources[0].pin, Pin::Tag("v2.4.0")));
     }
 }
