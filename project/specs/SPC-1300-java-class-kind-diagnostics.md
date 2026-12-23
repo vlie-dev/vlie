@@ -46,7 +46,7 @@ states:
 
 ## Status
 
-Theme `14` defines **39** `Error` descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14006`, `J14008`–`J14013`, `J14015`–`J14041`), all mapped to `Counterpart::Javac` and emitted across **116** gold fixtures. `J14007` and `J14014` are unassigned numbering gaps; forbidden class declarations in statement positions are reported by `J01075`.
+Theme `14` defines **39** `Error` descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14006`, `J14008`–`J14013`, `J14015`–`J14041`), all mapped to `Counterpart::Javac` and emitted by the crates below; **114** gold fixtures cover them. `J14007` and `J14014` are unassigned numbering gaps; forbidden class declarations in statement positions are reported by `J01075`.
 
 **Emitting crates:** `vlie-parser` (`J14001`–`J14006`, `J14019`, `J14020`, `J14028`, `J14029`), `vlie-infer` (`J14008`), and `vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`, `J14030`–`J14041`).
 
@@ -94,7 +94,7 @@ Theme `14` defines **39** `Error` descriptors in `crates/vlie-common/src/diagnos
 
 ## Scope
 
-Theme `14` covers rules specific to each kind of Java type declaration—enums, records, interfaces, annotation interfaces, compact-source implicit classes, and sealed hierarchies (`J14001`–`J14013`, `J14015`–`J14041`): illegal supertype clauses, forbidden constructors, initializers, bodies, and modifiers, abstract/enum instantiation, record components, canonical/non-canonical constructors, and accessors, sealed-hierarchy `permits` and closure legality, generic enums, sealed local classes, and compact-source `main` methods.
+Theme `14` covers rules specific to each kind of Java type declaration—enums, records, interfaces, annotation interfaces, compact-source implicit classes, and sealed hierarchies (`J14001`–`J14006`, `J14008`–`J14013`, `J14015`–`J14041`): illegal supertype clauses, forbidden constructors, initializers, bodies, and modifiers, abstract/enum instantiation, record components, canonical/non-canonical constructors, and accessors, sealed-hierarchy `permits` and closure legality, generic enums, sealed local classes, and compact-source `main` methods.
 
 ## Boundary
 

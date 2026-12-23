@@ -49,8 +49,8 @@ states:
 
 | Field                         | Value                                                                                                                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **29** descriptors (**27** `Error`, **2** `Warning`), all emitted (`J00001`–`J00019`, `J00021`–`J00022`, `J00024`, `J00027`–`J00033`)           |
-| Unassigned sequence holes     | `J00023`, `J00025`, `J00026` (inputs accepted by JLS §3.10)                                                                                                                           |
+| Implemented codes (`kind.rs`) | **29** descriptors (**27** `Error`, **2** `Warning`), all emitted (`J00001`–`J00019`, `J00021`–`J00022`, `J00024`, `J00027`–`J00033`)                                                 |
+| Unassigned sequence holes     | `J00020` (the first unescaped `"""` closes a text block), `J00023`, `J00025`, `J00026` (inputs accepted by JLS §3.10)                                                                 |
 | Emitting crates               | `vlie-parser` (`lexer/java/mod.rs`, `lexer/java/number.rs`, `lexer/java/string.rs`, `lexer/java_cursor.rs`, `queries.rs`, `analysis/java/literals.rs`, `analysis/java/text_block.rs`) |
 
 All 29 emitted codes in theme `00` have active descriptors in `crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and gold fixtures under `tests/diagnostics/java/00-lexical/`.

@@ -8,8 +8,7 @@
 //! `J05014 DuplicateRecordComponent`. A requirement that is withdrawn or
 //! superseded is no longer in force, so it states nothing. The test fails,
 //! naming each code, when no requirement in force names a Java code whose
-//! descriptor makes it an error by default, other than Vlie's own failures
-//! and the codes no stage emits.
+//! descriptor makes it an error by default, other than Vlie's own failures.
 
 #![expect(
     clippy::unwrap_used,
