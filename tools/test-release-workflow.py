@@ -14,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 from pathlib import Path
 
@@ -122,6 +123,67 @@ esac""",
         self.assertEqual(self.verify("unsigned", checksum="0" * 64).returncode, 1)
         self.assertEqual(self.verify("unsigned", binary="exit 3").returncode, 1)
         self.assertEqual(self.verify("null").returncode, 1)
+
+
+class ServerArchives(unittest.TestCase):
+    """Drives package-server-archive.sh on a stand-in binary without the executable bit."""
+
+    def package(self, platform):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            binary = root / "downloaded"
+            binary.write_bytes(b"binary")
+            binary.chmod(0o644)
+            status = root / "status"
+            status.write_text("signed and notarized\n")
+            out = root / "dist"
+            result = subprocess.run(
+                ["bash", TOOLS / "package-server-archive.sh", platform, "1.2.3", binary, status, out],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            files = sorted(path.name for path in out.iterdir())
+            record = (out / f"{platform}.signing").read_text()
+            archive = out / next(name for name in files if name.startswith("vlie-"))
+            if archive.suffix == ".zip":
+                with zipfile.ZipFile(archive) as zf:
+                    entries = {info.filename: zf.read(info) for info in zf.infolist()}
+                return files, record, entries, {}
+            with tarfile.open(archive) as tar:
+                members = tar.getmembers()
+                entries = {m.name: tar.extractfile(m).read() for m in members}
+                modes = {m.name: (m.mode, m.uid, m.gid) for m in members}
+            return files, record, entries, modes
+
+    def test_tar_archive_has_an_executable_binary_and_the_license_at_its_root(self):
+        files, record, entries, modes = self.package("darwin-arm64")
+        self.assertEqual(files, ["darwin-arm64.signing", "vlie-1.2.3-darwin-arm64.tar.gz"])
+        self.assertEqual(record, "signed and notarized\n")
+        self.assertEqual(sorted(entries), ["LICENSE", "vlie"])
+        self.assertEqual(entries["vlie"], b"binary")
+        self.assertEqual(modes["vlie"], (0o755, 0, 0))
+
+    def test_windows_archive_is_a_zip_of_vlie_exe_and_the_license(self):
+        files, record, entries, _ = self.package("win32-arm64")
+        self.assertEqual(files, ["vlie-1.2.3-win32-arm64.zip", "win32-arm64.signing"])
+        self.assertEqual(record, "signed and notarized\n")
+        self.assertEqual(sorted(entries), ["LICENSE", "vlie.exe"])
+        self.assertEqual(entries["vlie.exe"], b"binary")
+
+    def test_a_missing_binary_fails_without_an_archive(self):
+        with tempfile.TemporaryDirectory() as root:
+            result = subprocess.run(
+                ["bash", TOOLS / "package-server-archive.sh", "darwin-x64", "1.2.3",
+                 Path(root) / "none", Path(root) / "none", Path(root) / "dist"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("::error::darwin-x64", result.stderr)
+            self.assertFalse((Path(root) / "dist").exists())
 
 
 class Inventories(unittest.TestCase):

@@ -57,13 +57,17 @@ describe("archives are built on Linux from the natively checked binaries (REQ-09
   it("builds every archive and inventory on Linux", () => {
     const pack = job("package");
     expect(pack).toContain("runs-on: ubuntu-24.04");
-    expect(pack).toContain('tar --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz"');
-    expect(pack).toContain("zip -X -q");
-    expect(pack).toContain("chmod 0755");
+    expect(pack).toContain("tools/package-server-archive.sh");
+    expect(pack).toContain("windows/signing-status dist");
+    expect(pack).toContain("handoff/vlie handoff/signing dist");
     expect(pack).toContain("tools/release-sbom.py server");
     for (const platform of PLATFORMS.map(archivePlatform)) {
       expect(pack, platform).toContain(`platform: ${platform},`);
     }
+  });
+
+  it("requires an executable server in every non-Windows VSIX", () => {
+    expect(job("vscode")).toContain('[[ "$mode" == -rwx* ]]');
   });
 
   it("leaves the native jobs to compile, sign, and run the binary", () => {
@@ -74,6 +78,7 @@ describe("archives are built on Linux from the natively checked binaries (REQ-09
       expect(native, name).not.toContain("release-sbom.py");
     }
     expect(job("build")).toContain("name: binary-${{ matrix.platform }}");
+    expect(job("build")).not.toContain("EXE=");
     expect(job("build")).toContain("Check the version line");
     expect(job("build")).toContain('MACOSX_DEPLOYMENT_TARGET: "11.0"');
     expect(job("build")).toContain("-C target-feature=+crt-static");
@@ -110,9 +115,13 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     );
   });
 
-  it("verifies the signed archives before the release is published", () => {
+  it("opens each win32 archive on its own architecture before the release is published", () => {
     const verify = job("verify-windows");
     expect(verify).toContain("needs: [meta, bundle]");
+    expect(verify).toContain("runner: windows-11-arm");
+    expect(verify).toContain("Expand-Archive");
+    expect(verify).toContain("'LICENSE,vlie.exe'");
+    expect(verify).toContain("foreach ($arguments in 'version', '--version')");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
     expect(job("release")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
   });

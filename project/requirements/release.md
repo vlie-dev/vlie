@@ -36,7 +36,7 @@ The release pipeline compiles and signs each platform binary on a host that the 
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [editors/vscode/test/release-workflow.test.ts]
+- tests: [editors/vscode/test/release-assets.test.ts, editors/vscode/test/release-workflow.test.ts, tools/test-release-workflow.py]
 
 The `vlie` binary in each platform package for macOS and Linux MUST retain its executable permission bits once VS Code installs the package.
 

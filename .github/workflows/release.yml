@@ -190,7 +190,6 @@ jobs:
         run: |
           exe=vlie
           if [ "$RUNNER_OS" = "Windows" ]; then exe=vlie.exe; fi
-          echo "EXE=$exe" >> "$GITHUB_ENV"
           echo "BIN=target/$TARGET/dist/$exe" >> "$GITHUB_ENV"
 
       - name: Verify static Linux linkage and execution
@@ -503,20 +502,12 @@ jobs:
       - name: Package
         run: |
           set -euo pipefail
-          stage="$RUNNER_TEMP/stage"
-          mkdir -p "$stage" dist
-          name="vlie-$VERSION-$PLATFORM"
           if [[ "$PLATFORM" == win32-* ]]; then
-            cp "windows/unsigned-$PLATFORM/vlie.exe" LICENSE "$stage/"
-            (cd "$stage" && zip -X -q "$GITHUB_WORKSPACE/dist/$name.zip" vlie.exe LICENSE)
-            cp windows/signing-status "dist/$PLATFORM.signing"
+            tools/package-server-archive.sh "$PLATFORM" "$VERSION" \
+              "windows/unsigned-$PLATFORM/vlie.exe" windows/signing-status dist
           else
-            cp handoff/vlie LICENSE "$stage/"
-            # An artifact download drops the file mode.
-            chmod 0755 "$stage/vlie"
-            tar --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" \
-              -C "$stage" vlie LICENSE
-            cp handoff/signing "dist/$PLATFORM.signing"
+            tools/package-server-archive.sh "$PLATFORM" "$VERSION" \
+              handoff/vlie handoff/signing dist
           fi
           ls -l dist
       # The inventory of every crate `vlie` links on this target, taken from
@@ -801,13 +792,23 @@ jobs:
           path: ${{ runner.temp }}/verification/*.txt
           if-no-files-found: error
 
-  # Recipients run the same script on the published archives. A win32 archive
-  # recorded as signed must verify here before anything is published.
+  # Recipients run the same script on the published archives. Each win32 archive
+  # is opened on its own architecture, whether it is signed or not, and runs both
+  # version commands from the extracted bytes. A win32 archive recorded as signed
+  # must also verify here before anything is published.
   verify-windows:
-    name: Verify Windows signatures
+    name: Verify Windows archive (${{ matrix.platform }})
     needs: [meta, bundle]
-    runs-on: windows-2025
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win32-x64
+            runner: windows-2025
+          - platform: win32-arm64
+            runner: windows-11-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -816,21 +817,32 @@ jobs:
         with:
           name: ${{ needs.bundle.outputs.artifact }}
           path: dist
-      - name: Verify the signed archives
+      - name: Verify the archive
         shell: pwsh
         env:
+          PLATFORM: ${{ matrix.platform }}
           SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
         run: |
           $ErrorActionPreference = 'Stop'
           $info = Get-Content -Raw dist/build-info.json | ConvertFrom-Json
-          foreach ($platform in 'win32-x64', 'win32-arm64') {
-            $status = $info.signing.$platform
-            $archive = "dist/vlie-$($info.version)-$platform.zip"
-            if ($status -eq 'signed') {
-              & ./tools/verify-windows-release.ps1 -Archive $archive -Subject $env:SIGNER_SUBJECT
-            } else {
-              Write-Output "::warning title=Unsigned binary::$platform is recorded as '$status', so its signature is not verified"
-            }
+          $status = $info.signing.$env:PLATFORM
+          $name = "vlie-$($info.version)-$env:PLATFORM.zip"
+          $archive = Join-Path dist $name
+          $expected = ((Select-String -LiteralPath dist/SHA256SUMS -SimpleMatch "  $name").Line -split '\s+')[0]
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "$name does not match SHA256SUMS" }
+          $stage = Join-Path $env:RUNNER_TEMP 'extracted'
+          Expand-Archive -LiteralPath $archive -DestinationPath $stage
+          $entries = @(Get-ChildItem -Force $stage | ForEach-Object Name | Sort-Object)
+          if (($entries -join ',') -ne 'LICENSE,vlie.exe') { throw "$name holds '$($entries -join ',')', expected LICENSE and vlie.exe at its root" }
+          foreach ($arguments in 'version', '--version') {
+            $line = (& (Join-Path $stage 'vlie.exe') $arguments | Out-String).Trim()
+            if ($line -ne "vlie $($info.version)") { throw "vlie $arguments printed '$line', expected 'vlie $($info.version)'" }
+          }
+          if ($status -eq 'signed') {
+            & ./tools/verify-windows-release.ps1 -Archive $archive -Subject $env:SIGNER_SUBJECT
+          } else {
+            Write-Output "::warning title=Unsigned binary::$env:PLATFORM is recorded as '$status', so its signature is not verified"
           }
 
   release:
