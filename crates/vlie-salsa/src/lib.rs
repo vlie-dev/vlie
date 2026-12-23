@@ -4,6 +4,14 @@
 //! Salsa database for the Vlie platform.
 //!
 //! Provides the central database, Db trait, and all salsa inputs/interned types.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Disk reloads retain the durability fast path for fields they write. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::written_fields_keep_disk_durability_after_modify` |
+//! | A durability-only raise restores the fast path for every field. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::the_same_text_is_written_again_only_to_raise_its_durability` |
+//! | Deletion clears the old input before recreation registers a fresh one. | incremental recomputation | REQ-1097 | `vfs_bridge::tests::deletion_clears_the_old_handle_before_recreation` |
 
 mod core_types;
 mod db;

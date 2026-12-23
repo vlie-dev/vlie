@@ -93,9 +93,9 @@ impl VfsChange {
     }
 
     /// Whether [`apply_vfs_changes`] writes an input of `db` for this change.
-    /// A modification that leaves a file's text, undecodable bytes and
-    /// language as they are writes nothing, and neither does a change to a
-    /// file `db` doesn't hold, so no snapshot is cancelled for it.
+    /// A modification with unchanged text and decoding writes only if it
+    /// supplies a language or raises the recorded durability. A modification
+    /// or deletion of an unknown file leaves the revision unchanged.
     pub fn writes<D: Db>(&self, db: &D) -> bool {
         match self {
             VfsChange::Create { .. } => true,
@@ -166,7 +166,9 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                         .with_durability(*durability)
                         .to(undecodable.clone());
                     if sf.reparse_base(db).is_some() {
-                        sf.set_reparse_base(db).to(None);
+                        sf.set_reparse_base(db)
+                            .with_durability(*durability)
+                            .to(None);
                     }
                     db.set_file_durability(*file_id, *durability);
                     continue;
@@ -198,13 +200,9 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                     continue;
                 };
                 let hash = ContentHash::of(content);
-                // Only a write changes a field's durability, and Salsa
-                // reports the write at the durability the field had, so
-                // every memo that read the less durable text is invalidated
-                // and none is verified across the rise (REQ-8388). Text that
-                // becomes more durable, as an editor's text does once its
-                // document closes onto the same text on disk, is written
-                // again so it carries its source's durability (REQ-1033).
+                // Salsa reports each write at the field's old durability.
+                // Rewrite every field on a raise so queries that read any
+                // part of the overlay can regain the fast path (REQ-1033).
                 let raised = db
                     .file_durability(*file_id)
                     .is_some_and(|recorded| recorded < *durability);
@@ -224,26 +222,52 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                 sf.set_content(db)
                     .with_durability(*durability)
                     .to(content.clone());
-                sf.set_content_hash(db).to(hash);
+                sf.set_content_hash(db)
+                    .with_durability(*durability)
+                    .to(hash);
                 // A change from the VFS isn't one editor edit, so the next full
                 // parse starts fresh rather than from an editor's base.
-                if sf.reparse_base(db).is_some() {
-                    sf.set_reparse_base(db).to(None);
+                if raised || sf.reparse_base(db).is_some() {
+                    sf.set_reparse_base(db)
+                        .with_durability(*durability)
+                        .to(None);
                 }
-                if let Some(lang) = *new_language {
-                    sf.set_language(db).to(lang);
+                if raised || new_language.is_some() {
+                    let language = new_language.unwrap_or_else(|| sf.language(db));
+                    sf.set_language(db)
+                        .with_durability(*durability)
+                        .to(language);
+                }
+                if raised {
+                    let id = sf.file_id(db);
+                    let path = sf.path(db).clone();
+                    let persisted = sf.persisted(db);
+                    sf.set_file_id(db).with_durability(*durability).to(id);
+                    sf.set_path(db).with_durability(*durability).to(path);
+                    sf.set_persisted(db)
+                        .with_durability(*durability)
+                        .to(persisted);
                 }
             }
             VfsChange::Delete { file_id } => {
                 let Some(sf) = db.lookup_file(*file_id) else {
                     continue;
                 };
+                let durability = Durability::LOW;
                 sf.set_content(db)
-                    .with_durability(Durability::LOW)
+                    .with_durability(durability)
                     .to(Arc::from(""));
-                sf.set_content_hash(db).to(ContentHash::UNKNOWN);
+                sf.set_content_hash(db)
+                    .with_durability(durability)
+                    .to(ContentHash::UNKNOWN);
                 if sf.undecodable(db).is_some() {
-                    sf.set_undecodable(db).to(None);
+                    sf.set_undecodable(db).with_durability(durability).to(None);
+                }
+                if sf.reparse_base(db).is_some() {
+                    sf.set_reparse_base(db).with_durability(durability).to(None);
+                }
+                if sf.persisted(db).is_some() {
+                    sf.set_persisted(db).with_durability(durability).to(None);
                 }
                 db.remove_file(file_id);
             }
@@ -253,37 +277,10 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
     use crate::VlieDatabase;
-
-    #[test]
-    fn vfs_change_create() {
-        let change = VfsChange::create(
-            FileId::new(1),
-            Arc::from("class Foo {}"),
-            Language::Java,
-            SmolStr::default(),
-            Durability::MEDIUM,
-        );
-        assert!(matches!(change, VfsChange::Create { .. }));
-        if let VfsChange::Create { file_id, .. } = change {
-            assert_eq!(file_id, FileId::new(1));
-        } else {
-            panic!("expected Create variant");
-        }
-    }
-
-    #[test]
-    fn vfs_change_modify() {
-        let change = VfsChange::modify(FileId::new(1), Arc::from("class Bar {}"), Durability::LOW);
-        assert!(matches!(change, VfsChange::Modify { .. }));
-    }
-
-    #[test]
-    fn vfs_change_delete() {
-        let change = VfsChange::delete(FileId::new(1));
-        assert!(matches!(change, VfsChange::Delete { file_id } if file_id == FileId::new(1)));
-    }
 
     /// A cloned change shares its content with the original rather than
     /// copying the text, so a batch handed to several consumers costs one
@@ -393,32 +390,86 @@ mod tests {
         assert_eq!(db.file_durability(file_id), Some(Durability::MEDIUM));
     }
 
-    #[test]
-    fn apply_vfs_changes_modify() {
-        let mut db = VlieDatabase::new();
-        let file_id = FileId::new(20);
-
-        let sf = inputs::SourceFile::new(
-            &db,
-            file_id,
-            Arc::from("original"),
-            ContentHash::of("original"),
-            Language::Java,
-            SmolStr::default(),
+    #[salsa::tracked]
+    fn read_file_fields(db: &dyn Db, file: inputs::SourceFile) {
+        let _fields = (
+            file.file_id(db),
+            file.content(db),
+            file.content_hash(db),
+            file.language(db),
+            file.path(db),
+            file.reparse_base(db),
+            file.persisted(db),
+            file.undecodable(db),
         );
-        db.insert_file(file_id, sf);
+    }
 
-        let changes = vec![VfsChange::modify(
-            file_id,
-            Arc::from("modified"),
-            Durability::MEDIUM,
-        )];
-        apply_vfs_changes(&mut db, &changes);
+    #[salsa::tracked]
+    fn read_saved_file(db: &dyn Db, file: inputs::SourceFile) {
+        read_file_fields(db, file);
+    }
 
-        let found = db.lookup_file(file_id);
-        assert!(found.is_some());
-        let content = found.unwrap().content(&db);
-        assert_eq!(content.as_ref(), "modified");
+    fn assert_low_write_uses_fast_path(
+        db: &mut VlieDatabase,
+        file: inputs::SourceFile,
+        validated: &AtomicUsize,
+        write: impl FnOnce(&mut VlieDatabase),
+    ) {
+        read_saved_file(db, file);
+        let before = validated.load(Ordering::Relaxed);
+        write(db);
+        read_saved_file(db, file);
+        // Salsa marks the outer memo verified without visiting the inner memo.
+        assert_eq!(validated.load(Ordering::Relaxed) - before, 1);
+    }
+
+    #[test]
+    fn written_fields_keep_disk_durability_after_modify() {
+        for (original, language, text) in [
+            (Language::Kotlin, Language::Java, "class Reloaded {}"),
+            (Language::Java, Language::Kotlin, "class Reloaded"),
+        ] {
+            let validated = Arc::new(AtomicUsize::new(0));
+            let mut db = VlieDatabase::with_validation_count(validated.clone());
+            let file_id = FileId::new(1);
+            let other_id = FileId::new(2);
+            let create = |id| {
+                VfsChange::create(
+                    id,
+                    Arc::from("class Original {}"),
+                    original,
+                    SmolStr::default(),
+                    Durability::LOW,
+                )
+            };
+            apply_vfs_changes(&mut db, &[create(file_id), create(other_id)]);
+            let file = db.lookup_file(file_id).unwrap();
+            file.set_reparse_base(&mut db).to(Some(reparse_base()));
+
+            let reload = VfsChange::modify_with_language(
+                file_id,
+                Arc::from(text),
+                language,
+                Durability::MEDIUM,
+            )
+            .decoded_from_disk(undecodable(0xFF));
+            apply_vfs_changes(&mut db, &[reload]);
+            assert_eq!(file.content_hash(&db), ContentHash::of(text));
+            assert_eq!(file.language(&db), language);
+            assert_eq!(file.content(&db).as_ref(), text);
+            assert_eq!(file.undecodable(&db), undecodable(0xFF));
+            assert!(file.reparse_base(&db).is_none());
+            assert_low_write_uses_fast_path(&mut db, file, &validated, |db| {
+                apply_vfs_changes(
+                    db,
+                    &[VfsChange::modify(
+                        other_id,
+                        Arc::from(text),
+                        Durability::LOW,
+                    )],
+                );
+            });
+        }
     }
 
     #[test]
@@ -433,26 +484,64 @@ mod tests {
         assert!(db.lookup_file(FileId::new(999)).is_none());
     }
 
+    struct EmptyReader;
+
+    impl inputs::PersistedReader for EmptyReader {
+        fn read_bytes(&self, _: &str, _: &[u8], _: &mut dyn FnMut(&[u8]) -> bool) -> bool {
+            false
+        }
+
+        fn is_corrupt(&self) -> bool {
+            false
+        }
+    }
+
     #[test]
-    fn apply_vfs_changes_delete() {
+    fn deletion_clears_the_old_handle_before_recreation() {
         let mut db = VlieDatabase::new();
-        let file_id = FileId::new(30);
+        let file_id = FileId::new(1);
+        let text = "class A {}";
+        let create = || {
+            VfsChange::create(
+                file_id,
+                Arc::from(text),
+                Language::Java,
+                SmolStr::new("A.java"),
+                Durability::MEDIUM,
+            )
+        };
+        apply_vfs_changes(&mut db, &[create().decoded_from_disk(undecodable(0xFF))]);
+        let old = db.lookup_file(file_id).unwrap();
+        let base = reparse_base();
+        let reader = Arc::new(EmptyReader);
+        old.set_reparse_base(&mut db).to(Some(base.clone()));
+        old.set_persisted(&mut db).to(Some(inputs::Persisted {
+            content_hash: ContentHash::of(text),
+            tables_mask: 1,
+            reader: reader.clone(),
+        }));
 
-        let sf = inputs::SourceFile::new(
-            &db,
-            file_id,
-            Arc::from("to delete"),
-            ContentHash::of("to delete"),
-            Language::Java,
-            SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-        assert!(db.lookup_file(file_id).is_some());
-
-        let changes = vec![VfsChange::delete(file_id)];
-        apply_vfs_changes(&mut db, &changes);
-
+        apply_vfs_changes(&mut db, &[VfsChange::delete(file_id)]);
         assert!(db.lookup_file(file_id).is_none());
+        assert!(old.content(&db).is_empty());
+        assert_eq!(old.content_hash(&db), ContentHash::UNKNOWN);
+        assert!(old.undecodable(&db).is_none());
+        assert_eq!(
+            (
+                old.reparse_base(&db).is_some(),
+                old.persisted(&db).is_some()
+            ),
+            (false, false),
+            "deletion must clear the reparse base and persisted reader"
+        );
+        assert_eq!(Arc::strong_count(&base), 1);
+        assert_eq!(Arc::strong_count(&reader), 1);
+
+        apply_vfs_changes(&mut db, &[create()]);
+        let new = db.lookup_file(file_id).unwrap();
+        assert!(old != new, "recreation must register a fresh input");
+        assert_eq!(new.content(&db).as_ref(), text);
+        assert!(new.reparse_base(&db).is_none() && new.persisted(&db).is_none());
     }
 
     #[test]
@@ -486,60 +575,6 @@ mod tests {
         assert!(db.lookup_file(FileId::new(100)).is_some());
         assert!(db.lookup_file(FileId::new(101)).is_some());
         assert!(db.lookup_file(FileId::new(102)).is_some());
-    }
-
-    #[test]
-    fn apply_vfs_changes_empty() {
-        let mut db = VlieDatabase::new();
-        let sf = inputs::SourceFile::new(
-            &db,
-            FileId::new(50),
-            Arc::from("existing"),
-            ContentHash::of("existing"),
-            Language::Java,
-            SmolStr::default(),
-        );
-        db.insert_file(FileId::new(50), sf);
-
-        apply_vfs_changes(&mut db, &[]);
-        assert!(db.lookup_file(FileId::new(50)).is_some());
-    }
-
-    #[test]
-    fn modify_with_language_updates_language() {
-        let mut db = VlieDatabase::new();
-        let file_id = FileId::new(60);
-
-        let sf = inputs::SourceFile::new(
-            &db,
-            file_id,
-            Arc::from("class Foo {}"),
-            ContentHash::of("class Foo {}"),
-            Language::Java,
-            SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-        assert_eq!(
-            db.lookup_file(file_id).unwrap().language(&db),
-            Language::Java
-        );
-
-        // Simulate rename: .java → .kt
-        let changes = vec![VfsChange::modify_with_language(
-            file_id,
-            Arc::from("class Foo"),
-            Language::Kotlin,
-            Durability::MEDIUM,
-        )];
-        apply_vfs_changes(&mut db, &changes);
-
-        let found = db.lookup_file(file_id).unwrap();
-        assert_eq!(
-            found.language(&db),
-            Language::Kotlin,
-            "language must update on rename"
-        );
-        assert_eq!(found.content(&db).as_ref(), "class Foo");
     }
 
     fn undecodable(byte: u8) -> Option<Arc<Undecodable>> {
@@ -625,20 +660,29 @@ mod tests {
     /// the recorded durability as Salsa's field has it.
     #[test]
     fn the_same_text_is_written_again_only_to_raise_its_durability() {
-        let mut db = VlieDatabase::new();
+        let validated = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validated.clone());
         let file_id = FileId::new(71);
         let text: Arc<str> = Arc::from("class Same {}");
         let create = VfsChange::create(
             file_id,
             text.clone(),
             Language::Java,
-            SmolStr::default(),
+            SmolStr::new("Same.java"),
             Durability::LOW,
         );
         apply_vfs_changes(&mut db, &[create]);
         assert_eq!(db.file_durability(file_id), Some(Durability::LOW));
+        let file = db.lookup_file(file_id).unwrap();
+        let persisted = inputs::Persisted {
+            content_hash: ContentHash::of(&text),
+            tables_mask: 1,
+            reader: Arc::new(EmptyReader),
+        };
+        file.set_persisted(&mut db).to(Some(persisted.clone()));
 
         let before = salsa::plumbing::current_revision(&db);
+        apply_vfs_changes(&mut db, &[]);
         apply_vfs_changes(
             &mut db,
             &[VfsChange::modify(file_id, text.clone(), Durability::LOW)],
@@ -658,70 +702,61 @@ mod tests {
         );
         assert_eq!(salsa::plumbing::current_revision(&db), raised);
         assert_eq!(db.file_durability(file_id), Some(Durability::MEDIUM));
+
+        assert_eq!(file.file_id(&db), file_id);
+        assert_eq!(file.content_hash(&db), ContentHash::of("class Same {}"));
+        assert_eq!(file.language(&db), Language::Java);
+        assert_eq!(file.path(&db), "Same.java");
+        assert!(file.reparse_base(&db).is_none());
+        assert_eq!(file.persisted(&db), Some(persisted));
+        assert_low_write_uses_fast_path(&mut db, file, &validated, |db| {
+            salsa::Database::synthetic_write(db, Durability::LOW);
+        });
     }
 
-    #[salsa::tracked(returns(copy))]
-    fn is_java(db: &dyn salsa::Database, file: inputs::SourceFile) -> bool {
-        language_of(db, file) == Language::Java
-    }
-
-    #[salsa::tracked(returns(copy))]
-    fn language_of(db: &dyn salsa::Database, file: inputs::SourceFile) -> Language {
-        file.language(db)
-    }
-
-    /// REQ-1033: every field of a file takes its source's durability, so a
-    /// memo that reads a saved file's language is not verified through its
-    /// inputs after a write to an editor's text.
     #[test]
-    fn a_saved_files_fields_are_as_durable_as_its_source() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let validated_after_low_write = |durability: Durability| {
-            let counter = Arc::new(AtomicUsize::new(0));
-            let mut db = VlieDatabase::with_validation_count(counter.clone());
-            let saved = FileId::new(90);
-            let open = FileId::new(91);
-            let create = |id, durability| {
-                VfsChange::create(
-                    id,
-                    Arc::from("class A {}"),
-                    Language::Java,
-                    SmolStr::new("A.java"),
-                    durability,
-                )
-            };
-            apply_vfs_changes(
-                &mut db,
-                &[create(saved, durability), create(open, Durability::LOW)],
-            );
-            let file = db.lookup_file(saved).unwrap();
-            assert!(is_java(&db, file));
-
-            let before = counter.load(Ordering::Relaxed);
-            apply_vfs_changes(
-                &mut db,
-                &[VfsChange::modify(
-                    open,
-                    Arc::from("class B {}"),
-                    Durability::LOW,
-                )],
-            );
-            assert!(is_java(&db, file));
-            counter.load(Ordering::Relaxed) - before
+    fn successive_overlay_modifications_keep_unrelated_disk_memos_on_the_fast_path() {
+        let validated = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validated.clone());
+        let saved_id = FileId::new(90);
+        let open_id = FileId::new(91);
+        let create = |id| {
+            VfsChange::create(
+                id,
+                Arc::from("class A {}"),
+                Language::Java,
+                SmolStr::default(),
+                Durability::MEDIUM,
+            )
         };
-        let saved = validated_after_low_write(Durability::MEDIUM);
-        let open = validated_after_low_write(Durability::LOW);
-        assert!(
-            saved < open,
-            "a saved file's memos are verified without walking their inputs: {saved} vs {open}"
-        );
+        apply_vfs_changes(&mut db, &[create(saved_id), create(open_id)]);
+
+        let modify = |text| VfsChange::modify(open_id, Arc::from(text), Durability::LOW);
+        apply_vfs_changes(&mut db, &[modify("class B {}")]);
+        let saved = db.lookup_file(saved_id).unwrap();
+        assert_low_write_uses_fast_path(&mut db, saved, &validated, |db| {
+            apply_vfs_changes(db, &[modify("class C {}")]);
+        });
+    }
+
+    fn reparse_base() -> Arc<inputs::ReparseBase> {
+        Arc::new(inputs::ReparseBase {
+            green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),
+            errors: Arc::from([]),
+            diet_green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),
+            diet_errors: Arc::from([]),
+            old_text: Arc::from(""),
+            edit_range: rowan::TextRange::default(),
+            inserted: Arc::from(""),
+        })
     }
 
     /// REQ-1032: a `Create` for a held file clears the undecodable record
     /// and the reparse base of an earlier read.
     #[test]
     fn create_of_a_held_file_clears_undecodable_and_reparse_base() {
-        let mut db = VlieDatabase::new();
+        let validated = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validated.clone());
         let file_id = FileId::new(31);
         let create = |text: &str| {
             VfsChange::create(
@@ -739,19 +774,15 @@ mod tests {
         let sf = db.lookup_file(file_id).unwrap();
         assert_eq!(sf.undecodable(&db), undecodable(0xFF));
         sf.set_reparse_base(&mut db)
-            .to(Some(Arc::new(inputs::ReparseBase {
-                green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),
-                errors: Arc::from([]),
-                diet_green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),
-                diet_errors: Arc::from([]),
-                old_text: Arc::from(""),
-                edit_range: rowan::TextRange::default(),
-                inserted: Arc::from(""),
-            })));
+            .with_durability(Durability::LOW)
+            .to(Some(reparse_base()));
         assert!(sf.reparse_base(&db).is_some());
 
         apply_vfs_changes(&mut db, &[create("class B {}")]);
         assert!(sf.undecodable(&db).is_none());
         assert!(sf.reparse_base(&db).is_none());
+        assert_low_write_uses_fast_path(&mut db, sf, &validated, |db| {
+            salsa::Database::synthetic_write(db, Durability::LOW);
+        });
     }
 }

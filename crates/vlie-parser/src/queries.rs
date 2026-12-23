@@ -407,6 +407,7 @@ pub fn edit_open_document<D: Db>(db: &mut D, file: SourceFile, edit: &crate::Tex
         .with_durability(salsa::Durability::LOW)
         .to(Some(Arc::new(base)));
     file.set_content_hash(db)
+        .with_durability(salsa::Durability::LOW)
         .to(vlie_common::ContentHash::of(&new_text));
     file.set_content(db)
         .with_durability(salsa::Durability::LOW)
@@ -415,7 +416,9 @@ pub fn edit_open_document<D: Db>(db: &mut D, file: SourceFile, edit: &crate::Tex
     // An editor's text has no bytes, so no sequence of them stays
     // undecodable (REQ-8271).
     if file.undecodable(db).is_some() {
-        file.set_undecodable(db).to(None);
+        file.set_undecodable(db)
+            .with_durability(salsa::Durability::LOW)
+            .to(None);
     }
 }
 
