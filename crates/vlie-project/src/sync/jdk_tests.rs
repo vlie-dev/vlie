@@ -52,7 +52,7 @@ fn a_javac_shim_stands_for_the_jdk_its_java_reports() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let (shims, installed) = shimmed(&root);
-    let found = find_in(None, Some(&joined(&[&shims])));
+    let found = find_in(&root, None, Some(&joined(&[&shims])));
     assert_eq!(found, Ok(installed));
 }
 
@@ -63,7 +63,7 @@ fn a_java_home_with_a_javac_wins_over_the_path() {
     let (shims, _) = shimmed(&root);
     let explicit = root.join("explicit");
     jdk(&explicit);
-    let found = find_in(Some(explicit.as_os_str()), Some(&joined(&[&shims])));
+    let found = find_in(&root, Some(explicit.as_os_str()), Some(&joined(&[&shims])));
     assert_eq!(found, Ok(explicit));
 }
 
@@ -73,7 +73,7 @@ fn an_invalid_java_home_falls_back_to_the_path() {
     let root = dir.path().canonicalize().unwrap();
     let (shims, installed) = shimmed(&root);
     let bogus = root.join("no-jdk");
-    let found = find_in(Some(bogus.as_os_str()), Some(&joined(&[&shims])));
+    let found = find_in(&root, Some(bogus.as_os_str()), Some(&joined(&[&shims])));
     assert_eq!(found, Ok(installed));
 }
 
@@ -83,7 +83,7 @@ fn a_javac_in_a_jdk_is_that_jdk() {
     let root = dir.path().canonicalize().unwrap();
     let home = root.join("jdk");
     jdk(&home);
-    let found = find_in(None, Some(&joined(&[&home.join("bin")])));
+    let found = find_in(&root, None, Some(&joined(&[&home.join("bin")])));
     assert_eq!(found, Ok(home));
 }
 
@@ -103,7 +103,7 @@ fn the_jre_a_jdk_8_reports_gives_the_jdk_above_it() {
     let bin = root.join("path");
     std::fs::create_dir_all(&bin).unwrap();
     symlink(home.join("jre/bin/java"), bin.join("java")).unwrap();
-    assert_eq!(find_in(None, Some(&joined(&[&bin]))), Ok(home));
+    assert_eq!(find_in(&root, None, Some(&joined(&[&bin]))), Ok(home));
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn each_failed_step_is_named() {
     let root = dir.path().canonicalize().unwrap();
     let empty = root.join("empty");
     std::fs::create_dir_all(&empty).unwrap();
-    let none = find_in(None, Some(&joined(&[&empty]))).unwrap_err();
+    let none = find_in(&root, None, Some(&joined(&[&empty]))).unwrap_err();
     assert_eq!(
         none.to_string(),
         "JAVA_HOME is not set; no javac is on the path; no java is on the path"
@@ -126,12 +126,34 @@ fn each_failed_step_is_named() {
     symlink(&manager, shims.join("javac")).unwrap();
     symlink(&manager, shims.join("java")).unwrap();
     let bogus = root.join("bogus");
-    let miss = find_in(Some(bogus.as_os_str()), Some(&joined(&[&shims]))).unwrap_err();
+    let miss = find_in(&root, Some(bogus.as_os_str()), Some(&joined(&[&shims]))).unwrap_err();
     let text = miss.to_string();
     assert!(text.contains(&format!("JAVA_HOME ({}) has no bin/javac", bogus.display())));
     assert!(text.contains("the javac on the path resolves to"), "{text}");
     assert!(text.contains("which is in no JDK"), "{text}");
     assert!(text.contains("reports no JDK with a javac"), "{text}");
+}
+
+#[test]
+fn a_java_shim_picks_the_version_of_the_project_it_runs_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let pinned = root.join("installs/pinned");
+    jdk(&pinned);
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join(".java-home"), pinned.display().to_string()).unwrap();
+    // A manager that starts the java the working directory pins.
+    let manager = root.join("Cellar/bin/mise");
+    script(
+        &manager,
+        "#!/bin/sh\nread -r home < .java-home\nexec \"$home/bin/java\" \"$@\"\n",
+    );
+    let shims = root.join("shims");
+    std::fs::create_dir_all(&shims).unwrap();
+    symlink(&manager, shims.join("java")).unwrap();
+    let found = find_in(&project, None, Some(&joined(&[&shims])));
+    assert_eq!(found, Ok(pinned));
 }
 
 /// The path with `dirs` before it, for the tests' `PATH`.

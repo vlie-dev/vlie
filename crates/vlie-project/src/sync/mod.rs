@@ -467,7 +467,7 @@ fn with_capture(options: &SyncOptions) -> (SyncOptions, Option<String>) {
     let mut options = options.clone();
     let mut uncaptured = None;
     if options.capture.is_none() {
-        options.capture = match jdk::find() {
+        options.capture = match jdk::find(&options.project_dir) {
             Err(miss) => {
                 uncaptured = Some(format!(
                     "no JDK was found to build the capture plugin: {miss}"

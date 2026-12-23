@@ -8,7 +8,7 @@
 //! path. A version manager puts a shim for `java` and `javac` on the path
 //! that resolves to the manager's own executable, so the directory above a
 //! shim's `bin` is no JDK. The JDK a shim stands for is the one the `java`
-//! it starts reports as its `java.home`.
+//! it starts in the project's directory reports as its `java.home`.
 
 use std::ffi::OsStr;
 use std::fmt;
@@ -59,9 +59,10 @@ impl fmt::Display for JdkNotFound {
     }
 }
 
-/// The JDK the build runs on, from the process's environment.
-pub(super) fn find() -> Result<PathBuf, JdkNotFound> {
+/// The JDK the build at `root` runs on, from the process's environment.
+pub(super) fn find(root: &Path) -> Result<PathBuf, JdkNotFound> {
     find_in(
+        root,
         std::env::var_os("JAVA_HOME").as_deref(),
         std::env::var_os("PATH").as_deref(),
     )
@@ -69,8 +70,10 @@ pub(super) fn find() -> Result<PathBuf, JdkNotFound> {
 
 /// The JDK for `java_home` and `path` as the environment variables: a
 /// `JAVA_HOME` that holds a javac, else the JDK the `javac` on the path
-/// sits in, else the `java.home` the `java` on the path reports.
+/// sits in, else the `java.home` the `java` on the path reports when run in
+/// `root`, where a version manager's shim picks the project's version.
 pub(super) fn find_in(
+    root: &Path,
     java_home: Option<&OsStr>,
     path: Option<&OsStr>,
 ) -> Result<PathBuf, JdkNotFound> {
@@ -92,7 +95,7 @@ pub(super) fn find_in(
     }
     let mut java = PathStep::Absent;
     if let Some(tool) = on_path("java") {
-        if let Some(home) = reported_jdk(&tool, path) {
+        if let Some(home) = reported_jdk(root, &tool, path) {
             return Ok(home);
         }
         java = PathStep::NoJdk(tool.canonicalize().unwrap_or(tool));
@@ -117,10 +120,11 @@ fn jdk_above_bin(tool: &Path) -> Option<PathBuf> {
 
 /// The `java.home` the `java` at `java` reports, or the directory above it
 /// when that is JDK 8's nested `jre`, whichever holds a javac.
-fn reported_jdk(java: &Path, path: Option<&OsStr>) -> Option<PathBuf> {
+fn reported_jdk(root: &Path, java: &Path, path: Option<&OsStr>) -> Option<PathBuf> {
     let mut command = Command::new(java);
     command
         .args(["-XshowSettings:properties", "-version"])
+        .current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::null());
     if let Some(path) = path {
