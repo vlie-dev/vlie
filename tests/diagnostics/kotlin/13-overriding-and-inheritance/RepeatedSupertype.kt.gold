@@ -2,8 +2,8 @@
 interface Marker
 
 class Widget : Marker, Marker
-                    // ^^^^^^ K13002
+                    // ^^^^^^ K13018
 
 ## Diagnostics
   (count: 1)
-K13002    KSupertypeListError                  Invalid supertype 'Marker': a supertype is listed more than once.  3:24..3:30    "Marker"
+K13018    KSupertypeAppearsTwice               'Marker' is listed more than once as a supertype. Remove the duplicate.  3:24..3:30    "Marker"

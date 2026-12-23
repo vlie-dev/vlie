@@ -5,4 +5,4 @@ class Base {} interface Marker {} class D implements Base, Marker {}
 
 ## Diagnostics
   (count: 1)
-J14009    InterfaceExpectedOrNotExpected       Interface expected here: 'Base' is a class. Use 'extends Base', or implement an actual interface.  2:54..2:58    "Base"
+J14009    InterfaceExpected                    Interface expected here: 'Base' is a class. Name an interface, or move the class to the first bound or to 'extends'.  2:54..2:58    "Base"

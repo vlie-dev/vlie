@@ -4,5 +4,5 @@ object Cell {
 
 class Holder {
     val x by Cell
-          // ^^^^ K16007
+          // ^^^^ K16016
 }

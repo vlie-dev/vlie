@@ -2,10 +2,10 @@ object Broken
 
 class Holder {
     val member by Broken
-               // ^^^^^^ K16007
+               // ^^^^^^ K16016
 }
 
 fun f() {
     val local by Broken
-              // ^^^^^^ K16006
+              // ^^^^^^ K16014
 }

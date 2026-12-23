@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=b33d9af432bb6a49 compiler.err.varargs.invalid.trustme.anno(compiler.misc.varargs.trustme.on.non.varargs.meth,-)@5:17 compiler.err.varargs.invalid.trustme.anno(compiler.misc.varargs.trustme.on.virtual.varargs,-)@8:10 compiler.err.varargs.invalid.trustme.anno(compiler.misc.varargs.trustme.on.non.varargs.meth,-)@11:5
+//! verdict: javac 25.0.5 reject h=cb90484eb6c80b3c compiler.err.varargs.invalid.trustme.anno(compiler.misc.varargs.trustme.on.non.varargs.meth,-)@5:17 compiler.err.varargs.invalid.trustme.anno(compiler.misc.varargs.trustme.on.virtual.varargs,-)@8:10 compiler.err.varargs.invalid.trustme.anno(compiler.misc.varargs.trustme.on.non.varargs.meth,-)@11:5
 import java.util.List;
 class Holder {
     @SafeVarargs
@@ -7,7 +7,7 @@ class Holder {
     //~^ J15039 fixed-arity-method
     @SafeVarargs
     void overridable(List<String>... values) {}
-    //~^ J15039 overridable-varargs-method
+    //~^ J15043 overridable-varargs-method
     @SafeVarargs
     Holder(int count) {}
     //~^ J15039 fixed-arity-constructor
@@ -15,6 +15,6 @@ class Holder {
 
 ## Diagnostics
   (count: 3)
-J15039    SafeVarargsOnInvalidMethod           '@SafeVarargs' is not allowed on a method without a varargs parameter. Use it only on a varargs constructor or a static, final or private varargs method.  5:17..5:22    "fixed"
-J15039    SafeVarargsOnInvalidMethod           '@SafeVarargs' is not allowed on a varargs method that can be overridden. Use it only on a varargs constructor or a static, final or private varargs method.  8:10..8:21    "overridable"
-J15039    SafeVarargsOnInvalidMethod           '@SafeVarargs' is not allowed on a constructor without a varargs parameter. Use it only on a varargs constructor or a static, final or private varargs method.  11:5..11:11   "Holder"
+J15039    SafeVarargsOnNonVarargs              '@SafeVarargs' is not allowed on a method or constructor without a varargs parameter. Remove it.  5:17..5:22    "fixed"
+J15043    SafeVarargsOnOverridableMethod       '@SafeVarargs' is not allowed on a varargs method that can be overridden. Make the method static, final or private, or remove the annotation.  8:10..8:21    "overridable"
+J15039    SafeVarargsOnNonVarargs              '@SafeVarargs' is not allowed on a method or constructor without a varargs parameter. Remove it.  11:5..11:11   "Holder"

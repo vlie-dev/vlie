@@ -337,7 +337,7 @@ fn java_method_references_reach_kotlin_top_level_functions() {
     assert_kinds(
         &db,
         java,
-        &[vlie_common::DiagnosticKind::InvalidMethodReference],
+        &[vlie_common::DiagnosticKind::MethodReferenceNotApplicable],
     );
 }
 
@@ -5195,5 +5195,40 @@ fn kotlin_script_reads_types_in_kotlin_spelling() {
     assert_eq!(
         pr.display_type(class("app", "Box", Nullability::Unknown)),
         "Box!"
+    );
+}
+
+/// A delegate that has no `getValue` of its own, with no standard library to
+/// supply an extension of the name, reports the missing-function code of its
+/// scope: the local one for a function-body property, the class-level one for
+/// a member property. The gold harness always wires the standard library, so
+/// no fixture can reach this condition.
+#[test]
+fn a_delegate_without_get_value_reports_the_missing_function_of_its_scope() {
+    let mut db = TestDb::new();
+    let (kotlin, _) = db.add_file_at(
+        "/w/p/Delegates.kt",
+        "package p
+         object Broken
+         fun local() {
+             val x by Broken
+         }
+         class Holder {
+             val y by Broken
+         }",
+        vlie_salsa::Language::Kotlin,
+    );
+    db.seal_workspace();
+    let mut kinds: Vec<_> = crate::type_diagnostics(db.db(), kotlin)
+        .iter()
+        .map(|d| d.kind)
+        .collect();
+    kinds.sort_by_key(|k| k.code());
+    assert_eq!(
+        kinds,
+        [
+            vlie_common::DiagnosticKind::KDelegateOperatorMissing,
+            vlie_common::DiagnosticKind::KDelegatedPropertyMemberOperatorMissing,
+        ]
     );
 }

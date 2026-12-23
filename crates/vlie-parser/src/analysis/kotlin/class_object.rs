@@ -1310,8 +1310,9 @@ impl SyntaxCheck for InnerValueClass {
     }
 }
 
-/// K14024 — a `value`/inline class declares a property with a direct-child
-/// initializer (a backing field) in its body. A value class may have `init`
+/// K14024, K14037 — a `value`/inline class declares a property with a
+/// direct-child initializer (a backing field, K14024) or a `by` delegate
+/// (K14037) in its body. A value class may have `init`
 /// blocks (legal since Kotlin 1.4.30) and computed (getter-only, no backing
 /// field) members, but not body properties with backing fields. Matches the
 /// direct-child-`EQ` disambiguation [`is_abstract_property`] uses to tell an
@@ -1321,7 +1322,10 @@ pub(super) struct ValueClassInvalidMember;
 
 impl SyntaxCheck for ValueClassInvalidMember {
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KValueClassInvalidMember]
+        &[
+            DiagnosticKind::KValueClassBackingField,
+            DiagnosticKind::KValueClassDelegatedProperty,
+        ]
     }
 
     fn name(&self) -> &'static str {
@@ -1351,17 +1355,25 @@ impl SyntaxCheck for ValueClassInvalidMember {
         };
         for member in body.children() {
             if member.kind() == SyntaxKind::KT_PROPERTY_DECL {
+                let member_name = decl_name(&member).map(|(n, _)| n).unwrap_or_default();
                 let has_initializer = member
                     .children_with_tokens()
                     .any(|e| e.kind() == SyntaxKind::EQ);
-                if has_initializer {
-                    let member_name = decl_name(&member).map(|(n, _)| n).unwrap_or_default();
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::KValueClassInvalidMember,
-                        name_range(&member),
-                        [smol_str::format_smolstr!("'{member_name}'")],
-                    ));
-                }
+                let is_delegated = member
+                    .children()
+                    .any(|c| c.kind() == SyntaxKind::KT_PROPERTY_DELEGATE);
+                let kind = if is_delegated {
+                    DiagnosticKind::KValueClassDelegatedProperty
+                } else if has_initializer {
+                    DiagnosticKind::KValueClassBackingField
+                } else {
+                    continue;
+                };
+                out.push(Diagnostic::with_args(
+                    kind,
+                    name_range(&member),
+                    [smol_str::format_smolstr!("'{member_name}'")],
+                ));
             }
         }
     }

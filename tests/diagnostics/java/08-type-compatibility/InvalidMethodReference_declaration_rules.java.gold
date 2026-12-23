@@ -1,9 +1,11 @@
 ## Source
 //! tests: J08010 inapplicable-parameter-types
 //! tests: J08010 static-method-in-bound-lookup
+//! tests: J08046 static-method-in-bound-lookup
 //! tests: J08010 inaccessible-method
+//! tests: J08047 inaccessible-method
 //! tests: J08010 array-constructor-arity
-//! verdict: javac 25.0.5 reject h=15d4192a8fe0d4cf compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@20:20 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@22:24 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@24:26 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@26:25 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@28:26
+//! verdict: javac 25.0.5 reject h=345864c42a6f9952 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@22:20 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@24:24 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@26:26 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@28:25 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@30:26
 class References {
     interface Sink {
         void take(Integer value);
@@ -23,9 +25,9 @@ class References {
         Sink several = References::none;
 //~^ J08010 inapplicable-parameter-types
         Runnable bound = new References()::shared;
-//~^ J08010 static-method-in-bound-lookup
+//~^ J08046 static-method-in-bound-lookup
         Runnable copy = o::clone;
-//~^ J08010 inaccessible-method
+//~^ J08047 inaccessible-method
         Runnable array = String[]::new;
 //~^ J08010 array-constructor-arity
     }
@@ -33,8 +35,8 @@ class References {
 
 ## Diagnostics
   (count: 5)
-J08010    InvalidMethodReference               Invalid method reference to 'take' of 'References': no method of the name applies to the target's parameter types. Reference a method the target's function type can call.  20:20..20:36  "References::take"
-J08010    InvalidMethodReference               Invalid method reference to 'none' of 'References': no method of the name applies to the target's parameter types. Reference a method the target's function type can call.  22:24..22:40  "References::none"
-J08010    InvalidMethodReference               Invalid method reference to 'shared' of 'References': the method is static, but the reference is bound to an instance. Reference a method the target's function type can call.  24:26..24:50  "new References()::shared"
-J08010    InvalidMethodReference               Invalid method reference to 'clone' of 'Object': the method isn't accessible here. Reference a method the target's function type can call.  26:25..26:33  "o::clone"
-J08010    InvalidMethodReference               Invalid method reference to 'new' of 'String[]': an array constructor takes one 'int' length. Reference a method the target's function type can call.  28:26..28:39  "String[]::new"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'take' of 'References': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  22:20..22:36  "References::take"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'none' of 'References': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  24:24..24:40  "References::none"
+J08046    BoundMethodReferenceToStatic         Invalid method reference to 'shared' of 'References': the method is static, but the reference is bound to an instance. Qualify it with the type.  26:26..26:50  "new References()::shared"
+J08047    MethodReferenceInaccessible          Invalid method reference to 'clone' of 'Object': the method isn't accessible here. Reference an accessible method.  28:25..28:33  "o::clone"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'new' of 'String[]': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  30:26..30:39  "String[]::new"

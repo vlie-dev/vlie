@@ -400,13 +400,23 @@ An annotation ahead of a record pattern fires at the annotation and counts as a 
 - javac ref: `compiler.err.record.patterns.annotations.not.allowed`
 - Message: `"A record pattern cannot be annotated. Remove the annotation."`
 
-### J15039 SafeVarargsOnInvalidMethod
+### J15039 SafeVarargsOnNonVarargs
 
-`@SafeVarargs` or `@java.lang.SafeVarargs` on a method or constructor without a varargs parameter, or on a varargs method that is neither `static`, `final`, nor `private`, fires at the method's or constructor's name; on a record component it fires at the annotation, because the implicit accessor takes no varargs (REQ-6029, REQ-6030, JLS 9.6.4.7). A `private` `@SafeVarargs` method below Java 9 is handled by `J27014`.
+- **Trigger**: `@SafeVarargs` on a method or constructor with no varargs parameter (`REQ-6029`, `REQ-6030`).
+- **Message template**: `"'@SafeVarargs' is not allowed on a method or constructor without a varargs parameter. Remove it."`
+- **Counterpart**: `kotlinc["varargs.invalid.trustme.anno"]` in `kind.rs`.
 
-- Level: `Error` | Stage: CST validator (`vlie-parser`)
-- javac ref: `compiler.err.varargs.invalid.trustme.anno`
-- Message: `"'@SafeVarargs' is not allowed on a varargs method that can be overridden. Use it only on a varargs constructor or a static, final or private varargs method."`
+### J15043 SafeVarargsOnOverridableMethod
+
+- **Trigger**: `@SafeVarargs` on a varargs method that can be overridden (`REQ-6029`, `REQ-6030`).
+- **Message template**: `"'@SafeVarargs' is not allowed on a varargs method that can be overridden. Make the method static, final or private, or remove the annotation."`
+- **Counterpart**: `kotlinc["varargs.invalid.trustme.anno"]` in `kind.rs`.
+
+### J15044 SafeVarargsOnRecordComponent
+
+- **Trigger**: `@SafeVarargs` on a record component (`REQ-6029`, `REQ-6030`).
+- **Message template**: `"'@SafeVarargs' is not allowed on a record component, whose accessor takes no varargs. Remove it."`
+- **Counterpart**: `kotlinc["varargs.invalid.trustme.anno"]` in `kind.rs`.
 
 ### J15040 TypeAnnotationNotApplicable
 
@@ -592,9 +602,9 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J15038` | `annotated-record-pattern`                     | `o instanceof @Deprecated Point(int x, int y)`                                                                                                                                                                        |
 | `J15038` | `annotated-type-pattern`                       | near miss: an annotation on a type pattern nested in a record pattern                                                                                                                                                 |
 | `J15039` | `fixed-arity-method`                           | `@SafeVarargs` on a static method taking `String[]`                                                                                                                                                                   |
-| `J15039` | `overridable-varargs-method`                   | `@SafeVarargs` on an instance varargs method                                                                                                                                                                          |
+| `J15043` | `overridable-varargs-method`                   | `@SafeVarargs` on an instance varargs method                                                                                                                                                                          |
 | `J15039` | `fixed-arity-constructor`                      | `@SafeVarargs` on a constructor taking an `int`                                                                                                                                                                       |
-| `J15039` | `record-component`                             | `@SafeVarargs` on a varargs record component                                                                                                                                                                          |
+| `J15044` | `record-component`                             | `@SafeVarargs` on a varargs record component                                                                                                                                                                          |
 | `J15039` | `non-overridable-varargs`                      | near miss: static, final and private varargs methods, a varargs constructor, and private and static interface methods                                                                                                 |
 | `J15040` | `no-target-in-type-argument`                   | an annotation with no `@Target` in `List<@Plain String>`                                                                                                                                                              |
 | `J15040` | `declaration-target-on-array-type`             | a `FIELD` annotation on an array dimension                                                                                                                                                                            |

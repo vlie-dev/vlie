@@ -8,9 +8,9 @@ enum Suit { HEARTS, SPADES } enum Rank { ACE } class Card extends Suit {} class 
 
 ## Diagnostics
   (count: 4)
-J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'Suit'. Remove 'final' on 'Suit', or use composition.  2:67..2:71    "Suit"
+J13011    CannotInheritFromFinal               Cannot inherit from final class 'Suit'. Remove 'final' on 'Suit', or use composition.  2:67..2:71    "Suit"
 J14010    EnumSemantics                        'Card' cannot subclass the enum 'Suit'. Enum types are implicitly final and cannot be extended.  2:67..2:71    "Suit"
           reported  2:48
-J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'Rank'. Remove 'final' on 'Rank', or use composition.  2:94..2:98    "Rank"
+J13011    CannotInheritFromFinal               Cannot inherit from final class 'Rank'. Remove 'final' on 'Rank', or use composition.  2:94..2:98    "Rank"
 J14010    EnumSemantics                        'Deck' cannot subclass the enum 'Rank'. Enum types are implicitly final and cannot be extended.  2:94..2:98    "Rank"
           reported  2:75

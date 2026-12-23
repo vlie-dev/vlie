@@ -431,9 +431,16 @@ const JAVA_CODES: &[vlie_common::DiagnosticKind] = {
         K::WrongNumberOfMethodTypeArguments,
         K::InferredTypeViolatesBounds,
         K::InvalidArgumentCount,
-        K::InvalidMethodReference,
+        K::MethodReferenceNotApplicable,
+        K::MethodReferenceAmbiguous,
+        K::BoundMethodReferenceToStatic,
+        K::MethodReferenceInaccessible,
         K::MethodReferenceArityMismatch,
-        K::LambdaBodyIncompatible,
+        K::LambdaReturnNotConvertible,
+        K::LambdaReturnLossyConversion,
+        K::LambdaReturnsValueForVoid,
+        K::LambdaMissingReturnValue,
+        K::LambdaConditionalBodyForVoid,
         K::LambdaBodyNeitherValueNorVoidCompatible,
         K::NotAFunctionalInterface,
         K::FunctionalInterfaceWithoutAbstractMethod,
@@ -443,7 +450,9 @@ const JAVA_CODES: &[vlie_common::DiagnosticKind] = {
         K::IntersectionTargetComponentNotInterface,
         K::LambdaParameterTypesMismatch,
         K::MethodReferenceReturnIncompatible,
-        K::MethodReferenceNotResolved,
+        K::MethodReferenceNoSuchMethod,
+        K::RawConstructorReferenceWithTypeArguments,
+        K::StaticMethodReferenceThroughParameterizedType,
         K::NoFunctionalInterfaceInstance,
         K::LossyConversion,
         K::MissingReturnValue,
@@ -492,9 +501,13 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KConventionCallAmbiguity,
         K::KCrossModulePropertySmartcastImpossible,
         K::KCustomGetterSmartcastImpossible,
-        K::KDelegatedPropertyMemberOperatorContract,
+        K::KDelegatedPropertyMemberOperatorMissing,
+        K::KDelegatedPropertyMemberOperatorNoneApplicable,
+        K::KDelegatedPropertyMemberOperatorReturnTypeMismatch,
         K::KDelegatedPropertySmartcastImpossible,
-        K::KDelegateOperatorContractError,
+        K::KDelegateOperatorMissing,
+        K::KDelegateOperatorNoneApplicable,
+        K::KDelegateOperatorReturnTypeMismatch,
         K::KFunctionExpected,
         K::KImplicitNothingType,
         K::KInaccessibleType,
@@ -6439,7 +6452,7 @@ class A {
         let diagnostics = type_diagnostics(db, sf);
         assert_eq!(
             diagnostics.iter().map(|d| d.kind).collect::<Vec<_>>(),
-            [vlie_common::DiagnosticKind::InvalidMethodReference]
+            [vlie_common::DiagnosticKind::MethodReferenceAmbiguous]
         );
     }
 

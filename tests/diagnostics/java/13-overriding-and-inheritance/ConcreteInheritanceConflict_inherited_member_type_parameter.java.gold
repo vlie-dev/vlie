@@ -18,4 +18,4 @@ class Both implements Keyed, Qualified {}
 
 ## Diagnostics
   (count: 1)
-J13010    ConcreteInheritanceConflict          Method 'use' is inherited with one signature as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  15:1..15:11   "class Both"
+J13010    InheritsUnrelatedDefaults            Method 'use' is inherited as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  15:1..15:11   "class Both"

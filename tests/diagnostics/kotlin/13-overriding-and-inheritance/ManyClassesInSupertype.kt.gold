@@ -6,10 +6,10 @@ open class Second
 interface Trait
 
 class Multi : First(), Second()
-                    // ^^^^^^ K13002
+                    // ^^^^^^ K13017
 
 class OneClassOneTrait : First(), Trait
 
 ## Diagnostics
   (count: 1)
-K13002    KSupertypeListError                  Invalid supertype 'Second': only one class can appear in a supertype list.  7:24..7:30    "Second"
+K13017    KManyClassesInSupertypeList          'Second' is a second class in the supertype list, which allows only one class. Keep one class and make the others interfaces.  7:24..7:30    "Second"

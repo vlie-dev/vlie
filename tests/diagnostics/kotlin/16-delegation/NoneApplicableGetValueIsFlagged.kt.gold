@@ -5,9 +5,9 @@ object Wrong {
 
 fun f() {
     val x by Wrong
-          // ^^^^^ K16006
+          // ^^^^^ K16014
 }
 
 ## Diagnostics
   (count: 1)
-K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: no applicable 'getValue' function was found on the delegate.  6:14..6:19    "Wrong"
+K16014    KDelegateOperatorNoneApplicable      No 'getValue' function of the delegate of this local property applies to the property access. Change its parameters to accept the receiver and the property.  6:14..6:19    "Wrong"

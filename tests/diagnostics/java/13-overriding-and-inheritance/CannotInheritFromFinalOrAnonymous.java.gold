@@ -5,4 +5,4 @@ final class A {} class B extends A {}
 
 ## Diagnostics
   (count: 1)
-J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'A'. Remove 'final' on 'A', or use composition.  2:34..2:35    "A"
+J13011    CannotInheritFromFinal               Cannot inherit from final class 'A'. Remove 'final' on 'A', or use composition.  2:34..2:35    "A"

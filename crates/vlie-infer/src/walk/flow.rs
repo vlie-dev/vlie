@@ -1352,7 +1352,7 @@ pub(super) fn post_let<'db>(
             ctx,
             d,
             *is_mutable,
-            vlie_common::DiagnosticKind::KDelegateOperatorContractError,
+            super::delegate::DelegateContractKinds::LOCAL,
         );
         match get_ty {
             Some(t) => let_binding_type(ctx, None, None, declared, Some(t)),
@@ -1450,18 +1450,15 @@ fn report_not_convertible<'db>(
             range,
             [smol_str::SmolStr::new(found), smol_str::SmolStr::new(want)],
         ),
-        (Conversion::LambdaReturn, lossy) => {
-            let why = if lossy {
-                format!("possible lossy conversion from '{found}' to '{want}'")
+        (Conversion::LambdaReturn, lossy) => vlie_common::Diagnostic::with_args(
+            if lossy {
+                vlie_common::DiagnosticKind::LambdaReturnLossyConversion
             } else {
-                format!("'{found}' cannot be converted to '{want}'")
-            };
-            vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::LambdaBodyIncompatible,
-                range,
-                [smol_str::SmolStr::new(why)],
-            )
-        }
+                vlie_common::DiagnosticKind::LambdaReturnNotConvertible
+            },
+            range,
+            [smol_str::SmolStr::new(found), smol_str::SmolStr::new(want)],
+        ),
     };
     ctx.in_progress.diagnostics.push(diagnostic);
 }
@@ -1652,6 +1649,38 @@ pub(super) fn check_java_conversion<'db>(
             let (found, want) = (printer.display_type(actual), printer.display_type(expected));
             let lossy = is_primitive_narrowing(ctx.db, actual, expected);
             report_not_convertible(ctx, range, conversion, lossy, &found, &want);
+        }
+        // A `long`, `float` or `double` literal never narrows: unlike an `int`
+        // constant (JLS 5.2) it converts only to its own type or a wider one.
+        (
+            literal @ (InferTy::LongLiteral | InferTy::FloatLiteral | InferTy::DoubleLiteral),
+            InferTy::Resolved(target),
+        ) => {
+            let (found, widest) = match literal {
+                InferTy::LongLiteral => ("long", 1),
+                InferTy::FloatLiteral => ("float", 2),
+                _ => ("double", 3),
+            };
+            // How wide a primitive type is among the numeric ones, `None` for
+            // `boolean`, which no numeric literal converts to at all.
+            let reach = |prim: PrimitiveType| match prim {
+                PrimitiveType::Byte
+                | PrimitiveType::Short
+                | PrimitiveType::Char
+                | PrimitiveType::Int => Some(0),
+                PrimitiveType::Long => Some(1),
+                PrimitiveType::Float => Some(2),
+                PrimitiveType::Double => Some(3),
+                _ => None,
+            };
+            if let TypeKind::Primitive(prim) = target.kind(ctx.db)
+                && let Some(rank) = reach(*prim)
+                && rank < widest
+            {
+                let range = ctx.expr_diagnostic_range(value);
+                let want = ctx.type_printer().display_type(*target);
+                report_not_convertible(ctx, range, conversion, true, found, &want);
+            }
         }
         (InferTy::IntLiteral, InferTy::Resolved(target)) => {
             let target = *target;

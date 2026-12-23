@@ -2,7 +2,7 @@ class Cell
 
 class Holder {
     val value: Int by Cell()
-                // ^^^^^^^^^ K16003
-                   // ^^^^^^ K16007
+                // ^^^^^^^^^ K16010
+                   // ^^^^^^ K16016
         get() = field
 }

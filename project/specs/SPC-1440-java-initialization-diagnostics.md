@@ -52,22 +52,23 @@ Theme `24` covers Java field-initializer ordering, enum initialization, and cons
 
 ## Behaviour
 
-| Code     | Name                                      | Level     | Emitting module (`vlie-analysis`) | javac ref                                                                           |
-| -------- | ----------------------------------------- | --------- | --------------------------------- | ----------------------------------------------------------------------------------- |
-| `J24001` | `IllegalFieldReference`                   | `Error`   | `semantic/java/construction.rs`   | `compiler.err.illegal.forward.ref`, `compiler.err.illegal.self.ref`                 |
-| `J24002` | `ReferenceBeforeConstructorCalled`        | `Error`   | `semantic/java/construction.rs`   | `compiler.err.cant.ref.before.ctor.called`                                          |
-| `J24003` | `AssignInitializedFieldBeforeConstructor` | `Error`   | `semantic/java/construction.rs`   | `compiler.err.cant.assign.initialized.before.ctor.called`                           |
-| `J24004` | `RecursiveConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`   | `compiler.err.recursive.ctor.invocation`                                            |
-| `J24005` | `SuperCallInEnumConstructor`              | `Error`   | `semantic/java/construction.rs`   | `compiler.err.call.to.super.not.allowed.in.enum.ctor`                               |
-| `J24006` | `ReturnBeforeConstructorInvocation`       | `Error`   | `semantic/java/construction.rs`   | `compiler.err.return.before.superclass.initialized`                                 |
-| `J24007` | `ConstructorCallOutsideConstructor`       | `Error`   | `semantic/java/construction.rs`   | `compiler.err.call.must.only.appear.in.ctor`                                        |
-| `J24008` | `ConstructorCallNotAllowedHere`           | `Error`   | `semantic/java/construction.rs`   | `compiler.err.ctor.calls.not.allowed.here`                                          |
-| `J24009` | `RedundantConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`   | `compiler.err.redundant.superclass.init`                                            |
-| `J24010` | `MissingExplicitConstructor`              | `Warning` | `module_graph.rs`                 | `compiler.warn.missing-explicit-ctor`                                               |
-| `J24011` | `PossibleThisEscape`                      | `Warning` | `semantic/java/this_escape.rs`    | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
-| `J24012` | `QualifiedForwardReference`               | `Warning` | `semantic/java/construction.rs`   | `compiler.warn.forward.ref`, `compiler.warn.self.ref`                               |
-| `J24013` | `IllegalEnumStaticReference`              | `Error`   | `semantic/java/construction.rs`   | `compiler.err.illegal.enum.static.ref`                                              |
-| `J24014` | `SuperCallInObject`                       | `Error`   | `semantic/java/construction.rs`   | `compiler.err.no.superclass`                                                        |
+| Code     | Name                                                  | Level     | Emitting module (`vlie-analysis`) | javac ref                                                                           |
+| -------- | ----------------------------------------------------- | --------- | --------------------------------- | ----------------------------------------------------------------------------------- |
+| `J24001` | `IllegalFieldReference`                               | `Error`   | `semantic/java/construction.rs`   | `compiler.err.illegal.forward.ref`, `compiler.err.illegal.self.ref`                 |
+| `J24002` | `ReferenceBeforeConstructorCalled`                    | `Error`   | `semantic/java/construction.rs`   | `compiler.err.cant.ref.before.ctor.called`                                          |
+| `J24003` | `AssignInitializedFieldBeforeConstructor`             | `Error`   | `semantic/java/construction.rs`   | `compiler.err.cant.assign.initialized.before.ctor.called`                           |
+| `J24004` | `RecursiveConstructorInvocation`                      | `Error`   | `semantic/java/construction.rs`   | `compiler.err.recursive.ctor.invocation`                                            |
+| `J24005` | `SuperCallInEnumConstructor`                          | `Error`   | `semantic/java/construction.rs`   | `compiler.err.call.to.super.not.allowed.in.enum.ctor`                               |
+| `J24006` | `ReturnBeforeConstructorInvocation`                   | `Error`   | `semantic/java/construction.rs`   | `compiler.err.return.before.superclass.initialized`                                 |
+| `J24007` | `ConstructorCallOutsideConstructor`                   | `Error`   | `semantic/java/construction.rs`   | `compiler.err.call.must.only.appear.in.ctor`                                        |
+| `J24008` | `ConstructorCallNotAllowedHere`                       | `Error`   | `semantic/java/construction.rs`   | `compiler.err.ctor.calls.not.allowed.here`                                          |
+| `J24009` | `RedundantConstructorInvocation`                      | `Error`   | `semantic/java/construction.rs`   | `compiler.err.redundant.superclass.init`                                            |
+| `J24010` | `MissingExplicitConstructor`                          | `Warning` | `module_graph.rs`                 | `compiler.warn.missing-explicit-ctor`                                               |
+| `J24011` | `PossibleThisEscape`                                  | `Warning` | `semantic/java/this_escape.rs`    | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
+| `J24012` | `QualifiedForwardReference or QualifiedSelfReference` | `Warning` | `semantic/java/construction.rs`   | `compiler.warn.forward.ref`, `compiler.warn.self.ref`                               |
+| `J24015` | `QualifiedSelfReference`                              | `Warning` | `semantic/java/construction.rs`   | `compiler.warn.forward.ref`, `compiler.warn.self.ref`                               |
+| `J24013` | `IllegalEnumStaticReference`                          | `Error`   | `semantic/java/construction.rs`   | `compiler.err.illegal.enum.static.ref`                                              |
+| `J24014` | `SuperCallInObject`                                   | `Error`   | `semantic/java/construction.rs`   | `compiler.err.no.superclass`                                                        |
 
 ### The constructor prologue
 
@@ -163,13 +164,17 @@ Within the top-level class scope, Vlie follows `private`, `static`, and `final` 
 - javac ref: `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location`
 - Message: `"This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done."`
 
-### J24012 QualifiedForwardReference
+### J24012 QualifiedForwardReference or QualifiedSelfReference or J24015 QualifiedSelfReference
 
-An initializer of class `C` (field initializer or initializer block) reading a field of `C` of the same kind through a qualified name (`C.f` for `static`, `this.f` or `C.this.f` for instance, parenthesized or not) before the field's declaration or in its own initializer fires `J24012` (REQ-5456, JLS 8.3.3). Lambda bodies in the initializer count; nested and anonymous class bodies do not; simple assignment targets are not reads. Emitted only when javac's hidden option `-XDuseBeforeDeclarationWarning` is active (REQ-6809).
+- **Trigger**: A field is read through a qualified name by an initializer that runs before its declaration, which javac reports only under a hidden option (`REQ-5456`, `REQ-6809`).
+- **Message template**: `"'{0}' is read through a qualified name by an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later."`
+- **Counterpart**: `kotlinc["forward.ref"]` in `kind.rs`.
 
-- Level: `Warning` | Lint: `-XDuseBeforeDeclarationWarning` (default off) | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.warn.forward.ref`, `compiler.warn.self.ref`
-- Message: `"'{0}' is read in {1}, so it still has its default value here. Reorder the declarations, or read it later."`
+### J24015 QualifiedSelfReference
+
+- **Trigger**: A field is read through a qualified name by its own initializer, which javac reports only under a hidden option (`REQ-5456`, `REQ-6809`).
+- **Message template**: `"'{0}' is read through a qualified name by its own initializer, so it still has its default value here. Remove the read."`
+- **Counterpart**: `kotlinc["self.ref"]` in `kind.rs`.
 
 ### J24013 IllegalEnumStaticReference
 
@@ -248,7 +253,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J24011` | `this-passed-out`                                       | `this`, a local holding it, a cast and a conditional of it, `this::run` and a lambda calling an overridable method are passed to methods and a constructor declared outside the top-level class, a sibling top-level class included                                                                                          |
 | `J24011` | `leak-through-followed-call`                            | the leak is reached through a private method, a final method, a static method taking `this` and `this(...)` into a private constructor, with a related location per followed call                                                                                                                                            |
 | `J24012` | `static-field-read-before-its-declaration`              | with `-XDuseBeforeDeclarationWarning`, `C.second` in the initializer of a static field declared before `second`                                                                                                                                                                                                              |
-| `J24012` | `static-field-read-in-its-own-initializer`              | `C.own` in `own`'s own initializer                                                                                                                                                                                                                                                                                           |
+| `J24015` | `static-field-read-in-its-own-initializer`              | `C.own` in `own`'s own initializer                                                                                                                                                                                                                                                                                           |
 | `J24012` | `instance-field-read-through-this`                      | `this.height` in an instance field's initializer before `height`                                                                                                                                                                                                                                                             |
 | `J24012` | `static-initializer-reads-a-later-field`                | a static initializer block reads `C.later`, declared after it                                                                                                                                                                                                                                                                |
 | `J24012` | `lambda-in-an-initializer`                              | a lambda in a static field's initializer reads `C.later`                                                                                                                                                                                                                                                                     |

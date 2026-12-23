@@ -1,10 +1,10 @@
 ## Source
 class Base(val x: Int) {
     constructor(x: Int, y: Int) {
- // ^^^^^^^^^^^ K13012
+ // ^^^^^^^^^^^ K13019
     }
 }
 
 ## Diagnostics
   (count: 1)
-K13012    KSuperCallError                      Invalid constructor delegation in 'Base': a secondary constructor must delegate to the primary constructor via 'this(...)'.  2:5..2:16     "constructor"
+K13019    KPrimaryConstructorDelegationCallExpected  A secondary constructor of 'Base' must delegate to the primary constructor with 'this(...)'. Add the call.  2:5..2:16     "constructor"

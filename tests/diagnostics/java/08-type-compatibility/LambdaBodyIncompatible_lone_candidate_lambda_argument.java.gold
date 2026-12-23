@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=824221eb170a763c compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@14:14 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@16:14 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@18:14 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@20:14
+//! verdict: javac 25.0.5 reject h=29a979429c12bc1c compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@14:14 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@16:14 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@18:14 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@20:14
 import java.util.function.Consumer;
 
 class Calls {
@@ -13,19 +13,19 @@ class Calls {
 
     void run() {
         name(x -> { });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08044 lone-candidate-lambda-argument
         name(x -> { return; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08044 lone-candidate-lambda-argument
         name((String x) -> { if (x == null) return; else return x; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08044 lone-candidate-lambda-argument
         each(x -> { if (x == null) return; else return x; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08043 lone-candidate-lambda-argument
     }
 }
 
 ## Diagnostics
   (count: 4)
-J08009    LambdaBodyIncompatible               Bad return type in lambda expression: missing return value. Return what the target's function type expects.  14:14..14:22  "x -> { }"
-J08009    LambdaBodyIncompatible               Bad return type in lambda expression: missing return value. Return what the target's function type expects.  16:14..16:30  "x -> { return; }"
-J08009    LambdaBodyIncompatible               Bad return type in lambda expression: missing return value. Return what the target's function type expects.  18:14..18:69  "(String x) -> { if (x == null) return; else return x; }"
-J08009    LambdaBodyIncompatible               Bad return type in lambda expression: unexpected return value. Return what the target's function type expects.  20:14..20:60  "x -> { if (x == null) return; else return x; }"
+J08044    LambdaMissingReturnValue             Bad return type in lambda expression: missing return value. Return a value of the type the target's function type expects.  14:14..14:22  "x -> { }"
+J08044    LambdaMissingReturnValue             Bad return type in lambda expression: missing return value. Return a value of the type the target's function type expects.  16:14..16:30  "x -> { return; }"
+J08044    LambdaMissingReturnValue             Bad return type in lambda expression: missing return value. Return a value of the type the target's function type expects.  18:14..18:69  "(String x) -> { if (x == null) return; else return x; }"
+J08043    LambdaReturnsValueForVoid            Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.  20:14..20:60  "x -> { if (x == null) return; else return x; }"

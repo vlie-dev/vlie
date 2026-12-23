@@ -5,4 +5,4 @@ final class Base {} class Derived extends Base {}
 
 ## Diagnostics
   (count: 1)
-J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'Base'. Remove 'final' on 'Base', or use composition.  2:43..2:47    "Base"
+J13011    CannotInheritFromFinal               Cannot inherit from final class 'Base'. Remove 'final' on 'Base', or use composition.  2:43..2:47    "Base"

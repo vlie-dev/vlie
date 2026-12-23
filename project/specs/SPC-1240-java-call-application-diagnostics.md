@@ -66,23 +66,25 @@ Theme `11` implements **15** diagnostic codes (`J11001`–`J11015`) and has **0*
 
 - **Emitting crates:** `vlie-infer` (`J11001`–`J11008`, `J11011`, `J11012`, `J11014`, `J11015`) and `vlie-analysis` (`J11009`, `J11010`, `J11013`).
 
-| Code     | Variant                              | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
-| -------- | ------------------------------------ | ------- | ----------- | ---------- | --------------- | -------- |
-| `J11001` | `InvalidArgumentCount`               | Error   | —           | `Infer`    | `vlie-infer`    | 25       |
-| `J11002` | `NoApplicableOverload`               | Error   | —           | `Infer`    | `vlie-infer`    | 31       |
-| `J11003` | `ArgumentTypeMismatch`               | Error   | —           | `Infer`    | `vlie-infer`    | 91       |
-| `J11004` | `VarargsArgumentMismatch`            | Error   | —           | `Infer`    | `vlie-infer`    | 12       |
-| `J11005` | `InferenceArgLengthMismatch`         | Error   | —           | `Infer`    | `vlie-infer`    | 6        |
-| `J11006` | `AmbiguousMethodInvocation`          | Error   | —           | `Infer`    | `vlie-infer`    | 57       |
-| `J11007` | `WrongNumberOfMethodTypeArguments`   | Error   | —           | `Infer`    | `vlie-infer`    | 5        |
-| `J11008` | `InexactVarargsArgument`             | Warning | `always`    | `Infer`    | `vlie-infer`    | 6        |
-| `J11009` | `PotentiallyAmbiguousOverload`       | Warning | `overloads` | `Semantic` | `vlie-analysis` | 21       |
-| `J11010` | `AnonymousInterfaceWithArguments`    | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
-| `J11011` | `ExplicitTypeArgumentsOutsideBounds` | Error   | —           | `Infer`    | `vlie-infer`    | 11       |
-| `J11012` | `MethodReferenceNotResolved`         | Error   | —           | `Infer`    | `vlie-infer`    | 3        |
-| `J11013` | `TooManyParameters`                  | Error   | —           | `Flow`     | `vlie-analysis` | 2        |
-| `J11014` | `InaccessibleVarargsType`            | Error   | —           | `Infer`    | `vlie-infer`    | 2        |
-| `J11015` | `AnonymousClassConstructorNotFound`  | Error   | —           | `Infer`    | `vlie-infer`    | 11       |
+| Code     | Variant                                         | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
+| -------- | ----------------------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
+| `J11001` | `InvalidArgumentCount`                          | Error   | —           | `Infer`    | `vlie-infer`    | 25       |
+| `J11002` | `NoApplicableOverload`                          | Error   | —           | `Infer`    | `vlie-infer`    | 31       |
+| `J11003` | `ArgumentTypeMismatch`                          | Error   | —           | `Infer`    | `vlie-infer`    | 91       |
+| `J11004` | `VarargsArgumentMismatch`                       | Error   | —           | `Infer`    | `vlie-infer`    | 12       |
+| `J11005` | `InferenceArgLengthMismatch`                    | Error   | —           | `Infer`    | `vlie-infer`    | 6        |
+| `J11006` | `AmbiguousMethodInvocation`                     | Error   | —           | `Infer`    | `vlie-infer`    | 57       |
+| `J11007` | `WrongNumberOfMethodTypeArguments`              | Error   | —           | `Infer`    | `vlie-infer`    | 5        |
+| `J11008` | `InexactVarargsArgument`                        | Warning | `always`    | `Infer`    | `vlie-infer`    | 6        |
+| `J11009` | `PotentiallyAmbiguousOverload`                  | Warning | `overloads` | `Semantic` | `vlie-analysis` | 21       |
+| `J11010` | `AnonymousInterfaceWithArguments`               | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
+| `J11011` | `ExplicitTypeArgumentsOutsideBounds`            | Error   | —           | `Infer`    | `vlie-infer`    | 11       |
+| `J11012` | `MethodReferenceNoSuchMethod`                   | Error   | —           | `Infer`    | `vlie-infer`    | 3        |
+| `J11016` | `RawConstructorReferenceWithTypeArguments`      | Error   | —           | `Infer`    | `vlie-infer`    | 1        |
+| `J11017` | `StaticMethodReferenceThroughParameterizedType` | Error   | —           | `Infer`    | `vlie-infer`    | 1        |
+| `J11013` | `TooManyParameters`                             | Error   | —           | `Flow`     | `vlie-analysis` | 2        |
+| `J11014` | `InaccessibleVarargsType`                       | Error   | —           | `Infer`    | `vlie-infer`    | 2        |
+| `J11015` | `AnonymousClassConstructorNotFound`             | Error   | —           | `Infer`    | `vlie-infer`    | 11       |
 
 ## Scope
 
@@ -223,14 +225,32 @@ A method invocation supplying explicit type arguments where an argument falls ou
 - **javac ref:** `compiler.err.cant.apply.symbol.noargs`, `compiler.err.cant.apply.symbol` (with `compiler.misc.explicit.param.do.not.conform.to.bounds`)
 - **Message:** `"The explicit type arguments of this call are outside the bounds of the method's type parameters. Use type arguments within the bounds."`
 
-### J11012 MethodReferenceNotResolved
+### J11012 MethodReferenceNoSuchMethod
 
-The functional check reports a method reference outside an invocation that resolves to no method at all (REQ-5478, JLS 15.13.1): its qualifier (with all supertypes resolved) has no method of that name (a supertype's private method does not count, JLS 8.2); it references a static method through a parameterized qualifier (`Box<String>::make`); or it supplies explicit type arguments to a raw generic class's constructor reference (`Box::<Number>new`). A qualifier that has same-named methods none of which fits reports `J08010`.
+A method reference whose qualifier has no method of its name (`REQ-5478`).
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
 - **javac ref:** `compiler.err.invalid.mref`
-- **Message:** `"Invalid method reference: {0}. Reference a method the qualifier has, in a form it allows."`
+- **Message:** `"Invalid method reference: '{0}' has no method '{1}'. Reference a method the qualifier has."`
+
+### J11016 RawConstructorReferenceWithTypeArguments
+
+A raw constructor reference with explicit type arguments (`REQ-5478`).
+
+- **Level:** Error
+- **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
+- **javac ref:** `compiler.err.invalid.mref`
+- **Message:** `"Invalid method reference: the raw constructor reference of '{0}' can't take explicit type arguments. Give the class its type arguments, or drop the explicit ones."`
+
+### J11017 StaticMethodReferenceThroughParameterizedType
+
+A static method named through a parameterized type (`REQ-5478`).
+
+- **Level:** Error
+- **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
+- **javac ref:** `compiler.err.invalid.mref`
+- **Message:** `"Invalid method reference: the static method '{0}' can't be referenced through the parameterized type '{1}<...>'. Drop the type arguments from the qualifier."`
 
 ### J11013 TooManyParameters
 
@@ -594,6 +614,8 @@ Each call-application failure preserves the closest candidate or enclosing type 
 | `J11010` | Retain the anonymous class type implementing the named interface and ignore the extra constructor arguments.                                                                                                                                                                                               |
 | `J11011` | Substitute the explicit witness types into the return type for recovery without recording valid inferred method type args.                                                                                                                                                                                 |
 | `J11012` | Clear the method reference's compile-time declaration (`None`) so return-compatibility checks do not cascade.                                                                                                                                                                                              |
+| `J11016` | Clear the method reference's compile-time declaration (`None`) so return-compatibility checks do not cascade.                                                                                                                                                                                              |
+| `J11017` | Clear the method reference's compile-time declaration (`None`) so return-compatibility checks do not cascade.                                                                                                                                                                                              |
 | `J11013` | Keep the method or constructor declaration and signature intact for callers and body analysis.                                                                                                                                                                                                             |
 | `J11014` | Keep the selected varargs candidate and its return type; report the accessibility violation without altering overload choice.                                                                                                                                                                              |
 | `J11015` | Retain the anonymous class type alongside the compact-mode argument diagnostic (`J11003` or `J08026`) without further cascade.                                                                                                                                                                             |

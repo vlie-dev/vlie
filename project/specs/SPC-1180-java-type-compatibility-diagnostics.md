@@ -118,8 +118,15 @@ The Fixtures column counts distinct files across `tests/diagnostics/` that expli
 | `J08006` | `UnexpectedType`                                | Error   | —                   | 8        | `vlie-infer`, `vlie-parser`   |
 | `J08007` | `InconvertibleCast`                             | Error   | —                   | 15       | `vlie-infer`                  |
 | `J08008` | `OperatorNotApplicable`                         | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08009` | `LambdaBodyIncompatible`                        | Error   | —                   | 19       | `vlie-infer`                  |
-| `J08010` | `InvalidMethodReference`                        | Error   | —                   | 13       | `vlie-infer`                  |
+| `J08009` | `LambdaReturnNotConvertible`                    | Error   | —                   | 19       | `vlie-infer`                  |
+| `J08042` | `LambdaReturnLossyConversion`                   | Error   | —                   | 19       | `vlie-infer`                  |
+| `J08043` | `LambdaReturnsValueForVoid`                     | Error   | —                   | 19       | `vlie-infer`                  |
+| `J08044` | `LambdaMissingReturnValue`                      | Error   | —                   | 19       | `vlie-infer`                  |
+| `J08048` | `LambdaConditionalBodyForVoid`                  | Error   | —                   | 19       | `vlie-infer`                  |
+| `J08010` | `MethodReferenceNotApplicable`                  | Error   | —                   | 13       | `vlie-infer`                  |
+| `J08045` | `MethodReferenceAmbiguous`                      | Error   | —                   | 13       | `vlie-infer`                  |
+| `J08046` | `BoundMethodReferenceToStatic`                  | Error   | —                   | 13       | `vlie-infer`                  |
+| `J08047` | `MethodReferenceInaccessible`                   | Error   | —                   | 13       | `vlie-infer`                  |
 | `J08011` | `ReferenceTypeRequired`                         | Error   | —                   | 4        | `vlie-infer`, `vlie-parser`   |
 | `J08012` | `CompoundAssignmentNarrowing`                   | Warning | `lossy-conversions` | 2        | `vlie-infer`                  |
 | `J08013` | `IllegalInitializerForType`                     | Error   | —                   | 2        | `vlie-infer`                  |
@@ -251,21 +258,77 @@ Also fires via `vlie_infer::castability` when the operand and target have supert
 
 Fires in `vlie-infer/src/walk/flow.rs` at the operator token when the operator table answers "not applicable" for a unary, binary, compound assignment, or increment/decrement operator and its operand types, typing the expression as `TypeKind::Error` so downstream checks do not cascade (REQ-9735). Compound assignment `E1 op= E2` checks `E1 op E2` followed by the implicit JLS 15.26.2 narrowing cast (`String +=` is the sole string-conversion case; `i += "a"` on `int` reports `J08001`), and `++`/`--` require a numeric operand after unboxing (JLS 15.14, 15.15).
 
-### J08009 LambdaBodyIncompatible
+### J08009 LambdaReturnNotConvertible
 
-- **Severity**: Error
-- **javac ref:** `compiler.err.prob.found.req` (fragments `compiler.misc.incompatible.ret.type.in.lambda`, `compiler.misc.unexpected.ret.val`)
-- **Message**: `"Bad return type in lambda expression: {0}. Return what the target's function type expects."`, where `{0}` describes the return mismatch.
+A lambda body's value doesn't convert to the function type's result (JLS 15.27.3) (`REQ-6758`, `REQ-6768`, `REQ-9782`).
 
-Fires in `vlie-infer` (`walk/flow.rs`, `walk/func.rs`) when a lambda body disagrees with its target function type's return type (JLS 15.27.3, REQ-9782): returning a value to a `void` target (expression bodies that are not statement expressions report `J08019`, whereas conditional and `switch` expression bodies against `void` report `J08009`), a `void` expression body or bare `return;` against a value target, a return expression that does not convert to the target return type, or a block body outside an invocation that contains no `return` and completes normally (REQ-6758). A lambda argument to an invocation with one applicable-arity candidate checks against that candidate's function type and reports `J08009` at the lambda in javac's compact form (REQ-6768). Targets with unsolved or `Error` return types are skipped.
+- **Level:** Error
+- **javac ref:** `compiler.err.prob.found.req(incompatible.ret.type.in.lambda)`
+- **Message:** `"Bad return type in lambda expression: '{0}' cannot be converted to '{1}'. Return what the target's function type expects."`
 
-### J08010 InvalidMethodReference
+### J08042 LambdaReturnLossyConversion
 
-- **Severity**: Error
-- **javac ref:** `compiler.err.prob.found.req` (fragment `compiler.misc.invalid.mref`)
-- **Message**: `"Invalid method reference to '{0}' of '{1}': {2}. Reference a method the target's function type can call."`, where `{0}` is the method name, `{1}` is the qualifier type, and `{2}` states the failure reason.
+A lambda body's value converts to the function type's result only by a narrowing that loses information (`REQ-6758`, `REQ-6768`, `REQ-9782`).
 
-Fires in `vlie-infer` (`walk/call.rs`, `walk/func.rs`, `walk/overload.rs`) when a method reference's qualifier has methods of that name but no valid compile-time declaration for its target function type (JLS 15.13.1, REQ-9782, REQ-6757): wrong parameter count across all non-varargs methods (counting an unbound receiver), no applicable method for the function type's parameter types, ambiguity between a static first search and an instance second search on an unbound reference, a bound reference selecting a static method, an inaccessible target method (including cross-package `protected` access per JLS 6.6.2.1), or an array constructor reference not taking a single `int`-promotable parameter. For an exact method reference passed to a single-candidate invocation, arity and loose-invocation parameter mismatches also report `J08010` at the reference (REQ-5635, REQ-5635). Qualifiers with no method of the name at all report `J11012`.
+- **Level:** Error
+- **javac ref:** `compiler.err.prob.found.req(incompatible.ret.type.in.lambda)`
+- **Message:** `"Bad return type in lambda expression: possible lossy conversion from '{0}' to '{1}'. Cast the value, or return what the target's function type expects."`
+
+### J08043 LambdaReturnsValueForVoid
+
+A lambda body returns a value where its function type returns `void` (`REQ-6758`, `REQ-6768`, `REQ-9782`).
+
+- **Level:** Error
+- **javac ref:** `compiler.err.prob.found.req(unexpected.ret.val)`
+- **Message:** `"Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value."`
+
+### J08044 LambdaMissingReturnValue
+
+A lambda body gives no value where its function type returns one (`REQ-6758`, `REQ-6768`, `REQ-9782`).
+
+- **Level:** Error
+- **javac ref:** `compiler.err.prob.found.req(incompatible.ret.type.in.lambda)`
+- **Message:** `"Bad return type in lambda expression: missing return value. Return a value of the type the target's function type expects."`
+
+### J08048 LambdaConditionalBodyForVoid
+
+A lambda body is a conditional or `switch` expression where its function type returns `void`, which such a poly expression can't be (`REQ-6758`, `REQ-6768`, `REQ-9782`).
+
+- **Level:** Error
+- **javac ref:** `compiler.err.prob.found.req(incompatible.ret.type.in.lambda)`
+- **Message:** `"Bad return type in lambda expression: a conditional or switch expression can't be 'void'. Use a statement expression or a block body."`
+
+### J08010 MethodReferenceNotApplicable
+
+A method reference whose qualifier has methods of its name, none of which accepts the parameters of the target's function type (`REQ-5635`, `REQ-6757`, `REQ-9782`).
+
+- **Level:** Error
+- **javac ref:** `compiler.err.prob.found.req(invalid.mref)`
+- **Message:** `"Invalid method reference to '{0}' of '{1}': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call."`
+
+### J08045 MethodReferenceAmbiguous
+
+A method reference where two methods of the name accept the target's parameters and neither is more specific (`REQ-5635`, `REQ-6757`, `REQ-9782`).
+
+- **Level:** Error
+- **javac ref:** `compiler.err.prob.found.req(invalid.mref)`
+- **Message:** `"Invalid method reference to '{0}' of '{1}': two methods of the name take the target's parameters, and neither is more specific. Reference one method unambiguously."`
+
+### J08046 BoundMethodReferenceToStatic
+
+A bound method reference that finds a static method (`REQ-5635`, `REQ-6757`, `REQ-9782`).
+
+- **Level:** Error
+- **javac ref:** `compiler.err.prob.found.req(invalid.mref)`
+- **Message:** `"Invalid method reference to '{0}' of '{1}': the method is static, but the reference is bound to an instance. Qualify it with the type."`
+
+### J08047 MethodReferenceInaccessible
+
+A method reference to a method that is not accessible (`REQ-5635`, `REQ-6757`, `REQ-9782`).
+
+- **Level:** Error
+- **javac ref:** `compiler.err.prob.found.req(invalid.mref)`
+- **Message:** `"Invalid method reference to '{0}' of '{1}': the method isn't accessible here. Reference an accessible method."`
 
 ### J08011 ReferenceTypeRequired
 
@@ -541,6 +604,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J08001` | `standalone-switch-of-captured-results`                            | `var` locals initialized by switch expressions whose results are two `List<? extends Expr>` captures, or one and a `List<Expr>`, a `List<capture of ? extends Expr>`, assigned to an `Integer` (REQ-5755)                                                                                                                                                                                                                                                                                                       |
 | `J08001` | `class-file-field-of-class-type-variable-types`                    | near miss: the same reads as `String`s, and `length()` called on one (REQ-5750)                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `J08001` | `constructor-reference-result-bounds-call-types`                   | near miss: the same references as their types, and raw `ArrayList::new` and `TreeMap::new` suppliers the target decides (REQ-5745)                                                                                                                                                                                                                                                                                                                                                                              |
+| `J08002` | `wider-literal-to-narrower-type`                                   | a `long`, `float` or `double` literal initializes a narrower type, while a literal of the same or a narrower type initializes without error                                                                                                                                                                                                                                                                                                                                                                     |
 | `J08002` | `integral-narrowing`                                               | a non-constant `int` or `long` initializes a narrower integral type                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `J08002` | `floating-narrowing`                                               | a non-constant `double` initializes a `float`                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `J08002` | `constant-out-of-range`                                            | an `int` constant outside `byte`'s range initializes a `byte`                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -579,8 +643,9 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J08001` | `diamond-anonymous-super-member`                                   | near miss: `super.stream().onClose(..)` in an anonymous `new ArrayList<>(..) {..}`, whose diamond infers the supertype's arguments, so nothing reached through `super` is erased                                                                                                                                                                                                                                                                                                                                |
 | `J08001` | `inner-class-supertypes-and-lub`                                   | near miss: inner class supertypes and the lub of two inner class types keep the enclosing type's arguments, `? extends` their lub where they differ                                                                                                                                                                                                                                                                                                                                                             |
 | `J08001` | `inner-class-clause-argument`                                      | a supertype clause's argument naming an inner class by its simple name takes the enclosing type the clause's class gives it, so an element of `Outer<String>.Mid extends ArrayList<Inner>`, or of `Sub.Local` with `Sub extends Outer<String>`, is an `Outer<String>.Inner` and no `Outer<Integer>.Inner`; the near miss assigns it to `Outer<String>.Inner`                                                                                                                                                    |
-| `J08009` | `value-returned-to-void-target`                                    | a block lambda for a `Runnable` returns a value                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `J08009` | `no-value-returned-to-value-target`                                | a block lambda for a `Supplier<Integer>` returns no value                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `J08043` | `value-returned-to-void-target`                                    | a block lambda for a `Runnable` returns a value                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `J08042` | `lossy-conversion`                                                 | an expression and a block lambda return a `long` for an `IntSupplier`                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `J08044` | `no-value-returned-to-value-target`                                | a block lambda for a `Supplier<Integer>` returns no value                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `J08019` | `non-statement-body-for-void-target`                               | an expression lambda for a `Runnable` whose body is no statement expression                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `J08009` | `void-body-for-value-target`                                       | an expression lambda for a `Supplier<Integer>` whose body is a `void` call                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `J08009` | `congruent-lambdas`                                                | near miss: statement, assignment and empty bodies for `Runnable`, value bodies for `Supplier`, and method references by arity, varargs, unbound and bound                                                                                                                                                                                                                                                                                                                                                       |
@@ -791,8 +856,9 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J08010` | `reference-through-an-unread-local-class-bound` | near miss: `h.take(Loc::nm)` and `h.take(Foo::nm)` for local classes whose type variables are bounded by the class itself, a sibling local class or the enclosing method's type variable: such a bound reaches its class, so the second search runs (JLS 15.13.1, REQ-5887) |
 | `J08010` | `reference-through-an-unresolved-bound` | near miss: `h.take(Known::nm)` for a `T extends Missing` that names no type: javac reports only the name, so the second search isn't ruled out (JLS 15.13.1, REQ-5887) |
 | `J08009` | `value-not-converted` | `() -> ""` and `return "x";` for a function type returning `Integer` |
-| `J08009` | `block-without-return-for-value-target` | an empty block and a block of a declaration and an increment for a `Supplier<String>` |
-| `J08009` | `lone-candidate-lambda-argument` | lambda arguments of a lone candidate whose bodies miss its result: an empty block, a `return;`, an explicitly typed body with both kinds of `return`, and a value returned to a `Consumer` |
+| `J08044` | `block-without-return-for-value-target` | an empty block and a block of a declaration and an increment for a `Supplier<String>` |
+| `J08043` | `lone-candidate-lambda-argument` | lambda arguments of a lone candidate whose bodies miss its result: an empty block, a `return;`, an explicitly typed body with both kinds of `return`, and a value returned to a `Consumer` |
+| `J08044` | `lone-candidate-lambda-argument` | lambda arguments of a lone candidate whose bodies miss its result: an empty block, a `return;`, an explicitly typed body with both kinds of `return`, and a value returned to a `Consumer` |
 | `J08009` | `lambda-argument-meets-its-candidate` | near miss: throwing and looping bodies, a value body, and an overloaded call or `submit` that picks the candidate the body fits |
 | `J08009` | `poly-argument-completed-against-overload` | `take(names.stream().map(n -> () -> 1))` among `take` overloads: the `map` call is completed against the chosen `take(Stream<Supplier<String>>)`, and its lambda is attributed against `Function<String, Supplier<String>>` (REQ-5765); near miss: lambdas that return a String, one naming its parameter and one a local of a block body |
 | `J08009` | `blocks-that-complete-abruptly` | near miss: a block that throws, one that loops forever and one that returns on every path |

@@ -60,12 +60,23 @@ Theme `14` defines **28** `Error` descriptors in `crates/vlie-common/src/diagnos
 | `J14006` | `RecordInstanceField`                      | Error | `Syntax`   | `vlie-parser`   | 8        |
 | `J14007` | `JClassNotAllowed`                         | Error | `Semantic` | Unemitted       | 0        |
 | `J14008` | `AbstractTypeInstantiation`                | Error | `Infer`    | `vlie-infer`    | 8        |
-| `J14009` | `InterfaceExpectedOrNotExpected`           | Error | `Semantic` | `vlie-analysis` | 10       |
+| `J14009` | `InterfaceExpected`                        | Error | `Semantic` | `vlie-analysis` | 8        |
+| `J14030` | `NoInterfaceExpected`                      | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14010` | `EnumSemantics`                            | Error | `Semantic` | `vlie-analysis` | 7        |
 | `J14011` | `InvalidRecordComponent`                   | Error | `Semantic` | `vlie-analysis` | 5        |
-| `J14012` | `InvalidCanonicalConstructor`              | Error | `Semantic` | `vlie-analysis` | 7        |
+| `J14012` | `CanonicalConstructorParameterTypes`       | Error | `Semantic` | `vlie-analysis` | 3        |
+| `J14031` | `CanonicalConstructorLessAccess`           | Error | `Semantic` | `vlie-analysis` | 1        |
+| `J14032` | `CanonicalConstructorTypeParameters`       | Error | `Semantic` | `vlie-analysis` | 1        |
+| `J14033` | `CanonicalConstructorThrows`               | Error | `Semantic` | `vlie-analysis` | 3        |
+| `J14034` | `CanonicalConstructorInvokesConstructor`   | Error | `Semantic` | `vlie-analysis` | 1        |
+| `J14035` | `CanonicalConstructorParameterNames`       | Error | `Semantic` | `vlie-analysis` | 1        |
+| `J14036` | `CompactConstructorReturns`                | Error | `Semantic` | `vlie-analysis` | 1        |
 | `J14013` | `InvalidRecordAccessor`                    | Error | `Semantic` | `vlie-analysis` | 5        |
-| `J14015` | `InvalidPermitsClause`                     | Error | `Semantic` | `vlie-analysis` | 6        |
+| `J14015` | `PermitsClauseOnUnsealedType`              | Error | `Semantic` | `vlie-analysis` | 2        |
+| `J14037` | `PermitsTypeVariable`                      | Error | `Semantic` | `vlie-analysis` | 1        |
+| `J14038` | `PermitsEntryDuplicated`                   | Error | `Semantic` | `vlie-analysis` | 1        |
+| `J14039` | `PermitsSelf`                              | Error | `Semantic` | `vlie-analysis` | 1        |
+| `J14040` | `PermitsNonSubtype`                        | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14016` | `IllegalSealedSubtype`                     | Error | `Semantic` | `vlie-analysis` | 10       |
 | `J14017` | `SealedTypeWithoutSubtypes`                | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14018` | `PermittedSubtypeNotClosed`                | Error | `Semantic` | `vlie-analysis` | 3        |
@@ -77,7 +88,8 @@ Theme `14` defines **28** `Error` descriptors in `crates/vlie-common/src/diagnos
 | `J14024` | `LocalClassExtendsSealed`                  | Error | `Semantic` | `vlie-analysis` | 3        |
 | `J14025` | `ImplicitClassWithoutMain`                 | Error | `Semantic` | `vlie-analysis` | 6        |
 | `J14026` | `NonCanonicalConstructorWithoutDelegation` | Error | `Semantic` | `vlie-analysis` | 4        |
-| `J14027` | `PermittedSubtypeElsewhere`                | Error | `Semantic` | `vlie-analysis` | 2        |
+| `J14027` | `PermittedSubtypeInOtherPackage`           | Error | `Semantic` | `vlie-analysis` | 2        |
+| `J14041` | `PermittedSubtypeInOtherModule`            | Error | `Semantic` | `vlie-analysis` | 0        |
 | `J14028` | `GenericEnum`                              | Error | `Parser`   | `vlie-parser`   | 1        |
 | `J14029` | `SealedLocalClass`                         | Error | `Parser`   | `vlie-parser`   | 2        |
 
@@ -173,14 +185,23 @@ Type inference on a non-anonymous `Expr::New` fires when the resolved target typ
 - **javac ref:** `compiler.err.abstract.cant.be.instantiated`, `compiler.err.enum.cant.be.instantiated`
 - **Message:** `"'{0}' is abstract and cannot be instantiated. Provide a concrete implementation, e.g. an anonymous class or a lambda."`
 
-### J14009 InterfaceExpectedOrNotExpected
+### J14009 InterfaceExpected
 
-Semantic analysis fires when an `implements` entry resolves to a non-interface, a `SUPER_CLASS` clause resolves to an interface, or a type-variable bound after the first resolves to a class rather than an interface or in-scope type variable (`REQ-6021, REQ-6022`, JLS 4.4).
+A non-interface appears in `implements` or as an additional bound of a type variable (`REQ-6021`, `REQ-6022`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.err.intf.expected.here`, `compiler.err.no.intf.expected.here`
-- **Message:** `"{0} {1}"`
+- **javac ref:** `compiler.err.intf.expected.here`
+- **Message:** `"Interface expected here: '{0}' is a class. Name an interface, or move the class to the first bound or to 'extends'."`
+
+### J14030 NoInterfaceExpected
+
+An interface appears in a class's `extends` (`REQ-6021`, `REQ-6022`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **javac ref:** `compiler.err.no.intf.expected.here`
+- **Message:** `"'{0}' is an interface, not a class. Use 'implements {0}' instead of 'extends'."`
 
 ### J14010 EnumSemantics
 
@@ -200,14 +221,68 @@ Semantic analysis fires at the component name when a record component is named `
 - **javac ref:** `compiler.err.illegal.record.component.name`
 - **Message:** `"Illegal record component name '{0}': it collides with an 'Object' method. Rename the component."`
 
-### J14012 InvalidCanonicalConstructor
+### J14012 CanonicalConstructorParameterTypes
 
-Semantic analysis checks a record's canonical constructor—compact, or explicit with parameter types erasing to the components' types in order—and reports the first violated JLS 8.10.4 rule (`REQ-4810`): a parameter type not matching its component's exact type (reported at that parameter), weaker access than the record, declared type parameters, a `throws` clause, explicit constructor delegation, a parameter name differing from its component's name, or a `return` statement directly inside a compact constructor (all reported at the constructor name). Canonical constructor matching compares resolved type erasures (`vlie_analysis::semantic::declared_erasure`) rather than raw source text (`REQ-6867`), so qualified and imported spellings of the same type (for example, `record Point(java.lang.String name)` with `Point(String name)`) are recognized as canonical.
+A canonical record constructor's parameter types differ from the components' types (`REQ-4810`, `REQ-6867`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
-- **Message:** `"Invalid canonical constructor: {0}. Fix the constructor, or give it other parameter types to make it non-canonical."`
+- **Message:** `"The canonical constructor's parameter types must be exactly the record components' types. Declare each parameter with its component's type."`
+
+### J14031 CanonicalConstructorLessAccess
+
+A canonical record constructor gives less access than its record (`REQ-4810`, `REQ-6867`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
+- **Message:** `"The canonical constructor gives less access than its record. Declare it at least as accessible as the record."`
+
+### J14032 CanonicalConstructorTypeParameters
+
+A canonical record constructor declares type parameters (`REQ-4810`, `REQ-6867`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
+- **Message:** `"The canonical constructor declares type parameters. Remove them."`
+
+### J14033 CanonicalConstructorThrows
+
+A canonical record constructor declares `throws` (`REQ-4810`, `REQ-6867`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
+- **Message:** `"The canonical constructor declares 'throws'. Remove the 'throws' clause."`
+
+### J14034 CanonicalConstructorInvokesConstructor
+
+A canonical record constructor invokes another constructor (`REQ-4810`, `REQ-6867`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
+- **Message:** `"The canonical constructor invokes another constructor. Remove the 'this(...)' call."`
+
+### J14035 CanonicalConstructorParameterNames
+
+A canonical record constructor names its parameters differently from the components (`REQ-4810`, `REQ-6867`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
+- **Message:** `"The canonical constructor's parameters are not named as the record components are. Rename each parameter to its component's name."`
+
+### J14036 CompactConstructorReturns
+
+A compact record constructor returns (`REQ-4810`, `REQ-6867`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
+- **Message:** `"A compact constructor cannot return. Remove the 'return' statement."`
 
 ### J14013 InvalidRecordAccessor
 
@@ -218,14 +293,50 @@ Semantic analysis fires when a zero-parameter method in a record with the same n
 - **javac ref:** `compiler.err.invalid.accessor.method.in.record`
 - **Message:** `"Invalid accessor '{0}': its return type must match the component type, and it must be public, neither static nor generic, and declare no 'throws'."`
 
-### J14015 InvalidPermitsClause
+### J14015 PermitsClauseOnUnsealedType
 
-Semantic analysis fires when a `permits` entry names the sealed type itself, an in-scope type variable, or a resolved type that does not directly extend or implement the sealed type, or once over the `permits` clause when a non-`sealed` class or interface declares `permits` (`REQ-6023, REQ-6024`, JLS 8.1.6, 9.1.4).
+A type that is not sealed has a `permits` clause (`REQ-6023`, `REQ-6024`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
-- **javac ref:** `compiler.err.invalid.permits.clause` (reason fragments: `must.not.be.same.class`, `doesnt.extend.sealed`, `class.is.not.sealed`, `is.a.type.variable`)
-- **Message:** `"Invalid permits entry '{0}': {1}. Remove or fix the entry."`
+- **javac ref:** `compiler.err.invalid.permits.clause`
+- **Message:** `"'{0}' is not sealed, so it cannot have a 'permits' clause. Remove the clause, or declare '{0}' 'sealed'."`
+
+### J14037 PermitsTypeVariable
+
+A `permits` entry is a type variable (`REQ-6023`, `REQ-6024`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.permits.clause`
+- **Message:** `"Permits entry '{0}' is a type variable, which cannot be permitted. Name a class or interface."`
+
+### J14038 PermitsEntryDuplicated
+
+A `permits` entry is listed more than once (`REQ-6023`, `REQ-6024`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.permits.clause`
+- **Message:** `"Permits entry '{0}' is listed more than once. Remove the duplicate."`
+
+### J14039 PermitsSelf
+
+A `permits` entry is the sealed type itself (`REQ-6023`, `REQ-6024`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.permits.clause`
+- **Message:** `"Permits entry '{0}' is the sealed type itself. Remove it."`
+
+### J14040 PermitsNonSubtype
+
+A `permits` entry doesn't directly extend or implement the sealed type (`REQ-6023`, `REQ-6024`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
+- **javac ref:** `compiler.err.invalid.permits.clause`
+- **Message:** `"Permits entry '{0}' does not directly extend or implement the sealed type. Make it a direct subtype, or remove the entry."`
 
 ### J14016 IllegalSealedSubtype
 
@@ -326,14 +437,23 @@ Semantic analysis (`class_kind`) fires at the constructor name when a record con
 - **javac ref:** `compiler.err.non.canonical.constructor.invoke.another.constructor`
 - **Message:** `"A constructor of the record '{0}' that isn't its canonical one must begin by invoking another constructor with 'this(...)'. Add the call."`
 
-### J14027 PermittedSubtypeElsewhere
+### J14027 PermittedSubtypeInOtherPackage
 
-Semantic analysis (`class_kind`) fires when a `permits` entry names a source subtype declared in a different named module, or—when both are in the unnamed module—in a different package (`REQ-5453`, JLS 8.1.6).
+A sealed type of the unnamed module permits a subtype in another package (`REQ-5453`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`, `lib.rs`)
-- **javac ref:** `compiler.err.class.in.unnamed.module.cant.extend.sealed.in.diff.package`, `compiler.err.class.in.module.cant.extend.sealed.in.diff.module`
-- **Message:** `"The sealed type permits '{0}', which is in {1}. Move '{0}' next to the sealed type."`
+- **javac ref:** `compiler.err.class.in.unnamed.module.cant.extend.sealed.in.diff.package`
+- **Message:** `"The sealed type permits '{0}', which is in another package of the unnamed module. Move '{0}' next to the sealed type."`
+
+### J14041 PermittedSubtypeInOtherModule
+
+A sealed type permits a subtype in another named module (`REQ-5453`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`, `lib.rs`)
+- **javac ref:** `compiler.err.class.in.module.cant.extend.sealed.in.diff.module`
+- **Message:** `"The sealed type permits '{0}', which is in another module. Move '{0}' next to the sealed type."`
 
 ### J14028 GenericEnum
 
@@ -387,8 +507,8 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J14008` | `constant-of-enum-not-marked-abstract`           | near miss: a constant without a class body of an enum that implements the method its other constant's body overrides                                                                                           |
 | `J14009` | `class-in-implements`                            | a class names a class in `implements`                                                                                                                                                                          |
 | `J14009` | `class-among-interfaces`                         | a class names a class beside an interface in `implements`                                                                                                                                                      |
-| `J14009` | `interface-in-extends`                           | a class names a source interface in `extends`                                                                                                                                                                  |
-| `J14009` | `jdk-interface-in-extends`                       | a class names a JDK interface in `extends`                                                                                                                                                                     |
+| `J14030` | `interface-in-extends`                           | a class names a source interface in `extends`                                                                                                                                                                  |
+| `J14030` | `jdk-interface-in-extends`                       | a class names a JDK interface in `extends`                                                                                                                                                                     |
 | `J14009` | `jdk-class-in-implements`                        | a class names a JDK class in `implements`                                                                                                                                                                      |
 | `J14009` | `qualified-class-beside-interface`               | near miss: a class extends a qualified nested class named like a top-level interface                                                                                                                           |
 | `J14009` | `nested-interface-shadows-class`                 | near miss: nested classes implement a member interface that shadows a top-level class                                                                                                                          |
@@ -402,25 +522,25 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J14011` | `public-object-method-name`                      | a record component is named like a public `Object` method                                                                                                                                                      |
 | `J14011` | `protected-object-method-name`                   | a record component is named `clone`                                                                                                                                                                            |
 | `J14011` | `object-method-with-a-parameter`                 | near miss: a record component is named `equals`, an `Object` method that takes an argument                                                                                                                     |
-| `J14012` | `throws-checked-exception`                       | a canonical constructor declares a checked exception                                                                                                                                                           |
-| `J14012` | `throws-unchecked-exception`                     | a canonical constructor declares an unchecked exception                                                                                                                                                        |
-| `J14012` | `throws-error`                                   | a canonical constructor declares an `Error`                                                                                                                                                                    |
+| `J14033` | `throws-checked-exception`                       | a canonical constructor declares a checked exception                                                                                                                                                           |
+| `J14033` | `throws-unchecked-exception`                     | a canonical constructor declares an unchecked exception                                                                                                                                                        |
+| `J14033` | `throws-error`                                   | a canonical constructor declares an `Error`                                                                                                                                                                    |
 | `J14013` | `wrong-return-type`                              | an accessor's return type differs from its component's type                                                                                                                                                    |
 | `J14013` | `not-public`                                     | an accessor isn't `public`                                                                                                                                                                                     |
 | `J14013` | `declares-throws`                                | an accessor declares `throws`                                                                                                                                                                                  |
 | `J14013` | `matching-public-accessor`                       | near miss: a `public` accessor returns its component's type                                                                                                                                                    |
-| `J14015` | `permits-itself`                                 | a sealed interface lists itself in `permits`                                                                                                                                                                   |
-| `J14015` | `permits-non-subclass`                           | a sealed class lists a class that doesn't extend it                                                                                                                                                            |
-| `J14012` | `less-access-than-record`                        | a package-private compact constructor of a public record                                                                                                                                                       |
-| `J14012` | `type-parameters`                                | a canonical constructor declares `<T>`                                                                                                                                                                         |
-| `J14012` | `invokes-another-constructor`                    | a canonical constructor calls `super()`                                                                                                                                                                        |
-| `J14012` | `parameter-name-mismatch`                        | a canonical constructor's parameter is named `y` for component `x`                                                                                                                                             |
-| `J14012` | `compact-returns`                                | a compact constructor holds `return;`                                                                                                                                                                          |
+| `J14039` | `permits-itself`                                 | a sealed interface lists itself in `permits`                                                                                                                                                                   |
+| `J14040` | `permits-non-subclass`                           | a sealed class lists a class that doesn't extend it                                                                                                                                                            |
+| `J14031` | `less-access-than-record`                        | a package-private compact constructor of a public record                                                                                                                                                       |
+| `J14032` | `type-parameters`                                | a canonical constructor declares `<T>`                                                                                                                                                                         |
+| `J14034` | `invokes-another-constructor`                    | a canonical constructor calls `super()`                                                                                                                                                                        |
+| `J14035` | `parameter-name-mismatch`                        | a canonical constructor's parameter is named `y` for component `x`                                                                                                                                             |
+| `J14036` | `compact-returns`                                | a compact constructor holds `return;`                                                                                                                                                                          |
 | `J14012` | `valid-canonical-and-other-constructors`         | near miss: a public compact constructor with a `return` only in a lambda, a delegating non-canonical constructor, and an explicit canonical one                                                                |
 | `J14013` | `static-accessor`                                | a `public static` method named like a component                                                                                                                                                                |
 | `J14013` | `generic-accessor`                               | a `public <T>` method named like a component                                                                                                                                                                   |
 | `J14015` | `permits-on-unsealed-class`                      | a class that isn't `sealed` declares `permits`                                                                                                                                                                 |
-| `J14015` | `type-variable-entry`                            | `permits T` where `T` is an enclosing class's type parameter                                                                                                                                                   |
+| `J14037` | `type-variable-entry`                            | `permits T` where `T` is an enclosing class's type parameter                                                                                                                                                   |
 | `J14015` | `listed-direct-subclass`                         | near miss: `permits` lists only direct subclasses                                                                                                                                                              |
 | `J14016` | `unlisted-subclass`                              | a class extends a sealed class whose `permits` doesn't list it                                                                                                                                                 |
 | `J14016` | `unlisted-implementation`                        | a class implements a sealed interface whose `permits` doesn't list it                                                                                                                                          |
@@ -485,11 +605,22 @@ Each failure enters the declaration best-effort so its API and members continue 
 | `J14007`           | Unemitted descriptor; forbidden class declarations in statement positions recover via `J01075`.        | —                                              |
 | `J14008`           | Type the instantiation expression as the target type `X` so downstream uses stay typed.                | —                                              |
 | `J14009`           | Enter the supertype with the corrected role (treating `extends I` as `implements I` for an interface). | —                                              |
+| `J14030`           | Enter the supertype with the corrected role (treating `extends I` as `implements I` for an interface). | —                                              |
 | `J14010`           | Enter the enum and subclass best-effort so members keep resolving.                                     | —                                              |
 | `J14011`           | Enter the component and synthesized accessor anyway.                                                   | —                                              |
 | `J14012`           | Enter the canonical constructor regardless of the violated constraint.                                 | —                                              |
+| `J14031`           | Enter the canonical constructor regardless of the violated constraint.                                 | —                                              |
+| `J14032`           | Enter the canonical constructor regardless of the violated constraint.                                 | —                                              |
+| `J14033`           | Enter the canonical constructor regardless of the violated constraint.                                 | —                                              |
+| `J14034`           | Enter the canonical constructor regardless of the violated constraint.                                 | —                                              |
+| `J14035`           | Enter the canonical constructor regardless of the violated constraint.                                 | —                                              |
+| `J14036`           | Enter the canonical constructor regardless of the violated constraint.                                 | —                                              |
 | `J14013`           | Keep the declared accessor signature and synthesized component type.                                   | —                                              |
 | `J14015`           | Drop the invalid entry from the permitted set and continue checking remaining entries.                 | —                                              |
+| `J14037`           | Drop the invalid entry from the permitted set and continue checking remaining entries.                 | —                                              |
+| `J14038`           | Drop the invalid entry from the permitted set and continue checking remaining entries.                 | —                                              |
+| `J14039`           | Drop the invalid entry from the permitted set and continue checking remaining entries.                 | —                                              |
+| `J14040`           | Drop the invalid entry from the permitted set and continue checking remaining entries.                 | —                                              |
 | `J14016`–`J14018`  | Keep the sealed hierarchy and subtypes entered for member and type resolution.                         | —                                              |
 | `J14019`           | Ignore the initializer block when entering the interface.                                              | —                                              |
 | `J14020`           | Ignore the disallowed modifier and keep the record component entered.                                  | —                                              |
@@ -499,4 +630,5 @@ Each failure enters the declaration best-effort so its API and members continue 
 | `J14025`           | Keep the implicit class and all its declared members entered for analysis.                             | —                                              |
 | `J14026`           | Keep the non-canonical constructor entered for body and overload analysis.                             | —                                              |
 | `J14027`           | Keep the permitted subtype relationship entered for hierarchy resolution.                              | —                                              |
+| `J14041`           | Keep the permitted subtype relationship entered for hierarchy resolution.                              | —                                              |
 | `J14028`, `J14029` | Ignore the enum type parameters or local-class sealed modifier and continue entering the declaration.  | —                                              |

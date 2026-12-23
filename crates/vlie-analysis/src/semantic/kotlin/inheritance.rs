@@ -1688,9 +1688,9 @@ impl SemanticVisitor for KotlinSuspendOverrideMismatchVisitor {
     }
 }
 
-// ── K13002 KSupertypeListError ───────────────────────────────────────────────
+// ── K13002–K13019 supertype list and super calls ──────────────
 
-/// K13002 — a structurally invalid Kotlin supertype list. The conditions sound
+/// K13002, K13013–K13018 — a structurally invalid Kotlin supertype list, each condition under its own code. The conditions sound
 /// without member signatures or the type aspect are checked here:
 ///
 /// - **nullable supertype** (`class B : A?`) — a pure CST property; the supertype
@@ -1716,7 +1716,13 @@ impl SemanticCheck for KotlinSupertypeListCheck {
         &[
             DiagnosticKind::KDelegationInInterface,
             DiagnosticKind::KDelegationInExpectClass,
-            DiagnosticKind::KSupertypeListError,
+            DiagnosticKind::KSupertypeInitializedInInterface,
+            DiagnosticKind::KNullableSupertype,
+            DiagnosticKind::KSingletonInSupertype,
+            DiagnosticKind::KSupertypeNotAClassOrInterface,
+            DiagnosticKind::KFinalSupertype,
+            DiagnosticKind::KManyClassesInSupertypeList,
+            DiagnosticKind::KSupertypeAppearsTwice,
             DiagnosticKind::KSealedInheritorInDifferentPackage,
             DiagnosticKind::KSealedInheritorInDifferentModule,
             DiagnosticKind::KDelegationNotToInterface,
@@ -1851,12 +1857,9 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
             {
                 let name = last_ident(&ty).unwrap_or_else(|| SmolStr::new(significant_text(&ty)));
                 out.push(Diagnostic::with_args(
-                    DiagnosticKind::KSupertypeListError,
+                    DiagnosticKind::KSupertypeInitializedInInterface,
                     ty.text_range(),
-                    [
-                        name,
-                        SmolStr::new_static("an interface cannot initialize a supertype"),
-                    ],
+                    [name],
                 ));
                 continue;
             }
@@ -1865,12 +1868,9 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
             if ty.kind() == SyntaxKind::KT_NULLABLE_TYPE {
                 let name = SmolStr::new(significant_text(&ty));
                 out.push(Diagnostic::with_args(
-                    DiagnosticKind::KSupertypeListError,
+                    DiagnosticKind::KNullableSupertype,
                     ty.text_range(),
-                    [
-                        name,
-                        SmolStr::new_static("a nullable type cannot be a supertype"),
-                    ],
+                    [name],
                 ));
                 continue;
             }
@@ -1968,18 +1968,15 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
             // object (singleton), an enum class, or an annotation class.
             let bad_kind = match kind {
                 DeclKind::Object | DeclKind::CompanionObject => {
-                    Some("an object cannot be a supertype")
+                    Some(DiagnosticKind::KSingletonInSupertype)
                 }
-                DeclKind::Enum => Some("an enum class cannot be a supertype"),
-                DeclKind::AnnotationDecl => Some("an annotation class cannot be a supertype"),
+                DeclKind::Enum | DeclKind::AnnotationDecl => {
+                    Some(DiagnosticKind::KSupertypeNotAClassOrInterface)
+                }
                 _ => None,
             };
-            if let Some(reason) = bad_kind {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KSupertypeListError,
-                    ty.text_range(),
-                    [name(), SmolStr::new_static(reason)],
-                ));
+            if let Some(code) = bad_kind {
+                out.push(Diagnostic::with_args(code, ty.text_range(), [name()]));
                 continue;
             }
 
@@ -2001,12 +1998,9 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                     };
                 if !extendable {
                     out.push(Diagnostic::with_args(
-                        DiagnosticKind::KSupertypeListError,
+                        DiagnosticKind::KFinalSupertype,
                         ty.text_range(),
-                        [
-                            name(),
-                            SmolStr::new_static("a final class cannot be a supertype"),
-                        ],
+                        [name()],
                     ));
                     continue;
                 }
@@ -2040,12 +2034,9 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                 class_count += 1;
                 if class_count > 1 {
                     out.push(Diagnostic::with_args(
-                        DiagnosticKind::KSupertypeListError,
+                        DiagnosticKind::KManyClassesInSupertypeList,
                         ty.text_range(),
-                        [
-                            name(),
-                            SmolStr::new_static("only one class can appear in a supertype list"),
-                        ],
+                        [name()],
                     ));
                     continue;
                 }
@@ -2054,12 +2045,9 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
             // Supertype listed twice.
             if seen.contains(&tid) {
                 out.push(Diagnostic::with_args(
-                    DiagnosticKind::KSupertypeListError,
+                    DiagnosticKind::KSupertypeAppearsTwice,
                     ty.text_range(),
-                    [
-                        name(),
-                        SmolStr::new_static("a supertype is listed more than once"),
-                    ],
+                    [name()],
                 ));
             } else {
                 seen.push(tid);
@@ -2343,7 +2331,7 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
     }
 }
 
-// ── K13012 KSuperCallError ───────────────────────────────────────────────────
+// ── K13012 KSuperCallWithDefaultParameters ──────────────────
 
 /// Outcome of resolving the effective member `super.member(...)` binds to,
 /// across the closure of the direct supertype `super` refers to.
@@ -2497,7 +2485,10 @@ impl SemanticCheck for KotlinSuperCallErrorCheck {
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KSuperCallError]
+        &[
+            DiagnosticKind::KSuperCallWithDefaultParameters,
+            DiagnosticKind::KPrimaryConstructorDelegationCallExpected,
+        ]
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
@@ -2620,14 +2611,9 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
     }
     if arg_count < default_positions.len() && default_positions[arg_count..].iter().any(|&d| d) {
         out.push(Diagnostic::with_args(
-            DiagnosticKind::KSuperCallError,
+            DiagnosticKind::KSuperCallWithDefaultParameters,
             member_tok.text_range(),
-            [
-                SmolStr::new(format!("'super' call to '{member}'")),
-                SmolStr::new_static(
-                    "the target's default parameter values are not available through 'super' — supply every argument explicitly",
-                ),
-            ],
+            [SmolStr::new(member)],
         ));
     }
 }
@@ -2695,8 +2681,6 @@ fn check_constructor_delegation(class: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     else {
         return;
     };
-    const REASON: &str =
-        "a secondary constructor must delegate to the primary constructor via 'this(...)'";
     for body in class
         .children()
         .filter(|c| c.kind() == SyntaxKind::KT_CLASS_BODY)
@@ -2728,12 +2712,9 @@ fn check_constructor_delegation(class: &SyntaxNode, out: &mut Vec<Diagnostic>) {
             };
             if flag {
                 out.push(Diagnostic::with_args(
-                    DiagnosticKind::KSuperCallError,
+                    DiagnosticKind::KPrimaryConstructorDelegationCallExpected,
                     anchor,
-                    [
-                        SmolStr::new(format!("constructor delegation in '{class_name}'")),
-                        SmolStr::new_static(REASON),
-                    ],
+                    [class_name.clone()],
                 ));
             }
         }

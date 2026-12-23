@@ -1,3 +1,3 @@
-//! verdict: javac 25.0.5 reject h=221e2eb02a276788 compiler.err.invalid.permits.clause(compiler.misc.must.not.be.same.class,-)@2:28
+//! verdict: javac 25.0.5 reject h=23f0766517233c80 compiler.err.invalid.permits.clause(compiler.misc.must.not.be.same.class,-)@2:28
 sealed interface S permits S {}
-                        // ^ J14015 permits-itself
+                        // ^ J14039 permits-itself

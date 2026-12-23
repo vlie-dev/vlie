@@ -2,8 +2,10 @@
 //! tests: J11012 no-method-of-the-name
 //! tests: J11012 private-supertype-method
 //! tests: J11012 static-method-through-parameterized-type
+//! tests: J11017 static-method-through-parameterized-type
 //! tests: J11012 raw-constructor-with-type-arguments
-//! verdict: javac 25.0.5 reject h=a9f5379807077d64 compiler.err.invalid.mref(compiler.misc.cant.resolve.location.args,kindname.method)@22:24 compiler.err.invalid.mref(compiler.misc.cant.resolve.args,kindname.method)@24:27 compiler.err.invalid.mref(compiler.misc.static.mref.with.targs,kindname.method)@26:44 compiler.err.invalid.mref(compiler.misc.mref.infer.and.explicit.params,kindname.constructor)@28:37
+//! tests: J11016 raw-constructor-with-type-arguments
+//! verdict: javac 25.0.5 reject h=87729bf3cde4eb39 compiler.err.invalid.mref(compiler.misc.cant.resolve.location.args,kindname.method)@24:24 compiler.err.invalid.mref(compiler.misc.cant.resolve.args,kindname.method)@26:27 compiler.err.invalid.mref(compiler.misc.static.mref.with.targs,kindname.method)@28:44 compiler.err.invalid.mref(compiler.misc.mref.infer.and.explicit.params,kindname.constructor)@30:37
 import java.util.function.Supplier;
 
 class References<X> {
@@ -25,15 +27,15 @@ class References<X> {
         Runnable hidden = ((new Hidden() { }))::secret;
 //~^ J11012 private-supertype-method
         Runnable parameterized = References<String>::stop;
-//~^ J11012 static-method-through-parameterized-type
+//~^ J11017 static-method-through-parameterized-type
         Supplier<Box<String>> raw = Box::<Number>new;
-//~^ J11012 raw-constructor-with-type-arguments
+//~^ J11016 raw-constructor-with-type-arguments
     }
 }
 
 ## Diagnostics
   (count: 4)
-J11012    MethodReferenceNotResolved           Invalid method reference: 'References' has no method 'absent'. Reference a method the qualifier has, in a form it allows.  22:24..22:42  "References::absent"
-J11012    MethodReferenceNotResolved           Invalid method reference: '<anonymous>' has no method 'secret'. Reference a method the qualifier has, in a form it allows.  24:27..24:55  "((new Hidden() { }))::secret"
-J11012    MethodReferenceNotResolved           Invalid method reference: the static method 'stop' can't be referenced through the parameterized type 'References<...>'. Reference a method the qualifier has, in a form it allows.  26:34..26:58  "References<String>::stop"
-J11012    MethodReferenceNotResolved           Invalid method reference: the raw constructor reference of 'Box' can't take explicit type arguments. Reference a method the qualifier has, in a form it allows.  28:37..28:53  "Box::<Number>new"
+J11012    MethodReferenceNoSuchMethod          Invalid method reference: 'References' has no method 'absent'. Reference a method the qualifier has.  24:24..24:42  "References::absent"
+J11012    MethodReferenceNoSuchMethod          Invalid method reference: '<anonymous>' has no method 'secret'. Reference a method the qualifier has.  26:27..26:55  "((new Hidden() { }))::secret"
+J11017    StaticMethodReferenceThroughParameterizedType  Invalid method reference: the static method 'stop' can't be referenced through the parameterized type 'References<...>'. Drop the type arguments from the qualifier.  28:34..28:58  "References<String>::stop"
+J11016    RawConstructorReferenceWithTypeArguments  Invalid method reference: the raw constructor reference of 'Box' can't take explicit type arguments. Give the class its type arguments, or drop the explicit ones.  30:37..30:53  "Box::<Number>new"

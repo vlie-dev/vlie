@@ -2,5 +2,5 @@ object Broken
 
 class Holder {
     val x by Broken
-          // ^^^^^^ K16007
+          // ^^^^^^ K16016
 }

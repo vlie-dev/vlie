@@ -8,4 +8,4 @@ interface Good : Comparable<Good>
 
 ## Diagnostics
   (count: 1)
-K13002    KSupertypeListError                  Invalid supertype 'Base': an interface cannot initialize a supertype.  3:17..3:21    "Base"
+K13002    KSupertypeInitializedInInterface     'Base' is initialized with a constructor call in an interface's supertype list, but an interface has no constructor to call. Remove the '()'.  3:17..3:21    "Base"

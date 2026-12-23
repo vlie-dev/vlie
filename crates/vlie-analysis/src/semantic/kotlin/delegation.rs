@@ -152,11 +152,11 @@ fn enclosing_class_is_expect(node: &SyntaxNode) -> bool {
     false
 }
 
-// ── K16003 KDelegatedPropertyDeclarationError ────────────────────────────────
+// ── K16003, K16008–K16013 delegated property declaration shape ──────────────
 
-/// K16003 — a delegated property's own declaration shape violates the delegate
-/// contract: declared in an interface, `abstract`, `expect` (directly or via an
-/// enclosing `expect class`), carrying a custom accessor with a body,
+/// K16003, K16008–K16013 — a delegated property's own declaration shape
+/// violates the delegate contract, each condition under its own code: declared in an interface, `abstract`,
+/// `expect` (directly or via an enclosing `expect class`), carrying a custom accessor with a body,
 /// `@Volatile`, `const`, or unnamed (`_`). Each facet is purely CST/modifier
 /// decidable — no resolution needed — so the check is sound and
 /// zero-false-positive; it fires the same way for class-level and local
@@ -169,7 +169,15 @@ impl SemanticCheck for KotlinDelegatedPropertyDeclarationCheck {
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KDelegatedPropertyDeclarationError]
+        &[
+            DiagnosticKind::KDelegatedPropertyInInterface,
+            DiagnosticKind::KAbstractDelegatedProperty,
+            DiagnosticKind::KExpectedDelegatedProperty,
+            DiagnosticKind::KAccessorForDelegatedProperty,
+            DiagnosticKind::KConstDelegatedProperty,
+            DiagnosticKind::KVolatileDelegatedProperty,
+            DiagnosticKind::KUnnamedDelegatedProperty,
+        ]
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
@@ -202,76 +210,31 @@ impl SemanticVisitor for KotlinDelegatedPropertyDeclarationVisitor {
         // Each facet is independent (a property could in principle trip more
         // than one), but firing every applicable one keeps the report complete
         // rather than masking later facets behind an early `return`.
+        let mut report = |kind: DiagnosticKind| {
+            out.push(Diagnostic::with_args(kind, range, [name.clone()]));
+        };
         if enclosing_class_is_interface(node) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KDelegatedPropertyDeclarationError,
-                range,
-                [
-                    name.clone(),
-                    SmolStr::new_static("delegated properties are not allowed in an interface"),
-                ],
-            ));
+            report(DiagnosticKind::KDelegatedPropertyInInterface);
         }
         if has_modifier(node, "abstract") {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KDelegatedPropertyDeclarationError,
-                range,
-                [
-                    name.clone(),
-                    SmolStr::new_static("an abstract property cannot be delegated"),
-                ],
-            ));
+            report(DiagnosticKind::KAbstractDelegatedProperty);
         }
         if has_modifier(node, "expect") || enclosing_class_is_expect(node) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KDelegatedPropertyDeclarationError,
-                range,
-                [
-                    name.clone(),
-                    SmolStr::new_static("an expected property cannot be delegated"),
-                ],
-            ));
+            report(DiagnosticKind::KExpectedDelegatedProperty);
         }
         if has_accessor_with_body(node) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KDelegatedPropertyDeclarationError,
-                range,
-                [
-                    name.clone(),
-                    SmolStr::new_static(
-                        "a delegated property cannot declare a get/set accessor with a body",
-                    ),
-                ],
-            ));
+            report(DiagnosticKind::KAccessorForDelegatedProperty);
         }
         if has_modifier(node, "const") {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KDelegatedPropertyDeclarationError,
-                range,
-                [
-                    name.clone(),
-                    SmolStr::new_static("a 'const' property cannot be delegated"),
-                ],
-            ));
+            report(DiagnosticKind::KConstDelegatedProperty);
         }
         if annotations_of(node).any(|a| annotation_name(&a).as_deref() == Some("Volatile")) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KDelegatedPropertyDeclarationError,
-                range,
-                [
-                    name.clone(),
-                    SmolStr::new_static("a delegated property cannot be marked '@Volatile'"),
-                ],
-            ));
+            report(DiagnosticKind::KVolatileDelegatedProperty);
         }
         if name.as_str() == "_" {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KDelegatedPropertyDeclarationError,
+            out.push(Diagnostic::new(
+                DiagnosticKind::KUnnamedDelegatedProperty,
                 range,
-                [
-                    name,
-                    SmolStr::new_static("a delegated property must have a name other than '_'"),
-                ],
             ));
         }
     }

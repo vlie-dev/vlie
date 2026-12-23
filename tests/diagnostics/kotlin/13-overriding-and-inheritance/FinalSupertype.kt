@@ -5,7 +5,7 @@ open class Openable
 abstract class Base
 
 class A : Sealed()
-       // ^^^^^^ K13002
+       // ^^^^^^ K13016
 
 class B : Openable()
 

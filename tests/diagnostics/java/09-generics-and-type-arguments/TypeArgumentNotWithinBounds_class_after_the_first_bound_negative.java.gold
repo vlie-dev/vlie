@@ -17,4 +17,4 @@ class Bounds {
 
 ## Diagnostics
   (count: 1)
-J14009    InterfaceExpectedOrNotExpected       Interface expected here: 'B' is a class, and only the first bound of a type variable may be one. Put the class first, or bound by an interface.  10:36..10:37  "B"
+J14009    InterfaceExpected                    Interface expected here: 'B' is a class. Name an interface, or move the class to the first bound or to 'extends'.  10:36..10:37  "B"

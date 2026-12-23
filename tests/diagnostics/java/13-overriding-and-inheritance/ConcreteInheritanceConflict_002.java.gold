@@ -5,4 +5,4 @@ interface Greeter { default String greet() { return "a"; } } interface Namer { d
 
 ## Diagnostics
   (count: 1)
-J13010    ConcreteInheritanceConflict          Method 'greet' is inherited with one signature as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  2:121..2:133  "class Person"
+J13010    InheritsUnrelatedDefaults            Method 'greet' is inherited as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  2:121..2:133  "class Person"

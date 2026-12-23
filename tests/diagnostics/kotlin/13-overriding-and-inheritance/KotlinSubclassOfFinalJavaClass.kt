@@ -16,7 +16,7 @@ import j.Sealed
 // A `final` Java class can't be extended, nor a `final` Java method
 // overridden.
 class FromFinal : Sealed()
-               // ^^^^^^ K13002
+               // ^^^^^^ K13016
 class FromBase : Base() {
     override fun fixed(): String = "k"
               // ^^^^^ K13004

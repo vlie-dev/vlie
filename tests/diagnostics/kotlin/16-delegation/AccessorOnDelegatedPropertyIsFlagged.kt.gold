@@ -3,12 +3,12 @@ class Cell
 
 class Holder {
     val value: Int by Cell()
-                // ^^^^^^^^^ K16003
-                   // ^^^^^^ K16007
+                // ^^^^^^^^^ K16010
+                   // ^^^^^^ K16016
         get() = field
 }
 
 ## Diagnostics
   (count: 2)
-K16003    KDelegatedPropertyDeclarationError   Delegated property 'value': a delegated property cannot declare a get/set accessor with a body.  4:20..4:29    "by Cell()"
-K16007    KDelegatedPropertyMemberOperatorContract  Delegate operator 'getValue' on this class-level property: no applicable 'getValue' function was found on the delegate.  4:23..4:29    "Cell()"
+K16010    KAccessorForDelegatedProperty        Delegated property 'value' cannot declare an accessor with a body, because the delegate supplies it. Remove the accessor body.  4:20..4:29    "by Cell()"
+K16016    KDelegatedPropertyMemberOperatorNoneApplicable  No 'getValue' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property.  4:23..4:29    "Cell()"

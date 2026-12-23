@@ -26,4 +26,4 @@ class Use {
 
 ## Diagnostics
   (count: 1)
-J08010    InvalidMethodReference               Invalid method reference to 'baz' of 'Foo': it doesn't take the target's 1 parameter(s). Reference a method the target's function type can call.  21:14..21:22  "Foo::baz"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'baz' of 'Foo': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  21:14..21:22  "Foo::baz"

@@ -1285,13 +1285,9 @@ fn check_completed_call_method_refs<'db>(ctx: &mut InferenceContext<'db>, call: 
                 Nullability::NotNull,
             ));
             vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::InvalidMethodReference,
+                vlie_common::DiagnosticKind::MethodReferenceNotApplicable,
                 range,
-                [
-                    name,
-                    smol_str::SmolStr::new(owner),
-                    smol_str::SmolStr::new("it doesn't take the target's parameter types"),
-                ],
+                [name, smol_str::SmolStr::new(owner)],
             )
         };
         if !ctx

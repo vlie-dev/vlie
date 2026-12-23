@@ -41,7 +41,7 @@
 
 use std::sync::Arc;
 
-use vlie_common::{Diagnostic, DiagnosticKind};
+use vlie_common::Diagnostic;
 use vlie_def::{Item, queries::item_tree};
 use vlie_hir::{Expr, FunctionLoc, ItemLoc, Stmt, function_body};
 use vlie_resolve::import_map::file_import_map;
@@ -49,7 +49,7 @@ use vlie_salsa::{Db, SourceFile};
 
 use crate::context::InferenceContext;
 
-use super::delegate::check_delegate_contract;
+use super::delegate::{DelegateContractKinds, check_delegate_contract};
 use super::expr::infer_expr;
 use super::flow::infer_pat;
 
@@ -103,7 +103,7 @@ pub(crate) fn member_delegate_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
                 &mut ctx,
                 delegate_expr,
                 is_mutable,
-                DiagnosticKind::KDelegatedPropertyMemberOperatorContract,
+                DelegateContractKinds::MEMBER,
             );
             out.append(&mut ctx.in_progress.diagnostics);
         }

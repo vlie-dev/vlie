@@ -64,7 +64,10 @@ Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning and tak
 | `J31005` | `SerialMethodReturnType`                       | Warning | —           | `serial`                   | Semantic validator |
 | `J31006` | `SerialMethodParameters`                       | Warning | —           | `serial`                   | Semantic validator |
 | `J31007` | `IneffectiveSerialPersistentFields`            | Warning | —           | `serial`                   | Semantic validator |
-| `J31008` | `IneffectiveSerialMember`                      | Warning | Unnecessary | `serial`                   | Semantic validator |
+| `J31008` | `IneffectiveSerialMemberInEnum`                | Warning | Unnecessary | `serial`                   | Semantic validator |
+| `J31017` | `IneffectiveSerialMemberInRecord`              | Warning | Unnecessary | `serial`                   | Semantic validator |
+| `J31018` | `IneffectiveSerialMemberInExternalizable`      | Warning | Unnecessary | `serial`                   | Semantic validator |
+| `J31019` | `IneffectiveSerialMemberInInterface`           | Warning | Unnecessary | `serial`                   | Semantic validator |
 | `J31009` | `NonSerializableInstanceField`                 | Warning | —           | `serial`                   | Semantic validator |
 | `J31010` | `SerialMethodUnexpectedException`              | Warning | —           | `serial`                   | Semantic validator |
 | `J31011` | `NonPrivateSerialMethodInInterface`            | Warning | —           | `serial`                   | Semantic validator |
@@ -102,9 +105,29 @@ In a serializable class, `writeObject` or `readObject` lacking a single paramete
 
 In a serializable class, a `serialPersistentFields` field that is not `private static final` or not of type `ObjectStreamField[]` fires at its name (once per defect), and one initialized to `null` fires at the `null` literal (REQ-5316). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.improper.SPF`, `compiler.warn.OSF.array.SPF`, `compiler.warn.SPF.null.init`. Message: `"Serialization ignores this 'serialPersistentFields'. Declare it a 'private static final ObjectStreamField[]' that isn't null."`
 
-### J31008 IneffectiveSerialMember
+### J31008 IneffectiveSerialMemberInEnum
 
-A serialization member ignored by the enclosing type kind fires at its name, tagged `Unnecessary`: an enum's `serialVersionUID`, `serialPersistentFields`, or any of the five serialization methods; a serializable record's or `Externalizable` class's `serialPersistentFields` or stream methods; an `Externalizable` enum's or record's `writeExternal` and `readExternal`; and a serializable interface's `serialPersistentFields` (REQ-5317). Level: Warning. Tag: `Unnecessary`. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.ineffectual.serial.method.enum`, `compiler.warn.ineffectual.serial.field.enum`, `compiler.warn.ineffectual.serial.method.record`, `compiler.warn.ineffectual.serial.field.record`, `compiler.warn.ineffectual.serial.method.externalizable`, `compiler.warn.ineffectual.serial.field.externalizable`, `compiler.warn.ineffectual.extern.method.enum`, `compiler.warn.ineffectual.externalizable.method.record`, `compiler.warn.ineffectual.serial.field.interface`. Message: `"Serialization ignores '{0}' in {1}. Remove it."`
+- **Trigger**: A serialization member an enum class never has called (`REQ-5317`).
+- **Message template**: `"Serialization ignores '{0}' in an enum class. Remove it."`
+- **Counterpart**: `kotlinc["ineffectual.serial.method.enum", "ineffectual.serial.field.enum", "ineffectual.extern.method.enum"]` in `kind.rs`.
+
+### J31017 IneffectiveSerialMemberInRecord
+
+- **Trigger**: A serialization member a record class never has called (`REQ-5317`).
+- **Message template**: `"Serialization ignores '{0}' in a record class. Remove it."`
+- **Counterpart**: `kotlinc["ineffectual.serial.method.record", "ineffectual.serial.field.record", "ineffectual.externalizable.method.record"]` in `kind.rs`.
+
+### J31018 IneffectiveSerialMemberInExternalizable
+
+- **Trigger**: A stream member an `Externalizable` class never has called (`REQ-5317`).
+- **Message template**: `"Serialization ignores '{0}' in an Externalizable class. Remove it."`
+- **Counterpart**: `kotlinc["ineffectual.serial.method.externalizable", "ineffectual.serial.field.externalizable"]` in `kind.rs`.
+
+### J31019 IneffectiveSerialMemberInInterface
+
+- **Trigger**: A `serialPersistentFields` an interface never has read (`REQ-5317`).
+- **Message template**: `"Serialization ignores '{0}' in an interface. Remove it."`
+- **Counterpart**: `kotlinc["ineffectual.serial.field.interface"]` in `kind.rs`.
 
 ### J31009 NonSerializableInstanceField
 
@@ -156,13 +179,15 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J31007` | `ineffective-serial-persistent-fields`            | a non-private field, an `Object` field initialized to `null`, reported twice, and a `null` array                                                                                                                                                                              |
 | `J31007` | `private-static-final-array`                      | near miss: a `private static final ObjectStreamField[]`, and the name in a class that doesn't serialize                                                                                                                                                                       |
 | `J31008` | `member-ignored-by-enum-record-or-externalizable` | an enum's `serialVersionUID`, `readObject`, `writeReplace` and `serialPersistentFields`, and a record's and an `Externalizable` class's `writeObject` and `serialPersistentFields`                                                                                            |
+| `J31017` | `member-ignored-by-enum-record-or-externalizable` | an enum's `serialVersionUID`, `readObject`, `writeReplace` and `serialPersistentFields`, and a record's and an `Externalizable` class's `writeObject` and `serialPersistentFields`                                                                                            |
+| `J31018` | `member-ignored-by-enum-record-or-externalizable` | an enum's `serialVersionUID`, `readObject`, `writeReplace` and `serialPersistentFields`, and a record's and an `Externalizable` class's `writeObject` and `serialPersistentFields`                                                                                            |
 | `J31008` | `member-effective-in-record-or-externalizable`    | near miss: a record's `serialVersionUID`, `writeReplace` and `readResolve`, an `Externalizable` class's `writeReplace`, and a record that doesn't serialize                                                                                                                   |
 | `J31009` | `non-serializable-field-type`                     | with `-Xlint:serial`, `Object`, interface, class, `List<String>`, unbounded type variable and two-dimensional array fields, two names in one declaration, a subclass's field and an `Externalizable` class's field                                                            |
 | `J31009` | `serializable-skipped-or-exempt-field`            | near miss: `String`, a `Serializable` interface, `ArrayList`, a `Serializable`-bounded type variable, `int` and `int[]` fields, `transient`, `static` and suppressed fields, a class declaring `serialPersistentFields`, a record, an enum and a class that doesn't serialize |
 | `J31002` | `non-constant-initializer`                        | a `private static final long serialVersionUID` initialized by a method call                                                                                                                                                                                                   |
 | `J31008` | `externalizable-enum-methods`                     | an `Externalizable` enum's `writeExternal` and `readExternal`                                                                                                                                                                                                                 |
-| `J31008` | `externalizable-record-methods`                   | an `Externalizable` record's `writeExternal` and `readExternal`                                                                                                                                                                                                               |
-| `J31008` | `interface-serial-persistent-fields`              | a serializable interface's `serialPersistentFields`                                                                                                                                                                                                                           |
+| `J31017` | `externalizable-record-methods`                   | an `Externalizable` record's `writeExternal` and `readExternal`                                                                                                                                                                                                               |
+| `J31019` | `interface-serial-persistent-fields`              | a serializable interface's `serialPersistentFields`                                                                                                                                                                                                                           |
 | `J31010` | `unexpected-checked-exception`                    | a `readResolve` declaring `ReflectiveOperationException` and a `writeObject` declaring `InterruptedException`                                                                                                                                                                 |
 | `J31010` | `expected-exceptions`                             | near miss: `readResolve` declaring `ObjectStreamException` and an unchecked exception, and `readObject` the two it may                                                                                                                                                        |
 | `J31011` | `public-stream-method-in-interface`               | a serializable interface's public `readObject` and `writeObject`                                                                                                                                                                                                              |

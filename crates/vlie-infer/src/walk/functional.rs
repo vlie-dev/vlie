@@ -16,6 +16,15 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Type, TypeArg, TypeKind};
 
+/// The codes a Java method reference that doesn't fit its target is reported
+/// under; a reference reports one of them at most.
+const INVALID_METHOD_REFERENCE_KINDS: [vlie_common::DiagnosticKind; 4] = [
+    vlie_common::DiagnosticKind::MethodReferenceNotApplicable,
+    vlie_common::DiagnosticKind::MethodReferenceAmbiguous,
+    vlie_common::DiagnosticKind::BoundMethodReferenceToStatic,
+    vlie_common::DiagnosticKind::MethodReferenceInaccessible,
+];
+
 use crate::context::InferenceContext;
 use crate::subtype_checker::{FunctionalShape, SubtypeChecker, functional_shape};
 
@@ -940,7 +949,7 @@ fn check_method_ref_declaration<'db>(
         .in_progress
         .diagnostics
         .iter()
-        .any(|d| d.range == range && d.kind == K::InvalidMethodReference)
+        .any(|d| d.range == range && INVALID_METHOD_REFERENCE_KINDS.contains(&d.kind))
     {
         return true;
     }
@@ -975,12 +984,8 @@ fn check_method_ref_declaration<'db>(
             report_method_ref(
                 ctx,
                 mref,
-                K::InvalidMethodReference,
-                [
-                    "new".to_string(),
-                    shown,
-                    "an array constructor takes one 'int' length".to_string(),
-                ],
+                K::MethodReferenceNotApplicable,
+                ["new".to_string(), shown],
             );
             return true;
         }
@@ -1009,10 +1014,8 @@ fn check_method_ref_declaration<'db>(
             report_method_ref(
                 ctx,
                 mref,
-                K::MethodReferenceNotResolved,
-                [format!(
-                    "the raw constructor reference of '{qualifier_shown}' can't take explicit type arguments"
-                )],
+                K::RawConstructorReferenceWithTypeArguments,
+                [qualifier_shown],
             );
             return true;
         }
@@ -1039,8 +1042,8 @@ fn check_method_ref_declaration<'db>(
         report_method_ref(
             ctx,
             mref,
-            K::MethodReferenceNotResolved,
-            [format!("'{qualifier_shown}' has no method '{name}'")],
+            K::MethodReferenceNoSuchMethod,
+            [qualifier_shown, name.to_string()],
         );
         return true;
     }
@@ -1052,12 +1055,8 @@ fn check_method_ref_declaration<'db>(
         report_method_ref(
             ctx,
             mref,
-            K::InvalidMethodReference,
-            [
-                name.to_string(),
-                qualifier_shown,
-                "the reference is ambiguous: two methods of the name take the target's parameters, and neither is more specific".to_string(),
-            ],
+            K::MethodReferenceAmbiguous,
+            [name.to_string(), qualifier_shown],
         );
         return true;
     }
@@ -1084,12 +1083,8 @@ fn check_method_ref_declaration<'db>(
         report_method_ref(
             ctx,
             mref,
-            K::InvalidMethodReference,
-            [
-                name.to_string(),
-                qualifier_shown,
-                "no method of the name applies to the target's parameter types".to_string(),
-            ],
+            K::MethodReferenceNotApplicable,
+            [name.to_string(), qualifier_shown],
         );
         return true;
     };
@@ -1101,12 +1096,8 @@ fn check_method_ref_declaration<'db>(
         report_method_ref(
             ctx,
             mref,
-            K::InvalidMethodReference,
-            [
-                name.to_string(),
-                qualifier_shown,
-                "the method is static, but the reference is bound to an instance".to_string(),
-            ],
+            K::BoundMethodReferenceToStatic,
+            [name.to_string(), qualifier_shown],
         );
         return true;
     }
@@ -1114,10 +1105,8 @@ fn check_method_ref_declaration<'db>(
         report_method_ref(
             ctx,
             mref,
-            K::MethodReferenceNotResolved,
-            [format!(
-                "the static method '{name}' can't be referenced through the parameterized type '{qualifier_shown}<...>'"
-            )],
+            K::StaticMethodReferenceThroughParameterizedType,
+            [name.to_string(), qualifier_shown],
         );
         return true;
     }
@@ -1125,12 +1114,8 @@ fn check_method_ref_declaration<'db>(
         report_method_ref(
             ctx,
             mref,
-            K::InvalidMethodReference,
-            [
-                name.to_string(),
-                qualifier_shown,
-                "the method isn't accessible here".to_string(),
-            ],
+            K::MethodReferenceInaccessible,
+            [name.to_string(), qualifier_shown],
         );
         return true;
     }

@@ -16,4 +16,4 @@ class Both implements Named, Labeled {
 
 ## Diagnostics
   (count: 1)
-J13010    ConcreteInheritanceConflict          Method 'describe' is inherited with one signature as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  11:1..11:11   "class Both"
+J13010    InheritsUnrelatedDefaults            Method 'describe' is inherited as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  11:1..11:11   "class Both"

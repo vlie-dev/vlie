@@ -45,7 +45,7 @@ class ExactReferences {
 
 ## Diagnostics
   (count: 4)
-J08010    InvalidMethodReference               Invalid method reference to 'len' of 'ExactReferences.MRef': it doesn't take the target's parameter types. Reference a method the target's function type can call.  34:13..34:22  "MRef::len"
-J08010    InvalidMethodReference               Invalid method reference to 'self' of 'ExactReferences.MRef': it doesn't take the target's parameter types. Reference a method the target's function type can call.  36:13..36:20  "r::self"
-J08010    InvalidMethodReference               Invalid method reference to 'self' of 'ExactReferences.MRef': it doesn't take the target's 2 parameter(s). Reference a method the target's function type can call.  38:13..38:23  "MRef::self"
-J08010    InvalidMethodReference               Invalid method reference to 'len' of 'ExactReferences.MRef': it doesn't take the target's parameter types. Reference a method the target's function type can call.  40:14..40:23  "MRef::len"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'len' of 'ExactReferences.MRef': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  34:13..34:22  "MRef::len"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'self' of 'ExactReferences.MRef': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  36:13..36:20  "r::self"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'self' of 'ExactReferences.MRef': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  38:13..38:23  "MRef::self"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'len' of 'ExactReferences.MRef': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  40:14..40:23  "MRef::len"

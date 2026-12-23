@@ -247,12 +247,9 @@ fn invalid_safe_varargs(decl: &SyntaxNode, out: &mut Vec<Diagnostic>) {
                 name == "SafeVarargs" || name == "java.lang.SafeVarargs"
             });
         if let Some(annotation) = on_component {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::SafeVarargsOnInvalidMethod,
+            out.push(Diagnostic::new(
+                DiagnosticKind::SafeVarargsOnRecordComponent,
                 annotation.text_range(),
-                [smol_str::SmolStr::new_static(
-                    "a record component, whose accessor takes no varargs",
-                )],
             ));
         }
         return;
@@ -268,12 +265,8 @@ fn invalid_safe_varargs(decl: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         return;
     };
     let constructor = decl.kind() == SyntaxKind::CONSTRUCTOR_DECL;
-    let reason = if varargs_parameter(decl).is_none() {
-        if constructor {
-            "a constructor without a varargs parameter"
-        } else {
-            "a method without a varargs parameter"
-        }
+    let kind = if varargs_parameter(decl).is_none() {
+        DiagnosticKind::SafeVarargsOnNonVarargs
     } else if constructor {
         return;
     } else {
@@ -288,22 +281,48 @@ fn invalid_safe_varargs(decl: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         {
             return;
         }
-        "a varargs method that can be overridden"
+        DiagnosticKind::SafeVarargsOnOverridableMethod
     };
-    out.push(Diagnostic::with_args(
-        DiagnosticKind::SafeVarargsOnInvalidMethod,
-        name.text_range(),
-        [smol_str::SmolStr::new_static(reason)],
-    ));
+    out.push(Diagnostic::new(kind, name.text_range()));
 }
 
-check_impl!(
-    SafeVarargsOnInvalidMethod,
-    SafeVarargsOnInvalidMethod,
-    "JSafeVarargsOnInvalidMethod",
-    [METHOD_DECL, CONSTRUCTOR_DECL, RECORD_COMPONENT],
-    invalid_safe_varargs
-);
+impl SyntaxCheck for SafeVarargsOnInvalidMethod {
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[
+            DiagnosticKind::SafeVarargsOnNonVarargs,
+            DiagnosticKind::SafeVarargsOnOverridableMethod,
+            DiagnosticKind::SafeVarargsOnRecordComponent,
+        ]
+    }
+
+    fn name(&self) -> &'static str {
+        "JSafeVarargsOnInvalidMethod"
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java]
+    }
+
+    fn visit(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        if !matches!(
+            node.kind(),
+            SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL | SyntaxKind::RECORD_COMPONENT
+        ) {
+            return;
+        }
+        for code in self.codes() {
+            vlie_common::counters::record_check(*code);
+        }
+        invalid_safe_varargs(node, out);
+    }
+}
 
 /// `@Deprecated` on a local variable, an enhanced `for` variable, a
 /// parameter or an exception parameter, which deprecates

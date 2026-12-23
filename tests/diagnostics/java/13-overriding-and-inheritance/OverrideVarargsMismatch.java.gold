@@ -1,7 +1,8 @@
 ## Source
 //! tests: J13017 varargs-dropped-or-added
+//! tests: J13025 varargs-dropped-or-added
 //! xlint: overrides
-//! verdict: javac 25.0.5 accept h=3a65f2758615d587 compiler.warn.override.varargs.extra(compiler.misc.varargs.override,-)@9:10 compiler.warn.override.varargs.missing(compiler.misc.varargs.override,-)@11:10
+//! verdict: javac 25.0.5 accept h=d41b90cd75d677d6 compiler.warn.override.varargs.extra(compiler.misc.varargs.override,-)@10:10 compiler.warn.override.varargs.missing(compiler.misc.varargs.override,-)@12:10
 class Base {
     void v(String... a) {}
     void w(String[] a) {}
@@ -10,12 +11,12 @@ class Sub extends Base {
     void v(String[] a) {}
     //~^ J13017 varargs-dropped-or-added
     void w(String... a) {}
-    //~^ J13017 varargs-dropped-or-added
+    //~^ J13025 varargs-dropped-or-added
 }
 
 ## Diagnostics
   (count: 2)
-J13017    OverrideVarargsMismatch              'v' overrides a method but lacks its '...', so the two take arguments differently. Declare the parameter the same way.  9:10..9:11    "v"
-          related  5:10..5:11  "overridden method"
-J13017    OverrideVarargsMismatch              'w' overrides a method but adds its '...', so the two take arguments differently. Declare the parameter the same way.  11:10..11:11  "w"
+J13017    OverrideDropsVarargs                 'v' overrides a method that takes a variable number of arguments, but its parameter lacks the '...'. Declare the parameter with '...' as the overridden method does.  10:10..10:11  "v"
           related  6:10..6:11  "overridden method"
+J13025    OverrideAddsVarargs                  'w' overrides a method that takes an array, but its parameter adds a '...'. Declare the parameter as an array as the overridden method does.  12:10..12:11  "w"
+          related  7:10..7:11  "overridden method"

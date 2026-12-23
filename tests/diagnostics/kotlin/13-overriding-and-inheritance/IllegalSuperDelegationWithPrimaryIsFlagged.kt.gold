@@ -3,10 +3,10 @@ open class Root(val n: Int)
 
 class Base(val x: Int) : Root(x) {
     constructor(x: Int, y: Int) : super(x) {
-                               // ^^^^^^^^ K13012
+                               // ^^^^^^^^ K13019
     }
 }
 
 ## Diagnostics
   (count: 1)
-K13012    KSuperCallError                      Invalid constructor delegation in 'Base': a secondary constructor must delegate to the primary constructor via 'this(...)'.  4:35..4:43    "super(x)"
+K13019    KPrimaryConstructorDelegationCallExpected  A secondary constructor of 'Base' must delegate to the primary constructor with 'this(...)'. Add the call.  4:35..4:43    "super(x)"

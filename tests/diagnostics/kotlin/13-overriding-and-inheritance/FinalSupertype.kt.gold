@@ -6,7 +6,7 @@ open class Openable
 abstract class Base
 
 class A : Sealed()
-       // ^^^^^^ K13002
+       // ^^^^^^ K13016
 
 class B : Openable()
 
@@ -14,4 +14,4 @@ class C : Base()
 
 ## Diagnostics
   (count: 1)
-K13002    KSupertypeListError                  Invalid supertype 'Sealed': a final class cannot be a supertype.  7:11..7:17    "Sealed"
+K13016    KFinalSupertype                      'Sealed' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  7:11..7:17    "Sealed"

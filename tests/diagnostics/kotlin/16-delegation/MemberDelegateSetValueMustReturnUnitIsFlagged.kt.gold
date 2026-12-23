@@ -6,9 +6,9 @@ object Cell {
 
 class Holder {
     var x by Cell
-          // ^^^^ K16007
+          // ^^^^ K16017
 }
 
 ## Diagnostics
   (count: 1)
-K16007    KDelegatedPropertyMemberOperatorContract  Delegate operator 'setValue' on this class-level property: its return type must be 'Unit', not 'Int'.  7:14..7:18    "Cell"
+K16017    KDelegatedPropertyMemberOperatorReturnTypeMismatch  The 'setValue' function of the delegate of this class-level property returns 'Int', but it must return 'Unit'. Change its return type to 'Unit'.  7:14..7:18    "Cell"

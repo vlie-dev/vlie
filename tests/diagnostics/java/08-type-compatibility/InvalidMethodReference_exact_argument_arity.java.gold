@@ -20,5 +20,5 @@ class References {
 
 ## Diagnostics
   (count: 2)
-J08010    InvalidMethodReference               Invalid method reference to 'h' of 'References': it doesn't take the target's 1 parameter(s). Reference a method the target's function type can call.  13:17..13:24  "this::h"
-J08010    InvalidMethodReference               Invalid method reference to 'h' of 'References': it doesn't take the target's 1 parameter(s). Reference a method the target's function type can call.  15:15..15:22  "this::h"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'h' of 'References': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  13:17..13:24  "this::h"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'h' of 'References': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  15:15..15:22  "this::h"

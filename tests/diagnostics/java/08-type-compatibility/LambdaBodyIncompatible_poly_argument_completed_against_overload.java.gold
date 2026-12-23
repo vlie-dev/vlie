@@ -21,5 +21,5 @@ class Completed {
 
 ## Diagnostics
   (count: 1)
-J08009    LambdaBodyIncompatible               Bad return type in lambda expression: 'int' cannot be converted to 'String'. Return what the target's function type expects.  16:44..16:45  "1"
+J08009    LambdaReturnNotConvertible           Bad return type in lambda expression: 'int' cannot be converted to 'String'. Return what the target's function type expects.  16:44..16:45  "1"
           reported  16:32

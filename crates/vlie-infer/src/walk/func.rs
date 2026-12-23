@@ -7,6 +7,15 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
+/// The codes a lambda body that misses its target's result is reported under.
+const LAMBDA_BODY_KINDS: [vlie_common::DiagnosticKind; 5] = [
+    vlie_common::DiagnosticKind::LambdaReturnNotConvertible,
+    vlie_common::DiagnosticKind::LambdaReturnLossyConversion,
+    vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
+    vlie_common::DiagnosticKind::LambdaMissingReturnValue,
+    vlie_common::DiagnosticKind::LambdaConditionalBodyForVoid,
+];
+
 use crate::context::{
     InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind, resolve_type_ref_impl,
     resolve_type_ref_with_type_params,
@@ -347,15 +356,11 @@ pub(super) fn infer_method_ref_combine<'db>(
             ctx.in_progress
                 .diagnostics
                 .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::InvalidMethodReference,
+                    vlie_common::DiagnosticKind::MethodReferenceNotApplicable,
                     ctx.expr_diagnostic_range(expr_id),
                     [
                         smol_str::SmolStr::new(method_name),
                         smol_str::SmolStr::new(owner),
-                        smol_str::SmolStr::new(format!(
-                            "no method of the name takes the target's {} parameter(s)",
-                            sam_params.len()
-                        )),
                     ],
                 ));
             return InferTy::Resolved(expected_ty);
@@ -3351,7 +3356,7 @@ pub(super) fn check_java_lambda_congruence<'db>(ctx: &mut InferenceContext<'db>)
     }
     for i in before..ctx.in_progress.diagnostics.len() {
         let d = &ctx.in_progress.diagnostics[i];
-        if d.kind != vlie_common::DiagnosticKind::LambdaBodyIncompatible {
+        if !LAMBDA_BODY_KINDS.contains(&d.kind) {
             continue;
         }
         if let Some((_, at)) = sites
@@ -3379,15 +3384,13 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             continue;
         };
         let void_target = matches!(target.kind(ctx.db), TypeKind::Unit);
-        let report = |ctx: &mut InferenceContext<'db>, at: ExprId<'db>, why: String| {
+        let report = |ctx: &mut InferenceContext<'db>,
+                      at: ExprId<'db>,
+                      kind: vlie_common::DiagnosticKind| {
             let range = ctx.expr_diagnostic_range(at);
             ctx.in_progress
                 .diagnostics
-                .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::LambdaBodyIncompatible,
-                    range,
-                    [smol_str::SmolStr::new(why)],
-                ));
+                .push(vlie_common::Diagnostic::new(kind, range));
         };
         if matches!(ctx.bwsm.body.exprs[body], Expr::Block { .. }) {
             // The body's own `return`s, not those of a lambda inside it.
@@ -3431,12 +3434,12 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                         ));
                 }
                 if lone && !unsolved {
-                    let why = if void_target {
-                        "unexpected return value"
+                    let kind = if void_target {
+                        vlie_common::DiagnosticKind::LambdaReturnsValueForVoid
                     } else {
-                        "missing return value"
+                        vlie_common::DiagnosticKind::LambdaMissingReturnValue
                     };
-                    report(ctx, lambda, why.to_string());
+                    report(ctx, lambda, kind);
                 }
                 continue;
             }
@@ -3445,10 +3448,18 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             }
             for &(ret, value) in &returns {
                 match (void_target, value) {
-                    (true, Some(v)) => report(ctx, v, "unexpected return value".to_string()),
+                    (true, Some(v)) => report(
+                        ctx,
+                        v,
+                        vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
+                    ),
                     (false, None) => {
                         let at = if lone { lambda } else { ret };
-                        report(ctx, at, "missing return value".to_string());
+                        report(
+                            ctx,
+                            at,
+                            vlie_common::DiagnosticKind::LambdaMissingReturnValue,
+                        );
                     }
                     (false, Some(v)) => {
                         let value_ty = ctx.expr_ty(v);
@@ -3470,7 +3481,11 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                 && (lone || !lambda_is_argument(ctx, lambda))
                 && block_completes_plainly(ctx, body)
             {
-                report(ctx, lambda, "missing return value".to_string());
+                report(
+                    ctx,
+                    lambda,
+                    vlie_common::DiagnosticKind::LambdaMissingReturnValue,
+                );
             }
             continue;
         }
@@ -3501,7 +3516,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                 report(
                     ctx,
                     body,
-                    "a conditional or switch expression can't be 'void'".to_string(),
+                    vlie_common::DiagnosticKind::LambdaConditionalBodyForVoid,
                 );
                 continue;
             }
@@ -3523,7 +3538,14 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             }
         } else if body_is_void {
             let want = ctx.type_printer().display_type(target);
-            report(ctx, body, format!("'void' cannot be converted to '{want}'"));
+            let range = ctx.expr_diagnostic_range(body);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::LambdaReturnNotConvertible,
+                    range,
+                    [smol_str::SmolStr::new("void"), smol_str::SmolStr::new(want)],
+                ));
         } else {
             super::flow::check_java_conversion(
                 ctx,

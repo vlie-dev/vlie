@@ -29,4 +29,4 @@ class Sub extends Val {
 
 ## Diagnostics
   (count: 1)
-J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'Val'. Remove 'final' on 'Val', or use composition.  22:19..22:22  "Val"
+J13011    CannotInheritFromFinal               Cannot inherit from final class 'Val'. Remove 'final' on 'Val', or use composition.  22:19..22:22  "Val"

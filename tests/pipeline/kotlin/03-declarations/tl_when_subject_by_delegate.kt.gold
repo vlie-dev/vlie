@@ -3,7 +3,7 @@ fun f() { when (val y by lazy { 42 }) { } }
 
 ## Diagnostics
   (count: 1)
-K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: no applicable 'getValue' function was found on the delegate.  1:26..1:37    "lazy { 42 }"
+K16014    KDelegateOperatorNoneApplicable      No 'getValue' function of the delegate of this local property applies to the property access. Change its parameters to accept the receiver and the property.  1:26..1:37    "lazy { 42 }"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

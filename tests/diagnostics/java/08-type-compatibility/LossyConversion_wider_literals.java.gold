@@ -1,0 +1,23 @@
+## Source
+//! tests: J08002 wider-literal-to-narrower-type
+//! verdict: javac 25.0.5 reject h=5ce53bc4c2dbb536 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@4:20 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@6:22 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@8:24 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@10:25
+class Literals {
+    int fromLong = 1L;
+    //~^ J08002 wider-literal-to-narrower-type
+    long fromFloat = 1.5f;
+    //~^ J08002 wider-literal-to-narrower-type
+    float fromDouble = 1.5;
+    //~^ J08002 wider-literal-to-narrower-type
+    byte byteFromLong = 1L;
+    //~^ J08002 wider-literal-to-narrower-type
+    long sameType = 1L;
+    float widenedLong = 1L;
+    double widenedFloat = 1.5f;
+}
+
+## Diagnostics
+  (count: 4)
+J08002    LossyConversion                      Possible lossy conversion from 'long' to 'int'. Add an explicit '(int)' cast if the narrowing is intended.  4:20..4:22    "1L"
+J08002    LossyConversion                      Possible lossy conversion from 'float' to 'long'. Add an explicit '(long)' cast if the narrowing is intended.  6:22..6:26    "1.5f"
+J08002    LossyConversion                      Possible lossy conversion from 'double' to 'float'. Add an explicit '(float)' cast if the narrowing is intended.  8:24..8:27    "1.5"
+J08002    LossyConversion                      Possible lossy conversion from 'long' to 'byte'. Add an explicit '(byte)' cast if the narrowing is intended.  10:25..10:27  "1L"

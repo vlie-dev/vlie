@@ -1,8 +1,8 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=ddf7cce75d949c33 compiler.err.no.intf.expected.here@2:32
+//! verdict: javac 25.0.5 reject h=4257568e98eaf471 compiler.err.no.intf.expected.here@2:32
 interface I {} class C extends I {}
-                            // ^ J14009 interface-in-extends
+                            // ^ J14030 interface-in-extends
 
 ## Diagnostics
   (count: 1)
-J14009    InterfaceExpectedOrNotExpected       'I' is an interface, not a class. Use 'implements I' instead of 'extends'.  2:32..2:33    "I"
+J14030    NoInterfaceExpected                  'I' is an interface, not a class. Use 'implements I' instead of 'extends'.  2:32..2:33    "I"

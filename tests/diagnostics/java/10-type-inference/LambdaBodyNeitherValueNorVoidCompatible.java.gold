@@ -1,6 +1,6 @@
 ## Source
 //! tests: J10007 argument-returns-with-and-without-a-value
-//! verdict: javac 25.0.5 reject h=cb4bff2fede07f4f compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@10:15 compiler.err.lambda.body.neither.value.nor.void.compatible@10:20
+//! verdict: javac 25.0.5 reject h=208798b20b6d8127 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@10:15 compiler.err.lambda.body.neither.value.nor.void.compatible@10:20
 import java.util.function.Function;
 
 class Mapper {
@@ -10,7 +10,7 @@ class Mapper {
     void use() {
         apply(x -> {
 //~^ J10007 argument-returns-with-and-without-a-value
-//~^^ J08009 lone-candidate-lambda-argument
+//~^^ J08044 lone-candidate-lambda-argument
             if (x == null) {
                 return;
             }
@@ -21,5 +21,5 @@ class Mapper {
 
 ## Diagnostics
   (count: 2)
-J08009    LambdaBodyIncompatible               Bad return type in lambda expression: missing return value. Return what the target's function type expects.  10:15..17:10  "x -> {\n//~^ J10007 argument-returns-with-and-without-a-value\n//~^^ J08009 lone-candidate-lambda-argument\n            if (x == null) {\n                return;\n            }\n            return x.trim();\n        }"
-J10007    LambdaBodyNeitherValueNorVoidCompatible  This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none.  10:20..17:10  "{\n//~^ J10007 argument-returns-with-and-without-a-value\n//~^^ J08009 lone-candidate-lambda-argument\n            if (x == null) {\n                return;\n            }\n            return x.trim();\n        }"
+J08044    LambdaMissingReturnValue             Bad return type in lambda expression: missing return value. Return a value of the type the target's function type expects.  10:15..17:10  "x -> {\n//~^ J10007 argument-returns-with-and-without-a-value\n//~^^ J08044 lone-candidate-lambda-argument\n            if (x == null) {\n                return;\n            }\n            return x.trim();\n        }"
+J10007    LambdaBodyNeitherValueNorVoidCompatible  This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none.  10:20..17:10  "{\n//~^ J10007 argument-returns-with-and-without-a-value\n//~^^ J08044 lone-candidate-lambda-argument\n            if (x == null) {\n                return;\n            }\n            return x.trim();\n        }"

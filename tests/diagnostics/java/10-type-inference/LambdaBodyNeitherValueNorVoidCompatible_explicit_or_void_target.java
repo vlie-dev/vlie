@@ -1,5 +1,5 @@
 //! tests: J10007 explicitly-typed-or-void-target
-//! verdict: javac 25.0.5 reject h=19d985260a3857e1 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@14:15 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@16:16
+//! verdict: javac 25.0.5 reject h=3545b3983294f7bf compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@14:15 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@16:16
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -12,8 +12,8 @@ class Mapper {
 
     void use() {
         apply((String x) -> { if (x == null) return; else return x; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08044 lone-candidate-lambda-argument
         accept(x -> { if (x == null) return; else return x; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08043 lone-candidate-lambda-argument
     }
 }

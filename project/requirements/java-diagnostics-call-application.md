@@ -145,7 +145,7 @@ When a Java method invocation, class instance creation, or explicit constructor 
 - revised: 2026-11-25
 - verification: behavioural
 
-When a Java method reference outside an invocation targets a functional interface and its qualifier, every supertype of which resolves, has no method of its name, a supertype's private one counting as none, or it names a static method through a parameterized type, or it gives a raw generic class's constructor reference explicit type arguments, the inference MUST report J11012 MethodReferenceNotResolved at the reference, because each of those finds no compile-time declaration (Java Language Specification 15.13.1) and javac 25 reports `compiler.err.invalid.mref` there, with `compiler.misc.cant.resolve.location.args`, `compiler.misc.static.mref.with.targs` or `compiler.misc.mref.infer.and.explicit.params`.
+When a Java method reference outside an invocation targets a functional interface and its qualifier, every supertype of which resolves, has no method of its name, a supertype's private one counting as none, or it names a static method through a parameterized type, or it gives a raw generic class's constructor reference explicit type arguments, the inference MUST report J11012 MethodReferenceNoSuchMethod, J11016 RawConstructorReferenceWithTypeArguments or J11017 StaticMethodReferenceThroughParameterizedType at the reference, because each of those finds no compile-time declaration (Java Language Specification 15.13.1) and javac 25 reports `compiler.err.invalid.mref` there, with `compiler.misc.cant.resolve.location.args`, `compiler.misc.static.mref.with.targs` or `compiler.misc.mref.infer.and.explicit.params`.
 
 ## REQ-5479
 

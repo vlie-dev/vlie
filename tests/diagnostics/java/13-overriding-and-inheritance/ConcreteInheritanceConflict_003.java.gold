@@ -5,4 +5,4 @@ interface Left { default int f(int x) { return x; } } interface Right { default 
 
 ## Diagnostics
   (count: 1)
-J13010    ConcreteInheritanceConflict          Method 'f' is inherited with one signature as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  2:110..2:120  "class Both"
+J13010    InheritsUnrelatedDefaults            Method 'f' is inherited as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  2:110..2:120  "class Both"
