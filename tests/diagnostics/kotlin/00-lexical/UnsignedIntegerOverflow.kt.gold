@@ -1,0 +1,13 @@
+## Source
+val a = 18446744073709551616uL
+     // ^^^^^^^^^^^^^^^^^^^^^^ K00016
+val b = 18446744073709551616u
+     // ^^^^^^^^^^^^^^^^^^^^^ K00016
+val c = 0x1_0000_0000_0000_0000u
+     // ^^^^^^^^^^^^^^^^^^^^^^^^^ K00016
+
+## Diagnostics
+  (count: 3)
+K00016    KIntegerOverflow                     integer number too large                            1:9..1:31     "18446744073709551616uL"
+K00016    KIntegerOverflow                     integer number too large                            3:9..3:30     "18446744073709551616u"
+K00016    KIntegerOverflow                     integer number too large                            5:9..5:33     "0x1_0000_0000_0000_0000u"

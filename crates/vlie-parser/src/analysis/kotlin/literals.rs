@@ -6,9 +6,9 @@
 //! K00019 — KFloatUnderflow
 //!
 //! Kotlin integer literals: `INT_LITERAL` (32-bit, or unsigned `u`/`U` with no long
-//! marker — skipped here since unsigned `UInt`'s range differs), `LONG_LITERAL`
-//! (64-bit, `L`/`l` suffix, optionally preceded by `u`/`U` for `ULong` — also
-//! skipped, same reason).
+//! marker), `LONG_LITERAL` (64-bit, `L`/`l` suffix, optionally preceded by
+//! `u`/`U` for `ULong`). An unsigned literal that does not fit `UInt` promotes
+//! to `ULong`, so every unsigned literal is checked against `0..=u64::MAX`.
 //! Float literals: `FLOAT_LITERAL` (`f`/`F` suffix), `DOUBLE_LITERAL` (no suffix, or `d`/`D`).
 
 use std::borrow::Cow;
@@ -23,12 +23,14 @@ fn kt_integer_overflow(text: &str, kind: SyntaxKind) -> bool {
     let normalized = without_underscores(text);
     let normalized = normalized.as_ref();
 
+    // Unsigned literals (`u`, `uL`, `lu`) promote from `UInt` to `ULong`, so the
+    // only overflow is a value that does not fit in 64 bits, in any radix.
+    if let Some(unsigned) = strip_unsigned_suffix(normalized) {
+        let (radix, digits) = split_radix_prefix(unsigned);
+        return u64_overflows(digits, radix);
+    }
+
     if kind == SyntaxKind::LONG_LITERAL {
-        // Unsigned long (`10uL`) has a different (0..=u64::MAX) range than
-        // signed Long (i64) — skip it, same as unsigned Int below.
-        if ends_with_ignore_ascii_case(normalized, "ul") {
-            return false;
-        }
         // Strip `l`/`L` suffix — lexer includes it in the token text.
         let digits_part = strip_ascii_suffix(normalized, 'l');
         let (radix, digits) = if let Some(hex) = strip_ascii_prefix(digits_part, "0x") {
@@ -58,14 +60,6 @@ fn kt_integer_overflow(text: &str, kind: SyntaxKind) -> bool {
                 IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
             ),
         };
-    }
-
-    // INT_LITERAL — could be unsigned (u/uL suffix) — skip those.
-    if ends_with_ignore_ascii_case(normalized, "ul")
-        || ends_with_ignore_ascii_case(normalized, "lu")
-        || ends_with_ignore_ascii_case(normalized, "u")
-    {
-        return false;
     }
 
     let (radix, digits): (u32, &str) = if let Some(hex) = strip_ascii_prefix(normalized, "0x") {
@@ -122,6 +116,34 @@ fn without_underscores(text: &str) -> Cow<'_, str> {
     }
 }
 
+fn strip_unsigned_suffix(text: &str) -> Option<&str> {
+    ["ul", "lu", "u"].iter().find_map(|suffix| {
+        let index = text.len().checked_sub(suffix.len())?;
+        let candidate = text.get(index..)?;
+        candidate
+            .eq_ignore_ascii_case(suffix)
+            .then(|| &text[..index])
+    })
+}
+
+fn split_radix_prefix(text: &str) -> (u32, &str) {
+    if let Some(hex) = strip_ascii_prefix(text, "0x") {
+        (16, hex)
+    } else if let Some(bin) = strip_ascii_prefix(text, "0b") {
+        (2, bin)
+    } else {
+        (10, text)
+    }
+}
+
+fn u64_overflows(digits: &str, radix: u32) -> bool {
+    !digits.is_empty()
+        && matches!(
+            u64::from_str_radix(digits, radix),
+            Err(ref e) if matches!(e.kind(), IntErrorKind::PosOverflow | IntErrorKind::NegOverflow)
+        )
+}
+
 fn strip_ascii_suffix(text: &str, suffix: char) -> &str {
     if let Some((index, last)) = text.char_indices().next_back()
         && last.eq_ignore_ascii_case(&suffix)
@@ -138,11 +160,6 @@ fn strip_ascii_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     } else {
         None
     }
-}
-
-fn ends_with_ignore_ascii_case(text: &str, suffix: &str) -> bool {
-    text.get(text.len().saturating_sub(suffix.len())..)
-        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(suffix))
 }
 
 fn strip_float_suffix(text: &str) -> &str {
@@ -428,6 +445,43 @@ mod tests {
             "val x = 10UL",
         ] {
             let diags = check_kotlin(text, IntegerOverflow);
+            assert!(diags.is_empty(), "{text} must not be flagged");
+        }
+    }
+
+    #[test]
+    fn unsigned_literal_promotes_to_ulong() {
+        // `4294967296u` exceeds `UInt` but promotes to `ULong`, as in `kotlinc`.
+        for text in [
+            "val x = 4294967295u",
+            "val x = 4294967296u",
+            "val x = 18446744073709551615u",
+            "val x = 18446744073709551615uL",
+            "val x = 0xFFFF_FFFF_FFFF_FFFFu",
+        ] {
+            let diags = check_kotlin(text, IntegerOverflow);
+            assert!(diags.is_empty(), "{text} must not be flagged");
+        }
+    }
+
+    #[test]
+    fn unsigned_literal_beyond_u64_detected() {
+        for text in [
+            "val x = 18446744073709551616u",
+            "val x = 18446744073709551616uL",
+            "val x = 0x1_0000_0000_0000_0000u",
+        ] {
+            let diags = check_kotlin(text, IntegerOverflow);
+            assert_eq!(diags.len(), 1, "{text} must be flagged");
+            assert_eq!(diags[0].kind, DiagnosticKind::KIntegerOverflow);
+        }
+    }
+
+    #[test]
+    fn float32_range_follows_kotlinc() {
+        // `kotlinc` accepts `f`/`F` literals beyond `f32::MAX`; only `f64` range applies.
+        for text in ["val x = 3.5e38f", "val x = 3.4e38f", "val x = 3.5e38F"] {
+            let diags = check_kotlin(text, FloatRangeCheck);
             assert!(diags.is_empty(), "{text} must not be flagged");
         }
     }
