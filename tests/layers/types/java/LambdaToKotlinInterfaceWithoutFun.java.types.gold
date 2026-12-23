@@ -1,0 +1,26 @@
+## Source
+// ===== file: k/Plain.kt =====
+package k
+
+interface Plain {
+    fun length(value: String): Int
+}
+// ===== file: j/User.java =====
+package j;
+
+import k.Plain;
+
+class User {
+    Plain f() {
+        Plain plain = value -> value.length();
+        return plain;
+    }
+}
+
+## Inference: User.f
+  88..94      " value"              Path                String!
+  88..103     " value.length()"     Call                Int
+  79..103     " value -> value.length()"  Lambda              Plain!
+  119..125    " plain"              Path                Plain!
+  104..126    ""                    Return              Nothing
+  55..132     " {"                  Block               Unit

@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-2250,
@@ -65,7 +65,7 @@ For Kotlin library calls, the extension receiver constrains the method's type pa
 ### Kotlin inference features
 
 - **Extension functions (`walk/call.rs`)**: Candidates come from `file_import_map` and enclosing scopes, with receiver type compatibility checked against the call's receiver expression (`REQ-2266`).
-- **SAM conversion (`walk/func.rs`, `walk/functional.rs`)**: When a lambda or method reference targets a functional interface (`descriptor` / `extract_sam_signature`), Case B infers the body against the SAM parameter types and returns the interface type, with unsolved SAM return type arguments refined from the inferred body type via `refine_sam_return_type_arg` (`REQ-7922`). `schedule_lambda` Case A currently records `TypeKind::Function` rather than the SAM interface type for zero-parameter and explicitly typed lambdas. SAM detection admits any `DeclKind::Interface` with one abstract method so Kotlin lambdas convert to Java SAM interfaces (`Runnable`, `Comparator`), at the trade-off of also admitting Kotlin-declared plain interfaces without `fun`.
+- **SAM conversion (`walk/func.rs`, `walk/functional.rs`)**: When a lambda or method reference targets a functional interface (`descriptor` / `extract_sam_signature`), the lambda is typed as the interface type, not as `TypeKind::Function` (`REQ-7922`). Case B infers the body against the SAM parameter types. A Kotlin Case A lambda (zero parameters, or every parameter type written) whose expected type is a functional interface with as many parameters (`kotlin_sam_target`) binds its written parameter types and records the interface type, so `{ }` passed for a Java `Runnable` is a `Runnable`. In both cases an unsolved SAM return type argument is refined from the inferred body type via `refine_sam_return_type_arg`. `descriptor` reads the interface with the body's `SamRule` (`InferenceContext::sam_rule`, `SPC-0510`): a Kotlin lambda converts to a Kotlin `fun interface`, to a Java single-abstract-method interface (`Runnable`, `Comparator`, sealed ones included), and through Kotlin's function-type classes (`kotlin.jvm.functions.Function1` in a Java signature), and to no Kotlin interface declared without `fun`, which takes Case C instead (`REQ-2058`). A Java lambda keeps Java's rule and converts to a Kotlin interface declared without `fun`. The Kotlin initializer check (`K08001`, `SPC-1590`) uses the same rule, so `val p: Plain = { }` for a Kotlin `interface Plain` is a type mismatch.
 - **Builder inference / single-call source PCLA (`walk/func.rs`, `walk/call.rs`)**:
 - Builder inference represents postponed builder receiver variables directly in the type system (`TypeKind::InferVar` with `InferVarFlavour::BuilderReceiver`, `REQ-9311`) rather than maintaining out-of-band builder bookkeeping alongside it, and `vlie_hir::Expr::Lambda` carries no receiver field because the expected function type is known only during inference after HIR lowering.
 - `generic_param_types` runs Phase 1 (`phase_one_instantiation`) to solve type parameters already determined by plain arguments or the call's expected return type (`REQ-8467`), pushing per-argument expected types to callbacks.
@@ -74,7 +74,7 @@ For Kotlin library calls, the extension receiver constrains the method's type pa
 - `resolve_call_signature` resolves same-file top-level functions and receiver/enclosing-class members (not imported or stdlib classpath facades such as `buildList`/`buildMap`), and `resolve_generic_method` skips `K10003`–`K10009` for bytecode callees.
 - `InferenceContext::fixup` runs `substitute_solved_infer_vars` unconditionally so any unsolved `BuilderReceiver` variable becomes `TypeKind::Error` and never escapes into `InferenceResult` (`REQ-8467`, `REQ-2401`).
 - **Lambda inference cases (`walk/func.rs`, `walk/entry.rs`)**:
-- **Case A**: Every parameter type is explicit in source (including zero-parameter lambdas); the body is inferred immediately.
+- **Case A**: Every parameter type is explicit in source (including zero-parameter lambdas); the body is inferred immediately. The lambda records `TypeKind::Function`, or for a Kotlin lambda whose expected type is a functional interface of its arity, that interface type.
 - **Case B**: Parameter types come from an expected `TypeKind::Function` or SAM interface (`REQ-2260`).
 - **Case C**: No expected function or SAM type is available; parameters get fresh inference variables and the body is deferred to Phase 2 (up to two passes via `infer_lambda_deferred`, `REQ-2261`). After Phase 2, Kotlin reports `K10006 KCannotInferParameterType` for wholly unconstrained non-synthetic lambda parameters unless the enclosing call itself failed to resolve.
 - **Lambda implicit receivers**: `schedule_lambda` populates `InferenceContext::lambda_receiver_scopes` for both Case A (including zero-parameter builder lambdas) and Case B when the expected type carries `Function { receiver: Some(T), .. }`. Currently only bare method calls on `TypeKind::Applied` receivers (`walk::call::enclosing_lambda_receiver`) read `lambda_receiver_scopes`; explicit `Expr::This`, bare property paths (`infer_path`), and Case C deferred lambdas (`infer_lambda_deferred`) do not consult it.

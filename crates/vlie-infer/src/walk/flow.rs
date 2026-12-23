@@ -1815,9 +1815,14 @@ fn let_binding_type<'db>(
                 }
                 return d;
             }
+            // A lambda converts only to an interface Kotlin admits, a
+            // `fun interface` or a Java one, so `val r: Plain = {}` against a
+            // Kotlin interface declared without `fun` is a mismatch.
             if !ctx.table.unify(i.clone(), d.clone())
                 && let (InferTy::Resolved(actual), InferTy::Resolved(expected)) = (&i, &d)
-                && !SubtypeChecker::new(ctx.db, ctx.view).is_assignable(*actual, *expected)
+                && !SubtypeChecker::new(ctx.db, ctx.view)
+                    .with_sam_rule(ctx.sam_rule())
+                    .is_assignable(*actual, *expected)
             {
                 let (actual, expected) = (*actual, *expected);
                 // Kotlin: a mismatch attributable purely to nullability
@@ -1828,7 +1833,9 @@ fn let_binding_type<'db>(
                     let a_nn = Type::new(ctx.db, actual.kind(ctx.db).clone(), Nullability::NotNull);
                     let e_nn =
                         Type::new(ctx.db, expected.kind(ctx.db).clone(), Nullability::NotNull);
-                    SubtypeChecker::new(ctx.db, ctx.view).is_assignable(a_nn, e_nn)
+                    SubtypeChecker::new(ctx.db, ctx.view)
+                        .with_sam_rule(ctx.sam_rule())
+                        .is_assignable(a_nn, e_nn)
                 };
                 // Kotlin: skip when either side's base **declares** type parameters
                 // (`List`, `Map`, `Comparable`, a user generic). The

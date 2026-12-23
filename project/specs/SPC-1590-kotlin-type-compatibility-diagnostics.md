@@ -2,7 +2,7 @@
 id: SPC-1590
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states: [REQ-5951]
 ---
 
@@ -10,7 +10,7 @@ states: [REQ-5951]
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 9 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/` (3 firing `K08001` and 6 clean).
+- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 12 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/` (5 firing `K08001` and 7 clean).
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in `let_binding_type`).
 
@@ -35,6 +35,7 @@ Every descriptor in this theme has severity `Error` and carries `Counterpart::Ko
 ### K08001 TypeMismatch
 
 - Trigger: in `let_binding_type` (`crates/vlie-infer/src/walk/flow.rs`) at a Kotlin `val`/`var` initializer, `ctx.table.unify(init_ty, declared_ty)` fails, both `actual` and `expected` are `InferTy::Resolved`, and `SubtypeChecker::is_assignable(actual, expected)` returns `false`. (REQ-5951)
+- The assignability check takes Kotlin's SAM rule (`SamRule::Kotlin`, `SPC-0510`): a lambda initializer converts to a Kotlin `fun interface` or a Java interface with one abstract method, and to no Kotlin interface declared without `fun`. `val p: Plain = { }` for a Kotlin `interface Plain` reports a mismatch with actual `() -> Unit`, as kotlinc's `INITIALIZER_TYPE_MISMATCH` does.
 - A property selected from an object expression supplies its declared type to this check. For `val o = object { val z: String = "OK" }`, `o.z` is assignable to `String` and the check reports a mismatch when the declared type is `Int`.
 - Skipped when the mismatch is purely due to nullability (non-null forms are assignable; handed off to theme `12`).
 - Skipped when either `actual` or `expected` is an `Applied` type whose base class declares type parameters.

@@ -3131,16 +3131,21 @@ pub(super) fn schedule_lambda<'db>(
         if let Some(target) = expected_ret_for_postponed {
             ctx.lambda_targets.insert(expr_id, target);
         }
-        ctx.lambda_depth += 1;
-        ctx.lambda_frames.push((
-            expr_id,
-            LambdaFrame::Explicit {
+        // A Kotlin lambda converted to a functional interface has that
+        // interface's type, whether its parameters are written or it has none,
+        // as Case B gives one whose parameters the interface types: `{ }`
+        // passed for a Java `Runnable` is a `Runnable`.
+        let frame = match kotlin_sam_target(ctx, params.len()) {
+            Some((target, ret)) => LambdaFrame::Sam { target, ret },
+            None => LambdaFrame::Explicit {
                 receiver: expected_recv,
                 params: param_tys,
                 declared_ret: ret_expected.clone(),
                 postponed_target: expected_ret_for_postponed,
             },
-        ));
+        };
+        ctx.lambda_depth += 1;
+        ctx.lambda_frames.push((expr_id, frame));
         let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
         begin_lambda_body(ctx, expr_id, body, in_place);
         push_post(stack, PostStep::Expr(expr_id));
@@ -3220,6 +3225,24 @@ pub(super) fn schedule_lambda<'db>(
     });
     let var = ctx.table.fresh_var();
     ctx.in_progress.record_expr(expr_id, var);
+}
+
+/// The functional interface a Kotlin lambda with `arity` written parameters
+/// converts to, with its function type's result: the expected type, when it
+/// is an interface Kotlin admits whose one abstract method takes as many
+/// parameters. `None` in Java, whose lambda Case A types by its own rule.
+fn kotlin_sam_target<'db>(
+    ctx: &InferenceContext<'db>,
+    arity: usize,
+) -> Option<(Type<'db>, Type<'db>)> {
+    if super::flow::is_java(ctx) {
+        return None;
+    }
+    let &InferTy::Resolved(expected) = ctx.current_expected()? else {
+        return None;
+    };
+    let (params, ret) = extract_sam_signature(expected, ctx)?;
+    (params.len() == arity).then_some((expected, ret))
 }
 
 /// A lambda's step once its body is typed: leave the lambda and record its

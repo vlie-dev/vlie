@@ -43,6 +43,9 @@ pub(crate) struct FunctionType<'db> {
 pub(crate) enum NotFunctional<'db> {
     /// A class, an enum, a record or an annotation interface.
     NotInterface,
+    /// An interface the language of the converted code admits no lambda of:
+    /// to Kotlin, a Kotlin interface declared without `fun`.
+    NotFunInterface,
     /// An interface with no abstract method.
     NoAbstracts,
     /// An interface with abstract methods of more than one signature.
@@ -108,10 +111,13 @@ pub(crate) fn descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Des
                     generic: false,
                 });
             }
-            match functional_shape(ctx.db, ctx.view, *base) {
+            match functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule()) {
                 None => Descriptor::Unknown,
                 Some(FunctionalShape::NotInterface) => {
                     Descriptor::NotFunctional(NotFunctional::NotInterface)
+                }
+                Some(FunctionalShape::NotFunInterface) => {
+                    Descriptor::NotFunctional(NotFunctional::NotFunInterface)
                 }
                 Some(FunctionalShape::NoAbstracts) => {
                     Descriptor::NotFunctional(NotFunctional::NoAbstracts)
@@ -161,7 +167,7 @@ fn intersection_descriptor<'db>(
         if part.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject) {
             continue;
         }
-        let shape = functional_shape(ctx.db, ctx.view, *base);
+        let shape = functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule());
         if shape == Some(FunctionalShape::NotInterface) {
             return Descriptor::NotFunctional(NotFunctional::IntersectionComponent(part));
         }
@@ -189,6 +195,9 @@ fn intersection_descriptor<'db>(
                 }
             }
             Descriptor::NotFunctional(NotFunctional::NoAbstracts) => {}
+            Descriptor::NotFunctional(NotFunctional::NotFunInterface) => {
+                return Descriptor::NotFunctional(NotFunctional::NotFunInterface);
+            }
             Descriptor::NotFunctional(_) => several = true,
             Descriptor::Unknown => return Descriptor::Unknown,
         }
@@ -417,7 +426,9 @@ fn report_not_functional<'db>(
 ) {
     use vlie_common::DiagnosticKind as K;
     let (kind, shown) = match reason {
-        NotFunctional::NotInterface => (K::NotAFunctionalInterface, target),
+        NotFunctional::NotInterface | NotFunctional::NotFunInterface => {
+            (K::NotAFunctionalInterface, target)
+        }
         NotFunctional::NoAbstracts => (K::FunctionalInterfaceWithoutAbstractMethod, target),
         NotFunctional::SeveralAbstracts => {
             (K::FunctionalInterfaceWithSeveralAbstractMethods, target)

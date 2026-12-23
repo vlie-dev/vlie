@@ -1,0 +1,14 @@
+## Source
+// A Kotlin lambda converts to no Kotlin interface declared without `fun`.
+interface Plain {
+    fun run()
+}
+
+fun f() {
+    val p: Plain = { }
+                // ^^^ K08001 lambda-to-interface-without-fun
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Plain', actual '() -> Unit'. Convert the value, or change the declared type.  7:20..7:23    "{ }"

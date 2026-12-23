@@ -236,10 +236,11 @@ When a direct or negated integer literal initializes a `byte`, `short`, or `char
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-infer/src/subtype_checker/tests.rs, tests/diagnostics/kotlin/08-type-compatibility/LambdaToKotlinInterfaceWithoutFunIsFlagged.kt, tests/diagnostics/kotlin/08-type-compatibility/LambdaToFunOrJavaInterfaceIsClean.kt, tests/diagnostics/java/08-type-compatibility/FunctionalInterface_kotlin_interface_without_fun_negative.java, tests/layers/types/kotlin/SamConversion.kt]
 
-SAM conversion MUST accept any interface, Java `interface` or Kotlin `fun interface`, that has exactly one abstract method.
+SAM conversion MUST accept any interface, Java `interface` or Kotlin `fun interface`, that has exactly one abstract method. A Kotlin lambda or callable reference MUST NOT convert to a Kotlin interface declared without `fun`, and a Java lambda or method reference MUST convert to any interface with exactly one abstract method, a Kotlin one declared without `fun` included.
 
 ## REQ-2060
 

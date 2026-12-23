@@ -16,13 +16,16 @@
 //! let lub = checker.common_supertype(string_type, int_type); // → Object
 //! ```
 
+mod functional;
 pub mod lub;
 pub(crate) mod primitives;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::functional::{FunctionalShape, functional_arity, functional_shape};
+pub use self::functional::{SamRule, is_functional_interface};
+
 use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::SmolStr;
 use vlie_def::Variance;
 use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
@@ -88,6 +91,9 @@ pub struct SubtypeChecker<'db> {
     /// Whether the check takes subtyping alone, with no unchecked conversion
     /// and with exact containment (see [`Self::strict`]).
     strict: bool,
+    /// The rule deciding which interfaces a function-typed value converts to
+    /// (see [`Self::with_sam_rule`]).
+    sam_rule: SamRule,
 }
 
 impl<'db> SubtypeChecker<'db> {
@@ -104,6 +110,7 @@ impl<'db> SubtypeChecker<'db> {
             for_cast: false,
             distinct_rigid: false,
             strict: false,
+            sam_rule: SamRule::Java,
         }
     }
 
@@ -139,6 +146,7 @@ impl<'db> SubtypeChecker<'db> {
             for_cast: false,
             distinct_rigid: false,
             strict: false,
+            sam_rule: SamRule::Java,
         }
     }
 
@@ -175,6 +183,16 @@ impl<'db> SubtypeChecker<'db> {
     pub fn strict(self) -> Self {
         Self {
             strict: true,
+            ..self
+        }
+    }
+
+    /// This checker converting a function-typed value to an interface by
+    /// `rule`, that of the language the checked code is written in. A checker
+    /// takes Java's rule (JLS 9.8) until it is given another.
+    pub fn with_sam_rule(self, rule: SamRule) -> Self {
+        Self {
+            sam_rule: rule,
             ..self
         }
     }
@@ -1474,258 +1492,11 @@ impl<'db> SubtypeChecker<'db> {
             // method-reference argument — spuriously ambiguous (J11006)
             // between overloads that a real arity check would leave only one
             // of applicable.
-            if functional_arity(self.db, self.view, *base, 0) == Some(params.len()) {
+            if functional_arity(self.db, self.view, *base, self.sam_rule) == Some(params.len()) {
                 return true;
             }
         }
 
         false
-    }
-}
-
-/// Whether `base` is a functional interface (JLS 9.9): `Some(false)` for a
-/// class, an enum, a record, an annotation interface, or an interface whose
-/// abstract methods, declared and inherited, are not exactly one, and
-/// `None` when the hierarchy can't be read, a member's arity unknown, so a
-/// caller reporting the answer reports only one it knows.
-/// A library class is read through `view` (ADR-0620).
-pub fn is_functional_interface<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_def::ClassViewKey<'db>,
-    base: TypeId<'db>,
-) -> Option<bool> {
-    functional_shape(db, view, base)
-        .map(|shape| matches!(shape, FunctionalShape::Functional { .. }))
-}
-
-/// The parameter count of the one abstract method that makes `base` a
-/// functional interface (JLS 9.9), or `None` when it is none: the abstract
-/// methods it declares and inherits, one per override-equivalent signature,
-/// less those it declares a default for, must be exactly one.
-pub(crate) fn functional_arity<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_def::ClassViewKey<'db>,
-    base: TypeId<'db>,
-    depth: u8,
-) -> Option<usize> {
-    if !matches!(
-        vlie_def::type_decl_in(db, view, base).kind(db),
-        vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
-    ) {
-        return None;
-    }
-    let mut methods: Vec<AbstractMethod<'_>> = Vec::new();
-    abstract_signatures(db, view, base, base, depth, &mut methods)?;
-    match methods.as_slice() {
-        [method] => Some(method.arity),
-        _ => None,
-    }
-}
-
-/// What the abstract methods of an interface make it (JLS 9.8): a functional
-/// interface, or the reason it is none.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum FunctionalShape<'db> {
-    /// One abstract method, up to override-equivalence: the member
-    /// `method` of its declaring interface, with every other member of the
-    /// same signature the interface inherits along with it, whose return
-    /// types one of them must be substitutable for (JLS 9.9).
-    Functional {
-        method: (TypeId<'db>, u32),
-        merged: Vec<(TypeId<'db>, u32)>,
-    },
-    /// A class, an enum, a record or an annotation interface.
-    NotInterface,
-    /// An interface with no abstract method.
-    NoAbstracts,
-    /// An interface with abstract methods of more than one signature.
-    SeveralAbstracts,
-}
-
-/// What `base` is as a target of a lambda or method reference (JLS 9.8),
-/// or `None` when its hierarchy or a member's arity can't be read, so a
-/// caller reporting the answer reports only one it knows.
-pub(crate) fn functional_shape<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_def::ClassViewKey<'db>,
-    base: TypeId<'db>,
-) -> Option<FunctionalShape<'db>> {
-    match vlie_def::type_decl_in(db, view, base).kind(db) {
-        vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface => {
-            let mut methods: Vec<AbstractMethod<'db>> = Vec::new();
-            abstract_signatures(db, view, base, base, 0, &mut methods)?;
-            Some(match methods.as_slice() {
-                [] => FunctionalShape::NoAbstracts,
-                [method] => FunctionalShape::Functional {
-                    method: (method.owner, method.member_index),
-                    merged: method.merged.clone(),
-                },
-                _ => FunctionalShape::SeveralAbstracts,
-            })
-        }
-        vlie_def::DeclKind::Class
-        | vlie_def::DeclKind::Enum
-        | vlie_def::DeclKind::Record
-        | vlie_def::DeclKind::AnnotationDecl
-        | vlie_def::DeclKind::Object
-        | vlie_def::DeclKind::CompanionObject
-        | vlie_def::DeclKind::ValueClass => Some(FunctionalShape::NotInterface),
-        _ => None,
-    }
-}
-
-/// One method an interface declares or inherits, known by its name and
-/// arity and by the declaration and member that declare it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct AbstractMethod<'db> {
-    name: SmolStr,
-    arity: usize,
-    owner: TypeId<'db>,
-    member_index: u32,
-    /// The members of other declarations whose signatures are
-    /// override-equivalent to this one's, inherited along with it.
-    merged: Vec<(TypeId<'db>, u32)>,
-}
-
-impl<'db> AbstractMethod<'db> {
-    /// Whether `self` and `other`, read as members of `root`, are one
-    /// method: the same member reached twice, or methods of two
-    /// declarations whose signatures are override-equivalent, the
-    /// erasures of their parameter types the same once the superinterface
-    /// type arguments `root` gives are substituted (JLS 8.4.2, 9.4.1). Two
-    /// members of one declaration are two methods. A pair whose erasures
-    /// can't be read is taken by name and arity alone.
-    fn same_method(
-        &self,
-        db: &'db dyn vlie_salsa::Db,
-        view: vlie_def::ClassViewKey<'db>,
-        root: TypeId<'db>,
-        other: &AbstractMethod<'db>,
-    ) -> bool {
-        if self.name != other.name || self.arity != other.arity {
-            return false;
-        }
-        if self.owner == other.owner {
-            return self.member_index == other.member_index;
-        }
-        let erased = |m: &AbstractMethod<'db>| {
-            crate::member_parameters::erased_parameter_names(
-                db,
-                view,
-                root,
-                m.owner,
-                m.member_index,
-            )
-        };
-        match (erased(self), erased(other)) {
-            (Some(a), Some(b)) => a == b,
-            _ => true,
-        }
-    }
-}
-
-/// Adds to `out` every abstract method `base` declares or inherits through
-/// its superinterfaces, read as members of `root`, once each, less those
-/// `base` declares a default or static method of the same signature for.
-/// `None` when a member's arity is unknown or the hierarchy runs past
-/// `depth` 16, a cycle only broken code has.
-fn abstract_signatures<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_def::ClassViewKey<'db>,
-    root: TypeId<'db>,
-    base: TypeId<'db>,
-    depth: u8,
-    out: &mut Vec<AbstractMethod<'db>>,
-) -> Option<()> {
-    if depth > 16 {
-        return None;
-    }
-    let decl = vlie_def::type_decl_in(db, view, base);
-    let mut own_abstract: Vec<AbstractMethod<'db>> = Vec::new();
-    let mut own_concrete: Vec<AbstractMethod<'db>> = Vec::new();
-    for m in decl.members(db).iter() {
-        if !matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })
-            || redeclares_object_method(db, view, base, m.name.as_str(), m.member_index)
-        {
-            continue;
-        }
-        let name = SmolStr::new(m.name.as_str());
-        let arity = decl.member_param_count(db, m.member_index);
-        if m.modifiers.contains(vlie_def::Modifiers::ABSTRACT) {
-            own_abstract.push(AbstractMethod {
-                name,
-                arity: arity?,
-                owner: base,
-                member_index: m.member_index,
-                merged: Vec::new(),
-            });
-        } else if let Some(arity) = arity {
-            own_concrete.push(AbstractMethod {
-                name,
-                arity,
-                owner: base,
-                member_index: m.member_index,
-                merged: Vec::new(),
-            });
-        }
-    }
-    let mut inherited: Vec<AbstractMethod<'db>> = Vec::new();
-    for iface in decl.interfaces(db).iter() {
-        abstract_signatures(db, view, root, *iface, depth + 1, &mut inherited)?;
-    }
-    // A method `base` declares overrides the inherited ones of its
-    // signature, which are then no members of it; methods inherited from two
-    // superinterfaces are both members, so each is kept to be weighed
-    // (JLS 9.9).
-    inherited.retain(|k| {
-        !own_concrete
-            .iter()
-            .chain(&own_abstract)
-            .any(|c| c.same_method(db, view, root, k))
-    });
-    for method in own_abstract.into_iter().chain(inherited) {
-        match out
-            .iter_mut()
-            .find(|o| o.same_method(db, view, root, &method))
-        {
-            Some(existing) => {
-                let keys =
-                    std::iter::once((method.owner, method.member_index)).chain(method.merged);
-                for key in keys {
-                    if key != (existing.owner, existing.member_index)
-                        && !existing.merged.contains(&key)
-                    {
-                        existing.merged.push(key);
-                    }
-                }
-            }
-            None => out.push(method),
-        }
-    }
-    Some(())
-}
-
-/// Whether the method `name` at `member_index` of `owner` has the signature
-/// of one of `Object`'s public instance methods that an interface can
-/// redeclare, `equals(Object)`, `hashCode()` or `toString()`, so it doesn't
-/// count toward a functional interface's one abstract method (JLS 9.8):
-/// every class implements it already, as `Comparator` redeclares
-/// `equals(Object)`. `equals(String)` is no such method. An `equals` whose
-/// parameter type can't be read is taken to be one.
-pub(crate) fn redeclares_object_method<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    name: &str,
-    member_index: u32,
-) -> bool {
-    let decl = vlie_def::type_decl_in(db, view, owner);
-    match (name, decl.member_param_count(db, member_index)) {
-        ("hashCode" | "toString", Some(0)) => true,
-        ("equals", Some(1)) => {
-            crate::member_parameters::erased_parameter_names(db, view, owner, owner, member_index)
-                .is_none_or(|names| names.first().is_some_and(|n| n == "java.lang.Object"))
-        }
-        _ => false,
     }
 }

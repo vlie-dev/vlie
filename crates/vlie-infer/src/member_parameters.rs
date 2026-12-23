@@ -919,16 +919,20 @@ fn related<'db>(
 }
 
 /// The parameter count of the function type of `ty` when it is a functional
-/// interface type (JLS 9.8, 9.9).
+/// interface type (JLS 9.8, 9.9), by Java's rule, which javac's `overloads`
+/// lint judges with.
 fn descriptor_arity<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Option<usize> {
     match ty.kind(db) {
-        TypeKind::Applied { base, .. } => {
-            crate::subtype_checker::functional_arity(db, view, *base, 0)
-        }
+        TypeKind::Applied { base, .. } => crate::subtype_checker::functional_arity(
+            db,
+            view,
+            *base,
+            crate::subtype_checker::SamRule::Java,
+        ),
         _ => None,
     }
 }

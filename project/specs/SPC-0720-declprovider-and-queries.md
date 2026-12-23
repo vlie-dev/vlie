@@ -2,7 +2,7 @@
 id: SPC-0720
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-5721,
@@ -96,6 +96,7 @@ Notes on specific providers:
 | `class_copies(db, tid)` / `class_copy_decl(db, tid, jar, path)`                                          | Tracked queries | Lists all classpath copies of a binary name and memoizes a `BytecodeTypeDecl` per archive copy                                                                                                              |
 | `copies_differ(db, tid)`                                                                                 | Helper          | Reports whether a class differs across views: `class_copies(db, tid).len > 1`, `bytecode_refs_shadowed_by_workspace(db, tid)`, or `source_refs_depend_on_reader(db, tid)`                                   |
 | `type_decl_in(db, key, tid)` / `type_decl_from(db, from, tid)`                                           | Helpers         | View-scoped declaration lookup combining `SourceView` (`Declared` vs. `Jvm`) and compilation `ClassView`                                                                                                    |
+| `declaring_language(db, key, tid)`                                                                       | Helper          | A class's language: its file's in source, else Kotlin when the copy `key` reads has `@kotlin.Metadata` (`is_kotlin_class`) and Java otherwise; `None` for an error type                                     |
 | `declarations_in(db, key, file)`                                                                         | Helper          | Returns `jvm_projection` for Kotlin read in `SourceView::Jvm`, else `source_declarations` (`java_declarations` for Java, `item_tree` otherwise)                                                             |
 | `resolve_type_id` / `resolve_type_id_from` / `resolve_type_id_in_view`                                   | Helpers         | Checks `workspace_type_index` (filtered and ranked via `visible_types` for module/compilation visibility and facade hiding in Kotlin) then falls back lazily to `classpath_type_id` (`REQ-8666`)            |
 | `companion_type_id(db, tid)`                                                                             | Helper          | Reads `companion_object_name` and resolves the companion as a nested type (`REQ-3009`, `REQ-3010`)                                                                                                          |

@@ -850,6 +850,52 @@ fn sam_conversion_ignores_a_redeclared_object_public_method() {
     );
 }
 
+#[test]
+fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
+    // Java converts a lambda to any interface with one abstract method (JLS
+    // 9.8); Kotlin only to a `fun interface` or a Java interface, as kotlinc
+    // rejects `val p: Plain = { }` for a Kotlin `interface Plain`.
+    let mut db = TestDb::new();
+    let (_sf, kotlin) =
+        db.add_kotlin("interface Plain { fun run() }\nfun interface Task { fun run() }");
+    let (_sf, java) = db.add_java("interface Job { void run(); }");
+    db.seal_workspace();
+    let target = |file, name| {
+        let id = TypeId::new(
+            db.db(),
+            DeclOrigin::Source(file),
+            FqName::from_segments("", &[name]),
+        );
+        applied_ty(db.db(), id, &[])
+    };
+    let lambda = Type::new(
+        db.db(),
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([]),
+            ret: unit_ty(db.db()),
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let cases = [
+        (kotlin, "Plain", SamRule::Java, true),
+        (kotlin, "Plain", SamRule::Kotlin, false),
+        (kotlin, "Task", SamRule::Java, true),
+        (kotlin, "Task", SamRule::Kotlin, true),
+        (java, "Job", SamRule::Java, true),
+        (java, "Job", SamRule::Kotlin, true),
+    ];
+    for (file, name, rule, converts) in cases {
+        let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL).with_sam_rule(rule);
+        assert_eq!(
+            chk.is_assignable(lambda, target(file, name)),
+            converts,
+            "target: {name}, rule: {rule:?}"
+        );
+    }
+}
+
 // ── Common supertype (LUB) ────────────────────────────────────────────
 
 #[test]

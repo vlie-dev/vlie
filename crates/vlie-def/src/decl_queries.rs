@@ -1751,6 +1751,33 @@ pub fn type_decl_in<'db>(
     }
 }
 
+/// The language `tid` is written in, read through the compilation `key`
+/// names: its source file's for a class, local or anonymous class declared in
+/// source, and for a library class Kotlin when the class file carries
+/// `@kotlin.Metadata` and Java when it doesn't. `None` for a declaration of
+/// neither, such as an error type or a builtin stand-in, so a caller never
+/// mistakes an unknown origin for a known one.
+pub fn declaring_language<'db>(
+    db: &'db dyn Db,
+    key: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<vlie_salsa::Language> {
+    match tid.origin(db) {
+        DeclOrigin::Source(file)
+        | DeclOrigin::Anonymous { file, .. }
+        | DeclOrigin::Local { file, .. } => db.lookup_file(file).map(|sf| sf.language(db)),
+        DeclOrigin::Bytecode => Some(if type_decl_in(db, key, tid).is_kotlin_class(db) {
+            vlie_salsa::Language::Kotlin
+        } else {
+            vlie_salsa::Language::Java
+        }),
+        DeclOrigin::MethodTypeParams { .. }
+        | DeclOrigin::BytecodeMethodTypeParams { .. }
+        | DeclOrigin::InnerMethodTypeParams { .. }
+        | DeclOrigin::Error => None,
+    }
+}
+
 /// The declaration one copy of the library class `tid` gives.
 pub fn class_copy_decl_of<'db>(
     db: &'db dyn Db,

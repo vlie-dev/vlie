@@ -607,6 +607,12 @@ impl<'db> InferenceContext<'db> {
         vlie_def::type_decl_in(self.db, self.view, tid)
     }
 
+    /// The rule deciding which interfaces a lambda or method reference of
+    /// this body converts to: that of the language the body is written in.
+    pub(crate) fn sam_rule(&self) -> crate::subtype_checker::SamRule {
+        crate::subtype_checker::SamRule::of(self.file_import_map.language)
+    }
+
     /// The modifiers of the method at `member_index` of `owner`, read from
     /// the body that declares it for a local or anonymous class, whose
     /// members no class declaration lists. `None` when that member is no

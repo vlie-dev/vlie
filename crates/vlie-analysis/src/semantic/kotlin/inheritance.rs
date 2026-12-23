@@ -653,15 +653,7 @@ fn members_open_by_default(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
 
 /// Whether `tid` is a Java declaration, in source or on the classpath.
 fn declared_in_java(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
-    let decl = cx.type_decl(tid);
-    match decl.origin() {
-        DeclOrigin::Source(file) => cx
-            .db()
-            .lookup_file(file)
-            .is_some_and(|sf| sf.language(cx.db()) == Language::Java),
-        DeclOrigin::Bytecode => !decl.is_kotlin_class(cx.db()),
-        _ => false,
-    }
+    vlie_def::declaring_language(cx.db(), cx.view(), tid) == Some(Language::Java)
 }
 
 /// Outcome of matching an `override` member against the supertype closure.
