@@ -92,6 +92,7 @@ When a function body contains an `Expr::Missing` node, the flow analysis MUST NO
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-cfg/src/dataflow.rs]
 
 The dataflow solver and the dominator computation MUST stop after at most 10,000 fixpoint rounds and return their last state.
 
