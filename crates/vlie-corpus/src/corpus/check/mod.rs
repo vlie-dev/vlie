@@ -522,6 +522,37 @@ mod tests {
     }
 
     #[test]
+    fn real_source_with_a_dangling_doc_comment_counts_as_opt_in() {
+        let totals_for = |source: &str| {
+            let (project, unit) = project_and_unit(Language::Java, source);
+            let project = CorpusProject {
+                units: vec![unit],
+                ..project
+            };
+            let report = check_project(
+                project,
+                &Allowlist::default(),
+                &JavacVerdicts::default(),
+                None,
+            );
+            let mut totals = ReportTotals::default();
+            accumulate_totals(&mut totals, &report);
+            totals
+        };
+
+        let opt_in = totals_for("/** one */ /** two */ class Docs {}");
+        assert_eq!(opt_in.opt_in_diagnostic_files, 1);
+        assert!(opt_in.opt_in_diagnostics >= 1);
+        assert_eq!(opt_in.diagnostic_files, 0);
+        assert_eq!(opt_in.diagnostics, 0);
+
+        let both = totals_for("/** one */ /** two */ class Docs { int y = ; }");
+        assert_eq!(both.opt_in_diagnostic_files, 1);
+        assert_eq!(both.diagnostic_files, 1);
+        assert!(both.diagnostics >= 1);
+    }
+
+    #[test]
     fn unit_panics_count_as_panics_and_units() {
         let (project, unit) = project_and_unit(Language::Java, "class A {}");
         let panic = isolate_unit(&project, &unit, || panic!("boom")).unwrap_err();

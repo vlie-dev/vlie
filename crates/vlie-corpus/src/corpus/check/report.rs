@@ -259,7 +259,7 @@ impl Allowlist {
     }
 }
 
-// ── Report types (schema v3) ──────────────────────────────────────────────────
+// ── Report types (schema v4) ──────────────────────────────────────────────────
 
 #[derive(Debug, Serialize)]
 pub(crate) struct CorpusReport {
@@ -312,11 +312,14 @@ pub(crate) struct ReportTotals {
     pub(crate) read_errors: usize,
     pub(crate) panics: usize,
     pub(crate) failed_units: usize,
+    /// Unsuppressed diagnostics that a default compiler run reports.
     pub(crate) diagnostics: usize,
     pub(crate) diagnostics_suppressed: usize,
-    /// Files (projects) holding at least one unsuppressed diagnostic.
+    /// Files (projects) holding at least one unsuppressed diagnostic that a default
+    /// compiler run reports.
     pub(crate) diagnostic_files: usize,
-    /// Files (projects) holding at least one unsuppressed error-level diagnostic.
+    /// Files (projects) holding at least one unsuppressed error-level diagnostic that a
+    /// default compiler run reports.
     pub(crate) diagnostic_error_files: usize,
     /// Unsuppressed diagnostics that a default compiler run does not report.
     pub(crate) opt_in_diagnostics: usize,
@@ -513,7 +516,12 @@ pub(crate) fn print_report(report: &CorpusReport) {
     for project in &report.projects {
         for unit in &project.units {
             for d in &unit.diagnostics {
-                *code_counts.entry(d.code.clone()).or_default() += 1;
+                let label = if d.enabled_by_default {
+                    d.code.clone()
+                } else {
+                    format!("{} (opt-in)", d.code)
+                };
+                *code_counts.entry(label).or_default() += 1;
             }
         }
     }
@@ -530,12 +538,22 @@ pub(crate) fn print_report(report: &CorpusReport) {
     let diag_projects: Vec<_> = report
         .projects
         .iter()
-        .filter(|p| p.units.iter().any(|u| !u.diagnostics.is_empty()))
+        .filter(|p| {
+            p.units
+                .iter()
+                .flat_map(|u| &u.diagnostics)
+                .any(|d| d.enabled_by_default)
+        })
         .collect();
     if !diag_projects.is_empty() {
         println!("\nProjects with diagnostics (first 50):");
         for project in diag_projects.iter().take(50) {
-            let total: usize = project.units.iter().map(|u| u.diagnostics.len()).sum();
+            let total = project
+                .units
+                .iter()
+                .flat_map(|u| &u.diagnostics)
+                .filter(|d| d.enabled_by_default)
+                .count();
             println!("  {} ({})", project.path, total);
         }
         if diag_projects.len() > 50 {

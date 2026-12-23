@@ -133,6 +133,42 @@ fn corpus_check_fails_on_a_java_false_positive() {
     assert!(stderr.contains("1 javac false positives"), "{stderr}");
 }
 
+/// REQ-3713: a file with only an opt-in diagnostic is reported on the opt-in
+/// line and never as a diagnostic file.
+#[test]
+fn corpus_check_reports_opt_in_diagnostics_on_their_own_line() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cache_java = tmp.path().join("tests/.cache/java");
+    std::fs::create_dir_all(&cache_java).unwrap();
+    std::fs::write(
+        tmp.path().join("tests/corpus-allowlist.json"),
+        r#"{"schema_version": 1, "entries": []}"#,
+    )
+    .unwrap();
+    copy_javac_manifest(tmp.path());
+    std::fs::write(
+        cache_java.join("Docs.java"),
+        "/** one */ /** two */ class Docs {}\n",
+    )
+    .unwrap();
+    let json = tmp.path().join("report.json");
+
+    let output = Command::new(vlie_corpus_bin())
+        .current_dir(tmp.path())
+        .args(["corpus", "check", "java/Docs.java", "--json-out"])
+        .arg(&json)
+        .output()
+        .expect("failed to run vlie-corpus binary");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Opt-in diagnostics:"), "{stdout}");
+    assert!(stdout.contains("Diagnostic files:        0"), "{stdout}");
+    let report: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+    assert_eq!(report["totals"]["opt_in_diagnostic_files"], 1);
+    assert_eq!(report["totals"]["diagnostic_files"], 0);
+}
+
 /// REQ-8078: a missing manifest is an error rather than an empty one, so a
 /// check never passes by judging nothing.
 #[test]
