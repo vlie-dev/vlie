@@ -2335,10 +2335,13 @@ async fn cancelled_indexing_still_reaches_full_semantics() {
     }
 }
 
-/// REQ-8770, REQ-9934: a completion item for a type the file doesn't
-/// import carries its import as an additional edit, computed on resolve for
-/// a client that resolves additional edits and at once for any other, in
-/// Java and Kotlin.
+/// A `.vlie.toml` that sets two-space indentation.
+const TWO_SPACES: &str = "[format]\nindent_width = 2\n";
+
+/// REQ-8770, REQ-9934, REQ-3313: a completion item for a type the file
+/// doesn't import carries its import as an additional edit, computed on
+/// resolve for a client that resolves additional edits and at once for any
+/// other, in Java and Kotlin, with and without `[format]` settings.
 #[tokio::test]
 async fn a_completion_import_comes_on_resolve_when_the_client_resolves_it() {
     let cases = [
@@ -2354,9 +2357,16 @@ async fn a_completion_import_comes_on_resolve_when_the_client_resolves_it() {
         ),
     ];
     for (files, user, import) in cases {
-        for lazy in [true, false] {
+        for (lazy, format) in [
+            (true, None),
+            (false, None),
+            (true, Some(TWO_SPACES)),
+            (false, Some(TWO_SPACES)),
+        ] {
             let mut all: Vec<(&str, &str)> = vec![user];
             all.extend(files);
+            // The import is computed with the file's `[format]` settings.
+            all.extend(format.map(|toml| (".vlie.toml", toml)));
             let capabilities = if lazy {
                 json!({"textDocument": {"completion": {"completionItem": {
                     "resolveSupport": {"properties": ["documentation", "additionalTextEdits"]}
@@ -4088,8 +4098,9 @@ async fn an_action_without_resolve_runs_as_a_command_that_applies_its_edit() {
 }
 
 /// REQ-3313: an import quick fix resolves in a project whose `[format]`
-/// settings set two-space indentation, in Java and Kotlin, and its edit is
-/// the text the formatter lays out under those settings.
+/// settings set two-space indentation, in Java and Kotlin. An import has no
+/// indentation, so its text is the same as without settings; the test
+/// drives the resolved settings through the whole resolve path.
 #[tokio::test]
 async fn a_quick_fix_resolves_in_a_two_space_project() {
     let cases = [

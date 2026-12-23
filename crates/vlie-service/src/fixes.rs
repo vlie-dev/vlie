@@ -415,7 +415,18 @@ pub fn compute_fix(
     data: &FixData,
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
-    PROVIDERS
+    compute_with(PROVIDERS, db, file, data, options)
+}
+
+/// [`compute_fix`] over `providers`.
+fn compute_with(
+    providers: &[&dyn FixProvider],
+    db: &dyn Db,
+    file: SourceFile,
+    data: &FixData,
+    options: &FormatOptions,
+) -> Result<RefactoringTransaction, TransactionError> {
+    providers
         .iter()
         .find_map(|provider| provider.compute(db, file, data, options))
         .unwrap_or(Err(TransactionError::StaleContent(file.file_id(db))))

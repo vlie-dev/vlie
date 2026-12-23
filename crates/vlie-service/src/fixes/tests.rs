@@ -636,3 +636,120 @@ fn a_lower_case_name_offers_no_import() {
     db.seal_workspace();
     assert!(code_actions(db.db(), file, &[unresolved("value", 27)]).is_empty());
 }
+
+fn two_spaces() -> FormatOptions {
+    FormatOptions::new(vlie_common::IndentStyle::Spaces, 2, 100)
+}
+
+fn tabs() -> FormatOptions {
+    FormatOptions::new(vlie_common::IndentStyle::Tabs, 4, 100)
+}
+
+/// A provider whose fix inserts a member, which is the kind of generated
+/// text whose layout the settings decide.
+struct InsertMember;
+
+impl FixProvider for InsertMember {
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java]
+    }
+
+    fn offer(&self, _: &dyn Db, _: SourceFile, _: &Diagnostic) -> Vec<(String, FixData)> {
+        Vec::new()
+    }
+
+    fn compute(
+        &self,
+        db: &dyn Db,
+        file: SourceFile,
+        _: &FixData,
+        options: &FormatOptions,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        let at = TextRange::empty(TextSize::of("class A {\n"));
+        let member = "void run() {\nint x = 1;\n}\n".to_owned();
+        Some(transaction_of(
+            db,
+            file,
+            "Insert",
+            Some((at, member)),
+            options,
+        ))
+    }
+}
+
+/// The options `compute_fix` is given reach the text a provider generates:
+/// the same edit is laid out in two spaces, four spaces or tabs.
+#[test]
+fn a_transaction_lays_generated_text_out_with_the_options_it_is_given() {
+    let text = "class A {\n}\n";
+    let (db, file) = TestDb::single_java(text);
+    let data = FixData::OrganizeImports { remove: Vec::new() };
+    let laid_out = |options: &FormatOptions| {
+        let tx = compute_with(&[&InsertMember], db.db(), file, &data, options).unwrap();
+        crate::transaction::apply(text, &tx.file_edits[0].edits)
+    };
+    assert_eq!(
+        laid_out(&two_spaces()),
+        "class A {\n  void run() {\n    int x = 1;\n  }\n}\n"
+    );
+    assert_eq!(
+        laid_out(&FormatOptions::default()),
+        "class A {\n    void run() {\n        int x = 1;\n    }\n}\n"
+    );
+    assert_eq!(
+        laid_out(&tabs()),
+        "class A {\n\tvoid run() {\n\t\tint x = 1;\n\t}\n}\n"
+    );
+}
+
+/// Quick fixes, organize imports, Fix all and the add-import transaction
+/// keep their results under non-default settings, in Java and Kotlin.
+#[test]
+fn import_fixes_keep_their_edits_under_non_default_options() {
+    let mut db = TestDb::new();
+    db.add_java("package b; public class Single {}");
+    db.add_kotlin("package k\n\nclass Pick\n");
+    let java = "import a.Unused;\nclass A { Single s; }";
+    let kotlin = "import a.Unused\n\nclass B(val p: Pick)";
+    let java_file = db.add_java(java).0;
+    let kotlin_file = db.add_kotlin(kotlin).0;
+    db.seal_workspace();
+    for options in [two_spaces(), tabs()] {
+        let tx = crate::import_transaction(db.db(), java_file, "b.Single", &options).unwrap();
+        assert_eq!(
+            crate::transaction::apply(java, &tx.file_edits[0].edits),
+            "import a.Unused;\nimport b.Single;\nclass A { Single s; }"
+        );
+        let tx = crate::import_transaction(db.db(), kotlin_file, "k.Pick", &options).unwrap();
+        assert_eq!(
+            crate::transaction::apply(kotlin, &tx.file_edits[0].edits),
+            "import a.Unused\nimport k.Pick\n\nclass B(val p: Pick)"
+        );
+        for (file, text, kind, name, expected) in [
+            (
+                java_file,
+                java,
+                DiagnosticKind::UnresolvedTypeRef,
+                "Single",
+                "import a.Unused;\nimport b.Single;\nclass A { Single s; }",
+            ),
+            (
+                kotlin_file,
+                kotlin,
+                DiagnosticKind::KUnresolvedTypeRef,
+                "Pick",
+                "import a.Unused\nimport k.Pick\n\nclass B(val p: Pick)",
+            ),
+        ] {
+            let shown = [unresolved_in(kind, text, name)];
+            let actions = super::code_actions(db.db(), file, None, &[], &shown, &|k| {
+                k == ActionKind::FixAll
+            });
+            let tx = compute_fix(db.db(), file, &actions[0].data, &options).unwrap();
+            assert_eq!(
+                crate::transaction::apply(text, &tx.file_edits[0].edits),
+                expected
+            );
+        }
+    }
+}

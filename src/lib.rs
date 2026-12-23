@@ -1118,6 +1118,8 @@ struct Reporter<'a> {
     vfs: &'a Vfs,
     project_root: &'a Path,
     config: DiagnosticsConfig,
+    /// Resolves the format settings that lay out a quick fix's text.
+    formats: &'a vlie_project::FormatConfigs,
 }
 
 impl Reporter<'_> {
@@ -1153,7 +1155,12 @@ impl Reporter<'_> {
                 language,
                 related: resolve_related(self.db, self.vfs, self.project_root, &diagnostic),
                 fixes: if self.fixes {
-                    output::quick_fixes(self.db, sf, &diagnostic)
+                    let options = fmt::options_or_default(
+                        self.formats,
+                        self.vfs.file_path(file_id),
+                        language,
+                    );
+                    output::quick_fixes(self.db, sf, &diagnostic, &options)
                 } else {
                     Vec::new()
                 },
@@ -1184,6 +1191,7 @@ fn collect_with(
         vfs,
         project_root,
         config,
+        formats: &vlie_project::FormatConfigs::default(),
     };
     let mut diagnostics = Vec::new();
     for &file_id in file_ids {
@@ -1328,6 +1336,7 @@ fn collect_with_timings_sweeping(
     let mut completed = vlie_analysis::CompletedClassFiles::new();
     let mut baseline = None;
     let wave_count = file_ids.len().div_ceil(waves.size);
+    let formats = vlie_project::FormatConfigs::default();
 
     for (number, wave) in file_ids.chunks(waves.size).enumerate() {
         let units: Vec<vlie_salsa::SourceFile> =
@@ -1351,6 +1360,7 @@ fn collect_with_timings_sweeping(
             vfs,
             project_root,
             config,
+            formats: &formats,
         };
         for (report, file_id) in reports.iter().zip(paths) {
             let sf = report.unit;
@@ -1439,6 +1449,7 @@ fn collect_with_timings(
         vfs,
         project_root,
         config,
+        formats: &vlie_project::FormatConfigs::default(),
     };
     let mut diagnostics = Vec::new();
     let mut timings = Vec::with_capacity(reports.len());
