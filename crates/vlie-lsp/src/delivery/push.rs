@@ -12,7 +12,7 @@ use vlie_common::FileId;
 use vlie_salsa::VlieDatabase;
 use vlie_service::diagnostics::DiagnosticScope;
 
-use crate::diagnostics::{FileReport, compilation_reports, resume_cancellation};
+use crate::diagnostics::{FileReport, compilation_reports};
 use crate::executor::{Reruns, on_each_job, on_job, spawn_job};
 use crate::router::Router;
 use crate::server::ServerState;
@@ -86,17 +86,7 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
 
 fn compute(db: &VlieDatabase, batch: &Batch) -> Vec<ComputedReport> {
     let plan = batch.plan(db);
-    // Only the stages the startup level supports: a type stage run before
-    // the index and classpath load reports names it can't see yet.
-    let reports = vlie_analysis::diagnostics_for_streaming_at(
-        db,
-        &plan.units,
-        &plan.schedule,
-        batch.jobs,
-        db.availability(),
-        |_, _| {},
-    )
-    .unwrap_or_else(|_| resume_cancellation(db));
+    let reports = batch.diagnostics(db, &plan, |_, _| {});
     batch
         .targets
         .iter()

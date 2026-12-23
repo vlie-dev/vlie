@@ -40,9 +40,9 @@ When the client sends `$/cancelRequest` for an in-flight request, the LSP server
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-lsp/src/priority.rs, crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/tests/it/session/middleware.rs]
+- tests: [crates/vlie-lsp/src/priority.rs, crates/vlie-lsp/src/priority/budget.rs, crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/tests/it/session/middleware.rs]
 
 Completion, hover, and go-to-definition requests MUST NOT wait behind indexing or diagnostic pushes.
 
@@ -228,9 +228,9 @@ When the client process dies or sends `exit`, the LSP server MUST shut down grac
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/guard.rs, crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs, crates/vlie-lsp/src/workspace.rs, crates/vlie-salsa/src/vfs_bridge.rs]
+- tests: [crates/vlie-lsp/src/guard.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/priority/budget.rs, crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs, crates/vlie-lsp/src/workspace.rs, crates/vlie-salsa/src/vfs_bridge.rs]
 
 When more than 16 database snapshots are outstanding at a mutation, the server SHOULD force-abort them, and warn the user when that happens three or more times in 60 seconds.
 

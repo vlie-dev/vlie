@@ -487,7 +487,7 @@ mod tests {
     use super::super::tests::{holding, occupied, write_within};
     use super::super::{Lease, reused, start, start_on};
     use super::*;
-    use crate::guard::{MAX_OUTSTANDING_SNAPSHOTS, SnapshotGuard};
+    use crate::guard::{MAX_OUTSTANDING_SNAPSHOTS, SnapshotGuard, Update};
 
     /// REQ-9922: an edit that lands while a request runs cancels the run,
     /// and the request answers from a rerun on the edited text, never as
@@ -688,7 +688,7 @@ mod tests {
 
         // The usage counts land: an internal change, written past the limit.
         state.internal_change();
-        state.before_db_mutation();
+        state.before_db_mutation(Update::UsageCounts);
         drop(held);
         let db = std::mem::replace(&mut state.db, VlieDatabase::new());
         state.db = write_within(db, file, "class B {}");

@@ -8,7 +8,10 @@
 //! take a permit from a pool smaller than the worker count before they run.
 //! Every other request runs at once. So however many background requests are
 //! in flight, a worker stays free for completion, hover or go-to-definition,
-//! which the user waits on.
+//! which the user waits on. The pool also bounds the database handles
+//! background work holds (`budget`).
+
+mod budget;
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -20,6 +23,8 @@ use std::task::{Context, Poll};
 use async_lsp::{AnyEvent, AnyNotification, AnyRequest, LspService, ResponseError};
 use tokio::sync::Semaphore;
 use tower::{Layer, Service};
+
+pub(crate) use self::budget::{Budget, Workers};
 
 /// Whether a request with `method` runs in the background pool.
 pub fn is_background(method: &str) -> bool {
@@ -44,29 +49,35 @@ pub fn is_background(method: &str) -> bool {
 /// Builds [`Priority`] layers sharing one background pool.
 #[derive(Clone)]
 pub struct PriorityLayer {
-    background: Arc<Semaphore>,
+    budget: Budget,
 }
 
 impl PriorityLayer {
     /// A layer whose background pool holds `slots` permits, at least one.
     pub fn new(slots: usize) -> Self {
         PriorityLayer {
-            background: Arc::new(Semaphore::new(slots.max(1))),
+            budget: Budget::new(slots),
         }
     }
 
-    /// A pool one smaller than the job count, so one worker is always free
-    /// for interactive requests. The job count is `VLIE_JOBS`, as `vlie
-    /// check` reads it, or the machine's parallelism (SPC-0880).
-    pub fn for_this_machine() -> Self {
-        let (jobs, _) = vlie_analysis::resolve_jobs(None, None);
-        PriorityLayer::new(jobs.threads().saturating_sub(1))
+    /// A pool sized for `jobs`, as [`Budget::for_jobs`] sizes it.
+    pub fn for_jobs(jobs: vlie_analysis::Jobs) -> Self {
+        PriorityLayer {
+            budget: Budget::for_jobs(jobs),
+        }
     }
 
-    /// The background budget, which the server's snapshot jobs share with
-    /// the background requests this layer admits (REQ-1300).
-    pub(crate) fn budget(&self) -> Arc<Semaphore> {
-        self.background.clone()
+    /// [`PriorityLayer::for_jobs`] at this machine's job count: `VLIE_JOBS`,
+    /// as `vlie check` reads it, or the machine's parallelism (SPC-0880).
+    pub fn for_this_machine() -> Self {
+        let (jobs, _) = vlie_analysis::resolve_jobs(None, None);
+        PriorityLayer::for_jobs(jobs)
+    }
+
+    /// The background budget, which the server's snapshot jobs and their
+    /// batches' workers share with the requests this layer admits.
+    pub(crate) fn budget(&self) -> Budget {
+        self.budget.clone()
     }
 }
 
@@ -76,7 +87,7 @@ impl<S> Layer<S> for PriorityLayer {
     fn layer(&self, inner: S) -> Self::Service {
         Priority {
             inner,
-            background: self.background.clone(),
+            background: self.budget.pool(),
         }
     }
 }

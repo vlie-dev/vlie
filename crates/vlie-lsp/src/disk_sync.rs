@@ -25,6 +25,7 @@ use vlie_salsa::{Db as _, FileId};
 use vlie_vfs::{ChangeKind, DiskValidation, FileDurability, RawFileEvent};
 use vlie_workspace::Discovery;
 
+use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
 
@@ -114,7 +115,7 @@ fn apply(state: &mut ServerState, validated: DiskValidation) {
         state.synced_from_disk(&path);
     }
     state.internal_change();
-    state.before_db_mutation();
+    state.before_db_mutation(Update::Disk);
     let summary = vlie_workspace::apply_disk_changes(&mut state.db, &state.vfs, validated.changes);
     if summary.needs_reconcile() {
         for file in vlie_workspace::place_arrivals(&mut state.db, &mut state.vfs, &summary.arrived)
@@ -190,7 +191,7 @@ fn discovered(
     }
     let arrived = std::mem::take(&mut state.membership.arrived);
     state.internal_change();
-    state.before_db_mutation();
+    state.before_db_mutation(Update::Disk);
     let mut summary =
         vlie_workspace::reconcile_membership(&mut state.db, &mut state.vfs, &discovery, &arrived);
     state.membership.arrived = std::mem::take(&mut summary.arrived);

@@ -551,7 +551,7 @@ pub(crate) mod tests {
         assert!(matches!(symbols.now_or_never(), Some(Ok(found)) if found.is_empty()));
     }
 
-    use crate::guard::MAX_OUTSTANDING_SNAPSHOTS;
+    use crate::guard::{MAX_OUTSTANDING_SNAPSHOTS, Update};
 
     /// The analysis runtime holds two threads per job and at least four,
     /// never tokio's default of 512 (SPC-0130).
@@ -635,7 +635,7 @@ pub(crate) mod tests {
         );
         assert_eq!(state.db.outstanding_snapshots(), 17);
 
-        state.before_db_mutation();
+        state.before_db_mutation(Update::Document);
         drop(held);
         let db = std::mem::replace(&mut state.db, VlieDatabase::new());
         let db = write_within(db, file, "class B {}");

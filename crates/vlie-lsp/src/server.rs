@@ -30,6 +30,7 @@ use vlie_vfs::Vfs;
 use crate::bridge::Client;
 use crate::delivery::{self, Delivery};
 use crate::document::{file_language, language_of};
+use crate::guard::Update;
 use crate::position::Encoding;
 use crate::registration::{self, Registrations};
 use crate::router::Router;
@@ -246,10 +247,11 @@ pub struct ServerState {
     /// cancelled it had it been running, landed while it waited (REQ-1300).
     pub(crate) db_mutations: u64,
     /// The background budget `PriorityLayer` sizes, which background
-    /// requests and snapshot jobs share so the interactive capacity it
-    /// leaves free holds for both (REQ-1300); `None` runs every job at once,
-    /// as a state without the layer in front does.
-    pub(crate) background: Option<Arc<tokio::sync::Semaphore>>,
+    /// requests, snapshot jobs and the workers of their diagnostics batches
+    /// share so the interactive capacity it leaves free holds for all of
+    /// them (REQ-1300); `None` runs every job at once and every diagnostics
+    /// batch serially, as a state without the layer in front does.
+    pub(crate) background: Option<crate::priority::Budget>,
     /// The background jobs' generations (ADR-0457).
     pub(crate) jobs: crate::executor::Jobs,
     /// The snapshots handed to analysis threads, which a write past 16 live
@@ -761,7 +763,7 @@ impl ServerState {
             stores,
         } = scan;
         self.internal_change();
-        self.before_db_mutation();
+        self.before_db_mutation(Update::Index);
         self.open_files_parsed();
         self.source_roots.clear();
         self.layout = vlie_workspace::SourceLayout::default();
@@ -837,7 +839,7 @@ impl ServerState {
         } = result;
         self.indexing = None;
         self.internal_change();
-        self.before_db_mutation();
+        self.before_db_mutation(Update::Classpath);
         for warning in vlie_workspace::apply_classpath(&mut self.db, classpath) {
             match warning {
                 vlie_workspace::ClasspathWarning::UnreadableToolchain(unreadable) => {
@@ -968,7 +970,7 @@ impl ServerState {
             return false;
         }
         self.internal_change();
-        self.before_db_mutation();
+        self.before_db_mutation(Update::Configuration);
         vlie_workspace::apply_language_versions(&mut self.db, &config);
         // The same extension set `vlie check` loads, with each refused one
         // in the server's log (REQ-1457, REQ-1459).
@@ -1018,7 +1020,7 @@ impl ServerState {
         // Replacing the database leaves the old revision readable by its
         // snapshots, so it is cancelled before the files get new ids, and
         // no run goes on with work that names a file by its old id.
-        self.before_db_mutation();
+        self.before_db_mutation(Update::Reload);
         self.db.trigger_cancellation();
         self.rebuilds.reloaded();
         self.db = VlieDatabase::new();
