@@ -139,6 +139,8 @@ alias_imports = "last"
 See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a checkout and run local checks,
 [WORKFLOW.md](WORKFLOW.md) for issues and pull requests, and
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.
+The [dependency update policy](WORKFLOW.md#dependency-updates) covers
+Dependabot and security fixes.
 See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the list of authors.
 
 Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are supplied

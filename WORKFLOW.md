@@ -79,12 +79,23 @@ the queue, ensure they read as the final commit message. After review and the
 required checks, use Merge Queue to squash. Verify the resulting message on
 `main` when testing a rule or template change.
 
-Dependabot proposals use the same review and squash process. CI accepts
-GitHub-verified Dependabot commits that modify supported dependency manifests
-and lockfiles. The metadata workflow prepares the squash title, short body,
-and `Refs` link to the PR itself. The bot's verified identity supplies
-provenance for these generated updates. Human contributions require author
-DCO sign-off. The bot workflow runs from `main` and updates PR metadata.
+## Dependency updates
+
+[Dependabot](.github/dependabot.yml) checks Cargo, editor npm packages, and
+GitHub Actions every Monday at 09:00 UTC. It groups minor and patch version
+updates by ecosystem. Keep GitHub's Grouped security updates setting disabled
+so security fixes arrive individually.
+
+Triage security alerts promptly and aim to merge a fix within seven calendar
+days of the alert, after review and required CI through Merge Queue. If a
+blocker prevents merging within seven days, record the blocker and next action
+in the alert or its pull request. Major version updates follow normal review.
+
+CI accepts GitHub-verified Dependabot commits that modify supported dependency
+manifests, lockfiles, or workflow YAML files. The metadata workflow runs from
+`main` and prepares the squash title, short body, and `Refs` link to the PR
+itself. The bot's verified identity supplies provenance for these generated
+updates. Human contributions require author DCO sign-off.
 
 ## Review
 
