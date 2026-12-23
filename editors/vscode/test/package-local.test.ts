@@ -39,7 +39,7 @@ describe("the bundled binary's version (REQ-0963)", () => {
   });
 
   it("refuses a binary that prints no version line", () => {
-    expect(() => checkVersion("vlie v0.0.1-alpha.0\n", "0.0.1")).toThrow(/vlie <version>/);
+    expect(() => checkVersion("other 0.0.1-alpha.0\n", "0.0.1")).toThrow(/vlie <version>/);
   });
 });
 

@@ -134,7 +134,8 @@ as `1.1.0-beta`.
 Run `python3 tools/release-notes.py prepare` to preview a release. The command
 starts from the highest SemVer tag. Use `--next minor` or `--next major` to
 increment that component and reset lower components. Specify a stage change
-with `--version`, for example `--version 0.1.0-alpha`. Pass
+with `--version`, for example `--version 0.1.0-alpha`. A major bump from a
+suffixed version or a minor bump from pre-alpha requires an explicit version. Pass
 `--channel pre-release` for a suffixed version or `--channel release` for a
 stable version to verify the channel. The milestone name matches the full
 tag, such as `v0.0.2-pre-alpha`.

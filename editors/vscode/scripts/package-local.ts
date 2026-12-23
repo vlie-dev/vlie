@@ -32,18 +32,17 @@ export function localPackageName(version: string, platform: Platform | undefined
 
 /** Fails unless `vlie version` printed `vlie <version>` for the extension's own version. */
 export function checkVersion(output: string, version: string): void {
-  const printed =
-    /^vlie ((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/.exec(
-      output.trim(),
-    )?.[1];
+  const line = output.trim();
+  if (line === `vlie ${version}`) {
+    return;
+  }
+  const printed = /^vlie (\S+)$/.exec(line)?.[1];
   if (!printed) {
-    throw new Error(`The binary printed ${JSON.stringify(output.trim())}, not \`vlie <version>\`.`);
+    throw new Error(`The binary printed ${JSON.stringify(line)}, not \`vlie <version>\`.`);
   }
-  if (printed !== version) {
-    throw new Error(
-      `The binary is vlie ${printed}, and the extension is ${version}. Bundle a vlie ${version}, or build the fallback package and set vlie.server.path.`,
-    );
-  }
+  throw new Error(
+    `The binary is vlie ${printed}, and the extension is ${version}. Bundle a vlie ${version}, or build the fallback package and set vlie.server.path.`,
+  );
 }
 
 if (import.meta.main) {

@@ -61,7 +61,8 @@
       },
       {
         "command": "vlie.version",
-        "title": "Vlie: Show Version"
+        "title": "Show Version",
+        "category": "Vlie"
       },
       {
         "command": "vlie.showOutput",

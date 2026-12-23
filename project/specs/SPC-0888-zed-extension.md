@@ -25,7 +25,7 @@ The extension is a thin client: it finds and starts the server and forwards sett
 
 ## The crate
 
-`editors/zed/` is a Rust crate compiled to `wasm32-wasip2` against `zed_extension_api`. It sits outside the root Cargo workspace (its own `[workspace]` table), carries the workspace's exact `X.Y.Z` version in `extension.toml` and `Cargo.toml`, and holds the Apache-2.0 license.
+`editors/zed/` is a Rust crate compiled to `wasm32-wasip2` against `zed_extension_api`. It sits outside the root Cargo workspace (its own `[workspace]` table), carries the workspace's full version, including any stage suffix, in `extension.toml` and `Cargo.toml`, and holds the Apache-2.0 license.
 
 - `extension.toml` declares the `vlie` language server for the `Java` and `Kotlin` languages, with language ids `java` and `kotlin`, and two grammars whose `repository` and `commit` are those of `grammars/tree-sitter/pins.toml`.
 - `languages/java/config.toml` selects `.java` files and `languages/kotlin/config.toml` selects `.kt` and `.kts` files. Each holds only the grammar name, suffixes, comment markers and brackets.

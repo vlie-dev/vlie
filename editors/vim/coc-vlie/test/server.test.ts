@@ -246,6 +246,8 @@ describe("installRelease", () => {
 
 describe("version warning", () => {
   it("compares only major and minor", () => {
+    expect(differsInMajorOrMinor("0.1.0-alpha", "0.1.1-alpha")).toBe(false);
+    expect(differsInMajorOrMinor("0.21.0-alpha", "0.22.0-beta")).toBe(true);
     expect(differsInMajorOrMinor("0.2.1", "0.2.9")).toBe(false);
     expect(differsInMajorOrMinor("0.2.1", "0.4.0")).toBe(true);
     expect(differsInMajorOrMinor("junk", "0.2.1")).toBe(true);
@@ -253,6 +255,11 @@ describe("version warning", () => {
 
   it("warns for an unbundled server of another minor, and not for the release", () => {
     const own = "0.2.0";
+    const preview = { source: "path", path: "/p" } as const;
+    expect(versionWarning(preview, "0.1.1-alpha", "0.1.0-alpha")).toBeUndefined();
+    const warning = versionWarning(preview, "0.22.0-beta", "0.21.0-alpha");
+    expect(warning).toContain("0.22.0-beta");
+    expect(warning).toContain("0.21.0-alpha");
     expect(versionWarning({ source: "path", path: "/p" }, "0.4.0", own)).toMatch(/0\.4\.0/);
     expect(versionWarning({ source: "setting", path: "/p" }, undefined, own)).toMatch(/none/);
     expect(versionWarning({ source: "path", path: "/p" }, "0.2.5", own)).toBeUndefined();

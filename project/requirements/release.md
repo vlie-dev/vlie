@@ -93,7 +93,7 @@ The release workflow authenticates to both the Visual Studio Marketplace and Ope
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tools/test-release-workflow.py]
+- tests: [tools/test-release-workflow.py, editors/vscode/test/package.test.ts]
 
 A suffixed release MUST be marked as a pre-release on GitHub and in any registry that publishes it. npm MUST publish the full version under `next` for pre-releases and `latest` for stable releases. VS Code MUST use the numeric component in the package manifest and its pre-release flag for suffixed versions. Package formats with a separate pre-release encoding MUST use that format's notation.
 

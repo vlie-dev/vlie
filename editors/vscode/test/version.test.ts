@@ -6,6 +6,8 @@ import { differsInMajorOrMinor, versionWarning } from "../src/version.ts";
 
 describe("the version comparison (REQ-0903)", () => {
   it("ignores a patch difference", () => {
+    expect(differsInMajorOrMinor("0.1.0-alpha", "0.1.1-alpha")).toBe(false);
+    expect(differsInMajorOrMinor("0.21.0-alpha", "0.22.0-beta")).toBe(true);
     expect(differsInMajorOrMinor("0.2.1", "0.2.7")).toBe(false);
   });
 
@@ -33,6 +35,11 @@ describe("the version warning (REQ-0903)", () => {
   });
 
   it("warns for a server from the path setting whose major differs", () => {
+    const preview = { source: "path", path: "/p" } as const;
+    expect(versionWarning(preview, "0.1.1-alpha", "0.1.0-alpha")).toBeUndefined();
+    const warning = versionWarning(preview, "0.22.0-beta", "0.21.0-alpha");
+    expect(warning).toContain("0.22.0-beta");
+    expect(warning).toContain("0.21.0-alpha");
     expect(versionWarning({ source: "setting", path: "/opt/vlie" }, "1.2.1", own)).toBeDefined();
   });
 

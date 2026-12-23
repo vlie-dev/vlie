@@ -25,7 +25,7 @@ Both are thin clients: they start `vlie` and map its answers onto Vim, and hold 
 
 ## The coc.nvim extension
 
-`editors/vim/coc-vlie/` is the npm package `coc-vlie`, installed with `:CocInstall coc-vlie`. The published tarball holds one bundled `lib/index.js`, `LICENSE`, `README.md` and `package.json`. It requires coc.nvim `^0.0.82` and carries the workspace's exact `X.Y.Z` version.
+`editors/vim/coc-vlie/` is the npm package `coc-vlie`, installed with `:CocInstall coc-vlie`. The published tarball holds one bundled `lib/index.js`, `LICENSE`, `README.md` and `package.json`. It requires coc.nvim `^0.0.82` and carries the workspace's full version, including any stage suffix.
 
 - **Activation**: `java` and `kotlin` filetypes and the `vlie.sync`, `vlie.restart` and `vlie.openBuildFile` commands. The language client also selects `*.kts` files.
 - **Workspace root**: the manifest's `rootPatterns` for both filetypes are `.vlie.toml`, `settings.gradle(.kts)`, `pom.xml`, `build.gradle(.kts)` and `.git`, so the server's root is the project and not Vim's working directory.

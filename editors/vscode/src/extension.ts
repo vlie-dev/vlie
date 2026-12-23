@@ -328,9 +328,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // The process restart; the server's own `vlie.restart` only reindexes.
     vscode.commands.registerCommand("vlie.restartServer", replaceClient),
     vscode.commands.registerCommand("vlie.showOutput", () => output.show()),
-    vscode.commands.registerCommand("vlie.version", () =>
-      vscode.window.showInformationMessage(`Vlie ${ownVersion}`),
-    ),
+    vscode.commands.registerCommand("vlie.version", () => {
+      const message = `Vlie ${ownVersion}`;
+      void vscode.window.showInformationMessage(message);
+      return message;
+    }),
     vscode.workspace.registerTextDocumentContentProvider("vlie-debug", debugDocuments),
     ...DEBUG_VIEWS.map((view) =>
       vscode.commands.registerCommand(view.command, async () => {

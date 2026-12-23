@@ -12,7 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, tools/test-release-workflow.py]
+- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vscode/test/package.test.ts, editors/vscode/test/integration/documents.test.ts, tools/test-release-workflow.py]
 
 Every Vlie release and editor plugin MUST identify the same SemVer version. A pre-release MUST use exactly one of `-pre-alpha`, `-alpha`, `-beta`, or `-rc`. Stable versions are unsuffixed. Releases MUST reserve a unique numeric `X.Y.Z` across all stages.
 
@@ -24,7 +24,7 @@ A registry that requires numeric versions receives `X.Y.Z` and the registry pre-
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, tools/test-release-workflow.py]
+- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vscode/test/package.test.ts, tools/test-release-workflow.py]
 
 An editor plugin MUST publish a suffixed version only to a channel that explicitly marks pre-releases. A registry without a pre-release channel MUST receive only stable releases.
 
@@ -136,7 +136,7 @@ Editor plugins download the server binaries from those GitHub release assets and
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vim/coc-vlie/test/client.test.ts, editors/vscode/test/server.test.ts, editors/vim/coc-vlie/test/server.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vim/coc-vlie/test/client.test.ts, editors/vscode/test/server.test.ts, editors/vscode/test/version.test.ts, editors/vim/coc-vlie/test/server.test.ts]
 
 When an editor plugin starts a `vlie` server it didn't ship, from `PATH` or a path override, and the `serverInfo.version` of `initialize` differs from the plugin's own version in its major or minor number, the plugin MUST warn the user once and keep the server running.
 

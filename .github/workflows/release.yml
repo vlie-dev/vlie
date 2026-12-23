@@ -59,8 +59,14 @@ jobs:
           fi
           numeric=$(python3 tools/release_version.py "$version" numeric)
           git tag --list 'v*' | python3 tools/release_version.py "$version" check-tags
-          test "$(jq -r .version editors/vscode/package.json)" = "$numeric"
-          test "$(jq -r .vlieVersion editors/vscode/package.json)" = "$version"
+          test "$(jq -r .version editors/vscode/package.json)" = "$numeric" || {
+            echo "::error::editors/vscode/package.json version must carry the numeric workspace version $numeric"
+            exit 1
+          }
+          test "$(jq -r .vlieVersion editors/vscode/package.json)" = "$version" || {
+            echo "::error::editors/vscode/package.json vlieVersion must carry the full workspace version $version"
+            exit 1
+          }
           for manifest in editors/vim/coc-vlie/package.json \
             editors/sublime/package.json grammars/package.json; do
             test "$(jq -r .version "$manifest")" = "$version" || {

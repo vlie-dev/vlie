@@ -53,6 +53,8 @@ def verification(tag, repo, run_url):
 
 def select_version(base, bump, explicit, channel):
     if explicit is None:
+        if (bump == "major" and base.prerelease) or (bump == "minor" and base.stage == "pre-alpha"):
+            raise ValueError(f"Select the next stage explicitly with --version after {base.full}")
         component = BUMP_COMPONENT[bump]
         numbers = base.numbers[:component] + (base.numbers[component] + 1,) + (0,) * (2 - component)
         text = ".".join(map(str, numbers))
