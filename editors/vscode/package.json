@@ -5,6 +5,7 @@
   "version": "0.0.1",
   "publisher": "vlie",
   "license": "Apache-2.0",
+  "icon": "images/icon.png",
   "type": "module",
   "repository": {
     "type": "git",

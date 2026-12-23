@@ -53,7 +53,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 | Server release archives       | `.github/workflows/release.yml` builds and signs (when secrets exist) the `vlie` binaries natively, packages all 8 `vlie-<version>-<platform>` archives on Linux, and writes `SHA256SUMS` on `v*` tags and `workflow_dispatch` dry runs |
 | Multi-platform VSIX packaging | `editors/vscode/scripts/package.ts` and `scripts/release-assets.ts` verify `SHA256SUMS`, extract binaries, and build 8 platform `.vsix` packages (`REQ-0902`, `REQ-0950`, `REQ-0951`, `REQ-0960`)                                       |
 | Local unpublished VSIX build  | `editors/vscode/scripts/package-local.ts` (`npm run package:local`, `mise run //vscode:package:local`) builds a host-platform or fallback `-local.vsix` (`REQ-0962`, `REQ-0963`)                                                        |
-| Package content check         | `editors/vscode/scripts/check-package.ts` rejects `.jar` files, bundled JDK/JRE binaries, `extensionDependencies`, and `extensionPack` (`REQ-0926`)                                                                                     |
+| Package content check         | `editors/vscode/scripts/check-package.ts` rejects `.jar` files, bundled JDK/JRE binaries, `extensionDependencies`, and `extensionPack` (`REQ-0926`); a missing, SVG, non-PNG, or smaller-than-128-by-128 `icon` (dimensions read from the PNG IHDR chunk, `REQ-0958`); and an SVG image in `README.md` or `CHANGELOG.md` that is not served over HTTPS from a Marketplace-trusted badge provider (`REQ-0959`)                                                                                     |
 
 ### Server release inputs
 
@@ -115,7 +115,7 @@ Packaging and publishing constraints for these artifacts:
 - All eight platform `.vsix` packages must be built on Linux (`ubuntu-24.04`) because packaging on Windows drops executable bits and `vsce` and VS Code preserve on-disk file modes (`REQ-0952`).
 - Because `ovsx` reads only publisher and name from a `.vsix`, each platform publish call to Open VSX must pass `--target <platform>` explicitly (`REQ-0954`, `REQ-0955`).
 
-`editors/vscode/.vscodeignore` excludes everything except `dist/extension.cjs`, `server/**`, `syntaxes/**`, `language-configuration/**`, `package.json`, `README.md`, `LICENSE`, and `CHANGELOG.md`.
+`editors/vscode/.vscodeignore` excludes everything except `dist/extension.cjs`, `server/**`, `syntaxes/**`, `language-configuration/**`, `package.json`, `README.md`, `LICENSE`, `CHANGELOG.md`, and `images/icon.png`.
 
 ### Local unpublished packaging (`npm run package:local`)
 
@@ -158,5 +158,6 @@ A recipient verifies one download with `gh attestation verify <asset> --repo vli
 | Archive SHA-256 differs from `SHA256SUMS` (or missing entry)                            | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)                                   |
 | Local `--server` binary reports a different version or invalid output                   | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`)                     |
 | Package contains `.jar`, JDK/JRE binary, or extension dependencies                      | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                             |
+| Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                                 |
 | Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification | `bundle`, `verify`, or the draft verification in `release` fails before the release is public (`REQ-0964`) |
 | Tag differs from root `Cargo.toml` version                                              | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)                         |

@@ -104,6 +104,7 @@ The Visual Studio Marketplace rejects SemVer pre-release version suffixes and re
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [editors/vscode/test/package-check.test.ts]
 
 Each VS Code extension package MUST include a PNG icon of at least 128 by 128 pixels.
 
@@ -115,6 +116,7 @@ Each VS Code extension package MUST include a PNG icon of at least 128 by 128 pi
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [editors/vscode/test/package-check.test.ts]
 
 Each VS Code extension package's README and CHANGELOG MUST NOT contain any SVG image except from a badge provider trusted by the Visual Studio Marketplace.
 
