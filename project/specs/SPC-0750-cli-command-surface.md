@@ -68,9 +68,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `lsp`, `version`, hidden `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                         |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `lsp`, `version`, hidden `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                       |
 | Owning modules | Root `vlie` package (`src/main.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/usage.rs`, `src/lib.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/bench.rs`), `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
@@ -91,18 +91,18 @@ The binary installs `mimalloc` wrapped in a lightweight atomic allocation counte
 
 `clap` parses subcommands through the `Commands` enum in `src/main.rs`, keeping `vlie --help` at or under 1,200 characters (`REQ-0721`). Invoking `vlie` with no subcommand prints the same version line as `vlie version` (`REQ-9962`).
 
-| Subcommand     | Summary                                                                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vlie check`   | Analyze a project's source files and report diagnostics                                                                                                                       |
-| `vlie fmt`     | Format Java and Kotlin source files (files, directories, globs, stdin) with the `[format]` settings of the nearest `.vlie.toml` and `.editorconfig` of each file (`SPC-0770`) |
-| `vlie sync`    | Extract Gradle or Maven project model into `.vlie/project.json`                                                                                                               |
-| `vlie init`    | Write a commented default `.vlie.toml` in the current directory (`REQ-8862`)                                                                                                  |
-| `vlie trust`   | List or revoke trusted workspaces in the per-user trust list                                                                                                                  |
-| `vlie lsp`     | Serve LSP over stdio, or emit editor settings JSON Schema                                                                                                                     |
-| `vlie version` | Print `vlie <version>` (or JSON with `--json` / `--format json`)                                                                                                              |
-| `vlie bench`   | Hidden in-process workspace memory and latency benchmark                                                                                                                      |
-| `vlie panic-probe` | Hidden test hook: panics on a spawned thread, or with `--caught` inside an isolation boundary, to exercise the panic hook |
-| `vlie help`    | Auto-generated by `clap`                                                                                                                                                      |
+| Subcommand         | Summary                                                                                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vlie check`       | Analyze a project's source files and report diagnostics                                                                                                                       |
+| `vlie fmt`         | Format Java and Kotlin source files (files, directories, globs, stdin) with the `[format]` settings of the nearest `.vlie.toml` and `.editorconfig` of each file (`SPC-0770`) |
+| `vlie sync`        | Extract Gradle or Maven project model into `.vlie/project.json`                                                                                                               |
+| `vlie init`        | Write a commented default `.vlie.toml` in the current directory (`REQ-8862`)                                                                                                  |
+| `vlie trust`       | List or revoke trusted workspaces in the per-user trust list                                                                                                                  |
+| `vlie lsp`         | Serve LSP over stdio, or emit editor settings JSON Schema                                                                                                                     |
+| `vlie version`     | Print `vlie <version>` (or JSON with `--json` / `--format json`)                                                                                                              |
+| `vlie bench`       | Hidden in-process workspace memory and latency benchmark                                                                                                                      |
+| `vlie panic-probe` | Hidden test hook: panics on a spawned thread, or with `--caught` inside an isolation boundary, to exercise the panic hook                                                     |
+| `vlie help`        | Auto-generated by `clap`                                                                                                                                                      |
 
 ### Global flags and environment variables
 
@@ -252,11 +252,11 @@ Workspace file discovery is implemented in `vlie-workspace/src/bootstrap.rs` (`d
 
 Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 
-| Code | Meaning                                                                                              |
-| ---- | ---------------------------------------------------------------------------------------------------- |
-| `0`  | The command did what it was asked, and no diagnostic reached the `--fail-on` threshold.              |
-| `1`  | A diagnostic at or above `--fail-on` was found (`REQ-3224`).                                         |
-| `2`  | The run failed: a usage error, a configuration error, an untrusted workspace or an internal failure. |
+| Code | Meaning                                                                                                                          |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The command did what it was asked, and no diagnostic reached the `--fail-on` threshold.                                          |
+| `1`  | A diagnostic at or above `--fail-on` was found (`REQ-3224`).                                                                     |
+| `2`  | The run failed: a usage error, a configuration error, an untrusted workspace or an internal failure.                             |
 | `3`  | Reserved for a target that matched no declaration, or matched several and the candidates were listed; no command returns it yet. |
 
 `vlie lsp` keeps the protocol's codes in the table below.
