@@ -1,0 +1,7 @@
+## Source
+//! language-version: 1.6
+fun <T> keep(x: T & Any) {} //~ K27007 definitely-non-null-type-below-1-7
+
+## Diagnostics
+  (count: 1)
+K27007    KDefinitelyNonNullTypeBelowMinVersion  Definitely non-nullable types ('T & Any') require Kotlin 1.7+. Set 'languageVersion' to 1.7 or higher, or restructure the generic bound to avoid the intersection type.  2:17..2:24    "T & Any"

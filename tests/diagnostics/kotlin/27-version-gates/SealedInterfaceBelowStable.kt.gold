@@ -1,0 +1,8 @@
+## Source
+//! language-version: 1.4
+sealed interface Shape //~ K27001 sealed-interface-below-1-5
+class Circle : Shape
+
+## Diagnostics
+  (count: 1)
+K27001    KSealedInterfaceBelowMinVersion      Sealed interfaces require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use an abstract class instead.  2:1..2:23     "sealed interface Shape"

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-version-gates
-revised: 2026-12-19
+revised: 2026-12-23
 ---
 
 # Kotlin Diagnostics Version Gates requirements
@@ -12,7 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/SealedInterfaceBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/SealedInterfaceAtStable.kt]
 
 When a Kotlin sealed interface appears while the target language version is below 1.5, the syntax analysis MUST report K27001 SealedInterfaceBelowMinVersion.
 
@@ -22,6 +22,7 @@ When a Kotlin sealed interface appears while the target language version is belo
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/ValueClassBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/ValueClassAtStable.kt]
 
 When a Kotlin value class appears while the target language version is below 1.5, the syntax analysis MUST report K27002 ValueClassBelowMinVersion.
 
@@ -31,6 +32,7 @@ When a Kotlin value class appears while the target language version is below 1.5
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/FunInterfaceBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/FunInterfaceAtStable.kt]
 
 When a Kotlin fun interface appears while the target language version is below 1.4, the syntax analysis MUST report K27003 FunInterfaceBelowMinVersion.
 
@@ -40,6 +42,7 @@ When a Kotlin fun interface appears while the target language version is below 1
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/DataObjectBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/DataObjectAtStable.kt]
 
 When a Kotlin data object appears while the target language version is below 1.9, the syntax analysis MUST report K27004 DataObjectBelowMinVersion.
 
@@ -49,7 +52,7 @@ When a Kotlin data object appears while the target language version is below 1.9
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion.kt, tests/diagnostics/kotlin/27-version-gates/WhenGuardOptIn.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion.kt, tests/diagnostics/kotlin/27-version-gates/WhenGuardOptIn.kt, tests/diagnostics/kotlin/27-version-gates/WhenGuardAtStable.kt]
 
 When a Kotlin when guard appears while the target language version is below 2.2 and the file's Kotlin compiler options do not enable `-Xwhen-guards`, the syntax analysis MUST report K27005 WhenGuardBelowMinVersion.
 
@@ -69,6 +72,7 @@ When a Kotlin context-receiver or context-parameter list appears while the targe
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/DefinitelyNonNullTypeBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/DefinitelyNonNullTypeAtStable.kt]
 
 When a Kotlin definitely non-nullable type appears while the target language version is below 1.7, the syntax analysis MUST report K27007 DefinitelyNonNullTypeBelowMinVersion.
 
@@ -78,6 +82,7 @@ When a Kotlin definitely non-nullable type appears while the target language ver
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/RangeUntilBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/RangeUntilAtStable.kt]
 
 When the Kotlin range-until operator appears while the target language version is below 1.8, the syntax analysis MUST report K27008 RangeUntilOperatorBelowMinVersion.
 
@@ -87,6 +92,26 @@ When the Kotlin range-until operator appears while the target language version i
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion.kt, tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasOptIn.kt]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion.kt, tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasOptIn.kt, tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasAtStable.kt]
 
 When a Kotlin typealias is declared inside a class, interface, or object body while the target language version is below 2.3 and the file's Kotlin compiler options do not enable `-Xnested-type-aliases`, the syntax analysis MUST report K27009 NestedTypeAliasBelowMinVersion.
+
+## REQ-6862
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaAtStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaNearMiss.kt]
+
+When a Kotlin trailing comma appears before the closing delimiter of an argument, parameter, type-argument, type-parameter, destructuring, index, context, lambda-parameter, or `when`-condition list while the target language version is below 1.4, the syntax analysis MUST report K27010 TrailingCommaBelowMinVersion once at the comma.
+
+## REQ-6863
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationAtStable.kt]
+
+When a Kotlin string carries a multi-dollar interpolation prefix (`$$"..."`) while the target language version is below 2.2, the syntax analysis MUST report K27011 MultiDollarInterpolationBelowMinVersion once at the prefix.

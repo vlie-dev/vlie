@@ -1,0 +1,7 @@
+## Source
+//! language-version: 1.4
+@JvmInline value class Id(val raw: Int) //~ K27002 value-class-below-1-5
+
+## Diagnostics
+  (count: 1)
+K27002    KValueClassBelowMinVersion           Value classes require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use a regular class.  2:1..2:40     "@JvmInline value class Id(val raw: Int)"

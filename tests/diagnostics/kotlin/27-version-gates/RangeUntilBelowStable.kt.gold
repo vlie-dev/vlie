@@ -1,0 +1,7 @@
+## Source
+//! language-version: 1.7
+val range = 0..<10 //~ K27008 range-until-below-1-8
+
+## Diagnostics
+  (count: 1)
+K27008    KRangeUntilOperatorBelowMinVersion   The '..<' operator requires Kotlin 1.8+. Set 'languageVersion' to 1.8 or higher, or use the 'until' function instead.  2:13..2:19    "0..<10"
