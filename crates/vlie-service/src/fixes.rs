@@ -20,6 +20,7 @@ use crate::importable;
 use crate::imports::{ImportBlock, declares_top_level};
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
+use vlie_formatter::imports::ImportLayout;
 
 /// What kind of action a [`CodeAction`] is, which an editor filters by.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -189,12 +190,14 @@ pub trait FixProvider: Sync {
     }
 
     /// The actions a source action offers for `file`, given every
-    /// diagnostic the client was sent for it.
+    /// diagnostic the client was sent for it and, lazily, the file's
+    /// import layout.
     fn offer_file(
         &self,
         _db: &dyn Db,
         _file: SourceFile,
         _shown: &[Diagnostic],
+        _layout: &dyn Fn() -> ImportLayout,
     ) -> Vec<(String, FixData)> {
         Vec::new()
     }
@@ -249,7 +252,8 @@ pub fn offered_kinds() -> Vec<ActionKind> {
 /// diagnostic the client was sent for the file, then the refactorings of
 /// `range`, when the request has one. The caller passes the diagnostics
 /// the client was sent, so a code the configuration turns off offers
-/// nothing (REQ-9925).
+/// nothing (REQ-9925). `layout` gives the file's import layout, which only
+/// a source action that orders imports calls (REQ-3313).
 pub fn code_actions(
     db: &dyn Db,
     file: SourceFile,
@@ -257,11 +261,20 @@ pub fn code_actions(
     diagnostics: &[Diagnostic],
     shown: &[Diagnostic],
     wanted: &dyn Fn(ActionKind) -> bool,
+    layout: &dyn Fn() -> ImportLayout,
 ) -> Vec<CodeAction> {
     if !crate::semantic(db) {
         return Vec::new();
     }
-    actions_of(PROVIDERS, db, file, range, diagnostics, shown, wanted)
+    let source = SourceContext { shown, layout };
+    actions_of(PROVIDERS, db, file, range, diagnostics, &source, wanted)
+}
+
+/// What a source action reads besides the file: every diagnostic the client
+/// was sent for it and, lazily, its import layout.
+struct SourceContext<'a> {
+    shown: &'a [Diagnostic],
+    layout: &'a dyn Fn() -> ImportLayout,
 }
 
 fn actions_of(
@@ -270,7 +283,7 @@ fn actions_of(
     file: SourceFile,
     range: Option<TextRange>,
     diagnostics: &[Diagnostic],
-    shown: &[Diagnostic],
+    source: &SourceContext<'_>,
     wanted: &dyn Fn(ActionKind) -> bool,
 ) -> Vec<CodeAction> {
     let language = file.language(db);
@@ -305,7 +318,7 @@ fn actions_of(
         .filter(|provider| provider.kind() != ActionKind::QuickFix)
         .filter(|provider| !provider.kind().is_refactoring());
     for provider in sources {
-        let offer = || provider.offer_file(db, file, shown);
+        let offer = || provider.offer_file(db, file, source.shown, source.layout);
         for (title, data) in offered(offer, "source action") {
             actions.push(CodeAction {
                 title,
@@ -356,7 +369,12 @@ fn offered(offer: impl FnOnce() -> Vec<(String, FixData)>, what: &str) -> Vec<(S
 /// exactly one, which needs no choice from the user (REQ-9932).
 fn sole_fixes(db: &dyn Db, file: SourceFile, shown: &[Diagnostic]) -> Vec<FixData> {
     let quick_fix = |kind| kind == ActionKind::QuickFix;
-    actions_of(PROVIDERS, db, file, None, shown, &[], &quick_fix)
+    // Quick fixes order no imports, so no layout is read.
+    let source = SourceContext {
+        shown: &[],
+        layout: &ImportLayout::default,
+    };
+    actions_of(PROVIDERS, db, file, None, shown, &source, &quick_fix)
         .into_iter()
         .filter(|action| action.preferred)
         .map(|action| action.data)
@@ -549,7 +567,7 @@ impl FixProvider for RemoveImport {
         let edit = (*start <= *end)
             .then(|| TextRange::new((*start).into(), (*end).into()))
             .and_then(|range| block.at(range))
-            .and_then(|i| block.edit(file.content(db), &[i], &[]));
+            .and_then(|i| block.edit(file.content(db), &[i], &[], options.imports));
         Some(transaction_of(
             db,
             file,
@@ -578,12 +596,13 @@ impl FixProvider for OrganizeImports {
         db: &dyn Db,
         file: SourceFile,
         shown: &[Diagnostic],
+        layout: &dyn Fn() -> ImportLayout,
     ) -> Vec<(String, FixData)> {
         let block = ImportBlock::of(db, file);
         let remove = unused_imports(shown);
         // An organized block offers nothing, because an editor runs this on
         // every save.
-        match block.organize(file.content(db), &indices(&block, &remove)) {
+        match block.organize(file.content(db), &indices(&block, &remove), layout()) {
             Some(_) => vec![(
                 "Organize imports".to_owned(),
                 FixData::OrganizeImports { remove },
@@ -603,7 +622,7 @@ impl FixProvider for OrganizeImports {
             return None;
         };
         let block = ImportBlock::of(db, file);
-        let edit = block.organize(file.content(db), &indices(&block, remove));
+        let edit = block.organize(file.content(db), &indices(&block, remove), options.imports);
         Some(transaction_of(db, file, "Organize imports", edit, options))
     }
 }
@@ -625,6 +644,7 @@ impl FixProvider for FixAll {
         db: &dyn Db,
         file: SourceFile,
         shown: &[Diagnostic],
+        _layout: &dyn Fn() -> ImportLayout,
     ) -> Vec<(String, FixData)> {
         let fixes = sole_fixes(db, file, shown);
         if fixes.is_empty() {
@@ -671,7 +691,12 @@ fn batch(
     }
     if !add.is_empty() || !remove.is_empty() {
         let block = ImportBlock::of(db, file);
-        if let Some((range, text)) = block.edit(file.content(db), &indices(&block, &remove), &add) {
+        if let Some((range, text)) = block.edit(
+            file.content(db),
+            &indices(&block, &remove),
+            &add,
+            options.imports,
+        ) {
             let (range, text) = crate::formatting::normalize_generated_edit(
                 file.content(db),
                 range,

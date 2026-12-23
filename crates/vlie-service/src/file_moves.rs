@@ -20,6 +20,7 @@ use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 
+use crate::formatting::ImportLayout;
 use crate::imports::{ImportBlock, ImportGroup};
 use crate::rename::{RenameError, rename};
 use crate::structure::SymbolKind;
@@ -47,9 +48,14 @@ struct Moved<'db> {
     symbol: Option<DefKind<'db>>,
 }
 
-/// The edit that follows `moves`, or why it can't be made whole. A file
+/// The edit that follows `moves`, with each edited file's imports ordered
+/// by the layout `layout_of` gives it, or why it can't be made whole. A file
 /// whose new name doesn't name a type it declares renames nothing.
-pub fn moved_files(db: &dyn Db, moves: &[FileMove]) -> Result<RefactoringTransaction, RenameError> {
+pub fn moved_files(
+    db: &dyn Db,
+    moves: &[FileMove],
+    layout_of: &dyn Fn(FileId) -> ImportLayout,
+) -> Result<RefactoringTransaction, RenameError> {
     if !crate::semantic(db) {
         return Err(crate::rename::UNANALYZED);
     }
@@ -208,7 +214,9 @@ pub fn moved_files(db: &dyn Db, moves: &[FileMove]) -> Result<RefactoringTransac
         }
         // One edit carries the block's removals, additions and new paths,
         // so none of them overlaps another.
-        if let Some((range, new_text)) = block.edit_repathing(text, &remove, &add, &repath) {
+        if let Some((range, new_text)) =
+            block.edit_repathing(text, &remove, &add, &repath, layout_of(id))
+        {
             rewritten.entry(id).or_default().push(range);
             edits.entry(id).or_default().push((range, new_text));
         }
@@ -516,6 +524,7 @@ mod tests {
                 package: Some("r".into()),
                 stem: None,
             }],
+            &|_| ImportLayout::default(),
         )
         .unwrap();
         assert_eq!(
@@ -527,6 +536,39 @@ mod tests {
             ]
         );
         assert!(moved.moves.is_empty());
+    }
+
+    /// REQ-3313: the import a move adds goes where the edited file's layout
+    /// puts it, which a per-file layout sets.
+    #[test]
+    fn a_moved_types_import_follows_the_edited_files_layout() {
+        let mut db = TestDb::new();
+        let lang = Language::Java;
+        let a = db
+            .add_file_at("src/p/A.java", "package p;\n\npublic class A {}\n", lang)
+            .0;
+        let user = db
+            .add_file_at(
+                "src/q/User.java",
+                "package q;\n\nimport static s.S.*;\n\nimport p.A;\nimport t.T;\n\nclass User { A a; T t; }\n",
+                lang,
+            )
+            .0;
+        db.seal_workspace();
+        let moves = [FileMove {
+            file: a,
+            package: Some("r".into()),
+            stem: None,
+        }];
+        let first = ImportLayout::new(
+            vlie_common::StaticImports::First,
+            vlie_common::AliasImports::Sorted,
+        );
+        let moved = moved_files(db.db(), &moves, &|_| first).unwrap();
+        assert_eq!(
+            applied(&db, &moved, &[user])[0],
+            "package q;\n\nimport static s.S.*;\n\nimport r.A;\nimport t.T;\n\nclass User { A a; T t; }\n"
+        );
     }
 
     /// REQ-9866: the same move in Kotlin, where a top-level function's
@@ -560,6 +602,7 @@ mod tests {
                 package: Some("r".into()),
                 stem: None,
             }],
+            &|_| ImportLayout::default(),
         )
         .unwrap();
         assert_eq!(
@@ -600,7 +643,7 @@ mod tests {
                 stem: stem.map(SmolStr::from),
             })
             .collect();
-        let moved = moved_files(db.db(), &moves).unwrap();
+        let moved = moved_files(db.db(), &moves, &|_| ImportLayout::default()).unwrap();
         applied(&db, &moved, &sources)
     }
 
@@ -882,6 +925,7 @@ mod tests {
                     package: None,
                     stem: Some("Bee".into()),
                 }],
+                &|_| ImportLayout::default(),
             )
             .unwrap();
             assert_eq!(

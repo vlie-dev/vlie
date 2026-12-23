@@ -269,6 +269,7 @@ fn overrides_of(properties: &BTreeMap<String, String>) -> FormatOverrides {
         indent_style,
         indent_width,
         line_width,
+        ..FormatOverrides::default()
     }
 }
 

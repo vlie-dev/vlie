@@ -7,7 +7,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use gen_lsp_types::{CreateFilesParams, RenameFilesParams, WorkspaceEdit};
+use rustc_hash::FxHashMap;
 use serde_json::json;
+use vlie_common::FileId;
+use vlie_service::formatting::ImportLayout;
 use vlie_vfs::Vfs;
 
 use crate::server::ServerState;
@@ -163,6 +166,7 @@ pub(super) fn moved_files_edit(
     db: &vlie_salsa::VlieDatabase,
     moves: &[Moved],
     cx: &crate::edits::EditContext,
+    layouts: &FxHashMap<FileId, ImportLayout>,
 ) -> Option<WorkspaceEdit> {
     let moves: Vec<vlie_service::file_moves::FileMove> = moves
         .iter()
@@ -177,7 +181,10 @@ pub(super) fn moved_files_edit(
     if moves.is_empty() {
         return None;
     }
-    let transaction = vlie_service::file_moves::moved_files(db, &moves).ok()?;
+    let transaction = vlie_service::file_moves::moved_files(db, &moves, &|file| {
+        layouts.get(&file).copied().unwrap_or_default()
+    })
+    .ok()?;
     crate::edits::to_workspace_edit(db, &transaction, cx).ok()
 }
 

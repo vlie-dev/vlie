@@ -4,6 +4,8 @@
 use rowan::TextSize;
 use vlie_salsa::TestDb;
 
+use vlie_formatter::imports::ImportLayout;
+
 use super::*;
 
 #[test]
@@ -119,9 +121,15 @@ fn unused(text: &str, statement: &str) -> Diagnostic {
 
 /// The quick fixes `diagnostics` offer.
 fn code_actions(db: &dyn Db, file: SourceFile, diagnostics: &[Diagnostic]) -> Vec<CodeAction> {
-    super::code_actions(db, file, None, diagnostics, &[], &|kind| {
-        kind == ActionKind::QuickFix
-    })
+    super::code_actions(
+        db,
+        file,
+        None,
+        diagnostics,
+        &[],
+        &|kind| kind == ActionKind::QuickFix,
+        &ImportLayout::default,
+    )
 }
 
 /// The source action of `kind` over `shown`, applied to `text`.
@@ -131,10 +139,22 @@ fn source_action(
     shown: &[Diagnostic],
     kind: ActionKind,
 ) -> Option<String> {
-    let actions = super::code_actions(db.db(), file, None, &[], shown, &|k| k == kind);
+    source_action_with(db, file, shown, kind, &FormatOptions::default())
+}
+
+/// [`source_action`] with the file's import layout set by `options`.
+fn source_action_with(
+    db: &TestDb,
+    file: SourceFile,
+    shown: &[Diagnostic],
+    kind: ActionKind,
+    options: &FormatOptions,
+) -> Option<String> {
+    let layout = || options.imports;
+    let actions = super::code_actions(db.db(), file, None, &[], shown, &|k| k == kind, &layout);
     let action = actions.first()?;
     assert_eq!(action.kind, kind);
-    let fix = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
+    let fix = compute_fix(db.db(), file, &action.data, options).unwrap();
     Some(crate::transaction::apply(
         file.content(db.db()),
         &fix.file_edits[0].edits,
@@ -198,6 +218,48 @@ fn organize_imports_is_a_source_action_in_java_and_kotlin() {
     db.seal_workspace();
     let after = source_action(&db, file, &[], ActionKind::OrganizeImports).unwrap();
     assert_eq!(after, "package k\nimport a.A\nimport b.B\nclass K\n");
+}
+
+/// REQ-3313: the organize offer and its edit follow the file's own import
+/// layout, so a block organized under it offers nothing, in Java and Kotlin.
+#[test]
+fn organize_imports_follows_the_files_import_layout() {
+    let organize = |db: &TestDb, file, options: &FormatOptions| {
+        source_action_with(db, file, &[], ActionKind::OrganizeImports, options)
+    };
+    let statics_first = FormatOptions::default().with_imports(ImportLayout::new(
+        vlie_common::StaticImports::First,
+        vlie_common::AliasImports::Sorted,
+    ));
+    let text =
+        "package q;\nimport java.util.List;\n\nimport static a.A.a;\nclass A { List<String> l; }\n";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+    // The default layout is already satisfied; statics-first is not.
+    assert_eq!(organize(&db, file, &FormatOptions::default()), None);
+    let after = organize(&db, file, &statics_first).unwrap();
+    assert_eq!(
+        after,
+        "package q;\nimport static a.A.a;\n\nimport java.util.List;\nclass A { List<String> l; }\n"
+    );
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(&after);
+    db.seal_workspace();
+    assert_eq!(organize(&db, file, &statics_first), None);
+    assert!(organize(&db, file, &FormatOptions::default()).is_some());
+
+    let aliases_last = FormatOptions::default().with_imports(ImportLayout::new(
+        vlie_common::StaticImports::Last,
+        vlie_common::AliasImports::Last,
+    ));
+    let text = "package k\nimport a.A as Z\nimport b.B\nclass K\n";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_kotlin(text);
+    db.seal_workspace();
+    assert_eq!(organize(&db, file, &FormatOptions::default()), None);
+    let after = organize(&db, file, &aliases_last).unwrap();
+    assert_eq!(after, "package k\nimport b.B\n\nimport a.A as Z\nclass K\n");
 }
 
 /// REQ-9932: fix-all removes the unused import and adds only the
@@ -534,7 +596,7 @@ fn a_refactoring_offers_for_the_requested_range() {
     for file in [java, kotlin] {
         let at = Some(TextRange::empty(TextSize::from(0)));
         let offered = |range| {
-            actions_of(registry, db.db(), file, range, &[], &[], &|_| true)
+            actions_of(registry, db.db(), file, range, &[], &no_source(), &|_| true)
                 .into_iter()
                 .map(|a| (a.title, a.kind))
                 .collect::<Vec<_>>()
@@ -582,7 +644,7 @@ fn a_panicking_provider_is_skipped() {
         file,
         None,
         &[unresolved("Helper", at)],
-        &[],
+        &no_source(),
         &|_| true,
     );
     let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
@@ -742,14 +804,27 @@ fn import_fixes_keep_their_edits_under_non_default_options() {
             ),
         ] {
             let shown = [unresolved_in(kind, text, name)];
-            let actions = super::code_actions(db.db(), file, None, &[], &shown, &|k| {
-                k == ActionKind::FixAll
-            });
+            let actions = super::code_actions(
+                db.db(),
+                file,
+                None,
+                &[],
+                &shown,
+                &|k| k == ActionKind::FixAll,
+                &ImportLayout::default,
+            );
             let tx = compute_fix(db.db(), file, &actions[0].data, &options).unwrap();
             assert_eq!(
                 crate::transaction::apply(text, &tx.file_edits[0].edits),
                 expected
             );
         }
+    }
+}
+
+fn no_source() -> SourceContext<'static> {
+    SourceContext {
+        shown: &[],
+        layout: &ImportLayout::default,
     }
 }

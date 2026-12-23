@@ -415,6 +415,25 @@ fn check_json_fixes_follow_the_projects_format_settings() {
     assert!(text.contains(r"import p.Single;\n\n"), "{text}");
 }
 
+/// REQ-3313: the import fix of `vlie check --format json` places the import
+/// by the file's `static_imports` setting.
+#[test]
+fn check_json_import_fix_follows_the_static_import_placement() {
+    let place = |vlie_toml: &str| {
+        let tmp = import_fix_project(vlie_toml);
+        std::fs::write(
+            tmp.path().join("A.java"),
+            "import static p.Single.*;\n\nclass A { Single s; }\n",
+        )
+        .unwrap();
+        fix_edit(tmp.path(), "Import 'p.Single'").to_string()
+    };
+    let last = place("");
+    assert!(last.contains(r"import p.Single;\n\n"), "{last}");
+    let first = place("[format.java]\nstatic_imports = \"first\"\n");
+    assert!(first.contains(r"\n\nimport p.Single;"), "{first}");
+}
+
 /// REQ-3313, REQ-3314: `vlie check` stops on an invalid `[format]` value with
 /// exit 2 and names the key, so no fix is laid out with ignored settings.
 #[test]

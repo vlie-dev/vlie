@@ -122,6 +122,7 @@ fn options_strategy() -> impl Strategy<Value = FormatOptions> {
             indent_style,
             indent_width,
             line_width,
+            ..FormatOptions::default()
         })
 }
 

@@ -129,6 +129,7 @@ fn long_call_chains_break_before_each_dot() {
         indent_style: IndentStyle::Spaces,
         indent_width: 4,
         line_width: 35,
+        ..FormatOptions::default()
     };
 
     let java =
@@ -662,6 +663,7 @@ fn line_indentation_matches_formatter_indent_for_java_and_kotlin() {
         indent_style: IndentStyle::Tabs,
         indent_width: 4,
         line_width: 120,
+        ..FormatOptions::default()
     };
     let kotlin = "class A {\n\tfun run() {\n\n\t\t}\n}\n";
     let kt_root = parse(kotlin, Language::Kotlin);

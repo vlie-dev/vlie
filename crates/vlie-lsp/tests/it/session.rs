@@ -4212,6 +4212,52 @@ async fn a_quick_fix_resolves_in_a_two_space_project() {
     }
 }
 
+/// REQ-3313: organize imports orders the block by the `static_imports` and
+/// `alias_imports` settings of the file's language table, and a block it
+/// organized is offered no more.
+#[tokio::test]
+async fn organize_imports_follows_the_import_settings_of_the_project() {
+    let cases = [
+        (
+            "java",
+            vec![
+                (
+                    "q/Y.java",
+                    "package q;\npublic class Y { public static int y = 1; }\n",
+                ),
+                ("q/Z.java", "package q;\npublic class Z {}\n"),
+                (".vlie.toml", "[format.java]\nstatic_imports = \"first\"\n"),
+            ],
+            (
+                "A.java",
+                "import q.Z;\n\nimport static q.Y.y;\nclass A { Z z; int v = y; Helper h; }\n",
+            ),
+            "import static q.Y.y;\n\nimport q.Z;\nclass A { Z z; int v = y; Helper h; }\n",
+        ),
+        (
+            "kotlin",
+            vec![
+                ("q/Y.kt", "package q\n\nclass Y\n"),
+                ("q/Z.kt", "package q\n\nclass Z\n"),
+                (".vlie.toml", "[format.kotlin]\nalias_imports = \"last\"\n"),
+            ],
+            (
+                "A.kt",
+                "import q.Y\nimport q.Z as Zed\nimport q.W\nclass A(val y: Y, val z: Zed, val h: Helper)\n",
+            ),
+            "import q.W\nimport q.Y\n\nimport q.Z as Zed\nclass A(val y: Y, val z: Zed, val h: Helper)\n",
+        ),
+    ];
+    for (language, files, user, organized) in cases {
+        let caps = serde_json::from_str::<Value>(RESOLVING).unwrap();
+        let mut session = ActionSession::open(language, &files, user, caps).await;
+        let at = json!({"line": 0, "character": 0});
+        let listed = session.list(2, at, Some(&["source.organizeImports"])).await;
+        let organize = action_titled(&listed, "Organize imports");
+        assert_eq!(session.applied(3, &organize).await, organized, "{language}");
+    }
+}
+
 /// REQ-9933: a lone import candidate is `isPreferred` and one of two isn't,
 /// and a client without `isPreferredSupport` gets no flag, in Java and
 /// Kotlin.

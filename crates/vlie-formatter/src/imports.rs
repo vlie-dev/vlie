@@ -9,7 +9,7 @@
 
 use std::cmp::Ordering;
 
-use vlie_common::Language;
+use vlie_common::{AliasImports, Language, StaticImports};
 
 /// Import group kind matching Java and Kotlin syntax.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -33,41 +33,38 @@ pub struct ImportKey<'a> {
     pub alias: Option<&'a str>,
 }
 
-/// Configurable import-layout policy for Java and Kotlin files.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Import-layout policy for Java and Kotlin files, set by the
+/// `static_imports` and `alias_imports` format settings.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ImportLayout {
-    /// Ordered Java import sections. Defaults to `[Module, Type, Static]`.
-    pub java_groups: Vec<ImportKind>,
-}
-
-impl Default for ImportLayout {
-    fn default() -> Self {
-        Self {
-            java_groups: vec![ImportKind::Module, ImportKind::Type, ImportKind::Static],
-        }
-    }
+    /// Where Java `import static` declarations sort.
+    pub static_imports: StaticImports,
+    /// Where Kotlin aliased imports sort.
+    pub alias_imports: AliasImports,
 }
 
 impl ImportLayout {
+    /// A layout with the given placements.
+    #[must_use]
+    pub const fn new(static_imports: StaticImports, alias_imports: AliasImports) -> Self {
+        Self {
+            static_imports,
+            alias_imports,
+        }
+    }
+
     /// Compares two imports according to this layout for `language`.
     pub fn compare(&self, language: Language, a: ImportKey<'_>, b: ImportKey<'_>) -> Ordering {
-        match language {
-            Language::Java => self
-                .java_rank(a.kind)
-                .cmp(&self.java_rank(b.kind))
-                .then_with(|| a.path.cmp(b.path))
-                .then_with(|| a.alias.cmp(&b.alias)),
-            _ => a.path.cmp(b.path).then_with(|| a.alias.cmp(&b.alias)),
-        }
+        self.rank(language, a)
+            .cmp(&self.rank(language, b))
+            .then_with(|| a.path.cmp(b.path))
+            .then_with(|| a.alias.cmp(&b.alias))
     }
 
     /// Returns whether two adjacent imports belong to the same blank-line
     /// section in `language`.
     pub fn same_section(&self, language: Language, a: ImportKey<'_>, b: ImportKey<'_>) -> bool {
-        match language {
-            Language::Java => self.java_rank(a.kind) == self.java_rank(b.kind),
-            _ => true,
-        }
+        self.rank(language, a) == self.rank(language, b)
     }
 
     /// Formats a single import declaration line for `language`.
@@ -85,11 +82,22 @@ impl ImportLayout {
         }
     }
 
-    fn java_rank(&self, kind: ImportKind) -> usize {
-        self.java_groups
-            .iter()
-            .position(|&entry| entry == kind)
-            .unwrap_or(self.java_groups.len())
+    /// The section an import sorts in: a Java file's module, type, and
+    /// static imports, or a Kotlin file's plain and aliased imports.
+    fn rank(&self, language: Language, key: ImportKey<'_>) -> u8 {
+        match language {
+            Language::Java => match (key.kind, self.static_imports) {
+                (ImportKind::Module, _) => 0,
+                (ImportKind::Type, StaticImports::Last)
+                | (ImportKind::Static, StaticImports::First) => 1,
+                (ImportKind::Static, StaticImports::Last)
+                | (ImportKind::Type, StaticImports::First) => 2,
+            },
+            _ => match self.alias_imports {
+                AliasImports::Sorted => 0,
+                AliasImports::Last => u8::from(key.alias.is_some()),
+            },
+        }
     }
 }
 
@@ -147,5 +155,34 @@ mod tests {
             "import a.A as Z"
         );
         assert_eq!(layout.format_statement(Language::Java, b), "import b.B;");
+    }
+
+    fn key<'a>(kind: ImportKind, path: &'a str, alias: Option<&'a str>) -> ImportKey<'a> {
+        ImportKey { kind, path, alias }
+    }
+
+    #[test]
+    fn java_statics_can_sort_before_the_type_imports() {
+        let layout = ImportLayout::new(StaticImports::First, AliasImports::Sorted);
+        let m = key(ImportKind::Module, "java.base", None);
+        let t = key(ImportKind::Type, "java.util.List", None);
+        let s = key(ImportKind::Static, "java.lang.Math.max", None);
+        let mut items = [t, s, m];
+        items.sort_by(|a, b| layout.compare(Language::Java, *a, *b));
+        assert_eq!(items, [m, s, t]);
+        assert!(!layout.same_section(Language::Java, s, t));
+    }
+
+    #[test]
+    fn kotlin_aliases_can_sort_into_a_trailing_section() {
+        let layout = ImportLayout::new(StaticImports::Last, AliasImports::Last);
+        let plain_late = key(ImportKind::Type, "z.Z", None);
+        let alias_early = key(ImportKind::Type, "a.A", Some("B"));
+        assert_eq!(
+            layout.compare(Language::Kotlin, plain_late, alias_early),
+            Ordering::Less
+        );
+        assert!(!layout.same_section(Language::Kotlin, plain_late, alias_early));
+        assert!(ImportLayout::default().same_section(Language::Kotlin, plain_late, alias_early));
     }
 }

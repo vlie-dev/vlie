@@ -14,6 +14,7 @@ mod diagnostics;
 mod file_id;
 mod fixture;
 mod generated;
+mod import_order;
 mod indent;
 mod java_charset;
 mod javac_args;
@@ -41,6 +42,7 @@ pub use fixture::{
     split_multi_file_fixture,
 };
 pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_generated_source};
+pub use import_order::{AliasImports, StaticImports};
 pub use indent::IndentStyle;
 pub use java_charset::java_charset;
 pub use javac_args::javac_option_takes_value;
