@@ -21,7 +21,8 @@
 //!     - `AT` token
 //!     - `IDENT` token (label name)
 //!
-//! Scope for these checks: the enclosing `KT_FUN_DECL` or `KT_ANONYMOUS_FUN_EXPR`.
+//! Scope for these checks: the enclosing `KT_FUN_DECL`, `KT_ANONYMOUS_FUN_EXPR`,
+//! `KT_INIT_BLOCK`, `KT_SECONDARY_CONSTRUCTOR`, `KT_GETTER` or `KT_SETTER`.
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
@@ -74,10 +75,7 @@ fn is_scope_boundary(kind: SyntaxKind) -> bool {
 
 /// Is this node a function-level entry point for DuplicateLabel scanning?
 fn is_function_scope(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
-    )
+    DuplicateLabel::SCOPE_KINDS.contains(&kind)
 }
 
 /// Walk the children of `node`, treating each `KT_LABELED_EXPR` as a scoped
@@ -119,6 +117,18 @@ fn walk_label_scopes(node: &SyntaxNode, active: &mut Vec<SmolStr>, out: &mut Vec
 /// Kotlin only warns on duplicate labels (`DUPLICATE_LABEL`) — see `K19008`'s
 /// `Severity::Warning` default in `vlie_common::DiagnosticKind::default_severity`.
 pub(super) struct DuplicateLabel;
+
+impl DuplicateLabel {
+    /// The body kinds that each start one label scope.
+    pub(super) const SCOPE_KINDS: &'static [SyntaxKind] = &[
+        SyntaxKind::KT_FUN_DECL,
+        SyntaxKind::KT_ANONYMOUS_FUN_EXPR,
+        SyntaxKind::KT_INIT_BLOCK,
+        SyntaxKind::KT_SECONDARY_CONSTRUCTOR,
+        SyntaxKind::KT_GETTER,
+        SyntaxKind::KT_SETTER,
+    ];
+}
 
 impl SyntaxCheck for DuplicateLabel {
     fn codes(&self) -> &'static [DiagnosticKind] {
