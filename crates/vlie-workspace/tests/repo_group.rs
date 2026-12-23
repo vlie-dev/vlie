@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Command;
 
 use tempfile::TempDir;
-use vlie_workspace::{RepoGroupId, discover_repo_group, repo_group_id};
+use vlie_workspace::{RepoGroupId, discover_common_dir, discover_repo_group, repo_group_id};
 
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
@@ -141,21 +141,27 @@ fn pathdiff(to: &Path, from: &Path) -> String {
 }
 
 #[test]
-fn gitdir_without_commondir_is_its_own_common_dir() {
+fn gitdir_without_commondir_matches_git() {
     let tmp = TempDir::new().unwrap();
-    let real = tmp.path().join("real.git");
-    fs::create_dir_all(&real).unwrap();
     let root = tmp.path().join("root");
     fs::create_dir_all(&root).unwrap();
-    fs::write(root.join(".git"), "gitdir: ../real.git\n").unwrap();
-    let other = tmp.path().join("other");
-    fs::create_dir_all(&other).unwrap();
-    fs::write(other.join(".git"), format!("gitdir: {}\n", real.display())).unwrap();
-    assert_eq!(group(&root), group(&other));
+    let separate = tmp.path().join("separate.git");
+    git(
+        &root,
+        &[
+            "init",
+            "-q",
+            "--separate-git-dir",
+            separate.to_str().unwrap(),
+        ],
+    );
+    assert!(root.join(".git").is_file());
+    assert!(!separate.join("commondir").exists());
+    assert_eq!(discover_common_dir(&root), Some(git_common_dir(&root)));
 }
 
 #[test]
-fn submodule_is_a_group_of_its_own() {
+fn submodule_common_dir_matches_git() {
     let tmp = TempDir::new().unwrap();
     let sub_origin = tmp.path().join("sub-origin");
     init(&sub_origin);
@@ -173,8 +179,85 @@ fn submodule_is_a_group_of_its_own() {
     );
     let sub = parent.join("sub");
     assert!(sub.join(".git").is_file());
+    assert_eq!(discover_common_dir(&sub), Some(git_common_dir(&sub)));
     assert_ne!(group(&sub), group(&parent));
-    assert!(git_common_dir(&sub).starts_with(parent.join(".git/modules").canonicalize().unwrap()));
+}
+
+#[test]
+fn linked_worktree_common_dir_matches_git() {
+    let tmp = TempDir::new().unwrap();
+    let main = tmp.path().join("main");
+    init(&main);
+    let linked = tmp.path().join("linked");
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            linked.to_str().unwrap(),
+            "-b",
+            "other",
+        ],
+    );
+    assert_eq!(discover_common_dir(&linked), Some(git_common_dir(&linked)));
+}
+
+#[test]
+fn gitfile_naming_a_non_repository_has_no_group() {
+    let tmp = TempDir::new().unwrap();
+    let junk = tmp.path().join("junk");
+    fs::create_dir_all(&junk).unwrap();
+    let root = tmp.path().join("root");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join(".git"), "gitdir: ../junk\n").unwrap();
+    assert_eq!(discover_repo_group(&root), None);
+}
+
+#[test]
+fn unreadable_commondir_has_no_group() {
+    let tmp = TempDir::new().unwrap();
+    let main = tmp.path().join("main");
+    init(&main);
+    let linked = tmp.path().join("linked");
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            linked.to_str().unwrap(),
+            "-b",
+            "other",
+        ],
+    );
+    let gitdir = fs::read_dir(main.join(".git/worktrees"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::remove_file(gitdir.join("commondir")).unwrap();
+    fs::create_dir(gitdir.join("commondir")).unwrap();
+    assert_eq!(discover_repo_group(&linked), None);
+}
+
+#[test]
+fn empty_git_directory_is_skipped_for_the_enclosing_repository() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    init(&repo);
+    let inner = repo.join("inner");
+    fs::create_dir_all(inner.join(".git")).unwrap();
+    assert_eq!(group(&inner), group(&repo));
+    assert_eq!(discover_common_dir(&inner), Some(git_common_dir(&inner)));
+}
+
+#[test]
+fn empty_git_directory_alone_is_no_group() {
+    let tmp = TempDir::new().unwrap();
+    fs::create_dir_all(tmp.path().join(".git")).unwrap();
+    assert_eq!(discover_repo_group(tmp.path()), None);
 }
 
 #[test]

@@ -109,6 +109,5 @@ Falling back to the detected JDK prevents an unreadable toolchain image from yie
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/repo_group.rs]
 
 Vlie MUST share immutable stub, bytecode, and build-fingerprint caches across sibling Git worktrees via content-addressed storage keyed by repository group identity and attach new worktrees to an already-loaded daemon workspace via zero-copy delta overlays.

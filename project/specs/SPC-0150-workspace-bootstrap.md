@@ -132,13 +132,13 @@ Gold fixtures specify explicit module assignments via a `// MODULE: <id>` direct
 
 ### Repository group identity
 
-`discover_repo_group` (`repo_group.rs`) names the Git repository a workspace root belongs to without starting `git`, so sibling worktrees of one repository share one `RepoGroupId`. From the canonical root and then each ancestor, it looks for a `.git` entry and stops at a filesystem boundary.
+`discover_common_dir` and `discover_repo_group` (`repo_group.rs`) name the Git repository a workspace root belongs to without starting `git`, so sibling worktrees of one repository share one `RepoGroupId`. From the canonical root and then each ancestor, discovery looks for a `.git` entry. On Unix it stops at a filesystem boundary; on other platforms it runs to the filesystem root.
 
-- **`.git` directory**: The canonical `.git` directory is the common directory.
-- **`.git` file**: Its `gitdir: <path>` line is resolved against the directory holding the file. When `<gitdir>/commondir` exists, the common directory is the path it names, relative to `<gitdir>`; otherwise the `<gitdir>` itself is. This covers linked worktrees (shared common directory) and submodules (their own common directory), the same as `git rev-parse --git-common-dir`.
-- **No repository**: A root with no enclosing repository, or whose `.git` file is unreadable or malformed, has no group. `repo_group_id` then gives it a group of its own, named by its canonical path.
+- **`.git` directory**: A directory holding `HEAD`, `objects/` and `refs/` is the common directory. Any other `.git` directory is skipped and the walk continues, as `git` does.
+- **`.git` file**: Its first line, `gitdir: <path>`, is resolved against the directory holding the file; the path need not be UTF-8 on Unix. When `<gitdir>/commondir` exists, the common directory is the path it names, relative to `<gitdir>`; when it does not exist, `<gitdir>` itself is. An unreadable `commondir`, a malformed file, or a target that is not a Git directory ends the search with no repository. Linked worktrees thus share their repository's common directory, and a submodule has its own.
+- **No repository**: A root with no enclosing repository has no group. `repo_group_id` then gives it a group of its own, named by its canonical path.
 - **Id**: `RepoGroupId` is the BLAKE3 hash of the canonical common directory, shown as 64 lowercase hex digits. It is local to one machine.
-- **Cache directory**: `RepoGroupId::cache_dir(cache_root)` and `vlie_common::repo_group_cache_dir` give `<cache_root>/repos/<hex id>`, where the worktrees of a group share caches.
+- **Cache path**: `RepoGroupId::cache_dir(cache_root)` and `vlie_common::repo_group_cache_dir` compute `<cache_root>/repos/<hex id>`. They only compute the path; nothing stores a cache there.
 
 ### Classpath and toolchain platforms
 

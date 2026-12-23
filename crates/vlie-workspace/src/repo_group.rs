@@ -10,11 +10,12 @@
 
 use std::fmt;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// The identity of a repository group: the hash of its canonical Git common
 /// directory. Every worktree of one repository has the same id.
-#[derive(Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RepoGroupId([u8; 32]);
 
 impl RepoGroupId {
@@ -42,11 +43,25 @@ impl fmt::Display for RepoGroupId {
 }
 
 /// The repository group of the workspace `root`, or `None` when `root` is not
-/// inside a Git repository (or its `.git` cannot be read).
-///
-/// Checks `root` and then each ancestor for a `.git` entry, as `git` does,
-/// and stops at a filesystem boundary.
+/// inside a Git repository (see [`discover_common_dir`]).
 pub fn discover_repo_group(root: &Path) -> Option<RepoGroupId> {
+    discover_common_dir(root).map(|common| RepoGroupId::of_common_dir(&common))
+}
+
+/// The canonical Git common directory of the repository holding `root`, or
+/// `None` when there is none.
+///
+/// Checks `root` and then each ancestor for a `.git` entry, as `git` does: a
+/// `.git` directory that is not a Git directory is skipped, and a `.git` file
+/// whose target is not a Git directory ends the search with no repository.
+/// The walk stops at a filesystem boundary where the platform reports one
+/// (Unix); elsewhere it runs to the filesystem root.
+pub fn discover_common_dir(root: &Path) -> Option<PathBuf> {
+    common_dir_from(root, device)
+}
+
+/// [`discover_common_dir`] with `device` naming the filesystem holding a path.
+fn common_dir_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<PathBuf> {
     let start = root.canonicalize().ok()?;
     let start_device = device(&start);
     for dir in start.ancestors() {
@@ -57,12 +72,13 @@ pub fn discover_repo_group(root: &Path) -> Option<RepoGroupId> {
         let Ok(meta) = fs::metadata(&dot_git) else {
             continue;
         };
-        let common = if meta.is_dir() {
-            dot_git
-        } else {
-            common_dir_of_gitfile(dir, &dot_git)?
-        };
-        return Some(RepoGroupId::of_common_dir(&common.canonicalize().ok()?));
+        if meta.is_dir() {
+            if is_git_dir(&dot_git) {
+                return dot_git.canonicalize().ok();
+            }
+            continue;
+        }
+        return common_dir_of_gitfile(dir, &dot_git)?.canonicalize().ok();
     }
     None
 }
@@ -78,21 +94,48 @@ pub fn repo_group_id(root: &Path) -> RepoGroupId {
 
 /// The Git common directory for the `.git` file at `dot_git` in `worktree`:
 /// the directory its `gitdir:` line names, or the directory that directory's
-/// `commondir` file names.
+/// `commondir` file names. `None` when the file is malformed or the result is
+/// not a Git directory.
 fn common_dir_of_gitfile(worktree: &Path, dot_git: &Path) -> Option<PathBuf> {
-    let text = fs::read_to_string(dot_git).ok()?;
-    let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
+    let text = fs::read(dot_git).ok()?;
+    let line = text.split(|&b| b == b'\n').next()?;
+    let target = line.strip_prefix(b"gitdir:")?.trim_ascii();
     if target.is_empty() {
         return None;
     }
-    let gitdir = worktree.join(target);
-    match fs::read_to_string(gitdir.join("commondir")) {
+    let gitdir = worktree.join(path_from_bytes(target));
+    let common = match fs::read(gitdir.join("commondir")) {
         Ok(text) => {
-            let common = text.lines().next()?.trim();
-            (!common.is_empty()).then(|| gitdir.join(common))
+            let line = text.split(|&b| b == b'\n').next()?.trim_ascii();
+            if line.is_empty() {
+                return None;
+            }
+            gitdir.join(path_from_bytes(line))
         }
-        Err(_) => Some(gitdir),
-    }
+        Err(err) if err.kind() == ErrorKind::NotFound => gitdir.clone(),
+        Err(_) => return None,
+    };
+    (fs::metadata(gitdir.join("HEAD")).is_ok() && is_git_dir(&common)).then_some(common)
+}
+
+/// Whether `dir` looks like a Git directory the way `git` checks: it holds a
+/// `HEAD` and `objects` and `refs` directories.
+fn is_git_dir(dir: &Path) -> bool {
+    let is_dir = |name: &str| fs::metadata(dir.join(name)).is_ok_and(|meta| meta.is_dir());
+    fs::metadata(dir.join("HEAD")).is_ok() && is_dir("objects") && is_dir("refs")
+}
+
+/// The path spelled by `bytes`, which need not be UTF-8 on Unix.
+#[cfg(unix)]
+fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+}
+
+/// The path spelled by `bytes`, with invalid UTF-8 replaced.
+#[cfg(not(unix))]
+fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
 /// The device holding `path`, so the walk up can stop at a filesystem boundary.
@@ -106,4 +149,56 @@ fn device(path: &Path) -> Option<u64> {
 #[cfg(not(unix))]
 fn device(_path: &Path) -> Option<u64> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_git_dir(dir: &Path) {
+        fs::create_dir_all(dir.join("objects")).expect("objects");
+        fs::create_dir_all(dir.join("refs")).expect("refs");
+        fs::write(dir.join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+    }
+
+    #[test]
+    fn walk_stops_at_a_filesystem_boundary() {
+        let tmp = tempfile::TempDir::new().expect("tempdir");
+        let repo = tmp.path().canonicalize().expect("canonical").join("repo");
+        let nested = repo.join("mount/project");
+        fs::create_dir_all(&nested).expect("nested");
+        make_git_dir(&repo.join(".git"));
+        let same = |_: &Path| Some(1);
+        assert!(common_dir_from(&nested, same).is_some());
+        let mount = repo.join("mount");
+        let split = |path: &Path| Some(u64::from(path.starts_with(&mount)));
+        assert_eq!(common_dir_from(&nested, split), None);
+    }
+
+    #[test]
+    fn invalid_git_directory_is_skipped() {
+        let tmp = tempfile::TempDir::new().expect("tempdir");
+        let outer = tmp.path().canonicalize().expect("canonical");
+        make_git_dir(&outer.join(".git"));
+        let inner = outer.join("inner");
+        fs::create_dir_all(inner.join(".git")).expect("empty .git");
+        assert_eq!(common_dir_from(&inner, device), Some(outer.join(".git")),);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_gitdir_resolves() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = tempfile::TempDir::new().expect("tempdir");
+        let base = tmp.path().canonicalize().expect("canonical");
+        let name = std::ffi::OsStr::from_bytes(b"repo-\xff.git");
+        let real = base.join(name);
+        make_git_dir(&real);
+        let root = base.join("root");
+        fs::create_dir_all(&root).expect("root");
+        let mut text = b"gitdir: ../".to_vec();
+        text.extend_from_slice(name.as_bytes());
+        fs::write(root.join(".git"), text).expect("gitfile");
+        assert_eq!(common_dir_from(&root, device), Some(real));
+    }
 }
