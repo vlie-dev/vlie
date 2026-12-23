@@ -123,6 +123,7 @@ mod tests {
         ));
 
         let config = Config {
+            schema_version: None,
             project: vlie_project::ProjectSection {
                 java_version: Some(vlie_common::JavaVersion(17)),
                 kotlin_version: None,
@@ -160,6 +161,7 @@ mod tests {
         let file_id = report.files_indexed[0];
 
         let config = Config {
+            schema_version: None,
             project: vlie_project::ProjectSection {
                 java_version: Some(vlie_common::JavaVersion(11)),
                 kotlin_version: None,
