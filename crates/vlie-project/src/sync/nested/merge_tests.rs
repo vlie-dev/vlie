@@ -128,6 +128,7 @@ fn compilation(name: &str, roots: &[&str]) -> CompilationConfig {
         java_output: None,
         other_outputs: Vec::new(),
         classpath: Vec::new(),
+        source_filter: None,
     }
 }
 

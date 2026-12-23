@@ -556,6 +556,7 @@ mod tests {
             java_output: None,
             other_outputs: Vec::new(),
             classpath: Vec::new(),
+            source_filter: None,
         }
     }
 

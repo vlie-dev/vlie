@@ -10,6 +10,7 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Setter;
 use vlie_common::TargetVersions;
+use vlie_project::sync::SourceFilter;
 use vlie_salsa::{
     ClasspathCompleteness, ClasspathInput, ContentHash, Db, FileId, JarEntry, LanguageVersions,
     VfsChange, Workspace, apply_vfs_changes,
@@ -117,9 +118,9 @@ struct ModuleRoot {
     /// The feature version of the toolchain JDK whose javac compiles the
     /// compilation, where the model names one (REQ-9472).
     java_compiler: Option<vlie_common::JavaVersion>,
-    /// The patterns of files under the root the build's compiler skips, so
-    /// the module doesn't claim them (REQ-9903).
-    excludes: Vec<String>,
+    /// The files under the root the build's compiler compiles, so the module
+    /// doesn't claim the others (REQ-9903).
+    filter: vlie_project::sync::SourceFilter,
 }
 
 impl ModuleRoot {
@@ -131,17 +132,17 @@ impl ModuleRoot {
             java: None,
             java_preview: None,
             java_compiler: None,
-            excludes: Vec::new(),
+            filter: vlie_project::sync::SourceFilter::default(),
         }
     }
 
     /// Whether the build compiles `path`, a file the walk found under this
     /// root, which names it under `canonical`, the root's canonical path.
     fn compiles(&self, canonical: &Path, path: &Path) -> bool {
-        self.excludes.is_empty()
-            || path.strip_prefix(canonical).map_or(true, |relative| {
-                !vlie_project::sync::excluded_by(&self.excludes, relative)
-            })
+        self.filter.is_empty()
+            || path
+                .strip_prefix(canonical)
+                .map_or(true, |relative| self.filter.admits(relative))
     }
 }
 
@@ -512,7 +513,7 @@ pub fn discover_workspace(
                 for entry in entries {
                     let canonical = std::fs::canonicalize(entry).unwrap_or_else(|_| entry.clone());
                     logical.push(vlie_common::logical_path(&canonical));
-                    order.push_root(canonical.clone(), true, true, Vec::new());
+                    order.push_root(canonical.clone(), true, true, SourceFilter::default());
                     for (path, language) in walk_source_files(&canonical, &mut unread) {
                         if language != FileLanguage::Java || !seen.insert(path.clone()) {
                             continue;
@@ -542,7 +543,7 @@ pub fn discover_workspace(
                 canonical.clone(),
                 idx < resolved.synced_root_count,
                 false,
-                root.excludes.clone(),
+                root.filter.clone(),
             );
             for (path, language) in walk_source_files(&canonical, &mut unread) {
                 // A file the build's compiler skips belongs to no module of
@@ -2125,7 +2126,7 @@ fn synced_modules(
                     if seen.insert((path.clone(), None)) {
                         let mut root = ModuleRoot::new(path, None);
                         root.generated = r.generated;
-                        root.excludes.clone_from(&r.excludes);
+                        root.filter = SourceFilter::excluding(&r.excludes);
                         roots.push(root);
                     }
                     continue;
@@ -2134,7 +2135,7 @@ fn synced_modules(
                     if seen.insert((path.clone(), Some(smol_str::SmolStr::new(&c.name)))) {
                         let mut root = ModuleRoot::new(path.clone(), Some(&c.name));
                         root.generated = r.generated;
-                        root.excludes.clone_from(&r.excludes);
+                        root.filter = c.filter_for(r);
                         root.java = c
                             .java_release
                             .map(|r| (vlie_common::JavaVersion(r), true))
@@ -3047,6 +3048,7 @@ mod tests {
                     java_output: None,
                     other_outputs: Vec::new(),
                     classpath: Vec::new(),
+                    source_filter: None,
                 }],
                 java_module: None,
                 declared_java_module: None,
@@ -4152,6 +4154,7 @@ mod tests {
                 java_output: None,
                 other_outputs: Vec::new(),
                 classpath: Vec::new(),
+                source_filter: None,
             };
         let root = |path: &str| vlie_project::sync::SourceRootConfig {
             path: path.to_string(),
@@ -4277,6 +4280,7 @@ mod tests {
                 java_output: None,
                 other_outputs: Vec::new(),
                 classpath,
+                source_filter: None,
             }
         };
         let archive = |index| vlie_project::sync::ClasspathItem::Archive { index };
@@ -5010,6 +5014,7 @@ mod tests {
             java_output: None,
             other_outputs: Vec::new(),
             classpath: Vec::new(),
+            source_filter: None,
         };
         // `test` alone runs processors, from a processor path the build
         // names relative to the module, where javac runs.
@@ -5433,6 +5438,7 @@ mod tests {
                 java_output: None,
                 other_outputs: Vec::new(),
                 classpath: Vec::new(),
+                source_filter: None,
             }
         };
         let mk_root = |path: &str, kind: &str| vlie_project::sync::SourceRootConfig {

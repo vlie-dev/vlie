@@ -915,3 +915,149 @@ EOF\n;; esac\nexit 0\n",
         .unwrap();
     assert_eq!(main.source_roots, ["common/src/main/java"]);
 }
+
+/// The module a Maven sync models for a single-module project whose
+/// `maven-compiler-plugin` runs `executions` over the sources in `src` and
+/// `test`.
+#[cfg(unix)]
+fn sync_with_compiler_executions(executions: &str) -> crate::sync::ModuleConfig {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+    for (path, source) in [
+        ("src/module-info.java", "module m {}"),
+        ("src/p/A.java", "package p; class A {}"),
+        ("test/p/ATest.java", "package p; class ATest {}"),
+    ] {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, source).unwrap();
+    }
+    std::fs::write(
+        root.join("mvnw"),
+        format!(
+            "#!/bin/sh\nmkdir -p .vlie; echo none > .vlie/dependencies.txt\n\
+             for arg in \"$@\"; do case \"$arg\" in -Doutput=*) out=\"${{arg#-Doutput=}}\";; esac; done\n\
+             case \"$*\" in *help:effective-pom*) cat > \"$out\" <<'EOF'\n\
+<projects><project><groupId>g</groupId><artifactId>m</artifactId><version>1</version><build>\n\
+<directory>{canon}/target</directory>\n\
+<sourceDirectory>{canon}/src</sourceDirectory>\n\
+<testSourceDirectory>{canon}/test</testSourceDirectory>\n\
+<plugins><plugin><artifactId>maven-compiler-plugin</artifactId>\n\
+<configuration><release>8</release></configuration><executions>\n\
+<execution><id>default-compile</id><goals><goal>compile</goal></goals>\n\
+<configuration><excludes><exclude>module-info.java</exclude></excludes></configuration></execution>\n\
+<execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution>\n\
+{executions}\n\
+</executions></plugin></plugins>\n\
+</build></project></projects>\n\
+EOF\n;; esac\nexit 0\n",
+            canon = root.display(),
+            executions = executions.replace("${basedir}", &root.to_string_lossy()),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    sync_maven(&root, &SyncOptions::new(root.clone())).unwrap();
+    // Loading validates the model as the product reads it.
+    let mut project = crate::sync::load_project_config(&root).unwrap().unwrap();
+    project.modules.remove(0)
+}
+
+/// A compiler execution that compiles only the files it includes of a root
+/// the default compilation also compiles, as Guava's `compile-java9` does,
+/// leaves `main` and `test` in place beside it.
+#[cfg(unix)]
+#[test]
+fn a_filtered_extra_execution_compiles_its_files_and_leaves_main() {
+    let module = sync_with_compiler_executions(
+        "<execution><id>compile-java9</id><goals><goal>compile</goal></goals>\
+         <configuration><release>9</release>\
+         <compileSourceRoots><compileSourceRoot>${basedir}/src</compileSourceRoot>\
+         </compileSourceRoots>\
+         <includes><include>module-info.java</include></includes></configuration></execution>",
+    );
+    let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name);
+    let main = compilation("main").expect("main survives");
+    assert_eq!(main.source_roots, ["src"]);
+    assert_eq!(module.release_of(main), Some(8));
+    assert!(main.source_filter.is_none());
+    let java9 = compilation("compile-java9").unwrap();
+    assert_eq!(java9.source_roots, ["src"]);
+    assert_eq!(java9.java_release, Some(9));
+    assert_eq!(
+        java9.source_filter,
+        Some(crate::sync::SourceFilter {
+            includes: vec!["module-info.java".into()],
+            excludes: Vec::new(),
+        })
+    );
+    assert_eq!(java9.depends_on, ["main"]);
+    let test = compilation("test").unwrap();
+    assert!(test.depends_on.iter().any(|d| d == "main"));
+    assert!(test.depends_on.iter().any(|d| d == "compile-java9"));
+}
+
+/// An extra execution with no file filter compiles its whole root, so a
+/// default compilation that only had that root is gone, and `test` depends
+/// on the compilations that remain.
+#[cfg(unix)]
+#[test]
+fn an_unfiltered_extra_execution_that_takes_mains_root_leaves_no_dangling_edge() {
+    let module = sync_with_compiler_executions(
+        "<execution><id>whole</id><goals><goal>compile</goal></goals>\
+         <configuration><release>9</release>\
+         <compileSourceRoots><compileSourceRoot>${basedir}/src</compileSourceRoot>\
+         </compileSourceRoots></configuration></execution>",
+    );
+    assert!(module.compilations.iter().all(|c| c.name != "main"));
+    let test = module
+        .compilations
+        .iter()
+        .find(|c| c.name == "test")
+        .unwrap();
+    assert_eq!(test.depends_on, ["whole"]);
+    assert_eq!(test.friend_compilations, ["whole"]);
+}
+
+/// A filtered execution on a root of its own compiles that root alone: the
+/// default compilations don't gain it, and its `<excludes>` are its filter.
+#[cfg(unix)]
+#[test]
+fn a_filtered_extra_execution_on_its_own_root_stays_out_of_main_and_test() {
+    let module = sync_with_compiler_executions(
+        "<execution><id>java9</id><goals><goal>compile</goal></goals>\
+         <configuration><release>9</release>\
+         <compileSourceRoots><compileSourceRoot>${basedir}/src9</compileSourceRoot>\
+         </compileSourceRoots>\
+         <excludes><exclude>**/gwt/**</exclude></excludes></configuration></execution>\
+         <execution><id>java9-test</id><goals><goal>testCompile</goal></goals>\
+         <configuration><release>9</release>\
+         <compileSourceRoots><compileSourceRoot>${basedir}/test9</compileSourceRoot>\
+         </compileSourceRoots>\
+         <testIncludes><testInclude>**/*Test.java</testInclude></testIncludes>\
+         <testExcludes><testExclude>Slow*.java</testExclude></testExcludes>\
+         </configuration></execution>",
+    );
+    let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
+    assert_eq!(compilation("main").source_roots, ["src"]);
+    assert_eq!(compilation("test").source_roots, ["test"]);
+    assert_eq!(compilation("java9").source_roots, ["src9"]);
+    assert_eq!(
+        compilation("java9").source_filter,
+        Some(crate::sync::SourceFilter {
+            includes: Vec::new(),
+            excludes: vec!["**/gwt/**".into()],
+        })
+    );
+    assert_eq!(compilation("java9-test").source_roots, ["test9"]);
+    assert_eq!(
+        compilation("java9-test").source_filter,
+        Some(crate::sync::SourceFilter {
+            includes: vec!["**/*Test.java".into()],
+            excludes: vec!["Slow*.java".into()],
+        })
+    );
+}

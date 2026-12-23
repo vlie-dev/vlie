@@ -1168,12 +1168,15 @@ guava builds its Android flavor from `android/pom.xml`, a reactor the root `pom.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/compilation_tests.rs, crates/vlie-project/src/sync/nested/ownership_tests.rs, crates/vlie-project/src/sync/config.rs, crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-oracle/src/oracle/project.rs]
 
 A file under a source root that the build's Java compiler skips, by Maven's `excludes` or `testExcludes` or by Gradle's source set filter or compile task, MUST be outside the module that root belongs to in the model `vlie sync` writes.
 
 guava's `default-compile` excludes `module-info.java` and compiles at Java 8, so a module that claimed the descriptor compiled as a module javac refuses at 8, and every module downstream lost guava's classes: 31,449 setup lines.
+
+A Maven compiler execution beyond the default ones that names source roots and selects files in them with `<includes>` or `<excludes>` MUST compile only those files, and the default compilations MUST keep the roots it shares. Every compilation edge of the model `vlie sync` writes MUST name a compilation of the same module. guava's `compile-java9` includes only `module-info.java` of the root `main` compiles; taking the whole root left `test` depending on a `main` the model no longer held, and the model failed to load.
 
 ## REQ-9949
 

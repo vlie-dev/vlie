@@ -10,6 +10,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::super::config::{
     ClasspathItem, CompilationConfig, FailedBuild, ModuleConfig, ModuleDepConfig, ProjectConfig,
+    SourceFilter,
 };
 
 pub(super) fn normalize_rel_path(path: &str) -> String {
@@ -144,7 +145,8 @@ fn path_is_within(path: &str, dir: &str) -> bool {
 struct OuterOwnedRoot {
     norm_path: String,
     language: String,
-    excludes: Vec<String>,
+    /// The files under the root the outer compilation compiles.
+    filter: SourceFilter,
     module_id: String,
     compilation_name: String,
     archive_paths: Vec<String>,
@@ -173,12 +175,16 @@ impl OuterOwnedRoot {
             .trim_start_matches('/');
         let is_single_source_file = nested_norm.ends_with(".java") || nested_norm.ends_with(".kt");
         if is_single_source_file {
-            return !super::super::config::excluded_by(&self.excludes, Path::new(rel_inside));
+            return self.filter.admits(Path::new(rel_inside));
+        }
+        // A compilation that selects its files compiles no whole subtree.
+        if !self.filter.includes.is_empty() {
+            return false;
         }
         // Patterns are relative to the owning root. For a subtree, even the
         // same pattern on each side may select different files. Keep the
         // nested view unless the outer compilation covers the whole subtree.
-        self.excludes.iter().all(|pattern| {
+        self.filter.excludes.iter().all(|pattern| {
             if rel_inside.is_empty() {
                 return nested_excludes.contains(pattern);
             }
@@ -342,7 +348,7 @@ pub(in crate::sync) fn merge_build(
                         outer_owned_roots.push(OuterOwnedRoot {
                             norm_path: norm_comp.clone(),
                             language: lang.to_string(),
-                            excludes: sr.excludes.clone(),
+                            filter: compilation.filter_for(sr),
                             module_id: module.id.clone(),
                             compilation_name: compilation.name.clone(),
                             archive_paths: archive_paths.clone(),
@@ -463,8 +469,22 @@ pub(in crate::sync) fn merge_build(
 
             roots.retain(|src_root| {
                 let norm = relativize_to_root(src_root, root, &canon_root);
+                // A compilation that selects its own files compiles no whole
+                // root, so the outer compilation never owns it.
+                let selects_files = compilation
+                    .source_filter
+                    .as_ref()
+                    .is_some_and(|f| !f.includes.is_empty());
                 if let Some((language, excludes)) = root_meta.get(&norm)
-                    && let Some(owner) = find_outer_owner(&norm, language.as_deref(), excludes)
+                    && !selects_files
+                    && let Some(owner) = find_outer_owner(
+                        &norm,
+                        language.as_deref(),
+                        compilation
+                            .source_filter
+                            .as_ref()
+                            .map_or(excludes, |f| &f.excludes),
+                    )
                     && !is_distinct_compilation_view(outer, &module, compilation, owner)
                 {
                     had_owned_elsewhere = true;
@@ -615,6 +635,12 @@ fn redirect_replaced_compilations(
                     }
                 }
             });
+
+            // A friend edge to a compilation the merge emptied has nothing
+            // left to name.
+            compilation
+                .friend_compilations
+                .retain(|name| !replaced.contains_key(&(module_id.clone(), name.clone())));
 
             redirect_classpath(&mut compilation.classpath, replaced);
             for item in redirected_from_depends_on {

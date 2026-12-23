@@ -31,8 +31,8 @@ pub use capture_policy::last_capture_mode;
 pub use config::{
     ClasspathItem, CompilationConfig, CompilerConfig, CompilerOutput, DependencyConfig,
     DependencyRef, FailedBuild, JavaModulePlacement, ModuleConfig, ModuleCoordinates,
-    ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, ProjectConfigError, SourceRootConfig,
-    excluded_by, load_project_config, write_project_config,
+    ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, ProjectConfigError, SourceFilter,
+    SourceRootConfig, excluded_by, load_project_config, write_project_config,
 };
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::collect_build_file_hashes;

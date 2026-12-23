@@ -70,6 +70,7 @@ fn compilation(name: &str, roots: &[&str]) -> CompilationConfig {
         java_output: None,
         other_outputs: Vec::new(),
         classpath: Vec::new(),
+        source_filter: None,
     }
 }
 
@@ -272,4 +273,54 @@ fn a_wildcard_exclusion_may_cover_part_of_a_nested_directory() {
     nested.modules.push(module(":", "", "../lib/src/p"));
     merge_build(Path::new("/r"), &mut outer, nested, "nested");
     assert_eq!(outer.modules[1].source_roots.len(), 1);
+}
+
+#[test]
+fn an_emptied_nested_compilation_leaves_no_friend_edge_to_it() {
+    let mut outer = config("maven");
+    let mut mod_a = module(":mod-a", "mod-a", "mod-a/src/main/java");
+    mod_a.compilations = vec![compilation("main", &["mod-a/src/main/java"])];
+    outer.modules = vec![mod_a];
+
+    let mut nested = config("gradle");
+    let mut lint = module(":", "", "../mod-a/src/main/java");
+    let mut lint_test = compilation("test", &["src/test/java"]);
+    lint_test.depends_on = vec!["main".into()];
+    lint_test.friend_compilations = vec!["main".into()];
+    lint.compilations = vec![compilation("main", &["../mod-a/src/main/java"]), lint_test];
+    nested.modules = vec![lint];
+
+    merge_build(Path::new("/r"), &mut outer, nested, "lint");
+    let merged = outer.modules.iter().find(|m| m.id == ":lint").unwrap();
+    let test = merged
+        .compilations
+        .iter()
+        .find(|c| c.name == "test")
+        .unwrap();
+    assert!(test.depends_on.is_empty());
+    assert!(test.friend_compilations.is_empty());
+    crate::sync::refinement::validate(&outer).unwrap();
+}
+
+#[test]
+fn an_outer_compilation_that_selects_files_owns_no_whole_nested_root() {
+    let mut outer = config("maven");
+    let mut core = module(":core", "core", "core/src");
+    let mut java9 = compilation("java9", &["core/src"]);
+    java9.source_filter = Some(SourceFilter {
+        includes: vec!["module-info.java".into()],
+        excludes: Vec::new(),
+    });
+    core.compilations = vec![java9];
+    outer.modules.push(core);
+
+    let mut nested = config("gradle");
+    let mut sub = module(":", "", "../core/src");
+    sub.compilations = vec![compilation("main", &["../core/src"])];
+    nested.modules.push(sub);
+
+    merge_build(Path::new("/r"), &mut outer, nested, "sub");
+    let merged = outer.modules.iter().find(|m| m.id == ":sub").unwrap();
+    assert_eq!(merged.compilations.len(), 1);
+    assert_eq!(merged.compilations[0].source_roots, ["core/src"]);
 }
