@@ -85,13 +85,23 @@ Every such stub sets `nullability_default: Nullability::NonNull`, which `Bytecod
 
 kotlinc synthesizes the classes of function types rather than reading them, and so does `synthetic_function_classes`, for arities 0 to 32:
 
-| Class                                                           | Supertypes                                                        |
-| --------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `kotlin.FunctionN<in P1, …, in PN, out R>`                      | `kotlin.Function<R>`                                              |
-| `kotlin.coroutines.SuspendFunctionN`                            | `kotlin.Function<R>`                                              |
-| `kotlin.reflect.KFunctionN`, `kotlin.reflect.KSuspendFunctionN` | `kotlin.reflect.KFunction<R>` and the function class of its arity |
+| Class                                | Supertypes                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| `kotlin.FunctionN`                   | `kotlin.Function<R>`                                                                 |
+| `kotlin.coroutines.SuspendFunctionN` | `kotlin.Function<R>`                                                                 |
+| `kotlin.reflect.KFunctionN`          | `kotlin.reflect.KFunction<R>` and `kotlin.FunctionN<P1, …, PN, R>`                   |
+| `kotlin.reflect.KSuspendFunctionN`   | `kotlin.reflect.KFunction<R>` and `kotlin.coroutines.SuspendFunctionN<P1, …, PN, R>` |
 
-The first two declare one `operator fun invoke`. A Kotlin class that lists a function type among its supertypes, directly or through a type alias, implements that type's class. Function types against these classes are covered in `SPC-0510`.
+All four families have contravariant parameters `P1, …, PN` and a covariant result `R`.
+The ordinary and suspend function classes declare abstract `operator fun invoke`.
+The suspend class marks it as `suspend`. The two reflection families inherit `invoke` from
+the function interface of the same arity. Kotlin source resolves these reflection classifiers
+in imports and type positions through the classpath, and a callable reference can have
+the corresponding reflection type.
+
+A Kotlin class that lists a function type among its supertypes, directly or through a type
+alias, implements that type's class. Function types against these classes are covered in
+`SPC-0510`.
 
 ### JVM mapped types
 

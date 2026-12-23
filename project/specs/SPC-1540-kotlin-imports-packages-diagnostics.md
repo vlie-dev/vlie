@@ -2,7 +2,7 @@
 id: SPC-1540
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states: [REQ-5701, REQ-5702, REQ-5703, REQ-5704, REQ-5705, REQ-5706, REQ-5707]
 ---
 
@@ -34,6 +34,7 @@ Theme `03` (`imports-and-packages`) covers errors in a Kotlin file's `import` di
 ### K03001 UnresolvedImport
 
 - **Trigger**: In `resolve_kotlin_named_import`, a named import matches no workspace source type, no classpath type, no member of a resolved owner type, no top-level source or classpath package facade member, and no existing package (`REQ-5701`).
+- Imports of `kotlin.reflect.KFunctionN` and `kotlin.reflect.KSuspendFunctionN` resolve to classpath types when the compilation sees the synthesized built-ins for that arity (`SPC-0530`, `SPC-0740`).
 - **Message**: `"Unresolved import '{0}': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import."`
 - **Compiler ref**: `kotlinc` `UNRESOLVED_IMPORT`.
 
