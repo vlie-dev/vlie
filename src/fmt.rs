@@ -235,14 +235,14 @@ fn run_stdin<R: std::io::Read>(
     }
     let language = match (options.language.as_deref(), &options.stdin_filepath) {
         (Some(raw), _) => parse_language_flag(raw)?,
-        (None, Some(path)) => {
-            language_from_file_language(FileLanguage::from_path(path)).ok_or_else(|| {
+        (None, Some(path)) => language_from_file_language(FileLanguage::from_path(path))
+            .ok_or_else(|| {
                 FmtError::Usage(format!(
-                    "cannot infer a language from --stdin-filepath {}; pass --language <java|kotlin>",
+                    "cannot infer a language from --stdin-filepath {}; \
+                     pass --language <java|kotlin>",
                     path.display()
                 ))
-            })?
-        }
+            })?,
         (None, None) => {
             return Err(FmtError::Usage(
                 "--stdin requires --language <java|kotlin> or --stdin-filepath <PATH>".to_owned(),
@@ -757,5 +757,24 @@ mod tests {
             run_fmt(&without_stdin, &[][..]),
             Err(FmtError::Usage(_))
         ));
+    }
+
+    #[test]
+    fn stdin_language_flag_overrides_the_path_extension() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir(dir.path().join("other")).unwrap();
+        std::fs::write(
+            dir.path().join("other/.vlie.toml"),
+            "[format.java]\nindent_width = 2\n[format.kotlin]\nindent_width = 3\n",
+        )
+        .unwrap();
+        let options = FmtOptions {
+            stdin: true,
+            language: Some("java".to_owned()),
+            stdin_filepath: Some(dir.path().join("other/A.kt")),
+            ..FmtOptions::default()
+        };
+        let out = run_fmt(&options, "class A{int x;}\n".as_bytes()).unwrap();
+        assert_eq!(out.stdout, "class A {\n  int x;\n}\n");
     }
 }
