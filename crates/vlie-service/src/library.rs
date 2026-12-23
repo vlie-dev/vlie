@@ -196,19 +196,11 @@ pub fn library_document(
     let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
     let class_path = index.class_path_for(binary_name)?;
     let stub = class_stub(db, jar_index, &SmolStr::new(class_path))?;
-    let internal = binary_name.replace('.', "/");
-    let archive = document_archive(entry);
-    if let Some((text, language)) = source_text(entry, class_path, &internal) {
-        return Some(Arc::new(LibraryDocument {
-            archive,
-            binary_name: internal,
-            language,
-            text: text.into(),
-            from_source: true,
-        }));
+    if let Some(document) = source_document(entry, class_path, binary_name) {
+        return Some(document);
     }
     let nested: Vec<Arc<ClassStub>> = nested_classes(db, jar_index, &index, binary_name);
-    let binary_name = internal;
+    let binary_name = binary_name.replace('.', "/");
     let kotlin = stub.kotlin_info.is_some();
     let text = if kotlin {
         render_kotlin(&stub, &nested)
@@ -216,7 +208,7 @@ pub fn library_document(
         render_java(&stub, &nested)
     };
     Some(Arc::new(LibraryDocument {
-        archive,
+        archive: document_archive(entry),
         binary_name,
         language: if kotlin {
             Language::Kotlin
@@ -225,6 +217,24 @@ pub fn library_document(
         },
         text: text.into(),
         from_source: false,
+    }))
+}
+
+/// The document of the top-level class `binary_name`, dotted, when the
+/// archive `entry` has the class's source, read from its source archive.
+fn source_document(
+    entry: &vlie_salsa::JarEntry,
+    class_path: &str,
+    binary_name: &str,
+) -> Option<Arc<LibraryDocument>> {
+    let internal = binary_name.replace('.', "/");
+    let (text, language) = source_text(entry, class_path, &internal)?;
+    Some(Arc::new(LibraryDocument {
+        archive: document_archive(entry),
+        binary_name: internal,
+        language,
+        text: text.into(),
+        from_source: true,
     }))
 }
 
@@ -283,7 +293,7 @@ pub(crate) fn source_parameter_names(
 
 /// [`source_parameter_names`], memoized per class so a completion over a
 /// class's methods reads and parses its source once.
-#[salsa::tracked(returns(clone))]
+#[salsa::tracked(lru = 512, returns(clone))]
 fn source_parameters<'db>(
     db: &'db dyn Db,
     jar: vlie_salsa::JarId<'db>,
@@ -314,12 +324,16 @@ fn source_parameters<'db>(
     } else {
         format!("{package}.{}", classes[0])
     };
-    let Some(document) = library_document(db, jar_index as u32, &top) else {
+    let Some(entry) = classpath.jars(db).get(jar_index) else {
         return none;
     };
-    if !document.from_source {
+    let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
+    let Some(top_path) = index.class_path_for(&top) else {
         return none;
-    }
+    };
+    let Some(document) = source_document(entry, top_path, &top) else {
+        return none;
+    };
     let parsed = Parsed::of(&document);
     let Some(class) =
         vlie_def::class_item_for_fqn(&parsed.tree, &FqName::new(package.into(), classes))
@@ -357,26 +371,44 @@ fn matching_parameter_names(
             _ => None,
         });
     let first = candidates.next()?;
-    let matches = |(params, own): &(&[vlie_def::ParamItem], &[vlie_def::TypeParam])| {
-        params
-            .iter()
-            .zip(member.signature.param_types.iter())
-            .all(|(param, ty)| {
-                let written = source_type_name(&param.type_ref);
-                let declared = |name: &str| {
-                    own.iter()
-                        .chain(class.type_params.iter())
-                        .any(|p| p.name.as_str() == name)
-                };
-                declared(written.trim_end_matches("[]")) || written == stub_type_name(ty)
-            })
+    let Some(second) = candidates.next() else {
+        return Some(
+            first
+                .0
+                .iter()
+                .map(|p| SmolStr::new(p.name.as_str()))
+                .collect(),
+        );
     };
-    let chosen = match candidates.next() {
-        None => first,
-        Some(second) => [first, second]
-            .into_iter()
-            .chain(candidates)
-            .find(matches)?,
+    let overloads: Vec<_> = [first, second].into_iter().chain(candidates).collect();
+    // A class file keeps a type variable in its `Signature`, so the declared
+    // type names match exactly. A class file read from its descriptor alone
+    // erases the variable to its bound, which any type-parameter-typed
+    // declaration may stand for.
+    let fits = |loose: bool| {
+        overloads
+            .iter()
+            .filter(|(params, own)| {
+                params
+                    .iter()
+                    .zip(member.signature.param_types.iter())
+                    .all(|(param, ty)| {
+                        let written = source_type_name(&param.type_ref);
+                        let variable = |name: &str| {
+                            own.iter()
+                                .chain(class.type_params.iter())
+                                .any(|p| p.name.as_str() == name)
+                        };
+                        written == stub_type_name(ty)
+                            || (loose && variable(written.trim_end_matches("[]")))
+                    })
+            })
+            .collect::<Vec<_>>()
+    };
+    let exact = fits(false);
+    let found = if exact.is_empty() { fits(true) } else { exact };
+    let [chosen] = found.as_slice() else {
+        return None;
     };
     Some(
         chosen

@@ -675,3 +675,64 @@ fn a_changed_source_set_selection_is_read_again() {
     assert!(!opens(&db, "WebApi)"));
     assert!(opens(&db, "CommonApi,"));
 }
+
+/// The names `matching_parameter_names` gives the member `name` of the
+/// stub parameter types `params` in the class `text`, joined by commas.
+fn matched_names(text: &str, name: &str, params: Vec<TypeRef>) -> Option<String> {
+    let doc = document(text.to_owned(), Language::Java);
+    let parsed = Parsed::of(&doc);
+    let fqn = FqName::new("p".into(), Box::new(["Box".into()]));
+    let class = vlie_def::class_item_for_fqn(&parsed.tree, &fqn).unwrap();
+    matching_parameter_names(class, &method(name, params, None)).map(|names| names.join(","))
+}
+
+/// REQ-8706: overloads are told apart by their parameter types, a type
+/// variable matching only the variable a class file's `Signature` keeps, and
+/// an overload no one declaration fits gets no names rather than another's.
+#[test]
+fn a_source_overload_is_matched_by_its_parameter_types() {
+    let text = "package p;\nclass Box<E> {\n\
+        <T> void put(T value) {}\n void put(String text) {}\n\
+        static <E> void of(E e1) {}\n static <E> void of(E... elements) {}\n\
+        <U> void same(U first) {}\n <V> void same(V second) {}\n}";
+    let string = TypeRef::simple("java.lang.String");
+    let var = |name: &str| TypeRef::TypeVariable(name.into());
+    assert_eq!(
+        matched_names(text, "put", vec![var("T")]).as_deref(),
+        Some("value")
+    );
+    assert_eq!(
+        matched_names(text, "put", vec![string]).as_deref(),
+        Some("text")
+    );
+    assert_eq!(
+        matched_names(text, "of", vec![var("E")]).as_deref(),
+        Some("e1")
+    );
+    assert_eq!(
+        matched_names(text, "of", vec![TypeRef::array(var("E"), 1)]).as_deref(),
+        Some("elements")
+    );
+    // A class file without a `Signature` erases `T` to its bound.
+    assert_eq!(
+        matched_names(text, "put", vec![TypeRef::simple("java.lang.Object")]).as_deref(),
+        Some("value")
+    );
+    // Two declarations fit alike: neither name is known to be right.
+    assert_eq!(
+        matched_names(text, "same", vec![TypeRef::simple("java.lang.Object")]),
+        None
+    );
+}
+
+/// A Kotlin parameter named with a hard keyword is quoted, so the rendered
+/// declaration parses.
+#[test]
+fn a_rendered_kotlin_stub_quotes_a_keyword_parameter_name() {
+    let mut grow = method("grow", vec![TypeRef::simple("int")], None);
+    grow.signature.param_names = Box::new([Some("in".into())]);
+    let mut class = stub("p.Box", vec![grow]);
+    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+    let text = render_kotlin(&class, &[]);
+    assert!(text.contains("fun grow(`in`: Int)"), "{text}");
+}

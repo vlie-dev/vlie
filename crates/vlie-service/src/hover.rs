@@ -1063,15 +1063,16 @@ pub(crate) fn parameters<'db>(
     }
     let decl = type_decl(db, view, member.owner);
     let names = decl.member_param_names(member.index);
+    let type_refs = decl.member_param_type_refs(db, member.index);
     // A class file without `MethodParameters` or debug information names
     // none of its parameters; the class's source archive, where one is
     // attached, does.
-    let from_source = if names.iter().any(Option::is_some) {
+    let from_source = if names.iter().any(Option::is_some) || type_refs.is_empty() {
         None
     } else {
         source_parameter_names(db, view, member)
     };
-    decl.member_param_type_refs(db, member.index)
+    type_refs
         .into_vec()
         .into_iter()
         .enumerate()
@@ -1246,6 +1247,26 @@ fn primitive_text(p: PrimitiveType, kotlin: bool) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+
+    /// REQ-8706: hover on a library method shows its parameters by the
+    /// names its source archive gives, else by type, never `argN`.
+    #[test]
+    fn a_library_method_hover_shows_source_names_or_else_types() {
+        let text = "import p.Box;\nclass U { void f(Box box) { box.put(\"k\", 1); } }";
+        for (source, expected) in [
+            (None, "put(String, int)"),
+            (
+                Some(crate::test_jar::BOX_SOURCE),
+                "put(String key, int count)",
+            ),
+        ] {
+            let (db, file, _dir) = crate::test_jar::nameless_box(text, source);
+            let offset = TextSize::from(text.find("put").unwrap() as u32 + 1);
+            let markdown = hover(db.db(), file, offset).unwrap().markdown;
+            assert!(markdown.contains(expected), "{markdown}");
+            assert!(!markdown.contains("arg0"), "{markdown}");
+        }
+    }
     use vlie_salsa::TestDb;
 
     use super::*;

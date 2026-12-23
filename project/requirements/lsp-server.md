@@ -1489,7 +1489,7 @@ An editor applies the preferred fix from one keystroke, so marking one of two im
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/inlay_hints.rs]
 
-For a Java or Kotlin call argument that is a literal or `null`, the LSP server MUST return an inlay hint of kind `Parameter` naming the parameter the argument binds to, such as `timeout:` before `30` in `connect(host, 30)`, and none for a Kotlin named argument or a parameter whose name is absent from both source and library metadata.
+For a Java or Kotlin call argument that is a literal or `null`, the LSP server MUST return an inlay hint of kind `Parameter` naming the parameter the argument binds to, such as `timeout:` before `30` in `connect(host, 30)`, and none for a Kotlin named argument or a parameter whose name is absent from the source, the library's class file and its attached source archive.
 
 A literal says nothing about what it means, so `connect(host, 30, true)` reads only with the names. A named argument already shows its name, and a library compiled without parameter names would show `arg0`, which tells the reader nothing.
 
