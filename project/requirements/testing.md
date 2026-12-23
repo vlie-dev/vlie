@@ -841,6 +841,18 @@ A fuzz target MUST run the whole analysis pipeline, past the parser, on inputs m
 
 The existing targets stop at the parsers and the class reader, while panics and deep recursion live in name resolution and inference.
 
+## REQ-9464
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-23
+- verification: static
+- tests: [crates/vlie-testsuite/tests/it/crate_testing_docs.rs]
+
+Each crate's root module MUST document the invariants its unit tests guard in a `# Testing` table, and each row MUST name an existing test function or gold tree.
+
+An inventory that no check reads goes stale on the first test rename, and a crate whose unit tests have no recorded purpose invites tests outside the `REQ-9420` categories.
+
 ## REQ-9989
 
 - class: functional

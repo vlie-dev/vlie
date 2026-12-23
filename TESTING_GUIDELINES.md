@@ -151,6 +151,48 @@ A fixture-driven test uses the fixture's basename.
 - Delete a test helper the moment its last caller goes, and never hide one
   behind `#[allow(dead_code)]`.
 
+## Unit tests per crate
+
+A unit test checks one of the seven categories of `REQ-9420`, and a crate lists
+the invariants those tests guard so a reader sees what the crate's unit tests
+cover and why each exists. The list lives in the crate, next to the code it
+describes, in a `# Testing` section of the root module doc: `src/lib.rs`, or
+`src/main.rs` for a binary-only crate.
+
+The section holds one table, with one row per invariant:
+
+| Invariant | Category (REQ-9420) | Requirement | Test |
+| :-- | :-- | :-- | :-- |
+| Name the property, not the function | The `REQ-9420` category | The governing `REQ-NNNN`, or `—` | The test path |
+
+- **Invariant:** the property the test keeps true, in one sentence.
+- **Category:** one of the seven `REQ-9420` categories: incremental
+  recomputation, concurrency or cancellation, a property over generated input,
+  a pure data structure or algorithm, configuration, project-model or
+  command-line parsing, bytecode decoding, or an error path that no source
+  file can reach.
+- **Requirement:** the `REQ-NNNN` that governs the invariant, or `—` when
+  none does.
+- **Test:** `module::tests::name` for a test in `src/`, `tests/it/file.rs::name`
+  for a test in a file of the crate, or a gold tree such as `tests/layers/cst/`
+  when a gold fixture guards the invariant.
+
+A worked row, as it reads in a crate's root module doc:
+
+```rust
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | The lexer keeps every byte of its input | property over generated input | REQ-0707 | `lexer::tests::lossless_over_ascii` |
+```
+
+The `crate_testing_docs` meta test in `vlie-testsuite` parses each crate's
+table. It fails, naming the crate and the row, when a test cell names no
+existing test function or gold directory, and when a crate in its `REQUIRED`
+list has no section. Add a crate to `REQUIRED` in the change that writes its
+section. Rename a listed test and its row in the same change.
+
 ## Property and incremental tests
 
 - The Java and Kotlin lexers each have a property test asserting that their
