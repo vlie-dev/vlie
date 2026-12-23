@@ -462,6 +462,7 @@ Every protobuf field number the `.kotlin_builtins` decoder relies on MUST be ver
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-def/src/decl_provider.rs]
 
 Each row of the Kotlin-to-JVM mapped-type table SHOULD have its own test, because a wrong entry silently equates two unrelated types.
 

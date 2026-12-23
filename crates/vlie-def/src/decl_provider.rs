@@ -5783,4 +5783,96 @@ mod mapped_types {
             "java.util.List"
         );
     }
+
+    /// A row of the mapped-type table, checked in both directions: the Kotlin
+    /// name maps to the JVM name on JVM and Android, stays unchanged elsewhere,
+    /// and the JVM name maps back to the read-only Kotlin name. Each row is its
+    /// own test so a failure names the row.
+    macro_rules! mapped_row {
+        ($test:ident, $kotlin:literal, $jvm:literal $(, mutable $mutable:literal)?) => {
+            #[test]
+            fn $test() {
+                use vlie_common::TargetPlatform;
+                assert_eq!(jvm_mapped_name($kotlin, TargetPlatform::Jvm), $jvm);
+                assert_eq!(jvm_mapped_name($kotlin, TargetPlatform::Common), $kotlin);
+                assert_eq!(kotlin_mapped_name($jvm), Some($kotlin));
+                $(
+                    assert_eq!(jvm_mapped_name($mutable, TargetPlatform::Jvm), $jvm);
+                    assert_eq!(jvm_mapped_name($mutable, TargetPlatform::Common), $mutable);
+                    assert_ne!(kotlin_mapped_name($jvm), Some($mutable));
+                )?
+            }
+        };
+    }
+
+    mapped_row!(row_any, "kotlin.Any", "java.lang.Object");
+    mapped_row!(row_string, "kotlin.String", "java.lang.String");
+    mapped_row!(
+        row_char_sequence,
+        "kotlin.CharSequence",
+        "java.lang.CharSequence"
+    );
+    mapped_row!(row_comparable, "kotlin.Comparable", "java.lang.Comparable");
+    mapped_row!(row_number, "kotlin.Number", "java.lang.Number");
+    mapped_row!(row_throwable, "kotlin.Throwable", "java.lang.Throwable");
+    mapped_row!(row_cloneable, "kotlin.Cloneable", "java.lang.Cloneable");
+    mapped_row!(
+        row_annotation,
+        "kotlin.Annotation",
+        "java.lang.annotation.Annotation"
+    );
+    mapped_row!(
+        row_iterable,
+        "kotlin.collections.Iterable",
+        "java.lang.Iterable",
+        mutable "kotlin.collections.MutableIterable"
+    );
+    mapped_row!(
+        row_collection,
+        "kotlin.collections.Collection",
+        "java.util.Collection",
+        mutable "kotlin.collections.MutableCollection"
+    );
+    mapped_row!(
+        row_list,
+        "kotlin.collections.List",
+        "java.util.List",
+        mutable "kotlin.collections.MutableList"
+    );
+    mapped_row!(
+        row_set,
+        "kotlin.collections.Set",
+        "java.util.Set",
+        mutable "kotlin.collections.MutableSet"
+    );
+    mapped_row!(
+        row_map,
+        "kotlin.collections.Map",
+        "java.util.Map",
+        mutable "kotlin.collections.MutableMap"
+    );
+    mapped_row!(
+        row_map_entry,
+        "kotlin.collections.Map.Entry",
+        "java.util.Map.Entry",
+        mutable "kotlin.collections.MutableMap.MutableEntry"
+    );
+    mapped_row!(
+        row_iterator,
+        "kotlin.collections.Iterator",
+        "java.util.Iterator",
+        mutable "kotlin.collections.MutableIterator"
+    );
+    mapped_row!(
+        row_list_iterator,
+        "kotlin.collections.ListIterator",
+        "java.util.ListIterator",
+        mutable "kotlin.collections.MutableListIterator"
+    );
+
+    #[test]
+    fn unmapped_jvm_name_has_no_kotlin_name() {
+        assert_eq!(kotlin_mapped_name("com.example.List"), None);
+        assert_eq!(kotlin_mapped_name("java.util.ArrayList"), None);
+    }
 }
