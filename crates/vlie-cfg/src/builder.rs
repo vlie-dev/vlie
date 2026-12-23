@@ -1715,16 +1715,25 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 }
 
 /// Collect every [`BindingId`] introduced by `pat`, invoking `f` for each in
-/// source order. Uses an explicit worklist so nesting depth cannot overflow the
-/// native stack.
+/// source order.
 fn collect_pat_bindings<'db>(
     body: &Body<'db>,
     pat: PatId<'db>,
     f: &mut impl FnMut(BindingId<'db>),
 ) {
+    walk_pat_bindings(&body.pats, pat, f);
+}
+
+/// The walk behind [`collect_pat_bindings`], over the pattern arena alone. Uses
+/// an explicit worklist so nesting depth cannot overflow the native stack.
+fn walk_pat_bindings<'db>(
+    pats: &Arena<Pat<'db>>,
+    pat: PatId<'db>,
+    f: &mut impl FnMut(BindingId<'db>),
+) {
     let mut stack = vec![pat];
     while let Some(pat) = stack.pop() {
-        match &body.pats[pat] {
+        match &pats[pat] {
             Pat::Missing | Pat::Wild | Pat::Path(_) | Pat::Literal(_) => {}
             Pat::Bind { binding, subpat } => {
                 f(*binding);
@@ -1751,26 +1760,8 @@ mod tests {
 
     use super::*;
 
-    fn empty_body<'db>() -> Body<'db> {
-        Body {
-            exprs: Arena::new(),
-            pats: Arena::new(),
-            stmts: Arena::new(),
-            bindings: Arena::new(),
-            labels: Arena::new(),
-            params: Box::new([]),
-            body_expr: None,
-            anonymous_classes: Box::new([]),
-            local_classes: Box::new([]),
-            for_update_exprs: Box::new([]),
-            loop_condition_tests: Box::new([]),
-            do_while_loops: Box::new([]),
-            statement_exprs: Box::new([]),
-        }
-    }
-
-    fn bind<'db>(body: &mut Body<'db>, name: &str) -> BindingId<'db> {
-        body.bindings.alloc(Binding {
+    fn bind<'db>(bindings: &mut Arena<Binding<'db>>, name: &str) -> BindingId<'db> {
+        bindings.alloc(Binding {
             name: SmolStr::new(name),
             is_mutable: false,
             annotations: Box::new([]),
@@ -1780,19 +1771,20 @@ mod tests {
     #[test]
     fn deeply_nested_destructure_collects_bindings_in_source_order() {
         const DEPTH: usize = 20_000;
-        let mut body = empty_body();
+        let mut pats = Arena::new();
+        let mut bindings = Arena::new();
         let mut expected = Vec::new();
         // Innermost pattern first; each level is `Destructure[Bind(b_i), inner]`
         // so bindings appear outermost-first in source order.
-        let mut inner = body.pats.alloc(Pat::Wild);
+        let mut inner = pats.alloc(Pat::Wild);
         let mut levels = Vec::new();
         for _ in 0..DEPTH {
-            let b = bind(&mut body, "x");
-            let leaf = body.pats.alloc(Pat::Bind {
+            let b = bind(&mut bindings, "x");
+            let leaf = pats.alloc(Pat::Bind {
                 binding: b,
                 subpat: None,
             });
-            inner = body.pats.alloc(Pat::Destructure {
+            inner = pats.alloc(Pat::Destructure {
                 type_ref: None,
                 fields: Box::new([leaf, inner]),
             });
@@ -1801,26 +1793,27 @@ mod tests {
         expected.extend(levels.iter().rev().copied());
 
         let mut got = Vec::new();
-        collect_pat_bindings(&body, inner, &mut |b| got.push(b));
+        walk_pat_bindings(&pats, inner, &mut |b| got.push(b));
         assert_eq!(got, expected);
     }
 
     #[test]
     fn or_pattern_collects_first_alternative_only() {
-        let mut body = empty_body();
-        let a = bind(&mut body, "a");
-        let b = bind(&mut body, "b");
-        let pa = body.pats.alloc(Pat::Bind {
+        let mut pats = Arena::new();
+        let mut bindings = Arena::new();
+        let a = bind(&mut bindings, "a");
+        let b = bind(&mut bindings, "b");
+        let pa = pats.alloc(Pat::Bind {
             binding: a,
             subpat: None,
         });
-        let pb = body.pats.alloc(Pat::Bind {
+        let pb = pats.alloc(Pat::Bind {
             binding: b,
             subpat: None,
         });
-        let or = body.pats.alloc(Pat::Or(Box::new([pa, pb])));
+        let or = pats.alloc(Pat::Or(Box::new([pa, pb])));
         let mut got = Vec::new();
-        collect_pat_bindings(&body, or, &mut |x| got.push(x));
+        walk_pat_bindings(&pats, or, &mut |x| got.push(x));
         assert_eq!(got, vec![a]);
     }
 }
