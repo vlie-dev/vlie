@@ -72,7 +72,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 ## Failure paths
 
 - `K04001`: the declaration remains usable and analysis continues across all header positions.
-- `K04002`: the resolved symbol binding is preserved without poisoning, so navigation and hover continue working at rejected sites.
+- `K04002`: the resolved symbol binding is preserved without poisoning, so navigation and hover continue working at rejected sites. The `vlie-service` tests in `crates/vlie-service/tests/invisible_reference.rs` cover hover and go to definition on a `K04002`-flagged call to a `private` member of another class and on an `internal` member from another module, each answering with the declaration. They cover member accesses through a receiver.
 - `K04003`: property reads remain valid and only the assignment is flagged.
 - `K04004`: the reference keeps its resolved type without poisoning, so hover, navigation, and further member lookups continue.
 - Following `SPC-1500`'s sound-subset policy, every check in this theme prefers under-reporting over false positives on compiling Kotlin code: whenever a receiver type, member lookup, subtype relationship, or cross-module `internal` boundary is undecidable, the check skips the access. Widening coverage to skipped cases requires decidable backing models (classpath member tables, workspace module identity, constant evaluation, and HIR-level inference) that introduce zero false positives against `kotlinc`.
