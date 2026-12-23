@@ -70,6 +70,14 @@ fn dump_cst_rejects_missing_file_and_conflicting_flags() {
             "--dump-cst",
             "--file",
             "A.java",
+            "--output",
+            "out.json",
+        ],
+        &[
+            "check",
+            "--dump-cst",
+            "--file",
+            "A.java",
             "--fail-on",
             "error",
         ],
@@ -88,4 +96,43 @@ fn dump_cst_rejects_missing_file_and_conflicting_flags() {
             .expect("failed to run vlie binary");
         assert_eq!(output.status.code(), Some(2), "{args:?}");
     }
+}
+
+/// REQ-3220: a file that cannot be dumped exits 2 with `Error:` and no stdout.
+#[test]
+fn dump_cst_failures_exit_two_with_an_error_and_no_output() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("Binary.java"), b"class A { }\0").expect("write");
+    std::fs::write(dir.path().join("notes.txt"), "text").expect("write");
+    for name in ["Missing.java", "Binary.java", "notes.txt"] {
+        let output = Command::new(crate::vlie_bin())
+            .current_dir(dir.path())
+            .args(["check", "--dump-cst", "--file", name])
+            .output()
+            .expect("failed to run vlie binary");
+        assert_eq!(output.status.code(), Some(2), "{name}");
+        assert!(output.stdout.is_empty(), "{name}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).starts_with("Error: "),
+            "{name}: {output:?}"
+        );
+    }
+}
+
+/// REQ-3220: a very deep tree streams out and tears down without overflowing
+/// the stack, and the run still exits 0.
+#[test]
+fn dump_cst_handles_a_very_long_operator_chain() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = dir.path().join("A.java");
+    let chain = vec!["1"; 125_000].join(" + ");
+    std::fs::write(&file, format!("class A {{ int x = {chain}; }}\n")).expect("write");
+    let output = Command::new(crate::vlie_bin())
+        .env("VLIE_STACK_SIZE", "64")
+        .args(["check", "--dump-cst", "--file"])
+        .arg(&file)
+        .output()
+        .expect("failed to run vlie binary");
+    assert_eq!(output.status.code(), Some(0), "{}", output.status);
+    assert!(output.stdout.ends_with(b"]}\n"));
 }

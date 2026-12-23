@@ -192,10 +192,8 @@ fn path_to_json_string(path: &Path) -> String {
 }
 
 /// The CST subtree around `range`: the smallest covering element's parent (for
-/// a little surrounding context), serialized with the `--dump-cst` schema
-/// (`kind`/`range`/`children`/`text` — see
-/// `project/specs/SPC-0760-cli-output-formats.md`) so agents already consuming that
-/// mode reuse the same shape here.
+/// a little surrounding context), serialized as `kind`/`range`/`children`/`text`
+/// nodes (see `project/specs/SPC-0760-cli-output-formats.md`).
 fn partial_ast(root: &SyntaxNode, range: TextRange) -> serde_json::Value {
     let covering = root.covering_element(range);
     let start = match &covering {

@@ -777,13 +777,22 @@ fn run() -> i32 {
                 let Some(file) = file.as_deref() else {
                     return 2;
                 };
-                return match vlie::cst_dump::dump_cst(file) {
-                    Ok(tree) => {
-                        println!("{tree}");
-                        0
-                    }
+                let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+                let result = vlie::cst_dump::dump_cst(file, &mut out);
+                // A flush failure (a closed pipe) is as fatal as a write one.
+                let result = result.and_then(|()| {
+                    std::io::Write::flush(&mut out).map_err(vlie::cst_dump::DumpCstError::Write)
+                });
+                return match result {
+                    Ok(()) => 0,
                     Err(e) => {
-                        eprintln_lossy(format_args!("Error: {e}"));
+                        let mut message = format!("Error: {e}");
+                        let mut cause = std::error::Error::source(&e);
+                        while let Some(c) = cause {
+                            message.push_str(&format!(": {c}"));
+                            cause = c.source();
+                        }
+                        eprintln_lossy(format_args!("{message}"));
                         2
                     }
                 };
