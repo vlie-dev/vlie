@@ -22,6 +22,7 @@ use super::check_common::{
     CACHE_BASE, CorpusProject, SourceUnit, collect_files, extract_project, resolve_scan_dir,
 };
 
+mod failures;
 mod hir;
 pub(crate) mod javac;
 pub(crate) mod report;
@@ -34,16 +35,24 @@ pub(crate) const REPORT_SCHEMA_VERSION: u32 = 3;
 const ALLOWLIST_PATH: &str = "tests/corpus-allowlist.json";
 pub(crate) const JAVAC_MANIFEST_PATH: &str = "tests/corpus-javac-manifest.json";
 
-pub(crate) fn check(path: Option<&Path>, json_out: &Path) -> Result<()> {
+pub(crate) fn check(path: Option<&Path>, json_out: &Path, failures_dir: &Path) -> Result<()> {
     let allowlist = Allowlist::load(Path::new(ALLOWLIST_PATH))?;
     let javac = JavacManifest::load(Path::new(JAVAC_MANIFEST_PATH))?;
-    check_in(Path::new(CACHE_BASE), path, json_out, &allowlist, &javac)
+    check_in(
+        Path::new(CACHE_BASE),
+        path,
+        json_out,
+        failures_dir,
+        &allowlist,
+        &javac,
+    )
 }
 
 fn check_in(
     cache_base: &Path,
     path: Option<&Path>,
     json_out: &Path,
+    failures_dir: &Path,
     allowlist: &Allowlist,
     javac: &JavacVerdicts,
 ) -> Result<()> {
@@ -100,7 +109,7 @@ fn check_in(
             .par_iter()
             .map(|p| {
                 let project = extract_project(p, &cache_base);
-                let result = check_project(project, allowlist, javac);
+                let result = check_project(project, allowlist, javac, Some(failures_dir));
                 let n = done2.fetch_add(1, Ordering::Relaxed) + 1;
                 if n.is_multiple_of(100) || n == total {
                     eprintln!("  [{n}/{total}]");
@@ -251,6 +260,7 @@ fn check_project(
     project: CorpusProject,
     allowlist: &Allowlist,
     javac: &JavacVerdicts,
+    failures_dir: Option<&Path>,
 ) -> ProjectReport {
     if let Some(reason) = project.skipped_reason.clone() {
         return ProjectReport {
@@ -278,7 +288,7 @@ fn check_project(
     let mut unit_panics: Vec<FilePanic> = Vec::new();
     for unit in &project.units {
         match isolate_unit(&project, unit, || {
-            check_unit(&project, unit, allowlist, &hir_diag_map)
+            check_unit(&project, unit, allowlist, &hir_diag_map, failures_dir)
         }) {
             Ok(report) => unit_reports.push(report),
             Err(panic) => unit_panics.push(panic),
@@ -570,7 +580,7 @@ mod tests {
 
     fn javac_outcome(source: &str, javac: &JavacVerdicts, allowlist: &Allowlist) -> JavacOutcome {
         let dir = tempfile::tempdir().unwrap();
-        let report = check_project(write_java(&dir, source), allowlist, javac);
+        let report = check_project(write_java(&dir, source), allowlist, javac, None);
         report.javac.expect("a whole Java file is compared").outcome
     }
 
@@ -643,7 +653,12 @@ mod tests {
             "// FILE: A.java\nclass A {}\n// FILE: B.java\nclass B {}\n",
         );
         assert!(project.whole_java_file().is_none());
-        let report = check_project(project, &Allowlist::default(), &JavacVerdicts::default());
+        let report = check_project(
+            project,
+            &Allowlist::default(),
+            &JavacVerdicts::default(),
+            None,
+        );
         assert!(report.javac.is_none());
     }
 

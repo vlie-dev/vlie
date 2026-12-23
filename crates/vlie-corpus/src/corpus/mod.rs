@@ -46,6 +46,10 @@ pub enum CorpusAction {
         /// Detailed JSON report path.
         #[arg(long, default_value = "tests/.cache/corpus-report.json")]
         json_out: PathBuf,
+        /// Directory that receives the source, reconstructed text, and failure
+        /// messages of every unit whose tree fails a check.
+        #[arg(long, default_value = "tests/.cache/corpus-failures")]
+        failures_dir: PathBuf,
     },
     /// Write the offline `javac` parse-only manifest for the cached Java corpus.
     ///
@@ -165,11 +169,49 @@ pub fn run(args: CorpusArgs) -> Result<()> {
             }
         }
         CorpusAction::Dump { out } => dump::dump(&out),
-        CorpusAction::Check { path, json_out } => check::check(path.as_deref(), &json_out),
+        CorpusAction::Check {
+            path,
+            json_out,
+            failures_dir,
+        } => check::check(path.as_deref(), &json_out, &failures_dir),
         CorpusAction::Compare {
             baseline,
             candidate,
         } => compare::run(&baseline, &candidate),
         CorpusAction::Toolchains => toolchains::run(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A ref that cannot move: a 40-digit commit SHA or a release tag with a digit.
+    fn is_immutable_ref(git_ref: &str) -> bool {
+        let is_sha = git_ref.len() == 40 && git_ref.bytes().all(|b| b.is_ascii_hexdigit());
+        let is_release_tag = git_ref.bytes().any(|b| b.is_ascii_digit())
+            && git_ref.starts_with(|c: char| c == 'v' || c == 'r' || c.is_ascii_digit());
+        is_sha || is_release_tag
+    }
+
+    #[test]
+    fn every_upstream_source_is_pinned_to_a_tag_or_commit() {
+        for lang in ["java", "kotlin"] {
+            for source in upstream_sources(lang).unwrap() {
+                assert!(
+                    is_immutable_ref(source.git_ref),
+                    "{} is pinned to the movable ref {:?}",
+                    source.repo,
+                    source.git_ref
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_pin_check_rejects_branch_names() {
+        for branch in ["master", "main", "HEAD", "release"] {
+            assert!(!is_immutable_ref(branch), "{branch}");
+        }
     }
 }

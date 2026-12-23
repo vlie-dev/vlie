@@ -20,11 +20,13 @@ states:
     REQ-8078,
     REQ-8079,
     REQ-8080,
+    REQ-8016,
     REQ-8120,
     REQ-8122,
     REQ-8164,
     REQ-8176,
     REQ-8936,
+    REQ-8938,
     REQ-8941,
   ]
 ---
@@ -52,7 +54,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Upstream sources and local cache
 
-Upstream sources are never committed or vendored into this repository because they carry GPL and EPL licenses (`REQ-3712`). `cargo xtask corpus download` fetches GitHub source tarballs at pinned tags or commit SHAs (never moving branch refs) into gitignored `tests/.cache/java/` and `tests/.cache/kotlin/` (`crates/vlie-corpus/src/corpus/mod.rs`, `download.rs`) (`REQ-8120`):
+Upstream sources are never committed or vendored into this repository because they carry GPL and EPL licenses (`REQ-3712`). `cargo xtask corpus download` fetches GitHub source tarballs at pinned release tags or commit SHAs (never moving branch refs; a unit test fails on a branch name) into gitignored `tests/.cache/java/` and `tests/.cache/kotlin/` (`crates/vlie-corpus/src/corpus/mod.rs`, `download.rs`) (`REQ-8120`):
 
 | Language | Repository                    | Cache prefix   | Pinned ref                                 | Extracted paths                                                                                                      |
 | -------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -71,7 +73,7 @@ One `cargo xtask corpus` entry point drives every conformance subcommand (`REQ-8
 ```text
 cargo xtask corpus download [java|kotlin|all]
 cargo xtask corpus dump [--out <path>]
-cargo xtask corpus check [path] [--json-out <path>]
+cargo xtask corpus check [path] [--json-out <path>] [--failures-dir <path>]
 cargo xtask corpus compare <baseline.json> <candidate.json>
 cargo xtask corpus toolchains
 ```
@@ -79,6 +81,7 @@ cargo xtask corpus toolchains
 - `path` accepts an absolute path, a path prefixed with `tests/.cache/`, or a path relative to the cache with the `java/` or `kotlin/` root prefix. Explicit absolute paths work even when `tests/.cache/` does not exist. Both forms resolve to the same allowlist paths and stale-entry scope for a given corpus file or directory. External sources keep their absolute paths in the report and have no cache-relative allowlist.
 - `dump` (`crates/vlie-corpus/src/corpus/dump.rs`) writes the `javac` parse-only manifest (see below) for every `.java` file of the Java cache to `--out`, which defaults to `tests/corpus-javac-manifest.json`. It is the only subcommand that starts a JVM, runs `tools/javac-parse-manifest/JavacParseManifest.java` on the `java` on `PATH`, and fails with an actionable error when the Java cache or a JDK is missing (`REQ-7080`).
 - `--json-out` defaults to `tests/.cache/corpus-report.json`.
+- `--failures-dir` defaults to `tests/.cache/corpus-failures`. For every unit with a round-trip or structural failure, `check/failures.rs` writes `<project>__<unit>-<hash>.source` (the unit's source), `.reconstructed` (the text the tree reconstructs, only for a round-trip failure), and `.failures.txt` (one failure message per line) there, which keeps the text of units too large for the report; a later run overwrites the files of the same unit, and a write error is a warning that does not fail the check (`REQ-8938`).
 - `corpus compare` (`crates/vlie-corpus/src/corpus/compare.rs`) loads two reports through `StoredReport` (`check/stored.rs`) and prints `mismatches: <baseline> -> <candidate> (net <delta>)`, each newly failing unit, and each failing baseline unit missing from the candidate (`REQ-7918`). `StoredReport::parse` requires `schema_version` (which must equal the writer's `3`), `totals`, `projects`, and every compared field, so malformed JSON, a file that is not a report, a renamed field, or another schema version is an error rather than a clean report. A mismatch is any of `totals.failed_units`, `totals.panics`, `totals.read_errors`, `totals.hir_unexpected_missing`, and `totals.hir_arena_violations`. Failures are keyed by `(project path, unit name)`: a round-trip or structural failure (including HIR failures attached to the unit), a unit panic, a HIR panic (its `<unit>/<function>` label resolves to the longest unit name that prefixes it), or a read error (empty unit name). A project's HIR violations that no unit carries are keyed as `<hir>`. A unit is newly failing when it fails in the candidate but not in the baseline, including a unit absent from the baseline. A baseline-failing unit that the candidate does not cover counts as missing, so a report from a narrower scan cannot pass. The command exits non-zero on any newly failing or missing unit, and when the candidate's mismatch count is not strictly lower than the baseline's; two reports with zero mismatches pass because there is nothing to reduce.
 - `corpus toolchains` installs JDK majors `8, 11, 17, 21, 24, 25, 26, 27` through `mise` (Temurin, falling back to Zulu). It next installs `gradle@8.14.2`, trying `gradle@8` if that installation fails. If neither installs or `mise where` cannot locate the successful installation, the command fails before touching Maven toolchains. Otherwise it merges missing JDKs into `~/.m2/toolchains.xml` and backs up an existing file before writing (`crates/vlie-corpus/src/corpus/toolchains.rs`).
 
@@ -140,7 +143,7 @@ Extraction rules:
 - Collects diagnostics from the lexer, parser, CST syntax analysis (`vlie_parser::analysis::run_enabled_checks` filtered by `kind.enabled_by_default()` with default `TargetVersions`, matching `vlie_parser::queries::syntax_check_diagnostics`), and HIR lowering. Each `DiagnosticRecord` carries the producing pass (`lexer`, `parser`, `syntax_analysis`, or `hir_lowering`). Lexer diagnostics are absent from `parse.errors()`. The Java parser suppresses errors that a lexer fault explains (`SPC-0430`).
 - Counts the `ERROR` nodes of the tree (`UnitReport.error_nodes`). When a unit has any, no lexer or parser error, and no blanket `"diagnostics"` allowlist entry (`Allowlist::suppresses_diagnostics` with no code), it appends `<n> ERROR node(s) in a unit without a lexer or parser error` to the unit's `structural_failures` (`REQ-8122`).
 - Records `first_parse_error`, the earliest lexer or parser error-severity offset before allowlist suppression, and `parse_errors_allowlisted` when an allowlist entry withholds every such error.
-- **Round-trip check (`REQ-8079`):** Verifies `root.text.to_string == unit.source`, recording the first differing byte offset in `roundtrip_failure` on mismatch.
+- **Round-trip check (`REQ-8079`):** Verifies `root.text.to_string == unit.source`, recording the first differing byte offset in `roundtrip_failure` on mismatch. Every token of a Kotlin corpus unit stays in the tree, so a Kotlin unit's text round-trips (`REQ-8016`).
 - **Structural checks (`structural.rs`):** Verifies CST range contiguity (`check_contiguity`), token monotonicity (`check_monotonicity`), and trivia-node hierarchy (`check_hierarchy`, rejecting trivia kinds as composite nodes).
 - Merges HIR diagnostics into the unit's `diagnostics` list, then partitions out any diagnostic suppressed by the allowlist (`"diagnostics"` or code-specific `"diagnostics:<CODE>"`) and records the suppressed count in `UnitReport.diagnostics_suppressed`.
 

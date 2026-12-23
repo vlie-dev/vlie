@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: testing
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # Testing requirements
@@ -216,10 +216,11 @@ One `cargo xtask corpus` command MUST drive every conformance check, with one ma
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/corpus/check/failures.rs]
 
-When cross-validation finds a difference, the harness SHOULD save both dumps and the source file to a failures directory for local investigation.
+When `corpus check` finds a round-trip or structural failure in a unit, the harness SHOULD save the unit's source, the text its tree reconstructs, and the failure messages to a failures directory for local investigation.
 
 ## REQ-8939
 

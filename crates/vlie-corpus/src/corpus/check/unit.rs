@@ -4,11 +4,14 @@
 //! Per-unit parse and checks: lexing, parsing, syntax analysis, round-trip,
 //! and structural validation.
 
+use std::path::Path;
+
 use rustc_hash::FxHashMap;
 use vlie_common::Language;
 use vlie_parser::AstNode;
 use vlie_parser::parser::Parse;
 
+use super::failures;
 use super::report::{
     Allowlist, DiagnosticRecord, DiagnosticStage, UnitReport, diagnostic_records, language_label,
 };
@@ -20,6 +23,7 @@ pub(super) fn check_unit(
     unit: &SourceUnit,
     allowlist: &Allowlist,
     hir_diag_map: &FxHashMap<String, Vec<DiagnosticRecord>>,
+    failures_dir: Option<&Path>,
 ) -> UnitReport {
     let Some(parsed) = parse_unit(unit) else {
         return UnitReport {
@@ -35,6 +39,26 @@ pub(super) fn check_unit(
             skipped_reason: Some(format!("unsupported language: {:?}", unit.language)),
         };
     };
+
+    if let Some(dir) = failures_dir {
+        let failures: Vec<String> = parsed
+            .roundtrip_failure
+            .iter()
+            .chain(&parsed.structural_failures)
+            .cloned()
+            .collect();
+        if !failures.is_empty()
+            && let Err(error) = failures::save(
+                dir,
+                project,
+                unit,
+                parsed.reconstructed.as_deref(),
+                &failures,
+            )
+        {
+            eprintln!("warning: {error:#}");
+        }
+    }
 
     let mut diagnostics = parsed.diagnostics;
     if let Some(hir_diags) = hir_diag_map.get(&unit.name) {
@@ -108,6 +132,8 @@ struct ParsedUnit {
     /// `ERROR` nodes in the tree.
     error_nodes: usize,
     roundtrip_failure: Option<String>,
+    /// The text the tree reconstructs, kept only when it differs from the source.
+    reconstructed: Option<String>,
     structural_failures: Vec<String>,
 }
 
@@ -162,6 +188,7 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
             .map(|byte| format!("first diff at byte {byte}"))
             .unwrap_or_else(|| "content differs".to_string())
     });
+    let reconstructed = roundtrip_failure.is_some().then_some(reconstructed);
 
     let mut structural_failures: Vec<String> = Vec::new();
     check_contiguity(&root, &mut structural_failures);
@@ -177,6 +204,7 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
         diagnostics,
         error_nodes,
         roundtrip_failure,
+        reconstructed,
         structural_failures,
     }
 }
@@ -218,7 +246,7 @@ pub(super) mod tests {
         unit: &SourceUnit,
         allowlist: &Allowlist,
     ) -> UnitReport {
-        check_unit(project, unit, allowlist, &FxHashMap::default())
+        check_unit(project, unit, allowlist, &FxHashMap::default(), None)
     }
 
     #[test]
@@ -236,6 +264,7 @@ pub(super) mod tests {
             project,
             &Allowlist::default(),
             &super::super::javac::JavacVerdicts::default(),
+            None,
         );
         assert_eq!(report.units.len(), 2);
         assert!(
