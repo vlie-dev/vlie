@@ -920,6 +920,18 @@ impl DeclProvider for SourceTypeDecl {
         }
     }
 
+    fn member_param_allows_non_local_return(
+        &self,
+        _db: &dyn Db,
+        member_index: u32,
+        param_index: usize,
+    ) -> Option<bool> {
+        match self.class.members.get(member_index as usize)? {
+            crate::item_tree::MemberItem::Method(m) => inline_param(m, param_index),
+            _ => None,
+        }
+    }
+
     fn member_declares_type_params(&self, _db: &dyn Db, member_index: u32) -> bool {
         self.class
             .members
@@ -2625,6 +2637,19 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
     }
 }
 
+/// Whether the 0-based Kotlin value parameter `param_index` of the source
+/// function `function` (an extension receiver excluded) is inlined: the
+/// function is `inline` and the parameter neither `noinline` nor
+/// `crossinline`. `None` for an index the function doesn't declare.
+pub fn inline_param(function: &crate::item_tree::FunctionItem, param_index: usize) -> Option<bool> {
+    let param = function.params.get(param_index)?;
+    Some(
+        function.modifiers.is_inline()
+            && !param.modifiers.contains(Modifiers::NOINLINE)
+            && !param.modifiers.contains(Modifiers::CROSSINLINE),
+    )
+}
+
 /// The parameters of a source method or constructor, as its item declares
 /// them. A source parameter's type stays in the item tree, so `type_index`
 /// is 0.
@@ -2774,6 +2799,17 @@ impl DeclProvider for SourceFacadeDecl {
             crate::item_tree::Item::Function(f) => {
                 Some(f.params.len() + usize::from(f.receiver_type.is_some()))
             }
+            _ => None,
+        }
+    }
+    fn member_param_allows_non_local_return(
+        &self,
+        _db: &dyn Db,
+        member_index: u32,
+        param_index: usize,
+    ) -> Option<bool> {
+        match self.item(member_index)? {
+            crate::item_tree::Item::Function(f) => inline_param(f, param_index),
             _ => None,
         }
     }

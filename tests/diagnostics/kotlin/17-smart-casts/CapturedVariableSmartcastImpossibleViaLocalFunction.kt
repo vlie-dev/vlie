@@ -9,7 +9,7 @@ fun f(p: Box?): Int {
     }
     if (x != null) {
         return x.size
-            // ^ K17005
+            // ^ K17005 local-function-write
     }
     reset()
     return 0

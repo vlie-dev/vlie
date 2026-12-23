@@ -1,64 +1,431 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rowan::TextSize;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir::{
-    BindingId, Body, BodyScopes, Expr, ExprId, HirNode, ScopeIdx, ScopeKind, WalkStep, each_child,
-    walk_body,
+    BindingId, BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass,
+    InnerMember, ScopeIdx, ScopeKind, each_child,
 };
+use vlie_salsa::Db;
 
 use crate::context::InferenceContext;
 use crate::walk::resolve_narrow_target;
 
 use super::{NarrowTarget, resolve_local};
 
-/// K17005/K17006: local `var` bindings that are captured and reassigned by a
-/// nested closure (a Kotlin lambda literal or local function — both lower to
-/// `Expr::Lambda`, see `lower_kt_local_fun`).
+/// K17005/K17006: the local `var`s of a Kotlin body that a closure inside
+/// it reassigns, and where a smart cast on each is unstable.
 ///
-/// A capture makes the binding globally unstable for smart-cast narrowing: the
-/// closure could run between the guard and any later read, anywhere in the
-/// binding's scope, so the compiler cannot trust a narrowing established before
-/// (or even after) the closure was defined. Computed once per body, up front —
-/// same shape as `InferenceContext::safe_call_inner`.
+/// kotlinc's `FirLocalVariableAssignmentAnalyzer` makes such a variable
+/// unstable once its traversal enters the capturing closure, and inside
+/// every closure that does not run in place, since that closure can run
+/// after any write. A read before the first capturing closure and outside
+/// such closures keeps its smart cast
+/// (`CapturedVariableReadBeforeClosureIsClean.kt`,
+/// `CapturedVariableSmartcastImpossibleReadInEarlierClosure.kt`).
+#[derive(Debug, Default)]
+pub(crate) struct CapturedLocals<'db> {
+    captures: FxHashMap<BindingId<'db>, Capture>,
+    /// The declaring scope of each captured local.
+    declared_in: FxHashMap<BindingId<'db>, ScopeIdx<'db>>,
+    /// Each lambda of the body, by the scope its parameters live in.
+    lambdas: FxHashMap<ScopeIdx<'db>, ExprId<'db>>,
+}
+
+/// How a captured local is reassigned.
+#[derive(Copy, Clone, Debug)]
+struct Capture {
+    /// Where the first closure that reassigns the local is entered.
+    first_closure: TextSize,
+    /// What the capturing writes store.
+    stores: Stored,
+}
+
+/// What the capturing writes of a local store.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Stored {
+    /// Each write stores the literal `null`, which keeps no non-null
+    /// narrowing and every nullable one.
+    OnlyNull,
+    /// Some write stores another value, whose type the scan doesn't know.
+    Values,
+}
+
+/// A smart-cast read of a local, as [`CapturedLocals::is_unstable`] judges
+/// it.
+pub(crate) struct LocalRead<'db> {
+    /// The scope the read sits in.
+    pub(crate) scope: ScopeIdx<'db>,
+    /// Where the read starts.
+    pub(crate) at: TextSize,
+    /// Whether the narrowed type the read needs excludes `null`.
+    pub(crate) narrowed_to_non_null: bool,
+}
+
+impl<'db> CapturedLocals<'db> {
+    /// Whether some closure of the body reassigns `binding`.
+    pub(crate) fn contains(&self, binding: BindingId<'db>) -> bool {
+        self.captures.contains_key(&binding)
+    }
+
+    /// Whether a smart cast on `binding` at `read` is unstable: a write that
+    /// can break the narrowing runs in a closure that starts before the
+    /// read, or the read is inside a closure the local's declaring scope
+    /// encloses and that `runs_in_place` doesn't accept, which can run
+    /// after any capturing write.
+    pub(crate) fn is_unstable(
+        &self,
+        binding: BindingId<'db>,
+        scopes: &BodyScopes<'db>,
+        read: &LocalRead<'db>,
+        runs_in_place: impl Fn(ExprId<'db>) -> bool,
+    ) -> bool {
+        let Some(capture) = self.captures.get(&binding) else {
+            return false;
+        };
+        if capture.stores == Stored::OnlyNull && !read.narrowed_to_non_null {
+            return false;
+        }
+        if capture.first_closure < read.at {
+            return true;
+        }
+        let Some(&declared) = self.declared_in.get(&binding) else {
+            return false;
+        };
+        scopes
+            .enclosing(read.scope)
+            .take_while(|&(scope, _)| scope != declared)
+            .filter(|(_, data)| data.kind == ScopeKind::Lambda)
+            .filter_map(|(scope, _)| self.lambdas.get(&scope))
+            .any(|&lambda| !runs_in_place(lambda))
+    }
+
+    fn record(&mut self, binding: BindingId<'db>, first_closure: TextSize, stores: Stored) {
+        self.captures
+            .entry(binding)
+            .and_modify(|capture| {
+                capture.first_closure = capture.first_closure.min(first_closure);
+                if stores == Stored::Values {
+                    capture.stores = Stored::Values;
+                }
+            })
+            .or_insert(Capture {
+                first_closure,
+                stores,
+            });
+    }
+}
+
+/// The captured locals of `bwsm`, the body of the Kotlin function `func`.
 ///
-/// A binding is captured when some assignment to it (`=`, compound-assign,
-/// `++`/`--`) occurs while the walk is inside a `Lambda` scope that the binding
-/// itself was not declared in — i.e. the binding's declaring scope is a strict
-/// ancestor of the innermost enclosing lambda's own scope. A `var` declared
-/// *inside* a lambda and mutated within that same lambda (or a nested one) is
-/// not captured — it is the lambda's own local, with its own smart-cast concerns
-/// scoped to that lambda's own body.
+/// A write is a simple or compound assignment or an increment or decrement
+/// of a local `var` of `func`. It captures the variable when it can run
+/// after the code around it, as kotlinc's capture analysis decides:
+///
+/// - inside a lambda or local function (both lower to `Expr::Lambda`) that
+///   the variable's declaring scope strictly encloses;
+/// - in a method of an anonymous object, at any depth of nested objects;
+/// - in any member body of a local class;
+/// - inside a closure within any of those member bodies, or inside an
+///   anonymous object that a closure of an enclosing body creates.
+///
+/// A write directly in an anonymous object's `init` block, property
+/// initializer or accessor runs in place and captures nothing: kotlinc
+/// records no capture for those bodies
+/// (`CapturedVariableInAnonymousObjectInPlaceBodiesIsClean.kt`).
+///
+/// kotlinc keeps a smart cast whose capturing writes all store a subtype of
+/// the narrowed type. The scan knows the stored type only for the literal
+/// `null`. A write in a lambda counts whatever it stores, but a write in a
+/// member body counts only when it stores `null`, because only that member
+/// body's inference types the value
+/// (`CapturedVariableCallbackInMemberBodyIsClean.kt`).
+///
+/// The members of a class declared in the body are bodies of their own,
+/// which [`vlie_hir::inner_class_bodies`] lists. A name in one resolves as
+/// Kotlin resolves it: to a local of the member body first, then to the
+/// nearest local of the bodies around the class
+/// ([`vlie_resolve::captured_local`]), before any member of an implicit
+/// receiver. Only the scope trees are read, never a member body's
+/// inference, which reads this body's own.
 pub(crate) fn compute_captured_mutated_locals<'db>(
-    body: &Body<'db>,
-    scopes: &BodyScopes<'db>,
-) -> FxHashSet<BindingId<'db>> {
-    let mut decl_scope: FxHashMap<BindingId<'db>, ScopeIdx<'db>> = FxHashMap::default();
-    for (idx, data) in scopes.iter() {
-        for &b in &data.bindings {
-            decl_scope.insert(b, idx);
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+) -> CapturedLocals<'db> {
+    let closures = Closures::of(bwsm);
+    let mut captured = CapturedLocals::default();
+    for (id, expr) in bwsm.body.exprs.iter() {
+        let Some(target) = written_target(expr) else {
+            continue;
+        };
+        // Only a write inside a lambda can capture, so resolve no other.
+        let scope = bwsm.scopes.scope_of(id);
+        if !in_lambda(&bwsm.scopes, scope) {
+            continue;
+        }
+        let Some(binding) = resolve_local(target, &bwsm.body, &bwsm.scopes) else {
+            continue;
+        };
+        if !bwsm.body.bindings[binding].is_mutable {
+            continue;
+        }
+        if let Some(start) = closures.capturing_start(bwsm, binding, scope) {
+            captured.record(binding, start, stored_by(&bwsm.body, expr));
+        }
+    }
+    let anonymous = (0..bwsm.body.anonymous_classes.len()).map(|i| InnerClass::Anonymous(i as u32));
+    let local = (0..bwsm.body.local_classes.len()).map(|i| InnerClass::Local(i as u32));
+    for class in anonymous.chain(local) {
+        for member in vlie_hir::inner_class_bodies(db, func, class) {
+            record_member_writes(db, func, bwsm, &closures, member, &mut captured);
+        }
+    }
+    captured.declared_in = captured
+        .captures
+        .keys()
+        .filter_map(|&binding| Some((binding, *closures.declared_in.get(&binding)?)))
+        .collect();
+    captured.lambdas = closures
+        .lambdas
+        .iter()
+        .map(|(&scope, lambda)| (scope, lambda.expr))
+        .collect();
+    captured
+}
+
+/// What the write `expr` of `body` stores.
+fn stored_by<'db>(body: &vlie_hir::Body<'db>, expr: &Expr<'db>) -> Stored {
+    match expr {
+        Expr::Assign { value, .. } if super::is_null_expr(*value, &body.exprs) => Stored::OnlyNull,
+        _ => Stored::Values,
+    }
+}
+
+/// A lambda of the body under scan.
+struct Lambda<'db> {
+    expr: ExprId<'db>,
+    /// Where kotlinc enters it: its own start, or for a call argument the
+    /// end of the call's other arguments, which kotlinc resolves first
+    /// (`CapturedVariableReadInLaterCallArgumentIsClean.kt`).
+    entered_at: TextSize,
+}
+
+/// The lambdas of the body under scan, by the scope each one's parameters
+/// and top-level locals live in, and the declaring scope of each binding.
+struct Closures<'db> {
+    lambdas: FxHashMap<ScopeIdx<'db>, Lambda<'db>>,
+    declared_in: FxHashMap<BindingId<'db>, ScopeIdx<'db>>,
+}
+
+impl<'db> Closures<'db> {
+    fn of(bwsm: &BodyWithSourceMap<'db>) -> Self {
+        let entered_after = arguments_end_by_lambda(bwsm);
+        let lambdas = bwsm
+            .body
+            .exprs
+            .iter()
+            .filter_map(|(id, expr)| match expr {
+                Expr::Lambda { body, .. } => {
+                    let start = bwsm.source_map.expr_range(id).start();
+                    let entered_at = entered_after.get(&id).map_or(start, |&end| end.max(start));
+                    Some((
+                        lambda_boundary_scope(*body, &bwsm.scopes)?,
+                        Lambda {
+                            expr: id,
+                            entered_at,
+                        },
+                    ))
+                }
+                _ => None,
+            })
+            .collect();
+        let declared_in = bwsm
+            .scopes
+            .iter()
+            .flat_map(|(scope, data)| data.bindings.iter().map(move |&b| (b, scope)))
+            .collect();
+        Self {
+            lambdas,
+            declared_in,
         }
     }
 
-    let mut captured = FxHashSet::default();
-    let mut lambda_scopes = Vec::new();
-    walk_body(body, |step| match step {
-        WalkStep::Enter(HirNode::Expr(id)) => {
-            let expr = &body.exprs[id];
-            if let Expr::Lambda { body, .. } = expr {
-                lambda_scopes.push(lambda_boundary_scope(*body, scopes));
-            } else if let Some(target) = written_target(expr)
-                && let Some(&Some(boundary)) = lambda_scopes.last()
+    /// Where the outermost lambda is entered that encloses `scope` and that
+    /// the declaring scope of `binding` strictly encloses: the closure a
+    /// write at `scope` reassigns `binding` from. `None` when no such lambda
+    /// exists.
+    fn capturing_start(
+        &self,
+        bwsm: &BodyWithSourceMap<'db>,
+        binding: BindingId<'db>,
+        scope: ScopeIdx<'db>,
+    ) -> Option<TextSize> {
+        let declared = *self.declared_in.get(&binding)?;
+        let mut outermost = None;
+        for (at, data) in bwsm.scopes.enclosing(scope) {
+            if at == declared {
+                return outermost;
+            }
+            if data.kind == ScopeKind::Lambda
+                && let Some(lambda) = self.lambdas.get(&at)
             {
-                mark_if_captured(target, body, scopes, &decl_scope, boundary, &mut captured);
+                outermost = Some(lambda.entered_at);
             }
         }
-        WalkStep::Exit(HirNode::Expr(id)) if matches!(body.exprs[id], Expr::Lambda { .. }) => {
-            lambda_scopes.pop();
+        None
+    }
+}
+
+/// For each lambda passed as a call or constructor argument, where the
+/// call's other arguments end: kotlinc enters a call's lambda arguments
+/// after its other arguments.
+fn arguments_end_by_lambda<'db>(bwsm: &BodyWithSourceMap<'db>) -> FxHashMap<ExprId<'db>, TextSize> {
+    let body = &bwsm.body;
+    let lambda_of = |mut arg: ExprId<'db>| {
+        while let Expr::Annotated { expr, .. } = &body.exprs[arg] {
+            arg = *expr;
         }
-        _ => {}
-    });
-    captured
+        matches!(body.exprs[arg], Expr::Lambda { .. }).then_some(arg)
+    };
+    let mut out = FxHashMap::default();
+    for (_, expr) in body.exprs.iter() {
+        let (Expr::Call { args, .. } | Expr::New { args, .. }) = expr else {
+            continue;
+        };
+        let others_end = args
+            .iter()
+            .filter(|&&arg| lambda_of(arg).is_none())
+            .map(|&arg| bwsm.source_map.expr_range(arg).end())
+            .max();
+        let Some(others_end) = others_end else {
+            continue;
+        };
+        for lambda in args.iter().filter_map(|&arg| lambda_of(arg)) {
+            out.insert(lambda, others_end);
+        }
+    }
+    out
+}
+
+/// Record the locals of `func` that the writes of `member`, a body inside
+/// a class `func`'s body declares, capture.
+fn record_member_writes<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    closures: &Closures<'db>,
+    member: FunctionLoc<'db>,
+    captured: &mut CapturedLocals<'db>,
+) {
+    let member_body = vlie_hir::function_body(db, member);
+    let mut placement = None;
+    for (id, expr) in member_body.body.exprs.iter() {
+        let Some(target) = written_target(expr) else {
+            continue;
+        };
+        // A `LocalRef` names a local of the member body itself, and a
+        // qualified target such as `this.x` names no local at all.
+        let Expr::Path(path) = &member_body.body.exprs[target] else {
+            continue;
+        };
+        let [name] = &path.segments[..] else {
+            continue;
+        };
+        if member_body.scopes.local_named(target, name).is_some() {
+            continue;
+        }
+        let Some(local) = vlie_resolve::captured_local(db, member, name) else {
+            continue;
+        };
+        if local.owner != func || !bwsm.body.bindings[local.binding].is_mutable {
+            continue;
+        }
+        // Only the member body's inference types any other stored value.
+        let stores = stored_by(&member_body.body, expr);
+        if stores != Stored::OnlyNull {
+            continue;
+        }
+        let Some(placement) = placement
+            .get_or_insert_with(|| MemberPlacement::of(db, func, bwsm, member))
+            .as_ref()
+        else {
+            return;
+        };
+        let in_closure = in_lambda(&member_body.scopes, member_body.scopes.scope_of(id));
+        let start = closures
+            .capturing_start(bwsm, local.binding, placement.scope)
+            .or((placement.deferred || in_closure).then_some(placement.class_start));
+        if let Some(start) = start {
+            captured.record(local.binding, start, stores);
+        }
+    }
+}
+
+/// Where a member body sits relative to the body under scan, which
+/// declares the outermost class around it.
+struct MemberPlacement<'db> {
+    /// The scope of the body under scan where that class is declared.
+    scope: ScopeIdx<'db>,
+    /// Where that class's declaration or creation starts.
+    class_start: TextSize,
+    /// Whether the member body runs later than that declaration: it is a
+    /// method of an anonymous object, a member of a local class, or a body
+    /// of a class that a closure of an intermediate body creates, or it
+    /// lies inside such a body.
+    deferred: bool,
+}
+
+impl<'db> MemberPlacement<'db> {
+    fn of(
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        bwsm: &BodyWithSourceMap<'db>,
+        member: FunctionLoc<'db>,
+    ) -> Option<Self> {
+        let mut deferred = false;
+        let mut inner = member;
+        // The path from `member` up to `func` is as long as the classes
+        // around `member` inside `func` are deep, so this loop ends.
+        loop {
+            let step = inner.inner_step(db)?;
+            deferred |= matches!(step.class, InnerClass::Local(_))
+                || matches!(step.member, InnerMember::Method(_));
+            let site = vlie_resolve::capture_site(db, inner)?;
+            if site.owner == func {
+                let class_start = class_declaration_start(bwsm, site.class)?;
+                return Some(Self {
+                    scope: site.scope,
+                    class_start,
+                    deferred,
+                });
+            }
+            deferred |= in_lambda(&site.body.scopes, site.scope);
+            inner = site.owner;
+        }
+    }
+}
+
+/// Where `class`, a class `bwsm` declares, is created or declared.
+fn class_declaration_start(bwsm: &BodyWithSourceMap<'_>, class: InnerClass) -> Option<TextSize> {
+    let site = match class {
+        InnerClass::Anonymous(i) => bwsm
+            .body
+            .anonymous_classes
+            .get(i as usize)?
+            .declaration_site
+            .as_ref()?,
+        InnerClass::Local(i) => &bwsm.body.local_classes.get(i as usize)?.declaration_site,
+    };
+    Some(site.range.start())
+}
+
+/// Whether `scope` is inside a lambda or local function of its body.
+fn in_lambda<'db>(scopes: &BodyScopes<'db>, scope: ScopeIdx<'db>) -> bool {
+    scopes
+        .enclosing(scope)
+        .any(|(_, data)| data.kind == ScopeKind::Lambda)
 }
 
 /// The `ScopeKind::Lambda` scope that owns `lambda_body`'s bindings (its
@@ -73,38 +440,6 @@ fn lambda_boundary_scope<'db>(
         .enclosing(*scopes.expr_scopes.get(&lambda_body)?)
         .find(|(_, data)| data.kind == ScopeKind::Lambda)
         .map(|(scope, _)| scope)
-}
-
-/// Whether `ancestor` is a strict ancestor of `scope` in the scope tree.
-fn is_strict_ancestor<'db>(
-    scopes: &BodyScopes<'db>,
-    ancestor: ScopeIdx<'db>,
-    scope: ScopeIdx<'db>,
-) -> bool {
-    ancestor != scope && scopes.encloses(ancestor, scope)
-}
-
-/// Mark a mutable local declared outside the innermost lambda as captured.
-fn mark_if_captured<'db>(
-    target: ExprId<'db>,
-    body: &Body<'db>,
-    scopes: &BodyScopes<'db>,
-    decl_scope: &FxHashMap<BindingId<'db>, ScopeIdx<'db>>,
-    innermost: ScopeIdx<'db>,
-    captured: &mut FxHashSet<BindingId<'db>>,
-) {
-    let Some(binding) = resolve_local(target, body, scopes) else {
-        return;
-    };
-    if !body.bindings[binding].is_mutable {
-        return;
-    }
-    let Some(&owner_scope) = decl_scope.get(&binding) else {
-        return;
-    };
-    if is_strict_ancestor(scopes, owner_scope, innermost) {
-        captured.insert(binding);
-    }
 }
 
 fn written_target<'db>(expr: &Expr<'db>) -> Option<ExprId<'db>> {

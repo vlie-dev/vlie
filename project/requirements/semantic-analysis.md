@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # Semantic Analysis requirements
@@ -1169,17 +1169,19 @@ A bare, receiver-less Kotlin constructor call such as `Plain()` inside a functio
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaAnonymousObjectMethod.kt, tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaNestedAnonymousObject.kt, tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaClosureInAnonymousObject.kt, tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverViaAnonymousObject.kt, tests/diagnostics/kotlin/17-smart-casts/EditAnonymousObjectMethodWriteMakesSmartCastUnstable.kt, tests/diagnostics/kotlin/17-smart-casts/CapturedVariableInAnonymousObjectInPlaceBodiesIsClean.kt, tests/diagnostics/kotlin/17-smart-casts/CapturedVariableShadowedInAnonymousObjectIsClean.kt, tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaSameNamedMember.kt, tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt]
 
-When a member body of an anonymous object reassigns a local `var` of the enclosing function, smart-cast analysis SHOULD treat the variable as unstable.
+When a method of an anonymous object, or a lambda or local function inside any of its member bodies, stores a value outside the narrowed type in a local `var` of the enclosing function, smart-cast analysis SHOULD treat the variable as unstable. A write directly in the object's `init` block, property initializer or accessor runs before the object is used and SHOULD leave the variable stable.
 
 ## REQ-8518
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible.kt, tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossibleViaThisQualifier.kt]
 
 Member-type resolution MUST resolve unqualified and `this`-qualified reads of members inherited from a classpath (bytecode-origin) ancestor.
 

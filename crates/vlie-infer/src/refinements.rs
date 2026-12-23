@@ -14,7 +14,9 @@ use crate::context::{InferenceContext, resolve_type_ref_impl};
 use crate::subtype_checker::SubtypeChecker;
 use crate::walk::resolve_narrow_target;
 
-pub(crate) use self::writes::{collect_assigned_targets, compute_captured_mutated_locals};
+pub(crate) use self::writes::{
+    CapturedLocals, LocalRead, collect_assigned_targets, compute_captured_mutated_locals,
+};
 
 /// One scope level's narrowings: a map from target to the narrowings active
 /// at this layer.
@@ -707,7 +709,7 @@ mod tests {
                 .iter()
                 .any(|key| matches!(key, NarrowTarget::Property { name, .. } if name == "p"))
         );
-        assert!(compute_captured_mutated_locals(&ctx.bwsm.body, ctx.scopes()).contains(&x));
+        assert!(compute_captured_mutated_locals(db, func, &ctx.bwsm).contains(x));
     }
 
     #[test]

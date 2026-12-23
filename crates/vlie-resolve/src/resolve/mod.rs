@@ -20,7 +20,7 @@ use std::sync::Arc;
 use smallvec::{SmallVec, smallvec};
 use smol_str::SmolStr;
 use vlie_def::{Name, PackageName};
-use vlie_hir::{BodyWithSourceMap, FunctionLoc, ImplicitReceiverKind, Path, ScopeIdx};
+use vlie_hir::{BindingId, BodyWithSourceMap, FunctionLoc, ImplicitReceiverKind, Path, ScopeIdx};
 use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
 
 use crate::import_map::FileImportMap;
@@ -979,18 +979,38 @@ pub fn capture_site<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<Capt
     })
 }
 
-/// Whether a body around the class `func` is a member of declares a local
-/// `name` that is in scope where that class is declared.
-pub fn captures_local<'db>(db: &'db dyn Db, func: FunctionLoc<'db>, name: &str) -> bool {
+/// A local of a body around the class a member body belongs to, which a
+/// simple name in that member body names (JLS 6.3, 15.9.5).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct CapturedLocal<'db> {
+    /// The body that declares the local.
+    pub owner: FunctionLoc<'db>,
+    /// The local, a binding of `owner`'s body.
+    pub binding: BindingId<'db>,
+}
+
+/// The nearest local `name` of the bodies around the class `func` is a
+/// member of, in scope where that class is declared, innermost body first.
+/// `None` when `func` is no member of a class declared in a body, or no
+/// body around it declares such a local. A local of `func`'s own body hides
+/// every one this returns; the caller checks that first.
+pub fn captured_local<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    name: &str,
+) -> Option<CapturedLocal<'db>> {
     let mut inner = func;
     while let Some(site) = capture_site(db, inner) {
-        let mut named = site.body.scopes.bindings_named(site.scope, name);
-        if named.next().is_some() {
-            return true;
+        let named = site.body.scopes.bindings_named(site.scope, name).next();
+        if let Some((_, binding)) = named {
+            return Some(CapturedLocal {
+                owner: site.owner,
+                binding,
+            });
         }
         inner = site.owner;
     }
-    false
+    None
 }
 
 /// The members named `name` that a class declared in a body inherits from

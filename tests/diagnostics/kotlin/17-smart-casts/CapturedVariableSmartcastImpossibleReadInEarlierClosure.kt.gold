@@ -1,0 +1,69 @@
+## Source
+class Box {
+    val size: Int = 0
+}
+
+inline fun later(noinline block: () -> Unit): () -> Unit = block
+
+// A closure that does not run in place can run after any write, so a smart
+// cast inside it is unstable even when the reassigning closure comes later.
+fun inEarlierLambda(p: Box?): Int {
+    var x = p
+    if (x != null) {
+        val read = { x.size }
+                  // ^ K17005 read-in-earlier-closure
+        val reset = { x = null }
+        reset()
+        return read()
+    }
+    return 0
+}
+
+fun inEarlierLocalFunction(p: Box?): Int {
+    var x = p
+    if (x != null) {
+        fun read(): Int = x.size
+                       // ^ K17005 read-in-earlier-closure
+        fun reset() {
+            x = null
+        }
+        reset()
+        return read()
+    }
+    return 0
+}
+
+fun beforeAnonymousObjectWrite(p: Box?): Int {
+    var x = p
+    if (x != null) {
+        val read = { x.size }
+                  // ^ K17005 read-in-earlier-closure
+        val reset = object : Runnable {
+            override fun run() {
+                x = null
+            }
+        }
+        reset.run()
+        return read()
+    }
+    return 0
+}
+
+fun inNoinlineLambda(p: Box?): Int {
+    var x = p
+    if (x != null) {
+        val read = later { println(x.size) }
+                                // ^ K17005 read-in-earlier-closure
+        val reset = { x = null }
+        reset()
+        read()
+    }
+    return 0
+}
+
+## Diagnostics
+  (count: 4)
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Box' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  12:22..12:23  "x"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Box' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  24:27..24:28  "x"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Box' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  38:22..38:23  "x"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Box' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  54:36..54:37  "x"

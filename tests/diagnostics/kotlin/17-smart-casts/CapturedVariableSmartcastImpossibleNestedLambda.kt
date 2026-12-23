@@ -10,7 +10,7 @@ fun f(p: Box?): Int {
     }
     if (x != null) {
         return x.size
-            // ^ K17005
+            // ^ K17005 nested-lambda-write
     }
     outer()
     return 0

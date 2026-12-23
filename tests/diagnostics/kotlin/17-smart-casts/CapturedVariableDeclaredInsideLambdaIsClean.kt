@@ -1,3 +1,4 @@
+//! tests: K17005 local-of-the-closure
 //! expect: none
 class Box {
     val size: Int = 0

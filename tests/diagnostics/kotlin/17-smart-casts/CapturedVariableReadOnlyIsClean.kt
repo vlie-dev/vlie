@@ -1,3 +1,4 @@
+//! tests: K17005 read-only-capture
 //! expect: none
 class Box {
     val size: Int = 0

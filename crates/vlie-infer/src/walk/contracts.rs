@@ -106,6 +106,9 @@ pub(super) fn record_in_place_lambda_args<'db>(
         if let Some(kind) = combined_invocation_kind(ctx, &candidates, arg_idx) {
             ctx.in_place_lambdas.insert(lambda_id, kind);
         }
+        if runs_in_place(ctx, &candidates, arg_idx) {
+            ctx.in_place_closures.insert(lambda_id);
+        }
     }
 }
 
@@ -128,12 +131,20 @@ enum ReceiverRule {
     Extension,
 }
 
+/// A callee a call may resolve to, as the contract scan reads it.
 enum ContractCandidate<'db> {
-    Metadata {
+    /// A Kotlin member whose provider answers per-parameter questions
+    /// (`callsInPlace` kinds, inlining), with the call's arguments mapped to
+    /// its value parameters.
+    Mapped {
         owner: TypeId<'db>,
         member_index: u32,
         arg_to_param: Vec<Option<usize>>,
     },
+    /// A top-level function of a source file, which declares no contract,
+    /// with whether it inlines each argument of the call.
+    Inline { inlined_args: Vec<bool> },
+    /// A callee nothing is known of.
     Opaque,
 }
 
@@ -190,7 +201,7 @@ fn match_member_candidate<'db>(
             shape.arg_names,
             shape.trailing_lambda,
         )?;
-        return Some(ContractCandidate::Metadata {
+        return Some(ContractCandidate::Mapped {
             owner,
             member_index: member.member_index,
             arg_to_param,
@@ -209,13 +220,17 @@ fn match_member_candidate<'db>(
                 is_vararg: p.is_vararg,
             })
             .collect();
-        map_kotlin_call_args(
+        let arg_to_param = map_kotlin_call_args(
             &kt_params,
             shape.arg_count,
             shape.arg_names,
             shape.trailing_lambda,
         )?;
-        return Some(ContractCandidate::Opaque);
+        return Some(ContractCandidate::Mapped {
+            owner,
+            member_index: member.member_index,
+            arg_to_param,
+        });
     }
 
     // Plain Java bytecode method without `@kotlin.Metadata`: Kotlin forbids
@@ -331,18 +346,18 @@ fn expand_contract_candidates<'db>(
                 }
             }
             ResolvedName::TopLevelFn { file, item_index } => {
-                let matches = ctx
+                let matched = ctx
                     .db
                     .lookup_file(*file)
                     .and_then(|sf| ctx.declarations(sf).items.get(*item_index as usize))
-                    .is_some_and(|item| match item {
+                    .and_then(|item| match item {
                         vlie_def::Item::Function(f) => {
                             if !receiver_allows(
                                 ReceiverRule::ScopeMember,
                                 shape,
                                 f.receiver_type.is_some(),
                             ) {
-                                return false;
+                                return None;
                             }
                             let kt_params: Vec<KotlinValueParam> = f
                                 .params
@@ -353,19 +368,23 @@ fn expand_contract_candidates<'db>(
                                     is_vararg: p.modifiers.contains(vlie_def::Modifiers::VARARG),
                                 })
                                 .collect();
-                            map_kotlin_call_args(
+                            let arg_to_param = map_kotlin_call_args(
                                 &kt_params,
                                 shape.arg_count,
                                 shape.arg_names,
                                 shape.trailing_lambda,
-                            )
-                            .is_some()
+                            )?;
+                            let inlined_args = arg_to_param
+                                .iter()
+                                .map(|param| {
+                                    param.and_then(|p| vlie_def::inline_param(f, p)) == Some(true)
+                                })
+                                .collect();
+                            Some(ContractCandidate::Inline { inlined_args })
                         }
-                        _ => false,
+                        _ => None,
                     });
-                if matches {
-                    out.push(ContractCandidate::Opaque);
-                }
+                out.extend(matched);
             }
             ResolvedName::Local(_) | ResolvedName::Captured { .. } => {
                 out.push(ContractCandidate::Opaque);
@@ -374,6 +393,37 @@ fn expand_contract_candidates<'db>(
         }
     }
     out
+}
+
+/// Whether every candidate runs the lambda at argument `arg_idx` in place,
+/// as kotlinc's `FirCallCompleter` gives a lambda an invocation kind: its
+/// parameter declares `callsInPlace` of any kind, or belongs to an `inline`
+/// function and is neither `noinline` nor `crossinline`.
+fn runs_in_place<'db>(
+    ctx: &InferenceContext<'db>,
+    candidates: &[ContractCandidate<'db>],
+    arg_idx: usize,
+) -> bool {
+    candidates.iter().all(|candidate| match candidate {
+        ContractCandidate::Mapped {
+            owner,
+            member_index,
+            arg_to_param,
+        } => {
+            let Some(param_idx) = arg_to_param.get(arg_idx).copied().flatten() else {
+                return false;
+            };
+            let decl = ctx.type_decl(*owner);
+            decl.member_calls_in_place(ctx.db, *member_index, param_idx)
+                .is_some()
+                || decl.member_param_allows_non_local_return(ctx.db, *member_index, param_idx)
+                    == Some(true)
+        }
+        ContractCandidate::Inline { inlined_args } => {
+            inlined_args.get(arg_idx).copied().unwrap_or(false)
+        }
+        ContractCandidate::Opaque => false,
+    })
 }
 
 /// Conservative intersection of `callsInPlace` kinds across matching candidates
@@ -388,7 +438,7 @@ fn combined_invocation_kind<'db>(
 ) -> Option<InvocationKind> {
     let mut combined: Option<InvocationKind> = None;
     for candidate in candidates {
-        let ContractCandidate::Metadata {
+        let ContractCandidate::Mapped {
             owner,
             member_index,
             arg_to_param,

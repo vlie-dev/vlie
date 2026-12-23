@@ -3,7 +3,7 @@ fun f(gp: (() -> Int)?): Int {
     val reset = { g = null }
     if (g != null) {
         return g()
-            // ^^^ K17006
+            // ^^^ K17006 lambda-write
     }
     reset()
     return 0

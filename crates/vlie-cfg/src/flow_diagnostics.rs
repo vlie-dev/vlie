@@ -363,7 +363,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                         && (before_instance
                             .iter()
                             .any(|call| call.contains_range(range))
-                            || vlie_resolve::captures_local(db, func, &name))
+                            || vlie_resolve::captured_local(db, func, &name).is_some())
                     {
                         continue;
                     }
@@ -1003,13 +1003,7 @@ impl<'a, 'db> Walker<'a, 'db> {
         let param_idx = self
             .map_call_arg_to_param(call_expr, &kt_params, arg_index)
             .unwrap_or(arg_index);
-        Some(match f.params.get(param_idx) {
-            Some(p) => {
-                !p.modifiers.contains(Modifiers::NOINLINE)
-                    && !p.modifiers.contains(Modifiers::CROSSINLINE)
-            }
-            None => true,
-        })
+        Some(vlie_def::inline_param(f, param_idx).unwrap_or(true))
     }
 
     /// Extract the `(receiver object, method name)` actually invoked by a call,
