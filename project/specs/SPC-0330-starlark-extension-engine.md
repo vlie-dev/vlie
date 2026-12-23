@@ -184,18 +184,18 @@ The threat model that states what an extension may reach, the actors, and the te
 
 `crates/vlie-starlark/src/engine.rs` evaluates Starlark on `starlark = "0.14.3"` inside an isolated temporary heap per call:
 
-| Constraint           | Current value / mechanism                                                         |
-| -------------------- | --------------------------------------------------------------------------------- |
-| Dialect              | `Dialect::Standard` with `enable_load: false` (single entry file; no `load`)      |
-| Globals              | Standard Starlark globals + `LibraryExtension::StructType` + `prelude.star`       |
-| Ambient capabilities | No filesystem, network, clock, RNG, or cross-call global mutation (`REQ-1399`)    |
+| Constraint           | Current value / mechanism                                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dialect              | `Dialect::Standard` with `enable_load: false` (single entry file; no `load`)                                                                               |
+| Globals              | Standard Starlark globals + `LibraryExtension::StructType` + `prelude.star`                                                                                |
+| Ambient capabilities | No filesystem, network, clock, RNG, or cross-call global mutation (`REQ-1399`)                                                                             |
 | Statement budget     | `Budget::default.statements = 1_000_000` (enforced before each statement and, as an evaluator tick limit on calls and loop iterations, inside expressions) |
-| Heap budget          | `Budget::default.heap_bytes = 10 MiB` (checked per statement, every 1,000 ticks inside expressions, and when a call ends) |
-| Entry source         | `MAX_SOURCE_BYTES` (1 MiB) and `MAX_EXPRESSION_DEPTH` (500 tokens of expression depth), checked before parsing |
-| Result size          | `MAX_OUTPUT_ITEMS = 10_000` members and facts per call                             |
-| Call stack depth     | `MAX_CALL_STACK = 200`                                                            |
-| Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)        |
-| Report message cap   | 1,000 bytes for `report` and `report_uses` messages (`convert.rs`)                |
+| Heap budget          | `Budget::default.heap_bytes = 10 MiB` (checked per statement, every 1,000 ticks inside expressions, and when a call ends)                                  |
+| Entry source         | `MAX_SOURCE_BYTES` (1 MiB) and `MAX_EXPRESSION_DEPTH` (500 tokens of expression depth), checked before parsing                                             |
+| Result size          | `MAX_OUTPUT_ITEMS = 10_000` members and facts per call                                                                                                     |
+| Call stack depth     | `MAX_CALL_STACK = 200`                                                                                                                                     |
+| Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)                                                                                 |
+| Report message cap   | 1,000 bytes for `report` and `report_uses` messages (`convert.rs`)                                                                                         |
 
 Both module loading (`Extension::load`) and per-class evaluation (`Extension::members`) run under `Budget::default`. Vlie meters deterministic statement counts and heap bytes rather than wall-clock time so Salsa memoization stays deterministic across machine speeds and load (`REQ-1402`); the trade-off is that step budgets do not bound wall-clock latency directly and require host calibration against millisecond budgets (`REQ-1395`, `REQ-1396`). `Meter` (`crates/vlie-starlark/src/engine.rs:132`) checks heap usage only at statement boundaries, and `starlark` 0.14's `before_stmt_for_dap` statement hook does not count comprehension iterations or loops with empty bodies (the evaluator's tick and heap limits cover them).
 
