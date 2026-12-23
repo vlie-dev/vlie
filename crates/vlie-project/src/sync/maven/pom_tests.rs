@@ -685,3 +685,41 @@ org.example:app:jar:1.0
         .collect();
     assert_eq!(kept, vec!["lib"]);
 }
+
+/// REQ-9502: `kotlin.compiler.languageVersion` and
+/// `kotlin.compiler.apiVersion` are the defaults of the Kotlin plugin's
+/// parameters, and a plugin `<configuration>` value wins over them.
+#[test]
+fn the_kotlin_properties_give_the_language_and_api_version() {
+    let module = |properties: &str, configuration: &str| {
+        let xml = format!(
+            r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+              <properties>{properties}</properties>
+              <build>
+                <directory>/r/m/target</directory>
+                <plugins><plugin>
+                  <artifactId>kotlin-maven-plugin</artifactId>
+                  <version>2.1.20</version>
+                  {configuration}
+                </plugin></plugins>
+              </build>
+            </project>"#
+        );
+        parse_reactor(&xml).remove(0).kotlin_options
+    };
+    let properties = "<kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion>\
+                      <kotlin.compiler.apiVersion>1.8</kotlin.compiler.apiVersion>";
+    let from_properties = module(properties, "");
+    assert_eq!(from_properties.language.as_deref(), Some("1.9"));
+    assert_eq!(from_properties.api.as_deref(), Some("1.8"));
+    assert_eq!(from_properties.version.as_deref(), Some("2.1.20"));
+
+    let configured = module(
+        properties,
+        "<configuration><languageVersion>2.0</languageVersion></configuration>",
+    );
+    assert_eq!(configured.language.as_deref(), Some("2.0"));
+    assert_eq!(configured.api.as_deref(), Some("1.8"));
+
+    assert_eq!(module("", "").language, None);
+}

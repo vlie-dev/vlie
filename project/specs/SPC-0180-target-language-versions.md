@@ -57,7 +57,7 @@ This specification defines the Java and Kotlin language versions Vlie models, ho
 
 ## Behaviour
 
-A compilation view uses its parsed Kotlin invocation for language version and feature switches. When the invocation omits a language level, bootstrap consults the module compiler settings. Maven supplies Kotlin plugin and configuration values from the effective POM.
+A compilation view uses its parsed Kotlin invocation for language version and feature switches. When the invocation omits a language level, bootstrap consults the module compiler settings. Maven supplies Kotlin plugin and configuration values from the effective POM, and the `kotlin.compiler.languageVersion` and `kotlin.compiler.apiVersion` properties stand in for a plugin configuration that omits them.
 
 ### Per-file and per-compilation version resolution
 

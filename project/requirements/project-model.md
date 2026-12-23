@@ -453,6 +453,7 @@ On `vlie lsp`, `vlie check`, and `vlie fmt` startup, and after `vlie sync`, the 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/pom_tests.rs, crates/vlie-workspace/src/bootstrap.rs]
 
 When a Gradle or Maven module declares a Kotlin language version, the project model MUST use that version as the module's Kotlin target.
 
