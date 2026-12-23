@@ -175,7 +175,16 @@ impl<'db> TypePrinter<'db> {
                 self.write_type_args(out, args, depth);
             }
             TypeKind::Array(elem) => {
-                if self.use_kotlin_style {
+                if let (true, TypeKind::Primitive(p)) = (self.use_kotlin_style, elem.kind(self.db))
+                {
+                    // Kotlin reads `int[]` as `IntArray`.
+                    let class = p.kotlin_array_class_name();
+                    out.text(if self.use_short_names {
+                        class.strip_prefix("kotlin.").unwrap_or(class)
+                    } else {
+                        class
+                    });
+                } else if self.use_kotlin_style {
                     out.text("Array<");
                     self.write_type(out, *elem, depth + 1);
                     out.text(">");
@@ -233,16 +242,7 @@ impl<'db> TypePrinter<'db> {
 
     fn display_primitive(&self, p: PrimitiveType) -> String {
         if self.use_kotlin_style {
-            match p {
-                PrimitiveType::Boolean => "Boolean",
-                PrimitiveType::Byte => "Byte",
-                PrimitiveType::Short => "Short",
-                PrimitiveType::Int => "Int",
-                PrimitiveType::Long => "Long",
-                PrimitiveType::Float => "Float",
-                PrimitiveType::Double => "Double",
-                PrimitiveType::Char => "Char",
-            }
+            format!("{}{}", self.kotlin_prefix(), kotlin_primitive(p))
         } else {
             match p {
                 PrimitiveType::Boolean => "boolean",
@@ -254,8 +254,13 @@ impl<'db> TypePrinter<'db> {
                 PrimitiveType::Double => "double",
                 PrimitiveType::Char => "char",
             }
+            .into()
         }
-        .into()
+    }
+
+    /// The package qualifier of a Kotlin built-in when names are not short.
+    fn kotlin_prefix(&self) -> &'static str {
+        if self.use_short_names { "" } else { "kotlin." }
     }
 
     /// A class's name in the requesting file's language: a Kotlin file reads
@@ -405,3 +410,17 @@ fn nullability_suffix(nullability: Nullability) -> &'static str {
 
 #[cfg(test)]
 mod tests;
+
+/// The Kotlin built-in name of a JVM primitive (`int` as `Int`).
+fn kotlin_primitive(p: PrimitiveType) -> &'static str {
+    match p {
+        PrimitiveType::Boolean => "Boolean",
+        PrimitiveType::Byte => "Byte",
+        PrimitiveType::Short => "Short",
+        PrimitiveType::Int => "Int",
+        PrimitiveType::Long => "Long",
+        PrimitiveType::Float => "Float",
+        PrimitiveType::Double => "Double",
+        PrimitiveType::Char => "Char",
+    }
+}

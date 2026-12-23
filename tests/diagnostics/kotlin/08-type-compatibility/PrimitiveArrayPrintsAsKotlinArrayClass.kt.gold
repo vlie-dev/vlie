@@ -1,0 +1,30 @@
+## Source
+// ===== file: J.java =====
+package t;
+
+public class J {
+    public static int[] ints() { return null; }
+    public static int[][] grid() { return null; }
+    public static <T> T[] pair(T a, T b) { return null; }
+}
+
+// ===== file: k.kt =====
+package t
+
+fun f() {
+    val a: String = J.ints()
+                 // ^^^^^^^^ K46001
+    val b: String = J.grid()
+                 // ^^^^^^^^ K46001
+    val c: String = J.pair(1, 2)
+                 // ^^^^^^^^^^^^ K46001
+    val d: String = [1, 2, 3]
+                 // ^^^^^^^^^ K08001
+}
+
+## Diagnostics
+  (count: 4)
+K46001    KPlatformTypeCoercion                Java platform type 'IntArray!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  14:21..14:29  "J.ints()"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<IntArray!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  16:21..16:29  "J.grid()"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<Int>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  18:21..18:33  "J.pair(1, 2)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Array<Int>'. Convert the value, or change the declared type.  20:21..20:30  "[1, 2, 3]"

@@ -272,8 +272,10 @@ fn truncation_fires_at_max_depth() {
     let inner = int_ty(db.db());
     let arr1 = Type::new(db.db(), TypeKind::Array(inner), Nullability::NotNull);
     let arr2 = Type::new(db.db(), TypeKind::Array(arr1), Nullability::NotNull);
-    // depth 0: Array<...> → depth 1: Array<...> → depth 2 >= max → "..."
-    assert_eq!(p.display_type(arr2), "Array<Array<...>>");
+    let arr3 = Type::new(db.db(), TypeKind::Array(arr2), Nullability::NotNull);
+    // depth 0: Array<...> → depth 1: Array<...> → depth 2 >= max → "...";
+    // the innermost primitive array never reaches its own element.
+    assert_eq!(p.display_type(arr3), "Array<Array<...>>");
 }
 
 #[test]
@@ -292,7 +294,37 @@ fn array_kotlin_style() {
     let p = printer(db.db());
     let elem = int_ty(db.db());
     let arr = Type::new(db.db(), TypeKind::Array(elem), Nullability::NotNull);
-    assert_eq!(p.display_type(arr), "Array<Int>");
+    assert_eq!(p.display_type(arr), "IntArray");
+}
+
+#[test]
+fn kotlin_primitive_full_names() {
+    let db = new_db();
+    let p = printer(db.db()).with_short_names(false);
+    let int = int_ty(db.db());
+    assert_eq!(p.display_type(int), "kotlin.Int");
+    let arr = Type::new(db.db(), TypeKind::Array(int), Nullability::NotNull);
+    assert_eq!(p.display_type(arr), "kotlin.IntArray");
+}
+
+#[test]
+fn kotlin_primitive_arrays_all() {
+    let db = new_db();
+    let p = printer(db.db());
+    for (prim, name) in [
+        (PrimitiveType::Boolean, "BooleanArray"),
+        (PrimitiveType::Byte, "ByteArray"),
+        (PrimitiveType::Short, "ShortArray"),
+        (PrimitiveType::Int, "IntArray"),
+        (PrimitiveType::Long, "LongArray"),
+        (PrimitiveType::Float, "FloatArray"),
+        (PrimitiveType::Double, "DoubleArray"),
+        (PrimitiveType::Char, "CharArray"),
+    ] {
+        let elem = Type::new_primitive(db.db(), prim);
+        let arr = Type::new(db.db(), TypeKind::Array(elem), Nullability::NotNull);
+        assert_eq!(p.display_type(arr), name);
+    }
 }
 
 #[test]
