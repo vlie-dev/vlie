@@ -90,6 +90,8 @@ for options and exit codes.
 `[format]` table of `.vlie.toml`, with `[format.java]` and `[format.kotlin]` for one
 language (`.kts` scripts follow Kotlin), or in `.editorconfig`; `.vlie.toml` wins. See
 the [configuration reference](project/specs/SPC-0770-vlie-toml-configuration.md).
+`static_imports = "first"` (Java) and `alias_imports = "last"` (Kotlin) change where
+organize imports, add-import, completion imports, Fix all, and file moves put static and aliased imports.
 
 ```toml
 [format]
@@ -97,9 +99,11 @@ line_width = 100
 
 [format.java]
 indent_width = 2
+static_imports = "first"
 
 [format.kotlin]
 indent_width = 4
+alias_imports = "last"
 ```
 
 ## Editor integrations

@@ -312,6 +312,7 @@ pub(crate) fn quick_fixes(
         std::slice::from_ref(diagnostic),
         &[],
         &|kind| kind == ActionKind::QuickFix,
+        &|| options.imports,
     );
     let context = vlie_lsp::edits::EditContext::default();
     actions

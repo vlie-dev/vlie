@@ -39,6 +39,8 @@ pub struct FormatOptions {
     pub indent_width: u8,
     /// Maximum target line width in columns (default: `120`).
     pub line_width: u16,
+    /// How imports are ordered and grouped.
+    pub imports: imports::ImportLayout,
 }
 
 impl Default for FormatOptions {
@@ -47,6 +49,7 @@ impl Default for FormatOptions {
             indent_style: IndentStyle::Spaces,
             indent_width: 4,
             line_width: 120,
+            imports: imports::ImportLayout::default(),
         }
     }
 }
@@ -59,7 +62,18 @@ impl FormatOptions {
             indent_style,
             indent_width,
             line_width,
+            imports: imports::ImportLayout::new(
+                vlie_common::StaticImports::Last,
+                vlie_common::AliasImports::Sorted,
+            ),
         }
+    }
+
+    /// Returns these options with `imports` as the import layout.
+    #[must_use]
+    pub const fn with_imports(mut self, imports: imports::ImportLayout) -> Self {
+        self.imports = imports;
+        self
     }
 
     /// Returns one indentation unit (`"\t"` for tabs, or `indent_width` spaces).

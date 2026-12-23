@@ -14,6 +14,7 @@ use vlie_common::Language;
 use vlie_parser::{ParseMode, SyntaxNode};
 use vlie_salsa::Db;
 
+pub use vlie_formatter::imports::ImportLayout;
 pub use vlie_formatter::{FormatOptions, IndentStyle, TextEdit};
 
 use crate::document::SyntaxDocument;

@@ -200,6 +200,7 @@ mod tests {
 
     use crate::fixes::{ActionKind, code_actions, compute_fix};
     use crate::formatting::FormatOptions;
+    use vlie_formatter::imports::ImportLayout;
 
     fn rewrite(text: &str, at: &str) -> Option<String> {
         let mut db = TestDb::new();
@@ -216,6 +217,7 @@ mod tests {
             &[],
             &[],
             &|kind| kind == ActionKind::Rewrite,
+            &ImportLayout::default,
         );
         let action = actions.first()?;
         assert_eq!(actions.len(), 1);
@@ -233,7 +235,15 @@ mod tests {
         let start = TextSize::of(&text[..text.find("public").unwrap()]);
         for (selection, expected) in [("public void run()", 1), ("public void run() {", 0)] {
             let range = TextRange::at(start, TextSize::of(selection));
-            let actions = code_actions(db.db(), file, Some(range), &[], &[], &|_| true);
+            let actions = code_actions(
+                db.db(),
+                file,
+                Some(range),
+                &[],
+                &[],
+                &|_| true,
+                &ImportLayout::default,
+            );
             assert_eq!(actions.len(), expected, "{selection}");
         }
     }

@@ -16,7 +16,7 @@ use std::time::SystemTime;
 
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
-use vlie_common::{IndentStyle, Language};
+use vlie_common::{AliasImports, IndentStyle, Language, StaticImports};
 
 use crate::config::{self, ConfigError};
 
@@ -48,6 +48,10 @@ pub struct FormatOverrides {
     pub indent_style: Option<IndentStyle>,
     pub indent_width: Option<u8>,
     pub line_width: Option<u16>,
+    /// `static_imports` (Java).
+    pub static_imports: Option<StaticImports>,
+    /// `alias_imports` (Kotlin).
+    pub alias_imports: Option<AliasImports>,
 }
 
 impl FormatOverrides {
@@ -58,6 +62,8 @@ impl FormatOverrides {
             indent_style: higher.indent_style.or(self.indent_style),
             indent_width: higher.indent_width.or(self.indent_width),
             line_width: higher.line_width.or(self.line_width),
+            static_imports: higher.static_imports.or(self.static_imports),
+            alias_imports: higher.alias_imports.or(self.alias_imports),
         }
     }
 }
@@ -82,6 +88,10 @@ pub struct FormatSettings {
     pub indent_style: IndentStyle,
     pub indent_width: u8,
     pub line_width: u16,
+    /// Where Java `import static` declarations sort.
+    pub static_imports: StaticImports,
+    /// Where Kotlin aliased imports sort.
+    pub alias_imports: AliasImports,
 }
 
 impl Default for FormatSettings {
@@ -90,6 +100,8 @@ impl Default for FormatSettings {
             indent_style: IndentStyle::Spaces,
             indent_width: DEFAULT_INDENT_WIDTH,
             line_width: DEFAULT_LINE_WIDTH,
+            static_imports: StaticImports::default(),
+            alias_imports: AliasImports::default(),
         }
     }
 }
@@ -134,6 +146,8 @@ impl FormatSection {
             indent_style: layered.indent_style.unwrap_or(defaults.indent_style),
             indent_width: layered.indent_width.unwrap_or(defaults.indent_width),
             line_width: layered.line_width.unwrap_or(defaults.line_width),
+            static_imports: layered.static_imports.unwrap_or(defaults.static_imports),
+            alias_imports: layered.alias_imports.unwrap_or(defaults.alias_imports),
         }
     }
 }
@@ -150,6 +164,13 @@ pub enum FormatConfigError {
     },
     #[error("{table}.{key} is not allowed in a language table: set it in [format]")]
     SharedOnlyKey { table: String, key: &'static str },
+    #[error("{table}.{key} does not apply to {language}: set it in {home}")]
+    OtherLanguageKey {
+        table: String,
+        key: &'static str,
+        language: &'static str,
+        home: &'static str,
+    },
 }
 
 /// Reads the `format` value of a parsed `.vlie.toml`.
@@ -210,6 +231,20 @@ fn language_overrides(
             key: "use_editorconfig",
         });
     }
+    // Each import setting orders one language's imports, so the other
+    // language's table refuses it instead of silently ignoring it.
+    let (foreign, language, home) = match name {
+        "java" => ("alias_imports", "Java", "[format.kotlin]"),
+        _ => ("static_imports", "Kotlin", "[format.java]"),
+    };
+    if table.contains_key(foreign) {
+        return Err(FormatConfigError::OtherLanguageKey {
+            table: label,
+            key: foreign,
+            language,
+            home,
+        });
+    }
     overrides(&label, table)
 }
 
@@ -251,8 +286,28 @@ fn overrides(table_name: &str, table: &toml::Table) -> Result<FormatOverrides, F
         i64::from(*LINE_WIDTH_RANGE.start()),
         i64::from(*LINE_WIDTH_RANGE.end()),
     )?;
+    let static_imports = table
+        .get("static_imports")
+        .map(|value| {
+            value
+                .as_str()
+                .and_then(StaticImports::parse)
+                .ok_or_else(|| invalid("static_imports", value, "\"last\" or \"first\"".to_owned()))
+        })
+        .transpose()?;
+    let alias_imports = table
+        .get("alias_imports")
+        .map(|value| {
+            value
+                .as_str()
+                .and_then(AliasImports::parse)
+                .ok_or_else(|| invalid("alias_imports", value, "\"sorted\" or \"last\"".to_owned()))
+        })
+        .transpose()?;
     Ok(FormatOverrides {
         indent_style,
+        static_imports,
+        alias_imports,
         // The range check above keeps both values inside the target types.
         indent_width: indent_width.and_then(|n| u8::try_from(n).ok()),
         line_width: line_width.and_then(|n| u16::try_from(n).ok()),
@@ -400,6 +455,66 @@ mod tests {
     }
 
     #[test]
+    fn import_settings_resolve_per_language_and_default_to_the_established_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let resolve = |config: &FormatSection, language, file: &str| {
+            config.resolve(language, &dir.path().join(file), FormatOverrides::default())
+        };
+        let none = FormatSection::default();
+        let java = resolve(&none, Language::Java, "A.java");
+        assert_eq!(
+            (java.static_imports, java.alias_imports),
+            (StaticImports::Last, AliasImports::Sorted)
+        );
+        let config = section(
+            "[format]\nstatic_imports = \"first\"\n[format.java]\nstatic_imports = \"last\"\n\
+             [format.kotlin]\nalias_imports = \"last\"\n",
+        );
+        assert_eq!(
+            resolve(&config, Language::Java, "A.java").static_imports,
+            StaticImports::Last
+        );
+        for (language, file) in [
+            (Language::Kotlin, "A.kt"),
+            (Language::KotlinScript, "b.kts"),
+        ] {
+            let kotlin = resolve(&config, language, file);
+            assert_eq!(kotlin.alias_imports, AliasImports::Last);
+            assert_eq!(kotlin.static_imports, StaticImports::First);
+        }
+    }
+
+    #[test]
+    fn rejects_bad_import_settings_naming_the_table_and_key() {
+        let cases = [
+            (
+                "[format]\nstatic_imports = \"top\"",
+                "[format].static_imports",
+            ),
+            (
+                "[format.java]\nstatic_imports = 1",
+                "[format.java].static_imports",
+            ),
+            (
+                "[format.kotlin]\nalias_imports = \"end\"",
+                "[format.kotlin].alias_imports",
+            ),
+            (
+                "[format.java]\nalias_imports = \"last\"",
+                "[format.java].alias_imports",
+            ),
+            (
+                "[format.kotlin]\nstatic_imports = \"first\"",
+                "[format.kotlin].static_imports",
+            ),
+        ];
+        for (toml, expected) in cases {
+            let message = error(toml);
+            assert!(message.contains(expected), "{toml}: {message}");
+        }
+    }
+
+    #[test]
     fn rejects_invalid_values_and_shared_only_keys() {
         assert!(error("[format]\nindent_style = \"tabs\"").contains("[format].indent_style"));
         assert!(error("[format.java]\nindent_width = 0").contains("[format.java].indent_width"));
@@ -531,6 +646,7 @@ mod tests {
             indent_style: Some(IndentStyle::Tabs),
             indent_width: Some(8),
             line_width: None,
+            ..FormatOverrides::default()
         };
         let plain = FormatSection::default().resolve(Language::Java, &path, editor);
         assert_eq!(

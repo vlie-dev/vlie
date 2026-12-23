@@ -16,7 +16,8 @@ use std::process::Command;
 use rustc_hash::FxHashSet;
 use vlie_common::Language;
 use vlie_formatter::FormatOptions;
-use vlie_project::{ConfigError, FormatConfigs, FormatOverrides, FormatSection};
+use vlie_formatter::imports::ImportLayout;
+use vlie_project::{ConfigError, FormatConfigs, FormatOverrides, FormatSection, FormatSettings};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::{FileLanguage, Vfs};
 
@@ -173,11 +174,7 @@ pub(crate) fn options_for(
     let settings = configs
         .resolve(language, path, FormatOverrides::default())
         .map_err(FmtError::Config)?;
-    Ok(FormatOptions::new(
-        settings.indent_style,
-        settings.indent_width,
-        settings.line_width,
-    ))
+    Ok(options_of(settings))
 }
 
 /// The formatter options of a file for output that isn't a formatting run,
@@ -192,12 +189,21 @@ pub(crate) fn options_or_default(
     options_for(configs, path, language).unwrap_or_else(|error| {
         tracing::warn!(%error, "laying out fixes without the malformed .vlie.toml");
         let settings = FormatSection::default().resolve(language, path, FormatOverrides::default());
-        FormatOptions::new(
-            settings.indent_style,
-            settings.indent_width,
-            settings.line_width,
-        )
+        options_of(settings)
     })
+}
+
+/// The formatter options a file's resolved settings give.
+fn options_of(settings: FormatSettings) -> FormatOptions {
+    FormatOptions::new(
+        settings.indent_style,
+        settings.indent_width,
+        settings.line_width,
+    )
+    .with_imports(ImportLayout::new(
+        settings.static_imports,
+        settings.alias_imports,
+    ))
 }
 
 fn run_stdin<R: std::io::Read>(

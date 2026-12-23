@@ -18,6 +18,7 @@ fn options(line_width: u16) -> FormatOptions {
         indent_style: IndentStyle::Spaces,
         indent_width: 4,
         line_width,
+        ..FormatOptions::default()
     }
 }
 
@@ -271,6 +272,7 @@ fn tabs_indent_style_emits_tabs() {
         indent_style: IndentStyle::Tabs,
         indent_width: 4,
         line_width: 80,
+        ..FormatOptions::default()
     };
     let doc = expand_group(list(vec![
         static_text("{"),

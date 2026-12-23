@@ -246,7 +246,7 @@ fn resolve_edit<R: Request>(
     let format = FormatRequest::new(state, &uri, None);
     let computed = on_document::<R, _, _>(state, &uri, None, move |db, document, _| {
         let file = document.workspace()?;
-        let Some(fix) = current_fix(db, file, &shown, &data) else {
+        let Some(fix) = current_fix(db, file, &shown, &data, &format) else {
             return Some(Err(ResponseError::new(
                 ErrorCode::CONTENT_MODIFIED,
                 "the document no longer offers this action",
@@ -337,6 +337,7 @@ fn current_fix(
     file: SourceFile,
     shown: &Shown,
     data: &ResolveData,
+    format: &FormatRequest,
 ) -> Option<FixData> {
     let ResolveItem::Action { title, fix, anchor } = &data.item else {
         return None;
@@ -351,10 +352,18 @@ fn current_fix(
         ActionKind::OrganizeImports | ActionKind::FixAll => &[],
         _ => return None,
     };
-    vlie_service::fixes::code_actions(db, file, None, diagnostics, all, &|kind| kind == fix.kind())
-        .into_iter()
-        .find(|action| &action.title == title)
-        .map(|action| action.data)
+    vlie_service::fixes::code_actions(
+        db,
+        file,
+        None,
+        diagnostics,
+        all,
+        &|kind| kind == fix.kind(),
+        &|| format.options().imports,
+    )
+    .into_iter()
+    .find(|action| &action.title == title)
+    .map(|action| action.data)
 }
 
 /// Register the code action handlers.
@@ -396,7 +405,8 @@ pub fn register(router: &mut Router<ServerState>) {
                     wanted(only.as_deref(), kind)
                         && !(automatic && wanted(Some(&["source".to_owned()]), kind))
                 };
-                // Only an eager edit needs the file's format settings.
+                // Only an eager edit and the organize-imports offer need the
+                // file's format settings.
                 let options = std::cell::LazyCell::new(|| format.options());
                 let actions = vlie_service::fixes::code_actions(
                     db,
@@ -405,6 +415,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     &diagnostics,
                     &report.sources,
                     &wanted,
+                    &|| options.imports,
                 )
                 .into_iter()
                 .filter_map(|action| {

@@ -103,8 +103,8 @@ pub trait FixProvider: Sync {
  fn languages(&self) -> &'static [Language];
  fn offer(&self, db: &dyn Db, file: SourceFile, diagnostic: &Diagnostic)
  -> Vec<(String, FixData)>;
- fn offer_file(&self, db: &dyn Db, file: SourceFile, shown: &[Diagnostic])
- -> Vec<(String, FixData)>;
+ fn offer_file(&self, db: &dyn Db, file: SourceFile, shown: &[Diagnostic],
+ layout: &dyn Fn() -> ImportLayout) -> Vec<(String, FixData)>;
  fn offer_range(&self, db: &dyn Db, file: SourceFile, range: TextRange)
  -> Vec<(String, FixData)>;
  fn compute(&self, db: &dyn Db, file: SourceFile, data: &FixData)
@@ -119,6 +119,7 @@ pub fn code_actions(
  diagnostics: &[Diagnostic],
  shown: &[Diagnostic],
  wanted: &dyn Fn(ActionKind) -> bool,
+ layout: &dyn Fn() -> ImportLayout,
 ) -> Vec<CodeAction>;
 pub fn compute_fix(
  db: &dyn Db,
@@ -136,11 +137,11 @@ Collection in `code_actions`:
 - Collects actions in three phases:
 
 1. **Quick fixes** (`ActionKind::QuickFix`): iterates `diagnostics` in caller order and invokes providers whose `codes` contain `diagnostic.kind`. If a diagnostic yields **exactly one** quick fix, that action is marked `preferred: true` (`REQ-9933`).
-2. **Source actions** (non-quick-fix, non-refactoring): invokes `offer_file(db, file, shown)` for each matching provider.
+2. **Source actions** (non-quick-fix, non-refactoring): invokes `offer_file(db, file, shown, layout)` for each matching provider, where `layout` lazily gives the file's import layout.
 3. **Refactorings** (`ActionKind::is_refactoring`): when `range` is `Some`, invokes `offer_range(db, file, range)` for each matching provider.
 
 - Wraps every provider's `offer`, `offer_file`, and `offer_range` call in `std::panic::catch_unwind` (`REQ-1460`): a `salsa::Cancelled` unwind propagates to cancel the request, while any other panic is logged via `tracing::warn!` and skipped so remaining providers still answer.
-- `compute_fix` dispatches `data` to the first provider whose `compute` returns `Some(...)`, returning `Err(TransactionError::StaleContent)` if no provider matches or no edit applies. The caller resolves the target file's `FormatOptions`, so the service reads no configuration. `compute_fix` passes them to `fixes::transaction_of` (organize imports, remove unused import, qualify name), to `imports::import_transaction` (add import), and to the Fix all batch, which normalizes its import-block edit and passes them to each qualify site. `AddOverride` inserts its annotation line directly, copying the indentation of the method's own line, and ignores the options.
+- `compute_fix` dispatches `data` to the first provider whose `compute` returns `Some(...)`, returning `Err(TransactionError::StaleContent)` if no provider matches or no edit applies. The caller resolves the target file's `FormatOptions`, so the service reads no configuration. `compute_fix` passes them, with their import layout, to `fixes::transaction_of` (organize imports, remove unused import, qualify name), to `imports::import_transaction` (add import), and to the Fix all batch, which normalizes its import-block edit and passes them to each qualify site. `AddOverride` inserts its annotation line directly, copying the indentation of the method's own line, and ignores the options.
 
 ### Built-in providers
 
@@ -174,7 +175,7 @@ Resolve looks up the method's `SymbolId` in the current document and repeats the
 
 `crates/vlie-service/src/imports.rs` parses a file's import block directly from its CST (`PACKAGE_DECL`/`KT_PACKAGE_DIRECTIVE`, `IMPORT_DECL`/`IMPORT_MODULE_DECL`/`KT_IMPORT_DIRECTIVE`) and serves completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`, `FixAll`, and `file_moves.rs`:
 
-- **Ordering and idempotency**: `ImportBlock` delegates import comparison, section grouping, and statement rendering to `vlie_formatter::imports::ImportLayout` (`SPC-0340`). By default, Java places `ImportGroup::Module` first, followed by `ImportGroup::Type` (single-type and on-demand) and `ImportGroup::Static`, sorted by path within each group and separated by a blank line; Kotlin sorts all imports in path order (`ImportGroup::Type`, preserving `as` aliases). Every added import is inserted at its exact sorted position (`REQ-9934`) so organizing a block immediately after an add is a no-op.
+- **Ordering and idempotency**: `ImportBlock` delegates import comparison, section grouping, and statement rendering to `vlie_formatter::imports::ImportLayout` (`SPC-0340`). By default, Java places `ImportGroup::Module` first, followed by `ImportGroup::Type` (single-type and on-demand) and `ImportGroup::Static`, sorted by path within each group and separated by a blank line; `static_imports = "first"` puts the static group before the type group. Kotlin sorts all imports in path order (`ImportGroup::Type`, preserving `as` aliases); `alias_imports = "last"` moves aliased imports to a trailing section after the others, separated by a blank line. The caller passes the layout of the file being edited (`FormatOptions::imports`, from `[format.java]` or `[format.kotlin]`, `SPC-0770`) to `edit`, `edit_repathing`, and `organize`, so add-import, completion imports, Fix all, organize imports, and file-move rewrites order a block one way. Every added import is inserted at its exact sorted position (`REQ-9934`) so organizing a block immediately after an add is a no-op under every layout (`REQ-3313`). The `Organize imports` offer compares the block with the layout of its own file, so a block organized under that layout offers nothing; `code_actions` takes the layout lazily, and only a source action that orders imports reads it.
 - For Kotlin imports with the same path, an unaliased import sorts before aliased imports. Insertion and organization use the same comparison and section rules.
 - **Edit normalization (`crates/vlie-service/src/formatting.rs`)** applies `format_range`, with the `FormatOptions` of the file the transaction edits, to a temporary Java, Kotlin, or Kotlin script document containing the replacement from `fixes::transaction_of`, `imports::import_transaction`, or the Fix all batch's import-block edit. The service incorporates the result only when the entire formatted range lies within the replacement. Deletions and all bytes outside the replacement stay untouched.
 - **Minimal edits (`edit`, `edit_repathing`)**: Removes, repaths, and inserts imports as one non-overlapping spliced `(TextRange, String)` edit while preserving untouched lines and comments. When a file has no package declaration, inserts after `header_end` (shebang, Kotlin `@file:` annotations, and leading comments separated by a blank line). When deleting the last remaining import empties the block, removes the trailing blank line.

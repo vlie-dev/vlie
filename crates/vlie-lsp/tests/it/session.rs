@@ -1413,6 +1413,44 @@ async fn will_rename_files_renames_the_type_and_moves_the_package() {
     assert!(user.contains("import r.A"), "{edit}");
 }
 
+/// REQ-3313: the imports a move rewrites in a file follow the layout that
+/// file's nearest `.vlie.toml` sets, so two files that import the moved type
+/// get their blocks in two orders.
+#[tokio::test]
+async fn will_rename_files_orders_each_files_imports_by_its_own_layout() {
+    let user = "package x;\n\nimport p.A;\n\nimport static s.S.s;\n\nclass U { A a; }\n";
+    let files = [
+        ("p/A.java", "package p;\n\npublic class A {}\n"),
+        ("x/U.java", user),
+        (
+            "x/.vlie.toml",
+            "[format.java]\nstatic_imports = \"first\"\n",
+        ),
+        ("y/U.java", &user.replace("package x", "package y")),
+    ];
+    let (mut client, workspace, uris) = session_on(&files, json!({})).await;
+    let old_dir = vlie_lsp::uri::from_path(&workspace.path().join("p")).0;
+    let new_dir = vlie_lsp::uri::from_path(&workspace.path().join("r")).0;
+    let edit = client
+        .request(
+            2,
+            "workspace/willRenameFiles",
+            json!({"files": [{"oldUri": old_dir, "newUri": new_dir}]}),
+        )
+        .await;
+    let ordered = |uri: &str| new_texts(&edit["result"], uri).concat();
+    let first = ordered(&uris[1]);
+    assert!(
+        first.contains("import static s.S.s;\n\nimport r.A;"),
+        "{edit}"
+    );
+    let default = ordered(&uris[3]);
+    assert!(
+        default.contains("import r.A;\n\nimport static s.S.s;"),
+        "{edit}"
+    );
+}
+
 /// Restart the session's server, which indexes the workspace again, and
 /// send `workspace/willRenameFiles` with `params` as id 3 while the client
 /// holds the new index's progress token back, so the request arrives
@@ -4209,6 +4247,52 @@ async fn a_quick_fix_resolves_in_a_two_space_project() {
             .request(3, "codeAction/resolve", action.clone())
             .await;
         assert_eq!(first_new_text(&resolved), import, "{language}: {resolved}");
+    }
+}
+
+/// REQ-3313: organize imports orders the block by the `static_imports` and
+/// `alias_imports` settings of the file's language table, and a block it
+/// organized is offered no more.
+#[tokio::test]
+async fn organize_imports_follows_the_import_settings_of_the_project() {
+    let cases = [
+        (
+            "java",
+            vec![
+                (
+                    "q/Y.java",
+                    "package q;\npublic class Y { public static int y = 1; }\n",
+                ),
+                ("q/Z.java", "package q;\npublic class Z {}\n"),
+                (".vlie.toml", "[format.java]\nstatic_imports = \"first\"\n"),
+            ],
+            (
+                "A.java",
+                "import q.Z;\n\nimport static q.Y.y;\nclass A { Z z; int v = y; Helper h; }\n",
+            ),
+            "import static q.Y.y;\n\nimport q.Z;\nclass A { Z z; int v = y; Helper h; }\n",
+        ),
+        (
+            "kotlin",
+            vec![
+                ("q/Y.kt", "package q\n\nclass Y\n"),
+                ("q/Z.kt", "package q\n\nclass Z\n"),
+                (".vlie.toml", "[format.kotlin]\nalias_imports = \"last\"\n"),
+            ],
+            (
+                "A.kt",
+                "import q.Y\nimport q.Z as Zed\nimport q.W\nclass A(val y: Y, val z: Zed, val h: Helper)\n",
+            ),
+            "import q.W\nimport q.Y\n\nimport q.Z as Zed\nclass A(val y: Y, val z: Zed, val h: Helper)\n",
+        ),
+    ];
+    for (language, files, user, organized) in cases {
+        let caps = serde_json::from_str::<Value>(RESOLVING).unwrap();
+        let mut session = ActionSession::open(language, &files, user, caps).await;
+        let at = json!({"line": 0, "character": 0});
+        let listed = session.list(2, at, Some(&["source.organizeImports"])).await;
+        let organize = action_titled(&listed, "Organize imports");
+        assert_eq!(session.applied(3, &organize).await, organized, "{language}");
     }
 }
 

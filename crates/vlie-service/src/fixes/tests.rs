@@ -4,6 +4,8 @@
 use rowan::TextSize;
 use vlie_salsa::TestDb;
 
+use vlie_formatter::imports::ImportLayout;
+
 use super::*;
 
 #[test]
@@ -99,7 +101,7 @@ fn unresolved(name: &str, at: u32) -> Diagnostic {
     )
 }
 
-fn unresolved_in(kind: DiagnosticKind, text: &str, name: &str) -> Diagnostic {
+pub(super) fn unresolved_in(kind: DiagnosticKind, text: &str, name: &str) -> Diagnostic {
     let at = text.rfind(name).unwrap();
     Diagnostic::with_args(
         kind,
@@ -108,7 +110,7 @@ fn unresolved_in(kind: DiagnosticKind, text: &str, name: &str) -> Diagnostic {
     )
 }
 
-fn unused(text: &str, statement: &str) -> Diagnostic {
+pub(super) fn unused(text: &str, statement: &str) -> Diagnostic {
     let start = text.find(statement).unwrap();
     Diagnostic::with_args(
         DiagnosticKind::UnusedImport,
@@ -119,9 +121,15 @@ fn unused(text: &str, statement: &str) -> Diagnostic {
 
 /// The quick fixes `diagnostics` offer.
 fn code_actions(db: &dyn Db, file: SourceFile, diagnostics: &[Diagnostic]) -> Vec<CodeAction> {
-    super::code_actions(db, file, None, diagnostics, &[], &|kind| {
-        kind == ActionKind::QuickFix
-    })
+    super::code_actions(
+        db,
+        file,
+        None,
+        diagnostics,
+        &[],
+        &|kind| kind == ActionKind::QuickFix,
+        &ImportLayout::default,
+    )
 }
 
 /// The source action of `kind` over `shown`, applied to `text`.
@@ -131,10 +139,22 @@ fn source_action(
     shown: &[Diagnostic],
     kind: ActionKind,
 ) -> Option<String> {
-    let actions = super::code_actions(db.db(), file, None, &[], shown, &|k| k == kind);
+    source_action_with(db, file, shown, kind, &FormatOptions::default())
+}
+
+/// [`source_action`] with the file's import layout set by `options`.
+pub(super) fn source_action_with(
+    db: &TestDb,
+    file: SourceFile,
+    shown: &[Diagnostic],
+    kind: ActionKind,
+    options: &FormatOptions,
+) -> Option<String> {
+    let layout = || options.imports;
+    let actions = super::code_actions(db.db(), file, None, &[], shown, &|k| k == kind, &layout);
     let action = actions.first()?;
     assert_eq!(action.kind, kind);
-    let fix = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
+    let fix = compute_fix(db.db(), file, &action.data, options).unwrap();
     Some(crate::transaction::apply(
         file.content(db.db()),
         &fix.file_edits[0].edits,
@@ -534,7 +554,7 @@ fn a_refactoring_offers_for_the_requested_range() {
     for file in [java, kotlin] {
         let at = Some(TextRange::empty(TextSize::from(0)));
         let offered = |range| {
-            actions_of(registry, db.db(), file, range, &[], &[], &|_| true)
+            actions_of(registry, db.db(), file, range, &[], &no_source(), &|_| true)
                 .into_iter()
                 .map(|a| (a.title, a.kind))
                 .collect::<Vec<_>>()
@@ -582,7 +602,7 @@ fn a_panicking_provider_is_skipped() {
         file,
         None,
         &[unresolved("Helper", at)],
-        &[],
+        &no_source(),
         &|_| true,
     );
     let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
@@ -742,14 +762,27 @@ fn import_fixes_keep_their_edits_under_non_default_options() {
             ),
         ] {
             let shown = [unresolved_in(kind, text, name)];
-            let actions = super::code_actions(db.db(), file, None, &[], &shown, &|k| {
-                k == ActionKind::FixAll
-            });
+            let actions = super::code_actions(
+                db.db(),
+                file,
+                None,
+                &[],
+                &shown,
+                &|k| k == ActionKind::FixAll,
+                &ImportLayout::default,
+            );
             let tx = compute_fix(db.db(), file, &actions[0].data, &options).unwrap();
             assert_eq!(
                 crate::transaction::apply(text, &tx.file_edits[0].edits),
                 expected
             );
         }
+    }
+}
+
+fn no_source() -> SourceContext<'static> {
+    SourceContext {
+        shown: &[],
+        layout: &ImportLayout::default,
     }
 }

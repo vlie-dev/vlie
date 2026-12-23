@@ -10,6 +10,7 @@
 //! `vlie-formatter` and never read or write any CLI format cache (`REQ-1425`).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gen_lsp_types::{
     DocumentFormattingRequest, DocumentOnTypeFormattingRequest, DocumentRangeFormattingRequest,
@@ -19,7 +20,7 @@ use gen_lsp_types::{
 use rowan::TextRange;
 use vlie_common::{IndentStyle, Language};
 use vlie_project::{FormatConfigs, FormatOverrides, FormatSection};
-use vlie_service::formatting::FormatOptions;
+use vlie_service::formatting::{FormatOptions, ImportLayout};
 
 use crate::executor::on_document;
 use crate::router::Router;
@@ -59,6 +60,7 @@ impl FormatRequest {
             }),
             indent_width: u8::try_from(options.tab_size.clamp(1, 16)).ok(),
             line_width: None,
+            ..FormatOverrides::default()
         });
         Self {
             path,
@@ -87,7 +89,32 @@ impl FormatRequest {
             settings.indent_width,
             settings.line_width,
         )
+        .with_imports(ImportLayout::new(
+            settings.static_imports,
+            settings.alias_imports,
+        ))
     }
+}
+
+/// The import layout of the file at `path` written in `language`, from its
+/// nearest `.vlie.toml`, for an edit that orders the imports of a file no
+/// request names (REQ-3313). The import settings come from `.vlie.toml`
+/// alone, so no `.editorconfig` is read. A malformed `.vlie.toml` is logged
+/// and the file keeps the default layout.
+pub(crate) fn import_layout(
+    configs: &FormatConfigs,
+    path: &Path,
+    language: Language,
+) -> ImportLayout {
+    let section = configs.section_for(path).unwrap_or_else(|error| {
+        tracing::warn!(%error, "ordering imports without the malformed .vlie.toml");
+        Arc::default()
+    });
+    let overrides = section.overrides_for(language);
+    ImportLayout::new(
+        overrides.static_imports.unwrap_or_default(),
+        overrides.alias_imports.unwrap_or_default(),
+    )
 }
 
 /// Converts an LSP [`Range`] into a UTF-8 byte [`TextRange`] using the
