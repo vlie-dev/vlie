@@ -412,3 +412,49 @@ mod exit_status {
         );
     }
 }
+
+/// REQ-6951: `--capture off` still syncs the model, and says in
+/// `.vlie/captured.json` that capture was turned off, in place of an earlier
+/// sync's diagnostics, without a warning that capture failed.
+#[cfg(unix)]
+#[test]
+fn capture_off_syncs_the_model_and_records_that_capture_is_off() {
+    let tmp = gradle_build(0);
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/captured.json"),
+        r#"{"version": 1, "compilations": [{"diagnostics": [
+            {"key": "compiler.err.proc.messager", "kind": "ERROR", "message": "old"}]}]}"#,
+    )
+    .unwrap();
+
+    let output = sync(root, &["--capture", "off"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(model_runs(root), 1, "{stderr}");
+    assert!(stderr.contains("Success! Synced 1 module(s)"), "{stderr}");
+    assert!(stderr.contains("capture is off"), "{stderr}");
+    assert!(!stderr.contains("were not captured"), "{stderr}");
+    let captured: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join(".vlie/captured.json")).unwrap())
+            .unwrap();
+    assert_eq!(captured["disabled"], true, "{captured}");
+    assert_eq!(
+        captured["compilations"],
+        serde_json::json!([]),
+        "{captured}"
+    );
+}
+
+/// REQ-6951: `--capture` takes `on` or `off` and nothing else.
+#[test]
+fn capture_takes_on_or_off() {
+    let output = Command::new(crate::vlie_bin())
+        .args(["sync", "--capture", "sometimes"])
+        .output()
+        .expect("failed to run vlie binary");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("possible values: on, off"), "{stderr}");
+}

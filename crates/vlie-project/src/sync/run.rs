@@ -68,6 +68,10 @@ pub(super) struct SyncRequest {
     /// Whether the sync discards the previous model before rebuilding it.
     #[serde(default)]
     resync: bool,
+    /// Whether the sync captures the build's javac diagnostics: a capture
+    /// is part of what an equal request produces.
+    #[serde(default)]
+    capture: super::CaptureMode,
 }
 
 impl SyncRequest {
@@ -82,6 +86,7 @@ impl SyncRequest {
             build: options.build,
             offline: options.offline,
             resync: options.resync,
+            capture: options.capture_mode,
         }
     }
 }
@@ -180,4 +185,26 @@ pub(super) fn write_run(root: &Path, record: &RunRecord) -> std::io::Result<()> 
 /// Remove the record of the last run at `root`.
 pub(super) fn remove_run(root: &Path) {
     let _ = fs::remove_file(root.join(RUN_RECORD_FILE));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sync::CaptureMode;
+    use std::path::PathBuf;
+
+    /// REQ-6951: a sync that captures and one that doesn't make different
+    /// requests, so neither takes the other's result, and a record written
+    /// before the choice existed reads as one that captures.
+    #[test]
+    fn the_capture_mode_is_part_of_the_request() {
+        let on = SyncOptions::new(PathBuf::from("/p"));
+        let off = on.clone().capture_mode(CaptureMode::Disabled);
+        let build = crate::wrapper::BuildSystem::Maven;
+        assert_ne!(SyncRequest::of(build, &on), SyncRequest::of(build, &off));
+        let old: SyncRequest =
+            serde_json::from_str(r#"{"build_system":"maven","build":false,"offline":false}"#)
+                .unwrap();
+        assert_eq!(old, SyncRequest::of(build, &on));
+    }
 }

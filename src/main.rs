@@ -73,6 +73,14 @@ enum Commands {
         #[arg(long)]
         resync: bool,
 
+        /// Whether the sync captures the diagnostics the build's own javac
+        /// reports while it compiles: `on` captures them into
+        /// .vlie/captured.json, `off` builds no capture plugin and
+        /// replaces an earlier capture with a record that says it is off.
+        /// The model is the same either way.
+        #[arg(long, value_enum, default_value = "on")]
+        capture: CaptureArg,
+
         /// Trust the workspace before syncing.
         #[arg(long)]
         trust: bool,
@@ -200,6 +208,19 @@ enum SeverityFloor {
     Warning,
     Information,
     Hint,
+}
+
+/// The choices of `vlie sync --capture`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum CaptureArg {
+    On,
+    Off,
+}
+
+impl From<CaptureArg> for vlie_project::CaptureMode {
+    fn from(arg: CaptureArg) -> Self {
+        vlie_project::CaptureMode::from_enabled(arg == CaptureArg::On)
+    }
 }
 
 impl From<SeverityFloor> for vlie_common::Severity {
@@ -538,6 +559,7 @@ fn run() -> i32 {
             offline,
             build,
             resync,
+            capture,
             trust,
         }) => {
             let project_dir = if project_dir.as_os_str() == "." {
@@ -555,6 +577,7 @@ fn run() -> i32 {
                 .verbose_if(verbose)
                 .offline_if(offline)
                 .resync_if(resync)
+                .capture_mode(capture.into())
                 .with_build_system(build_system)
                 .with_progress(|line| eprintln!("{line}"));
             options.build = build;

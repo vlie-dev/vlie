@@ -1,6 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "vlie.captureBuildDiagnostics": {
+      "default": true,
+      "description": "Capture the diagnostics the build's own javac reports, such as an annotation processor's messages, when a project sync compiles. Turn it off to sync the project model with no capture; the sync then compiles as the build defines it and reports no compiler diagnostics.",
+      "type": "boolean"
+    },
     "vlie.formatOnSave": {
       "default": false,
       "description": "Format the document automatically before saving via textDocument/willSaveWaitUntil.",

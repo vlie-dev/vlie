@@ -530,6 +530,17 @@ The capture of a sync's compile MUST record, for each compilation, every class f
 
 A sync whose compile ran without the capture MUST state why, in `.vlie/captured.json`, in `vlie sync`'s output and in the language server's log: the capture plugin couldn't be built, or it turned itself off on a javac whose internals it couldn't reach, with what it caught, because a capture that quietly holds nothing reads as a build whose javac reported nothing.
 
+## REQ-6951
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- elaborates: [REQ-6930]
+- tests: [crates/vlie-project/src/sync/mod.rs, crates/vlie-project/src/sync/options.rs, crates/vlie-project/src/sync/run.rs, crates/vlie-project/src/sync/capture.rs, crates/vlie-project/tests/it/capture_mode.rs, crates/vlie-lsp/src/workspace/settings.rs, tests/it/sync_cli.rs]
+
+A sync MUST take its capture policy apart from the model it imports: `vlie sync --capture <on|off>` and the editor setting `vlie.captureBuildDiagnostics` choose whether the sync captures the diagnostics the build's javac reports, `on` being the default. A sync with capture off MUST build no capture plugin, wrap no compile with one, and produce the model a capturing sync produces, because the compile that yields generated sources and processor output is the build's own and the capture only observes it. It MUST replace the earlier `.vlie/captured.json` with a record that says capture was turned off, so an earlier sync's diagnostics are not presented as current, and that record MUST be distinguishable from the failure REQ-6950 describes: the sync reports no capture failure for it, and states that capture is off. Capture off MUST NOT change what authorizes the build: an untrusted workspace's sync is refused as REQ-0756 requires. A model import is the same request only when its capture policy is, so a sync with one policy never takes the result of a sync with the other.
+
 ## REQ-6952
 
 - class: functional

@@ -123,6 +123,8 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         let Sync { root, generation } = work;
         let trust_policy = state.client_trust;
         let trust_config_dir = state.trust_config_dir.clone();
+        let capture_mode =
+            vlie_project::CaptureMode::from_enabled(state.settings.capture_build_diagnostics);
         // A client tracing the server sees a sync begin whatever the build
         // tool then does, which can take minutes (REQ-9821).
         window::trace(
@@ -138,6 +140,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
             move || {
                 let mut options = vlie_project::SyncOptions::new(root.clone())
                     .with_trust_policy(trust_policy)
+                    .capture_mode(capture_mode)
                     .cancellable(progress.cancel_flag());
                 if let Some(dir) = trust_config_dir {
                     options = options.with_trust_config_dir(dir);

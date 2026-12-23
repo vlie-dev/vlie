@@ -36,9 +36,9 @@ pub use resolve::{
     compute_jar_hash, resolve_classpath,
 };
 pub use sync::{
-    BuildSystemOverride, BuildTool, ClasspathItem, CompilationConfig, CompilerOutput, FailedBuild,
-    JavaModulePlacement, ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates,
-    ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError, SyncOptions,
+    BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig, CompilerOutput,
+    FailedBuild, JavaModulePlacement, ModelSyncOutcome, ModelViolation, ModuleConfig,
+    ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError, SyncOptions,
     collect_build_file_hashes, ensure_model_current, load_project_config, sync, sync_gradle,
     sync_maven, untrusted_refusal, write_project_config,
 };

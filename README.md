@@ -68,6 +68,13 @@ roots, including generated sources exposed by the build. Vlie then analyzes that
 model natively. Trust grants are per workspace and can be listed or revoked with
 `vlie trust`.
 
+The sync also captures the diagnostics the build's own javac reports, such as an
+annotation processor's messages, into `.vlie/captured.json`. Pass
+`vlie sync --capture off` (or set `vlie.captureBuildDiagnostics` to `false` in VS Code)
+to import the same model with no capture: the sync builds no capture plugin, replaces an
+earlier capture with a record that says capture is off, and shows no build compiler
+diagnostics until a capturing sync runs.
+
 Generated sources, such as `target/generated-sources/` and `build/generated/`, are
 indexed for completion, navigation, and resolution, and their compilation errors are
 always reported. Lints and compiler warnings on them are off unless `.vlie.toml`

@@ -6,6 +6,7 @@ revised: 2026-12-23
 states:
   [
     REQ-3200,
+    REQ-6951,
     REQ-3201,
     REQ-3203,
     REQ-3204,
@@ -187,6 +188,7 @@ In an untrusted workspace without `--trust`, `vlie sync` refuses immediately on 
 | `--offline`             |       | off     | Skip network dependency downloads (`--offline` for Gradle, `-o` for Maven).                                                                                                                                                                                                                                                                                            |
 | `--build`               |       | off     | Run the captured Maven `test-compile` phase on the whole project regardless of prior build state (`REQ-9506`).                                                                                                                                                                                                                                                         |
 | `--resync`              |       | off     | Sync from scratch, reusing nothing an earlier sync left: remove `.vlie/project.json` before the build runs, keeping only its working set, so a failed resync leaves no model; discard an interrupted Gradle run's model and run the build tool again; and run Maven's source generation and annotation-processor compiles even when the project is built (`REQ-8698`). |
+| `--capture <on\|off>`   |       | `on`    | Whether the sync captures the diagnostics the build's own javac reports into `.vlie/captured.json`; `off` builds no capture plugin, imports the same model, and replaces an earlier capture with a record that says capture is off, stating `Build compiler diagnostics are not captured (capture is off)` on stderr (`REQ-6951`). Any other value exits `2`. |
 | `--build-system <TOOL>` |       | auto    | Select `gradle` or `maven`; without it, the tool the workspace was last synced with, else the one its files name. Other values exit `2` before `--trust` can grant trust (`REQ-0729`).                                                                                                                                                                                 |
 
 A sync whose model records a failed build (`failed_builds`) writes the model and exits `0`, but prints `Synced N module(s) to .vlie/project.json with failures:`, each failed build's path and error lines, and a closing line saying the model may be incomplete and to re-run `vlie sync --resync` once the failures are fixed, in place of `Success!` (`REQ-8698`); `--quiet` drops `Success!` and keeps this report, because the failed builds are errors. The sync's warning lines go to stderr through that progress writer, and its structured events through `tracing` at `warn` level.

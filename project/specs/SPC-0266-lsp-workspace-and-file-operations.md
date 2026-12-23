@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-23
 states:
   [
+    REQ-6951,
     REQ-9862,
     REQ-9863,
     REQ-9864,
@@ -49,7 +50,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Editor settings and `.vlie.toml` (`REQ-9863`, `REQ-9864`, `REQ-9950`, `REQ-9951`)
 
-- **Settings schema (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**: All five editor settings live in one static `SETTINGS` table read by `EditorSettings::from_sections` and exported as a JSON Schema (draft 2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). `settings_schema` emits flat dotted keys because editor declarations such as VS Code's `contributes.configuration` use dotted keys, letting plugins compare key by key without flattening, while `Setting::value` splits on `.` when reading `workspace/configuration`. `EditorSettings::from_sections` reads fields exclusively through `Setting::flag` and `Setting::choice` to prevent drift between the schema and server parsing, enforced by the unit test `the_settings_table_is_what_the_server_reads`.
+- **Settings schema (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**: All six editor settings live in one static `SETTINGS` table read by `EditorSettings::from_sections` and exported as a JSON Schema (draft 2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). `settings_schema` emits flat dotted keys because editor declarations such as VS Code's `contributes.configuration` use dotted keys, letting plugins compare key by key without flattening, while `Setting::value` splits on `.` when reading `workspace/configuration`. `EditorSettings::from_sections` reads fields exclusively through `Setting::flag` and `Setting::choice` to prevent drift between the schema and server parsing, enforced by the unit test `the_settings_table_is_what_the_server_reads`.
 
 | Key                              | Type / values            | Default | Refresh on change                       |
 | -------------------------------- | ------------------------ | ------- | --------------------------------------- |
@@ -58,6 +59,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 | `vlie.inlayHints.types`          | `boolean`                | `true`  | `workspace/inlayHint/refresh`           |
 | `vlie.inlayHints.parameterNames` | `boolean`                | `true`  | `workspace/inlayHint/refresh`           |
 | `vlie.formatOnSave`              | `boolean`                | `false` | None (affects subsequent save requests) |
+| `vlie.captureBuildDiagnostics`   | `boolean`                | `true`  | None (affects subsequent build syncs)   |
 
 - **Reading settings**: At `initialized` and on `workspace/didChangeConfiguration`, the server requests the `vlie` section per folder via `workspace/configuration` (or reads `params.settings.vlie` directly for clients without `workspace/configuration`). The first folder setting a key wins; unknown keys and wrong-typed values are ignored. Keys set in `.vlie.toml` override editor settings so CI (`vlie check`) and every editor agree on project configuration instead of diverging per user.
 - **Live `.vlie.toml` and extension-config reload (`REQ-9950`)**: Changing `.vlie.toml` updates language versions, extensions, and `DiagnosticsConfig` Salsa inputs in place from the first folder upward (`ServerState::apply_project_config`) rather than calling `ServerState::reload`, avoiding dropping the database and re-scanning every file just to update configuration inputs. After applying the new configuration, the server republishes open documents in push mode and sends `Cause::ConfigurationChanged` refreshes across all five features affected by language versions: diagnostics, semantic tokens, inlay hints, inline values, and code lenses. Whenever `ServerState::reload` does replace `VlieDatabase`, it clears `delivery.set_config(None)` and `project_config = None` so no diagnostic pull reads a `DiagnosticsConfig` handle from the dropped database. Format settings are not part of this update: each formatting request reads the `[format]` tables of the nearest `.vlie.toml` of its document (`FormatConfigs`, `SPC-0770`), which re-reads a changed file on the next request. A malformed `.vlie.toml` is shown once via `window/showMessage` and defaults apply until fixed. Changing an extension config file (such as `lombok.config` or its imported paths) reloads `ExtensionConfigFiles`, updates watchers if imports changed, and refreshes diagnostics.

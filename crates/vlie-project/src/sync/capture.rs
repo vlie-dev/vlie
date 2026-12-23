@@ -263,6 +263,14 @@ pub struct CapturedModel {
     /// captured.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub off: Vec<String>,
+    /// Whether the sync was asked to capture nothing, so that no diagnostic
+    /// is absent for lack of a capture that failed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disabled: bool,
+}
+
+fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 impl CapturedModel {
@@ -280,6 +288,19 @@ impl CapturedModel {
         ))
     }
 
+    /// The record of a sync that was asked to capture nothing: no
+    /// diagnostic, and no failure to report. It replaces the record of an
+    /// earlier sync, whose diagnostics the code may have outgrown.
+    pub fn disabled(synced_at: Option<String>) -> CapturedModel {
+        CapturedModel {
+            version: CAPTURED_VERSION,
+            synced_at,
+            compilations: Vec::new(),
+            off: Vec::new(),
+            disabled: true,
+        }
+    }
+
     /// The record of a sync that compiled with no capture, because the
     /// plugin couldn't be built.
     pub fn without_plugin(synced_at: Option<String>, reason: String) -> CapturedModel {
@@ -288,6 +309,7 @@ impl CapturedModel {
             synced_at,
             compilations: Vec::new(),
             off: vec![reason],
+            disabled: false,
         }
     }
 }
@@ -373,6 +395,7 @@ pub fn collect(root: &Path, config: &ProjectConfig, kit: &CaptureKit) -> Option<
         synced_at: config.synced_at.clone(),
         compilations: Vec::new(),
         off: Vec::new(),
+        disabled: false,
     };
     let mut entries: Vec<PathBuf> = std::fs::read_dir(&kit.dir)
         .ok()?
@@ -844,5 +867,24 @@ mod tests {
             "key": "compiler.warn.proc.unclosed.type.files", "kind": "WARNING", "message": "[A]"
         });
         assert!(checked(&compilation_level, root).unwrap().file.is_none());
+    }
+
+    /// REQ-6951: a record of a sync with capture off says so and reports no
+    /// failure; one whose plugin didn't build reports why, and neither
+    /// records a diagnostic.
+    #[test]
+    fn a_disabled_capture_is_not_a_failed_one() {
+        let disabled = CapturedModel::disabled(Some("t".into()));
+        assert!(disabled.disabled && disabled.off.is_empty());
+        assert_eq!(disabled.report(), None);
+        let text = serde_json::to_string(&disabled).unwrap();
+        assert_eq!(
+            serde_json::from_str::<CapturedModel>(&text).unwrap(),
+            disabled
+        );
+        let failed = CapturedModel::without_plugin(None, "no JDK".into());
+        assert!(!failed.disabled);
+        assert!(failed.report().is_some_and(|r| r.contains("no JDK")));
+        assert!(!serde_json::to_string(&failed).unwrap().contains("disabled"));
     }
 }
