@@ -222,7 +222,7 @@ Scopes {
   35..66      " {"                  Block               Unit
   21..66      " fun f(r: Int) {"    Lambda              (Int) -> Unit
   82..84      " 1"                  Literal             Int
-  66..84      ""                    Lambda              () -> <error>
+  66..84      ""                    Lambda              () -> Int
   7..86       " {"                  Block               Unit
 
 ## FileImportMap

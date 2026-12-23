@@ -1,0 +1,18 @@
+## Source
+// A lambda whose parameter types nothing gives stays a lambda against a
+// Kotlin interface declared without `fun`: the initializer mismatches, and its
+// parameter has no type.
+interface Measure {
+    fun length(value: String): Int
+}
+
+fun f() {
+    val m: Measure = { value -> 1 }
+                  // ^^^^^^^^^^^^^^ K08001 implicitly-typed-lambda-to-interface-without-fun
+                    // ^^^^^ K10006 implicitly-typed-lambda-to-interface-without-fun
+}
+
+## Diagnostics
+  (count: 2)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Measure', actual '(???) -> ???'. Convert the value, or change the declared type.  9:22..9:36    "{ value -> 1 }"
+K10006    KCannotInferParameterType            Cannot infer a type for parameter 'value'. Declare it explicitly.  9:24..9:29    "value"

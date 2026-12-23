@@ -136,7 +136,7 @@ Scopes {
 ## Inference: f
   46..48      " 1"                  Literal             Int
   46..48      " 1"                  Block               Int
-  44..50      " { 1 }"              Lambda              () -> <error>
+  44..50      " { 1 }"              Lambda              suspend () -> Int
   19..50      " val x: suspend ()->Int = { 1 }"  Block               Unit
   17..52      " { val x: suspend ()->Int = { 1 } }"  Lambda              () -> Unit
   9..52       " builder { val x: suspend ()->Int = { 1 } }"  Call                <error>

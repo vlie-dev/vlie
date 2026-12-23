@@ -187,6 +187,9 @@ pub(crate) enum LambdaFrame<'db> {
         declared_ret: Option<InferTy<'db>>,
         /// The expected return type a postponed binding is recorded against.
         postponed_target: Option<Type<'db>>,
+        /// Whether the expected function type is `suspend`, which a Kotlin
+        /// lambda literal takes from it.
+        suspend: bool,
     },
     /// The parameter types come from an expected function type.
     FunctionType {
@@ -199,7 +202,10 @@ pub(crate) enum LambdaFrame<'db> {
         /// Whether the expected function type is a `suspend` one.
         suspend: bool,
     },
-    /// The parameter types come from an expected functional interface.
+    /// The lambda converts to an expected functional interface, whose type
+    /// it records: its parameter types come from the interface, or, for a
+    /// Kotlin lambda whose parameter types are written or that has none,
+    /// from what is written.
     Sam {
         /// The functional interface type.
         target: Type<'db>,

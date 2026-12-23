@@ -1418,7 +1418,7 @@ Java overload resolution MUST treat a `T...` parameter as variadic and a `T[]` p
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/layers/types/kotlin/SamConversion.kt, tests/layers/types/java/LambdaToKotlinInterfaceWithoutFun.java]
+- tests: [tests/layers/types/kotlin/SamConversion.kt, tests/layers/types/java/LambdaToKotlinInterfaceWithoutFun.java, tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt]
 
 SAM conversion MUST type the converted lambda as the SAM interface type, for any interface with exactly one abstract method.
 

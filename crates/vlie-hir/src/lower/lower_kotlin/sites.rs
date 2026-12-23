@@ -30,6 +30,14 @@ pub(crate) fn record<'db>(
     };
     let mut context_parameters = ContextParameters::default();
     let mut implicit_lambdas = ImplicitLambdas::default();
+    // A lambda literal with no parameter list may take the implicit `it`.
+    for (id, expr) in body.exprs.iter() {
+        if matches!(expr, Expr::Lambda { .. })
+            && node_of(id).is_some_and(|node| declares_no_parameter_list(&node))
+        {
+            sites.implicit_parameter_lambdas.insert(id);
+        }
+    }
     // Inference classifies only a simple name from the syntax.
     for (id, expr) in body.exprs.iter() {
         let Expr::Path(path) = expr else {
@@ -94,12 +102,21 @@ impl ImplicitLambdas {
         else {
             return false;
         };
-        *self.implicit.entry(lambda).or_insert_with_key(|lambda| {
-            !lambda
-                .children()
-                .any(|c| c.kind() == SyntaxKind::KT_LAMBDA_PARAM_LIST)
-        })
+        *self
+            .implicit
+            .entry(lambda)
+            .or_insert_with_key(declares_no_parameter_list)
     }
+}
+
+/// Whether `node` is a lambda literal written without a parameter list. An
+/// explicit empty one, `{ -> x }`, is a `KT_LAMBDA_PARAM_LIST` of no
+/// parameters, so it isn't.
+fn declares_no_parameter_list(node: &SyntaxNode) -> bool {
+    node.kind() == SyntaxKind::KT_LAMBDA_EXPR
+        && !node
+            .children()
+            .any(|c| c.kind() == SyntaxKind::KT_LAMBDA_PARAM_LIST)
 }
 
 /// The `context(...)` parameters each node around a name declares, read

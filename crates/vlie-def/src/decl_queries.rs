@@ -1755,8 +1755,9 @@ pub fn type_decl_in<'db>(
 /// names: its source file's for a class, local or anonymous class declared in
 /// source, and for a library class Kotlin when the class file carries
 /// `@kotlin.Metadata` and Java when it doesn't. `None` for a declaration of
-/// neither, such as an error type or a builtin stand-in, so a caller never
-/// mistakes an unknown origin for a known one.
+/// neither, such as an error type, a builtin stand-in or a class file no copy
+/// of which can be read, so a caller never mistakes an unknown origin for a
+/// known one.
 pub fn declaring_language<'db>(
     db: &'db dyn Db,
     key: ClassViewKey<'db>,
@@ -1766,11 +1767,14 @@ pub fn declaring_language<'db>(
         DeclOrigin::Source(file)
         | DeclOrigin::Anonymous { file, .. }
         | DeclOrigin::Local { file, .. } => db.lookup_file(file).map(|sf| sf.language(db)),
-        DeclOrigin::Bytecode => Some(if type_decl_in(db, key, tid).is_kotlin_class(db) {
-            vlie_salsa::Language::Kotlin
-        } else {
-            vlie_salsa::Language::Java
-        }),
+        DeclOrigin::Bytecode => {
+            let decl = type_decl_in(db, key, tid);
+            match decl.kind(db) {
+                crate::DeclKind::Error => None,
+                _ if decl.is_kotlin_class(db) => Some(vlie_salsa::Language::Kotlin),
+                _ => Some(vlie_salsa::Language::Java),
+            }
+        }
         DeclOrigin::MethodTypeParams { .. }
         | DeclOrigin::BytecodeMethodTypeParams { .. }
         | DeclOrigin::InnerMethodTypeParams { .. }

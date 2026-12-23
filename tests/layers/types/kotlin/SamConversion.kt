@@ -31,6 +31,8 @@ fun implicitlyTyped() {
 
 fun funInterface(): Boolean = check { value: String -> value.isEmpty() }
 
+fun implicitParameter(): Boolean = check { it.isEmpty() } && check { true }
+
 fun functionClass() {
     Tasks.each { value -> value.compareTo("x") }
 }

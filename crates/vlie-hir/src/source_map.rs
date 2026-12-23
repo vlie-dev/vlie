@@ -368,6 +368,10 @@ pub struct KotlinSites<'db> {
     /// The names `it` written in a lambda that declares no parameters,
     /// which gives them its implicit one.
     pub implicit_it: FxHashSet<ExprId<'db>>,
+    /// The lambda literals written without a parameter list, `{ it }` and
+    /// `{ true }` but not `{ -> true }` or an anonymous `fun`, which Kotlin
+    /// gives the implicit parameter `it` when their target takes one.
+    pub implicit_parameter_lambdas: FxHashSet<ExprId<'db>>,
     /// The simple names that name a `context(...)` parameter of a function
     /// or property around them, which the body resolver doesn't surface.
     pub context_parameter_names: FxHashSet<ExprId<'db>>,
