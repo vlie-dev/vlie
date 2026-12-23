@@ -37,13 +37,6 @@ use crate::parser::core::Parser;
 /// - Arithmetic operators (`+`, `-`, `*`, `/`, `%`) — newline terminates
 /// - `L_PAREN`, `L_BRACE`, `L_BRACKET` — only continue on same line
 #[inline]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "ADR-1560 names this continuation set, but the Pratt loop does not consult it yet"
-    )
-)]
 pub(crate) fn is_continuation_op(kind: SyntaxKind) -> bool {
     matches!(
         kind,
@@ -70,13 +63,6 @@ impl Parser<'_> {
     /// Used by the Kotlin Pratt expression loop to decide whether to keep
     /// parsing infix/postfix operators or to terminate the expression.
     #[inline]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "ADR-1560 says this guards the Kotlin Pratt loop, but the loop does not call it yet"
-        )
-    )]
     pub fn interrupted_with_newline(&self) -> bool {
         self.at_newline_boundary() && !is_continuation_op(self.current())
     }
@@ -186,6 +172,21 @@ mod tests {
     fn or_or_continues_across_newline() {
         // `a\n|| b` — PIPE_PIPE is continuation op
         assert!(!check_interrupted("a\n|| b", 1));
+    }
+
+    #[test]
+    fn colon_continues_across_newline() {
+        assert!(!check_interrupted("a\n: b", 1));
+    }
+
+    #[test]
+    fn as_continues_across_newline() {
+        assert!(!check_interrupted("a\nas B", 1));
+    }
+
+    #[test]
+    fn as_safe_continues_across_newline() {
+        assert!(!check_interrupted("a\nas? B", 1));
     }
 
     #[test]

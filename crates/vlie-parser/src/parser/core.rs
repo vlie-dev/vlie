@@ -1179,7 +1179,7 @@ impl<'t> Parser<'t> {
             return false;
         }
         let current = self.current();
-        !(crate::parser::kotlin::expressions::is_allow_newline_op(current)
+        !(crate::parser::kotlin::newlines::is_continuation_op(current)
             || current == SyntaxKind::KT_ELSE_KW
             || (current == SyntaxKind::IDENT && matches!(self.current_text(), "catch" | "finally")))
     }

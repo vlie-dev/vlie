@@ -31,11 +31,8 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
         }
 
         // Check newline boundary BEFORE operator — the core Kotlin rule
-        if p.at_newline_boundary() {
-            // Only continue if next token is in ALLOW_NEWLINE_OPS
-            if !is_allow_newline_op(p.current()) {
-                break;
-            }
+        if p.interrupted_with_newline() {
+            break;
         }
 
         // Try infix operator
