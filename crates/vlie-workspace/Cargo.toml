@@ -17,6 +17,7 @@ vlie-salsa = { path = "../vlie-salsa" }
 vlie-starlark = { path = "../vlie-starlark" }
 vlie-stubs = { path = "../vlie-stubs" }
 vlie-vfs = { path = "../vlie-vfs" }
+blake3 = "1"
 rustc-hash = { workspace = true }
 salsa = "0.28"
 smol_str = { workspace = true }

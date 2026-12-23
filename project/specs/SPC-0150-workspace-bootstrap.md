@@ -130,6 +130,16 @@ Gold fixtures specify explicit module assignments via a `// MODULE: <id>` direct
 - **Encodings**: Registers each source root's `-encoding` as a `SourceEncoding` on `Vfs` before reading and interning files.
 - **Extensions**: `collect_extensions` / `apply_extensions` (`extensions.rs`) load Starlark scripts configured in `.vlie.toml` `[extensions]` into the `Extensions` Salsa input.
 
+### Repository group identity
+
+`discover_repo_group` (`repo_group.rs`) names the Git repository a workspace root belongs to without starting `git`, so sibling worktrees of one repository share one `RepoGroupId`. From the canonical root and then each ancestor, it looks for a `.git` entry and stops at a filesystem boundary.
+
+- **`.git` directory**: The canonical `.git` directory is the common directory.
+- **`.git` file**: Its `gitdir: <path>` line is resolved against the directory holding the file. When `<gitdir>/commondir` exists, the common directory is the path it names, relative to `<gitdir>`; otherwise the `<gitdir>` itself is. This covers linked worktrees (shared common directory) and submodules (their own common directory), the same as `git rev-parse --git-common-dir`.
+- **No repository**: A root with no enclosing repository, or whose `.git` file is unreadable or malformed, has no group. `repo_group_id` then gives it a group of its own, named by its canonical path.
+- **Id**: `RepoGroupId` is the BLAKE3 hash of the canonical common directory, shown as 64 lowercase hex digits. It is local to one machine.
+- **Cache directory**: `RepoGroupId::cache_dir(cache_root)` and `vlie_common::repo_group_cache_dir` give `<cache_root>/repos/<hex id>`, where the worktrees of a group share caches.
+
 ### Classpath and toolchain platforms
 
 `scan_classpath` assembles the `JarEntry` pool for `ClasspathInput`. The pool's order is the prefetch priority (`SPC-0740`): the JDK platform archives come first, then the Kotlin stdlib, then the dependencies in a stable order.
