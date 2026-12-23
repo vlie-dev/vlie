@@ -33,7 +33,7 @@ fn conflicting_names_qualify_only_the_use_in_java_and_kotlin() {
         assert_eq!(actions.len(), 1, "{text}");
         assert_eq!(actions[0].title, "Qualify as 'b.Helper'", "{text}");
         assert!(actions[0].preferred);
-        let tx = compute_fix(db.db(), file, &actions[0].data).unwrap();
+        let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
         let at = text.rfind("Helper").unwrap();
         let mut expected = text.to_owned();
         expected.insert_str(at, "b.");
@@ -75,13 +75,18 @@ fn fix_all_keeps_the_first_overlapping_qualification_and_rejects_stale_ranges() 
     let batch = FixData::FixAll {
         fixes: vec![qualify("b.Helper"), qualify("c.Helper")],
     };
-    let tx = compute_fix(db.db(), file, &batch).unwrap();
+    let tx = compute_fix(db.db(), file, &batch, &FormatOptions::default()).unwrap();
     assert_eq!(
         crate::transaction::apply(text, &tx.file_edits[0].edits),
         "class A { b.Helper h; }"
     );
     assert_eq!(
-        compute_fix(db.db(), file, &qualify("b.Other")),
+        compute_fix(
+            db.db(),
+            file,
+            &qualify("b.Other"),
+            &FormatOptions::default()
+        ),
         Err(TransactionError::StaleContent(file.file_id(db.db())))
     );
 }
@@ -129,7 +134,7 @@ fn source_action(
     let actions = super::code_actions(db.db(), file, None, &[], shown, &|k| k == kind);
     let action = actions.first()?;
     assert_eq!(action.kind, kind);
-    let fix = compute_fix(db.db(), file, &action.data).unwrap();
+    let fix = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
     Some(crate::transaction::apply(
         file.content(db.db()),
         &fix.file_edits[0].edits,
@@ -314,7 +319,7 @@ fn an_unresolved_type_offers_its_imports() {
     let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(titles, ["Import 'p.one.Helper'", "Import 'p.two.Helper'"]);
     assert!(actions.iter().all(|a| a.diagnostic == Some(0)));
-    let fix = compute_fix(db.db(), file, &actions[0].data).unwrap();
+    let fix = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     assert_eq!(
         fix.file_edits[0].edits[0].new_text,
         "\nimport p.one.Helper;"
@@ -480,6 +485,7 @@ impl FixProvider for Panicking {
         _: &dyn Db,
         _: SourceFile,
         _: &FixData,
+        _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         None
     }
@@ -509,6 +515,7 @@ impl FixProvider for Refactoring {
         _: &dyn Db,
         _: SourceFile,
         _: &FixData,
+        _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         None
     }
@@ -614,7 +621,7 @@ fn an_unused_import_is_removed_with_its_line() {
     );
     let actions = code_actions(db.db(), file, &[diagnostic]);
     assert_eq!(actions[0].title, "Remove unused import 'java.util.List'");
-    let fix = compute_fix(db.db(), file, &actions[0].data).unwrap();
+    let fix = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     let after = crate::transaction::apply(text, &fix.file_edits[0].edits);
     assert_eq!(
         after,
@@ -628,4 +635,121 @@ fn a_lower_case_name_offers_no_import() {
     let (file, _) = db.add_java("class A { int f() { return value; } }");
     db.seal_workspace();
     assert!(code_actions(db.db(), file, &[unresolved("value", 27)]).is_empty());
+}
+
+fn two_spaces() -> FormatOptions {
+    FormatOptions::new(vlie_common::IndentStyle::Spaces, 2, 100)
+}
+
+fn tabs() -> FormatOptions {
+    FormatOptions::new(vlie_common::IndentStyle::Tabs, 4, 100)
+}
+
+/// A provider whose fix inserts a member, which is the kind of generated
+/// text whose layout the settings decide.
+struct InsertMember;
+
+impl FixProvider for InsertMember {
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java]
+    }
+
+    fn offer(&self, _: &dyn Db, _: SourceFile, _: &Diagnostic) -> Vec<(String, FixData)> {
+        Vec::new()
+    }
+
+    fn compute(
+        &self,
+        db: &dyn Db,
+        file: SourceFile,
+        _: &FixData,
+        options: &FormatOptions,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        let at = TextRange::empty(TextSize::of("class A {\n"));
+        let member = "void run() {\nint x = 1;\n}\n".to_owned();
+        Some(transaction_of(
+            db,
+            file,
+            "Insert",
+            Some((at, member)),
+            options,
+        ))
+    }
+}
+
+/// The options `compute_fix` is given reach the text a provider generates:
+/// the same edit is laid out in two spaces, four spaces or tabs.
+#[test]
+fn a_transaction_lays_generated_text_out_with_the_options_it_is_given() {
+    let text = "class A {\n}\n";
+    let (db, file) = TestDb::single_java(text);
+    let data = FixData::OrganizeImports { remove: Vec::new() };
+    let laid_out = |options: &FormatOptions| {
+        let tx = compute_with(&[&InsertMember], db.db(), file, &data, options).unwrap();
+        crate::transaction::apply(text, &tx.file_edits[0].edits)
+    };
+    assert_eq!(
+        laid_out(&two_spaces()),
+        "class A {\n  void run() {\n    int x = 1;\n  }\n}\n"
+    );
+    assert_eq!(
+        laid_out(&FormatOptions::default()),
+        "class A {\n    void run() {\n        int x = 1;\n    }\n}\n"
+    );
+    assert_eq!(
+        laid_out(&tabs()),
+        "class A {\n\tvoid run() {\n\t\tint x = 1;\n\t}\n}\n"
+    );
+}
+
+/// Quick fixes, organize imports, Fix all and the add-import transaction
+/// keep their results under non-default settings, in Java and Kotlin.
+#[test]
+fn import_fixes_keep_their_edits_under_non_default_options() {
+    let mut db = TestDb::new();
+    db.add_java("package b; public class Single {}");
+    db.add_kotlin("package k\n\nclass Pick\n");
+    let java = "import a.Unused;\nclass A { Single s; }";
+    let kotlin = "import a.Unused\n\nclass B(val p: Pick)";
+    let java_file = db.add_java(java).0;
+    let kotlin_file = db.add_kotlin(kotlin).0;
+    db.seal_workspace();
+    for options in [two_spaces(), tabs()] {
+        let tx = crate::import_transaction(db.db(), java_file, "b.Single", &options).unwrap();
+        assert_eq!(
+            crate::transaction::apply(java, &tx.file_edits[0].edits),
+            "import a.Unused;\nimport b.Single;\nclass A { Single s; }"
+        );
+        let tx = crate::import_transaction(db.db(), kotlin_file, "k.Pick", &options).unwrap();
+        assert_eq!(
+            crate::transaction::apply(kotlin, &tx.file_edits[0].edits),
+            "import a.Unused\nimport k.Pick\n\nclass B(val p: Pick)"
+        );
+        for (file, text, kind, name, expected) in [
+            (
+                java_file,
+                java,
+                DiagnosticKind::UnresolvedTypeRef,
+                "Single",
+                "import a.Unused;\nimport b.Single;\nclass A { Single s; }",
+            ),
+            (
+                kotlin_file,
+                kotlin,
+                DiagnosticKind::KUnresolvedTypeRef,
+                "Pick",
+                "import a.Unused\nimport k.Pick\n\nclass B(val p: Pick)",
+            ),
+        ] {
+            let shown = [unresolved_in(kind, text, name)];
+            let actions = super::code_actions(db.db(), file, None, &[], &shown, &|k| {
+                k == ActionKind::FixAll
+            });
+            let tx = compute_fix(db.db(), file, &actions[0].data, &options).unwrap();
+            assert_eq!(
+                crate::transaction::apply(text, &tx.file_edits[0].edits),
+                expected
+            );
+        }
+    }
 }

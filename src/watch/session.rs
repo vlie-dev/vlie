@@ -123,6 +123,7 @@ impl WatchSession {
                 vfs: self.pipeline.vfs(),
                 project_root: &self.project_root,
                 config: self.config,
+                formats: &vlie_project::FormatConfigs::default(),
             };
             for (report, id) in reports.iter().zip(ids) {
                 self.completed.record_file(&self.db, report.unit);

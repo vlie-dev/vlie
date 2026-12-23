@@ -362,6 +362,72 @@ fn json_diagnostic(file: &str, source: &str, code: &str) -> serde_json::Value {
         .unwrap_or_else(|| panic!("no {code} in: {stdout}"))
 }
 
+/// A project with the `Single` type in `p` and `A.java`, whose unresolved
+/// `Single` offers an import fix, with `vlie_toml` as the `.vlie.toml`.
+fn import_fix_project(vlie_toml: &str) -> tempfile::TempDir {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("p")).unwrap();
+    std::fs::write(
+        root.join("p/Single.java"),
+        "package p;\npublic class Single {}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("A.java"), "class A { Single s; }\n").unwrap();
+    std::fs::write(root.join(".vlie.toml"), vlie_toml).unwrap();
+    let model = serde_json::json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
+        "dependencies": []
+    }]});
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    tmp
+}
+
+/// The `edit` of the fix titled `title` on the first `A.java` diagnostic of
+/// `vlie check --format json` over `root`.
+fn fix_edit(root: &std::path::Path, title: &str) -> serde_json::Value {
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "json", root.to_str().unwrap()])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie binary");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("valid JSON"))
+        .filter(|d| d["file"].as_str().is_some_and(|f| f.ends_with("A.java")))
+        .flat_map(|d| d["fixes"].as_array().cloned().unwrap_or_default())
+        .find(|fix| fix["title"] == title)
+        .map(|fix| fix["edit"].clone())
+        .unwrap_or_else(|| panic!("no fix {title:?} in: {stdout}"))
+}
+
+/// REQ-3313, REQ-9801: the quick fixes of `vlie check --format json` are
+/// computed with the file's resolved format settings, so a project that sets
+/// `[format]` still gets its validated import fix.
+#[test]
+fn check_json_fixes_follow_the_projects_format_settings() {
+    let tmp = import_fix_project("[format]\nindent_width = 2\n");
+    let edit = fix_edit(tmp.path(), "Import 'p.Single'");
+    let text = edit.to_string();
+    assert!(text.contains(r"import p.Single;\n\n"), "{text}");
+}
+
+/// REQ-3313, REQ-3314: `vlie check` stops on an invalid `[format]` value with
+/// exit 2 and names the key, so no fix is laid out with ignored settings.
+#[test]
+fn check_stops_on_an_invalid_format_setting() {
+    let tmp = import_fix_project("[format]\nindent_width = 99\n");
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--format", "json", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("indent_width"));
+}
+
 /// ADR-0384 outcome 3, REQ-3420: a redeclaration points at the first
 /// declaration.
 #[test]

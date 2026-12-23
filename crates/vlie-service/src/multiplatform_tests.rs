@@ -13,6 +13,7 @@ use vlie_salsa::{Compilation, CompilationId, FileCompilations, FileId, SourceFil
 use crate::completion::{CompletionItem, completion};
 use crate::document::SyntaxDocument;
 use crate::fixes::{ActionKind, code_actions, compute_fix};
+use crate::formatting::FormatOptions;
 use crate::hierarchy::declaration;
 use crate::moniker::{MonikerKind, moniker};
 use crate::navigation::{Destination, symbol_at};
@@ -311,7 +312,7 @@ fn a_shared_java_method_is_offered_override_in_every_view() {
         let rewrites = |kind| kind == ActionKind::Rewrite;
         let actions = code_actions(db, file, Some(TextRange::empty(at)), &[], &[], &rewrites);
         assert_eq!(actions.len(), 1, "{set}");
-        let fix = compute_fix(db, file, &actions[0].data).unwrap();
+        let fix = compute_fix(db, file, &actions[0].data, &FormatOptions::default()).unwrap();
         let fixed = crate::transaction::apply(text, &fix.file_edits[0].edits);
         assert!(
             fixed.contains("@Override\npublic void run() {}"),

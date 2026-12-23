@@ -16,7 +16,7 @@ use std::process::Command;
 use rustc_hash::FxHashSet;
 use vlie_common::Language;
 use vlie_formatter::FormatOptions;
-use vlie_project::{ConfigError, FormatConfigs, FormatOverrides};
+use vlie_project::{ConfigError, FormatConfigs, FormatOverrides, FormatSection};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::{FileLanguage, Vfs};
 
@@ -165,7 +165,7 @@ pub fn run_fmt<R: std::io::Read>(
 
 /// Resolves the formatter options of a file from its nearest `.vlie.toml`
 /// and `.editorconfig`, as the language server does (`REQ-8872`).
-fn options_for(
+pub(crate) fn options_for(
     configs: &FormatConfigs,
     path: &Path,
     language: Language,
@@ -178,6 +178,26 @@ fn options_for(
         settings.indent_width,
         settings.line_width,
     ))
+}
+
+/// The formatter options of a file for output that isn't a formatting run,
+/// such as the quick fixes of `vlie check`. A malformed `.vlie.toml` is
+/// logged and its format settings are ignored for that file, as in the
+/// language server, so a check still reports.
+pub(crate) fn options_or_default(
+    configs: &FormatConfigs,
+    path: &Path,
+    language: Language,
+) -> FormatOptions {
+    options_for(configs, path, language).unwrap_or_else(|error| {
+        tracing::warn!(%error, "laying out fixes without the malformed .vlie.toml");
+        let settings = FormatSection::default().resolve(language, path, FormatOverrides::default());
+        FormatOptions::new(
+            settings.indent_style,
+            settings.indent_width,
+            settings.line_width,
+        )
+    })
 }
 
 fn run_stdin<R: std::io::Read>(

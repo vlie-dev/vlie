@@ -36,7 +36,7 @@ use crate::structure::Text;
 /// has finished, as for `vlie fmt`; `editor` (the request's `tabSize` and
 /// `insertSpaces`) fills what neither sets (`REQ-8872`).
 #[derive(Clone)]
-struct FormatRequest {
+pub(crate) struct FormatRequest {
     path: Option<PathBuf>,
     language: Language,
     editor: FormatOverrides,
@@ -44,7 +44,7 @@ struct FormatRequest {
 }
 
 impl FormatRequest {
-    fn new(state: &ServerState, uri: &Uri, editor: Option<&FormattingOptions>) -> Self {
+    pub(crate) fn new(state: &ServerState, uri: &Uri, editor: Option<&FormattingOptions>) -> Self {
         let path = crate::uri::to_path(uri);
         let language = path
             .as_deref()
@@ -71,7 +71,7 @@ impl FormatRequest {
     /// The formatter options. A malformed `.vlie.toml` is logged and its
     /// settings are ignored, so the editor keeps formatting until it is
     /// fixed.
-    fn options(&self) -> FormatOptions {
+    pub(crate) fn options(&self) -> FormatOptions {
         let Some(path) = &self.path else {
             return FormatOptions::default();
         };
