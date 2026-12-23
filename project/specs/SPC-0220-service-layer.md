@@ -88,9 +88,10 @@ The LSP executor checks the method before taking a snapshot. Untracked service e
 
 ## Failure paths
 
-- **Cancellation**: Salsa signals cancellation by unwinding with `salsa::Cancelled`. Every `catch_unwind` inside `vlie-service` re-throws `salsa::Cancelled` (`fixes.rs::offered`, `inlay_hints.rs::body_hints`) so cancellation always propagates to the caller's executor (`vlie-lsp/src/executor.rs`) or analysis driver (`vlie-analysis/src/driver.rs`) and never turns into a silent partial result.
+- **Cancellation**: Salsa signals cancellation by unwinding with `salsa::Cancelled`. Every `catch_unwind` inside `vlie-service` re-throws `salsa::Cancelled` (`fixes.rs::offered`, `inlay_hints.rs::body_hints`, `completion.rs::guarded`) so cancellation always propagates to the caller's executor (`vlie-lsp/src/executor.rs`) or analysis driver (`vlie-analysis/src/driver.rs`) and never turns into a silent partial result. A `Cancelled::PropagatedPanic` is a panic on another thread unless the revision was cancelled, so `completion::completion` probes `unwind_if_revision_cancelled` before treating it as a panic: a cancelled revision unwinds, otherwise the request answers its empty list.
 - **Typed domain errors**: Expected refusals return typed errors rather than panics — `RenameError` (`rename.rs`), `TransactionError` and `AdmitError` (`transaction.rs`), and `TextSearchError` (`text_search.rs`).
 - **Local panic containment in `vlie-service`**:
 - `fixes::code_actions` wraps each `FixProvider` offer call in `catch_unwind`, logs a warning on panic, and returns actions from the remaining providers.
+- `completion::completion` catches non-cancellation panics, logs a warning, and returns an empty incomplete `Completions` at the cursor; `inline_completion` inherits the guard.
 - `inlay_hints::body_hints` catches non-cancellation panics per function body and returns an empty hint slice for that body.
 - **Request and unit boundaries outside `vlie-service`**: `vlie-lsp/src/executor.rs` catches panics and propagated cycle panics per request and returns LSP `InternalError`; `vlie-analysis/src/driver.rs` isolates panics per analyzed file unit (`REQ-9888`).

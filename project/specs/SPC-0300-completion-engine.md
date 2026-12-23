@@ -265,6 +265,6 @@ Each `textDocument/completion` request copies the list's boosts before it runs. 
 
 ## Failure paths
 
-- Expected unresolvable contexts (unknown receivers, unsupported syntax positions, or unreadable positions) return an empty completion list. Because `completion` is not wrapped in `catch_unwind`, unexpected internal panics return LSP `InternalError` via `vlie-lsp/src/executor.rs`.
+- Expected unresolvable contexts (unknown receivers, unsupported syntax positions, or unreadable positions) return an empty completion list. A panic inside `completion` is logged and answers an empty, incomplete list instead of an LSP `InternalError`; a `salsa::Cancelled` still unwinds and cancels the request. `inline_completion` inherits this guard because it calls `completion`.
 - A newer `textDocument/completion` for the same document supersedes the earlier request (`REQ-1355`). Closing the document or sending `$/cancelRequest` also stops it. The executor answers `-32800 RequestCancelled`, releases any unclaimed snapshot, stops waiting for reruns and signals the worker to stop before further completion or eager import work. Completions in other documents and other methods on the same document are independent.
 - A document edit alone reruns the cancelled completion on the updated snapshot (`REQ-9818`). The same rule applies when the snapshot mutation guard sheds a queued run during an edit (`REQ-8796`, `SPC-0260`). Internal changes that invalidate a completion produce `-32801 ContentModified`.

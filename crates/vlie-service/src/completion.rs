@@ -258,7 +258,40 @@ pub fn inline_suggestion(found: Completions) -> Option<InlineSuggestion> {
 }
 
 /// The completions at `offset` in `file`.
+///
+/// A panic while gathering candidates is logged and answers an empty
+/// incomplete list; a Salsa cancellation still unwinds to the request.
 pub fn completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
+    guarded(db, offset, || gather(db, file, offset))
+}
+
+/// Run `work`, answering an empty incomplete list at `offset` when it
+/// panics. A `salsa::Cancelled` unwinds on: a `PropagatedPanic` is a panic on
+/// another thread unless the revision was cancelled, which the probe tells.
+fn guarded(db: &dyn Db, offset: TextSize, work: impl FnOnce() -> Completions) -> Completions {
+    // `AssertUnwindSafe`: `work` reads the database and builds a fresh value;
+    // Salsa releases a query an unwind leaves and re-executes it later.
+    match vlie_common::isolation::catch(std::panic::AssertUnwindSafe(work)) {
+        Ok(found) => found,
+        Err(payload) => {
+            match payload.downcast_ref::<salsa::Cancelled>() {
+                Some(salsa::Cancelled::PropagatedPanic) => db.unwind_if_revision_cancelled(),
+                Some(_) => std::panic::resume_unwind(payload),
+                None => {}
+            }
+            tracing::warn!("completion panicked and answered an empty list");
+            Completions {
+                items: Vec::new(),
+                replace: TextRange::empty(offset),
+                incomplete: true,
+            }
+        }
+    }
+}
+
+fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
+    #[cfg(test)]
+    tests::inject_panic();
     let level = db.availability();
     let partial = level < AvailabilityLevel::FullSemantic;
     if level == AvailabilityLevel::Lexical {
@@ -1866,9 +1899,74 @@ fn declared_class<'db>(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use vlie_salsa::TestDb;
 
     use super::*;
+
+    thread_local! {
+        static PANIC_IN_GATHER: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Panics when the running test asked `gather` to, standing in for a
+    /// candidate provider that breaks.
+    pub(super) fn inject_panic() {
+        if PANIC_IN_GATHER.with(Cell::get) {
+            panic!("injected provider panic");
+        }
+    }
+
+    #[test]
+    fn a_panicking_provider_makes_completion_answer_an_empty_list() {
+        let mut db = TestDb::new();
+        let (file, _) = db.add_file_at("src/A.java", "class A {}", Language::Java);
+        db.seal_workspace();
+        let offset = TextSize::from(3);
+        PANIC_IN_GATHER.with(|flag| flag.set(true));
+        let found = completion(db.db(), file, offset);
+        PANIC_IN_GATHER.with(|flag| flag.set(false));
+        assert!(found.items.is_empty());
+        assert!(found.incomplete);
+        assert_eq!(found.replace, TextRange::empty(offset));
+    }
+
+    #[test]
+    fn a_propagated_panic_without_a_pending_write_answers_an_empty_list() {
+        let db = TestDb::new();
+        let found = guarded(db.db(), TextSize::from(0), || {
+            std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))
+        });
+        assert!(found.items.is_empty());
+        assert!(found.incomplete);
+    }
+
+    #[test]
+    fn a_propagated_panic_during_a_pending_write_unwinds() {
+        use salsa::Database;
+
+        let mut db = vlie_salsa::VlieDatabase::new();
+        let snapshot = db.clone();
+        let writer = std::thread::spawn(move || db.trigger_cancellation());
+        // This read-only probe leaves no partial state. Holding the snapshot
+        // keeps the write pending until the check finishes.
+        while salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+            snapshot.unwind_if_revision_cancelled();
+        }))
+        .is_ok()
+        {
+            std::thread::yield_now();
+        }
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            guarded(&snapshot, TextSize::from(0), || {
+                std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))
+            })
+        }));
+        drop(snapshot);
+        writer.join().unwrap();
+        let payload = caught.expect_err("the cancelled revision unwinds");
+        assert!(payload.is::<salsa::Cancelled>());
+    }
 
     pub(super) fn end_of(text: &str, needle: &str) -> TextSize {
         TextSize::from((text.find(needle).unwrap() + needle.len()) as u32)
@@ -1876,6 +1974,28 @@ mod tests {
 
     pub(super) fn labels(found: &Completions) -> Vec<&str> {
         found.items.iter().map(|i| i.label.as_str()).collect()
+    }
+
+    #[test]
+    fn a_panic_while_completing_answers_an_empty_list() {
+        let db = TestDb::new();
+        let offset = TextSize::from(3);
+        let found = guarded(db.db(), offset, || panic!("provider broke"));
+        assert!(found.items.is_empty());
+        assert!(found.incomplete);
+        assert_eq!(found.replace, TextRange::empty(offset));
+    }
+
+    #[test]
+    fn a_cancellation_while_completing_still_unwinds() {
+        let db = TestDb::new();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            guarded(db.db(), TextSize::from(0), || {
+                std::panic::resume_unwind(Box::new(salsa::Cancelled::PendingWrite))
+            })
+        }));
+        let payload = caught.expect_err("the cancellation unwinds");
+        assert!(payload.is::<salsa::Cancelled>());
     }
 
     #[test]
