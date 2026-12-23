@@ -1,0 +1,31 @@
+## Source
+//! enable: J54004
+//! verdict: javac 25.0.5 accept h=67d2703b2d337940
+import java.util.Objects;
+
+class HashOfHashCode {
+    String name;
+
+    int field() {
+        return Objects.hash(name.hashCode()); //~ J54004 hash-of-hash-code
+    }
+
+    int own() {
+        return Objects.hash(hashCode()); //~ J54004 hash-of-hash-code
+    }
+
+    int local(Object value) {
+        return Objects.hash(value.hashCode()); //~ J54004 hash-of-hash-code
+    }
+
+    int qualified(String value) {
+        return java.util.Objects.hash(value.hashCode()); //~ J54004 hash-of-hash-code
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J54004    HashOfHashCode                       'Objects.hash' hashes the result of 'hashCode()', which it computes itself.  9:16..9:45    "Objects.hash(name.hashCode())"
+J54004    HashOfHashCode                       'Objects.hash' hashes the result of 'hashCode()', which it computes itself.  13:16..13:40  "Objects.hash(hashCode())"
+J54004    HashOfHashCode                       'Objects.hash' hashes the result of 'hashCode()', which it computes itself.  17:16..17:46  "Objects.hash(value.hashCode())"
+J54004    HashOfHashCode                       'Objects.hash' hashes the result of 'hashCode()', which it computes itself.  21:16..21:56  "java.util.Objects.hash(value.hashCode())"

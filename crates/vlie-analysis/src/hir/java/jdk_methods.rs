@@ -12,6 +12,9 @@
 //! has another binary name and never matches, however the call spells the
 //! type.
 //!
+//! A constructor is an entry named [`vlie_def::CONSTRUCTOR_NAME`], and a call
+//! that creates an object matches by the constructor it resolved to.
+//!
 //! The table holds identity and release only. Whether a JDK method is free
 //! of side effects, and the role a collection method plays, belong to the
 //! domain tables that need them.
@@ -245,6 +248,48 @@ fn java_spelling(name: &str) -> String {
     format!("{primitive}{}", &name[element.len()..])
 }
 
+/// Whether a class on the way from `class` up to the class whose binary name
+/// is `owner`, the owner excluded, declares a method named `name`: such a
+/// method may override the owner's, so a call of that name on `class` is not
+/// the owner's call.
+pub(crate) fn declared_below<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    class: TypeId<'db>,
+    owner: &str,
+    name: &str,
+) -> bool {
+    let view = ClassViewKey::of_file(db, file.file_id(db));
+    let lookup = Lookup {
+        db,
+        view,
+        platform: view.target_platform(db),
+    };
+    let name = vlie_def::Name::new(name);
+    let mut seen: FxHashSet<TypeId<'db>> = FxHashSet::default();
+    let mut stack = vec![class];
+    while let Some(next) = stack.pop() {
+        if !seen.insert(next) || lookup.binary_name(next) == owner {
+            continue;
+        }
+        let declares = vlie_def::type_decl_in(db, view, next)
+            .members_by_name(db, &name)
+            .iter()
+            .any(|decl| matches!(decl.kind, vlie_def::MemberDeclKind::Method { .. }));
+        if declares {
+            return true;
+        }
+        stack.extend(vlie_infer::direct_supertypes(db, view, next));
+    }
+    false
+}
+
+/// Whether a Java construct that needs `since` is in range for `file` under
+/// its target versions.
+pub(crate) fn available(db: &dyn Db, file: SourceFile, since: Availability) -> bool {
+    since.permits(file.language(db), &TargetRelease::of_file(db, file))
+}
+
 /// The entry of `table` that the call resolved to `def` matches, for a call
 /// in `file` under its target versions.
 pub(crate) fn find_resolved<'db, 't>(
@@ -253,7 +298,7 @@ pub(crate) fn find_resolved<'db, 't>(
     table: &'t [JdkMethod],
     def: &DefId<'db>,
 ) -> Option<&'t JdkMethod> {
-    let DefKind::Function(member) = def.kind else {
+    let (DefKind::Function(member) | DefKind::Constructor(member)) = def.kind else {
         return None;
     };
     let view = ClassViewKey::of_file(db, file.file_id(db));

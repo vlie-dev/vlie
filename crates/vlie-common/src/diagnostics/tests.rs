@@ -1161,6 +1161,51 @@ fn declared_type_advice_is_default_off_theme_43() {
     }
 }
 
+/// REQ-8975 to REQ-8980: the library-call advice is theme 54 advice with no
+/// javac counterpart, and every code is off by default.
+#[test]
+fn library_call_advice_is_default_off_theme_54() {
+    use DiagnosticKind::*;
+
+    for (kind, code, severity) in [
+        (TemporaryObjectOnStringParse, "J54001", Severity::Warning),
+        (TemporaryObjectOnToString, "J54002", Severity::Warning),
+        (ManualPrimitiveHashCode, "J54003", Severity::Warning),
+        (HashOfHashCode, "J54004", Severity::Warning),
+        (DoubleDateComparison, "J54005", Severity::Warning),
+        (ManualHashCombination, "J54006", Severity::Hint),
+    ] {
+        assert_eq!(kind.code(), code);
+        assert_eq!(kind.category(), Category::SimplifiableLibraryCalls);
+        assert_eq!(kind.counterpart(), Counterpart::VlieOnly);
+        assert_eq!(kind.level_rule(), LevelRule::Fixed(severity), "{code}");
+        assert!(!kind.enabled_by_default(), "{code}");
+        assert!(kind.configurable(), "{code}");
+    }
+}
+
+/// A diagnostic carries the rewrite its quick fix applies without making it
+/// part of the message.
+#[test]
+fn a_replacement_is_carried_beside_the_message() {
+    let range = rowan::TextRange::new(4.into(), 9.into());
+    let diagnostic = Diagnostic::with_args(
+        DiagnosticKind::TemporaryObjectOnStringParse,
+        range,
+        ["Integer".into(), "intValue".into()],
+    );
+    assert_eq!(diagnostic.replacement(), None);
+    let replacement = TextReplacement {
+        range,
+        text: "Integer.parseInt(s)".into(),
+        title: "Call 'Integer.parseInt'".into(),
+        names: Box::default(),
+    };
+    let fixed = diagnostic.clone().with_replacement(replacement.clone());
+    assert_eq!(fixed.replacement(), Some(&replacement));
+    assert_eq!(fixed.message(), diagnostic.message());
+}
+
 /// REQ-3433: each language uses the four levels. Information and hint
 /// diagnostics are still few, so this records which (language, level) pairs
 /// some default level fills, and a new pair has to be added here; the pairs

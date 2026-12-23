@@ -45,7 +45,7 @@ mod version;
 pub use diagnostics::{
     Category, Counterpart, Diagnostic, DiagnosticContext, DiagnosticKind, DiagnosticTag,
     JavacStage, LevelRule, RelatedInformation, Severity, SeverityOverrides, SourceOrigin,
-    ThemeKind, debug_assert_declared_codes, javac_default_lint,
+    TextReplacement, ThemeKind, TypeName, debug_assert_declared_codes, javac_default_lint,
 };
 pub use file_id::{ContentHash, FileId};
 pub use fixture::{

@@ -97,6 +97,18 @@ pub enum FixData {
         /// The unused imports' ranges, as start and end offsets.
         remove: Vec<(u32, u32)>,
     },
+    /// Put `text` in place of `start..end`, importing `import` if set.
+    ReplaceText {
+        /// The first byte of the replaced text.
+        start: u32,
+        /// The offset past the replaced text.
+        end: u32,
+        /// The text that replaces it.
+        text: SmolStr,
+        /// The type the new text names that the file must import.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        import: Option<SmolStr>,
+    },
     /// Apply `fixes`, each its diagnostic's only fix, as one transaction.
     FixAll {
         /// The fixes, in their diagnostics' order.
@@ -110,7 +122,8 @@ impl FixData {
         match self {
             FixData::AddImport { .. }
             | FixData::QualifyName { .. }
-            | FixData::RemoveImport { .. } => ActionKind::QuickFix,
+            | FixData::RemoveImport { .. }
+            | FixData::ReplaceText { .. } => ActionKind::QuickFix,
             FixData::AddOverride { .. } => ActionKind::Rewrite,
             FixData::OrganizeImports { .. } => ActionKind::OrganizeImports,
             FixData::FixAll { .. } => ActionKind::FixAll,
@@ -235,6 +248,7 @@ static PROVIDERS: &[&dyn FixProvider] = &[
     &OrganizeImports,
     &FixAll,
     &crate::add_override::AddOverride,
+    &crate::replace_text::ReplaceText,
 ];
 
 /// The kinds the registry's providers offer, once each in registry order,
@@ -686,7 +700,10 @@ fn batch(
         match fix {
             FixData::AddImport { fqn } => add.push(fqn.clone()),
             FixData::RemoveImport { start, end } => remove.push((*start, *end)),
-            FixData::QualifyName { .. } => sites.push(fix),
+            FixData::QualifyName { .. } => sites.push(fix.clone()),
+            FixData::ReplaceText { .. } => {
+                sites.push(crate::replace_text::take_import(fix, &mut add));
+            }
             // Only quick fixes can be part of a diagnostic batch.
             FixData::OrganizeImports { .. }
             | FixData::FixAll { .. }
@@ -711,7 +728,7 @@ fn batch(
             transaction.edit(db, id, range, text)?;
         }
     }
-    for site in sites {
+    for site in &sites {
         let mut candidate = compute_fix(db, file, site, options)?;
         let [change] = candidate.file_edits.as_mut_slice() else {
             return Err(TransactionError::StaleContent(id));
