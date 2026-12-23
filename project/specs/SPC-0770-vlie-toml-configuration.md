@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-3300,
@@ -40,7 +40,7 @@ states:
 
 ## Scope
 
-This specification defines the `.vlie.toml` schema, discovery order, validation rules, and severity resolution semantics. CLI flags live in `SPC-0750`, diagnostic metadata and compiler-error configurability in `SPC-0230`, target language versions in `SPC-0180`, and editor-only LSP settings (`vlie.*`) in `SPC-0266`.
+This specification defines the `.vlie.toml` schema, discovery order, validation rules, and severity resolution semantics. CLI flags live in `SPC-0750`, diagnostic metadata and compiler-error configurability in `SPC-0230`, target language versions in `SPC-0180`, and editor-only LSP settings (`vlie.*`) in `SPC-0266`. Which keys may change between releases is set by `SPC-0785`.
 
 ## Boundary
 

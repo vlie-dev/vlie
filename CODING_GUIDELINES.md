@@ -578,12 +578,12 @@ formatting on staged files. Run the full local verification gate separately.
 
 Vlie follows SemVer 2.0.0. Bump the version by what the release holds:
 
-| Change in the release                                                                     | Bump  |
-| ----------------------------------------------------------------------------------------- | ----- |
-| Breaking change to a public API, LSP capabilities, CLI flags, config format, Starlark API | MAJOR |
-| New feature, capability or extension point that breaks nothing                            | MINOR |
-| Only bug fixes, performance improvements or documentation                                 | PATCH |
-| Only `refactor`, `test`, `chore`, `build` or `ci` commits                                 | None  |
+| Change in the release                                                                                            | Bump  |
+| ---------------------------------------------------------------------------------------------------------------- | ----- |
+| Breaking change to a public API (surfaces: `SPC-0785`), LSP capabilities, CLI flags, config format, Starlark API | MAJOR |
+| New feature, capability or extension point that breaks nothing                                                   | MINOR |
+| Only bug fixes, performance improvements or documentation                                                        | PATCH |
+| Only `refactor`, `test`, `chore`, `build` or `ci` commits                                                        | None  |
 
 A new required method on a trait users implement, such as a typed-AST or
 Starlark-facing trait, breaks them, and a default body avoids the break. A new
@@ -591,18 +591,18 @@ variant in a serialized configuration enum or an LSP enum breaks every reader
 that rejects unknown values, so count it as breaking unless the format
 tolerates it.
 
-While Vlie is `0.x.y`, a patch release stays compatible with the release it
-follows, and only a minor release may break the API.
+While Vlie is `0.x.y`, a release may break a surface listed in `SPC-0785`
+only with a Breaking entry in its changelog section.
 
 Prepare a release in this order:
 
 1. Close every issue in the milestone or move it, then close the milestone. An
    open issue blocks the tag.
 2. Move the `Unreleased` entries in `CHANGELOG.md` into a section for the new
-   version, grouped under Added, Changed, Deprecated, Removed, Fixed and
+   version, grouped under Breaking, Added, Changed, Deprecated, Removed, Fixed and
    Security.
    Do the same for `editors/vscode/CHANGELOG.md`, which ships in the VSIX.
-3. Call out every breaking change in the release notes.
+3. List every breaking change under the Breaking heading (`REQ-0806`).
 4. Bump the workspace version and set each plugin's version under `editors/`
    to match, because a plugin carries the server's version (REQ-9965). Open
    the change as a pull request, so CI runs the full test verb on it. A

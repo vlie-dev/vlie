@@ -75,7 +75,7 @@ states:
 
 ## Scope
 
-This specification defines the `vlie` single-binary command-line surface: its subcommands, flags, environment variables, file discovery, exit codes, and release archives. Diagnostic output schemas live in `SPC-0760`, `.vlie.toml` configuration in `SPC-0770`, build-system sync internals in `SPC-0160`, and LSP protocol and editor settings behavior in `SPC-0260` and `SPC-0266`.
+This specification defines the `vlie` single-binary command-line surface: its subcommands, flags, environment variables, file discovery, exit codes, and release archives. Diagnostic output schemas live in `SPC-0760`, `.vlie.toml` configuration in `SPC-0770`, build-system sync internals in `SPC-0160`, and LSP protocol and editor settings behavior in `SPC-0260` and `SPC-0266`. Which subcommands, flags, and exit codes may change between releases is set by `SPC-0785`.
 
 ## Boundary
 
