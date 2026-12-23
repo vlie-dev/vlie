@@ -292,13 +292,15 @@ fn sync_maven_populates_test_compilation_release_and_args() {
   <properties>\n\
 <maven.compiler.release>8</maven.compiler.release>\n\
 <maven.compiler.testRelease>17</maven.compiler.testRelease>\n\
+<kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion>\n\
+<kotlin.compiler.apiVersion>1.8</kotlin.compiler.apiVersion>\n\
   </properties>\n\
   <build>\n\
 <directory>{canon}/target</directory>\n\
 <sourceDirectory>{canon}/src/main/java</sourceDirectory>\n\
 <testSourceDirectory>{canon}/src/test/java</testSourceDirectory>\n\
 <plugins>\n\
-  <plugin><artifactId>kotlin-maven-plugin</artifactId></plugin>\n\
+  <plugin><artifactId>kotlin-maven-plugin</artifactId><version>2.1.20</version></plugin>\n\
   <plugin>\n\
     <artifactId>maven-compiler-plugin</artifactId>\n\
     <configuration>\n\
@@ -326,7 +328,11 @@ EOF\nexit 0\n",
     let options = SyncOptions::new(root.to_path_buf());
     let project = sync_maven(root, &options).unwrap();
     let module = &project.modules[0];
-    assert_eq!(module.compiler.as_ref().unwrap().java_release, Some(8));
+    let compiler = module.compiler.as_ref().unwrap();
+    assert_eq!(compiler.java_release, Some(8));
+    assert_eq!(compiler.kotlin_version.as_deref(), Some("2.1.20"));
+    assert_eq!(compiler.kotlin_language_version.as_deref(), Some("1.9"));
+    assert_eq!(compiler.kotlin_api_version.as_deref(), Some("1.8"));
     let test = module
         .compilations
         .iter()
