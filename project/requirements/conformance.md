@@ -969,8 +969,9 @@ The return values and the thrown types of a lambda body count toward congruence,
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/counterparts.rs]
 
 The javac counterpart a Java code's descriptor and theme specification name MUST be the diagnostic key javac 25 reports for the input that code's rule describes.
 
