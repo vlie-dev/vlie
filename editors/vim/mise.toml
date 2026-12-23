@@ -1,0 +1,56 @@
+# The Vim integration's tasks, a part of the repository's mise monorepo.
+# Node.js comes from the root mise.toml; Vim is this part's own pin.
+
+[tools]
+"conda:vim" = "9.2.1448"
+
+[tasks.install]
+description = "Install the npm dependencies the lockfile pins"
+dir = "{{config_root}}/coc-vlie"
+run = "npm ci"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+
+[tasks.check]
+description = "Check coc-vlie's formatting, lint and types"
+depends = ["install"]
+dir = "{{config_root}}/coc-vlie"
+run = [
+  "npm exec -- prettier --check .",
+  "npm exec -- eslint --max-warnings 0 .",
+  "npm exec -- tsc --noEmit",
+]
+
+[tasks."test:unit"]
+description = "Run coc-vlie's unit tests"
+depends = ["install"]
+dir = "{{config_root}}/coc-vlie"
+run = "npm exec -- vitest run"
+
+[tasks.build]
+description = "Bundle coc-vlie, then check the package and the server settings"
+depends = ["install"]
+dir = "{{config_root}}/coc-vlie"
+run = [
+  "npm run build",
+  "npm run -s check-package",
+  "npm run -s settings -- --check",
+]
+
+[tasks."test:vim"]
+description = "Run ALE and coc.nvim in headless Vim against a server built from this checkout"
+depends = ["build"]
+run = [
+  "cargo build -p vlie --bin vlie",
+  'test/run.sh "${CARGO_TARGET_DIR:-../../target}/debug/vlie"',
+]
+
+[tasks.settings]
+description = "Record a server's settings schema and declare its settings: mise run settings -- --server <vlie>"
+depends = ["install"]
+dir = "{{config_root}}/coc-vlie"
+run = "npm run -s settings --"
+
+[tasks.ci]
+description = "Run every stage the Vim integration's CI job runs"
+depends = ["check", "test:unit", "build", "test:vim"]

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "vlie.formatOnSave": {
+      "default": false,
+      "description": "Format the document automatically before saving via textDocument/willSaveWaitUntil.",
+      "type": "boolean"
+    },
+    "vlie.inlayHints.parameterNames": {
+      "default": true,
+      "description": "Show the parameter name before a literal or null argument, as an inlay hint.",
+      "type": "boolean"
+    },
+    "vlie.inlayHints.types": {
+      "default": true,
+      "description": "Show the inferred type of a declaration that writes none, as an inlay hint.",
+      "type": "boolean"
+    },
+    "vlie.sync": {
+      "default": "ask",
+      "description": "What a changed build file does: \"ask\" asks before running the build tool to sync the project model, and \"automatic\" syncs at once. Set \"automatic\" only for a workspace you trust, because a sync runs its build.",
+      "enum": [
+        "ask",
+        "automatic"
+      ],
+      "type": "string"
+    },
+    "vlie.telemetry": {
+      "default": false,
+      "description": "Send the editor telemetry events, such as how many files indexing read and how long it took.",
+      "type": "boolean"
+    }
+  },
+  "title": "Vlie editor settings",
+  "type": "object"
+}

@@ -1,0 +1,40 @@
+" SPDX-FileCopyrightText: 2026 Vlie Development Team
+" SPDX-License-Identifier: Apache-2.0
+"
+" The Vim configuration the headless tests run with. The plugins come from
+" directories named in the environment, so nothing outside the repository and
+" the checkouts the task pins is read.
+set nocompatible
+set noswapfile nobackup nowritebackup
+set shortmess+=I
+filetype plugin indent on
+syntax on
+
+let s:here = fnamemodify(resolve(expand('<sfile>:p')), ':h')
+let g:vlie_test_root = fnamemodify(s:here, ':h')
+let g:vlie_fixture = !empty($VLIE_FIXTURE) ? resolve($VLIE_FIXTURE) : s:here . '/fixtures/my project'
+
+if !empty($VLIE_VIM_ALE)
+    let &runtimepath = $VLIE_VIM_ALE . ',' . &runtimepath
+    let &runtimepath .= ',' . $VLIE_VIM_ALE . '/after'
+endif
+
+" The Vlie ALE linters live in this repository.
+let &runtimepath = g:vlie_test_root . '/ale,' . &runtimepath
+
+let g:ale_enabled = 1
+let g:ale_lint_on_enter = 0
+let g:ale_lint_on_text_changed = 'never'
+let g:ale_lint_on_insert_leave = 0
+let g:ale_lint_on_save = 0
+let g:ale_lint_on_filetype_changed = 0
+let g:ale_vlie_executable = !empty($VLIE_BIN) ? $VLIE_BIN : 'vlie'
+
+" coc.nvim, when a checkout is named: its extensions and settings live in
+" scratch directories.
+if !empty($VLIE_COC)
+    let &runtimepath = $VLIE_COC . ',' . &runtimepath
+    let g:coc_config_home = $VLIE_COC_CONFIG
+    let g:coc_data_home = $VLIE_COC_DATA
+    let g:coc_start_at_startup = 1
+endif

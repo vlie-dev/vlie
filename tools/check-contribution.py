@@ -22,7 +22,7 @@ SIGNOFF = re.compile(r"Signed-off-by: .+ <([^<>]+)>", re.IGNORECASE)
 DEPENDABOT = "dependabot[bot]"
 DEPENDENCY_FILE = re.compile(
     r"(?:Cargo\.(?:toml|lock)|fuzz/Cargo\.(?:toml|lock)|crates/[^/]+/Cargo\.toml|"
-    r"(?:editors/(?:vscode|sublime)|grammars)/package(?:-lock)?\.json)"
+    r"(?:editors/(?:vscode|sublime|vim/coc-vlie)|grammars)/package(?:-lock)?\.json)"
 )
 
 

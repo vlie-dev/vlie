@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import runpy
 import stat
 import subprocess
@@ -354,6 +355,116 @@ class VerifyRelease(unittest.TestCase):
         result = self.run_script()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("expected 8 archives and 8 VSIX files", result.stderr)
+
+
+class CocVlieJob(unittest.TestCase):
+    """The release job that publishes coc-vlie."""
+
+    def job(self):
+        workflow = (TOOLS.parent / ".github/workflows/release.yml").read_text()
+        body = workflow.split("\n  npm-coc-vlie:\n")[1]
+        return re.split(r"\n  \S", body)[0]
+
+    def test_publishes_only_a_release_tag_after_the_release(self):
+        job = self.job()
+        self.assertIn("needs: [meta, release]", job)
+        self.assertIn("if: needs.meta.outputs.publish == 'true'", job)
+
+    def test_authenticates_without_a_stored_token(self):
+        job = self.job()
+        self.assertIn("id-token: write", job)
+        for token in ("secrets.", "NODE_AUTH_TOKEN", "NPM_TOKEN", "registry-url:"):
+            self.assertNotIn(token, job)
+
+    def test_publishes_the_tarball_vim_tested(self):
+        job = self.job()
+        tested = 'run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"'
+        published = 'publish-coc-vlie.sh "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"'
+        self.assertLess(job.index(tested), job.index(published))
+        self.assertEqual(job.count("npm run build"), 1)
+
+
+class CocVliePublish(unittest.TestCase):
+    """Drives publish-coc-vlie.sh with a stand-in npm and registry."""
+
+    NPM = """#!/bin/sh
+echo "$*" >> "$LOG"
+case "$1" in
+  view)
+    case "$3" in
+      version)
+        if [ -n "${VIEW_ERROR:-}" ]; then echo "npm error code $VIEW_ERROR" >&2; exit 1; fi
+        if [ -f "$REGISTRY" ]; then echo "${2#coc-vlie@}"; else echo "npm error code E404" >&2; exit 1; fi ;;
+      *) cat "$REGISTRY.${3#dist-tags.}" ;;
+    esac ;;
+  publish)
+    cp "$2" "$REGISTRY"
+    echo "$VERSION" > "$REGISTRY.$4" ;;
+  install) ;;
+  pack)
+    while [ "$1" != --pack-destination ]; do shift; done
+    cp "$REGISTRY" "$2/served.tgz"
+    echo served.tgz ;;
+esac
+"""
+
+    def publish(self, version, served=None, **env):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root / "npm").write_text(self.NPM)
+            (root / "npm").chmod(0o755)
+            tarball = root / "coc-vlie.tgz"
+            tarball.write_bytes(b"tested")
+            if served is not None:
+                (root / "registry").write_bytes(served)
+            result = subprocess.run(
+                ["bash", TOOLS / "publish-coc-vlie.sh", version, tarball],
+                env={
+                    **os.environ,
+                    "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
+                    "LOG": str(root / "log"),
+                    "REGISTRY": str(root / "registry"),
+                    "VERSION": version,
+                    "PUBLISH_RETRY_SECONDS": "0",
+                    **env,
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            log = (root / "log").read_text() if (root / "log").exists() else ""
+            return result, [line for line in log.splitlines() if line.startswith("publish ")]
+
+    def test_only_stable_versions_reach_latest(self):
+        channels = {
+            "0.0.2": "next",
+            "0.1.0": "next",
+            "0.3.4": "next",
+            "1.1.0": "next",
+            "0.2.0": "latest",
+            "1.0.0": "latest",
+        }
+        for version, tag in channels.items():
+            with self.subTest(version):
+                result, published = self.publish(version)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(len(published), 1)
+                self.assertIn(f"--tag {tag} ", published[0])
+
+    def test_a_rerun_checks_the_published_package_without_publishing(self):
+        result, published = self.publish("0.2.0", served=b"tested")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(published, [])
+
+    def test_fails_when_the_registry_serves_other_bytes(self):
+        result, _ = self.publish("0.2.0", served=b"other")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("differs from the tested tarball", result.stderr)
+
+    def test_a_registry_error_publishes_nothing(self):
+        result, published = self.publish("0.2.0", VIEW_ERROR="E500")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(published, [])
 
 
 class SquashMessages(unittest.TestCase):

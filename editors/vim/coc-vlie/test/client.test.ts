@@ -1,0 +1,341 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { parseShowReferences, syncArguments } from "../src/commands.ts";
+import { workspaceVersion } from "../scripts/check-package.mts";
+
+interface Middleware {
+  executeCommand(
+    command: string,
+    args: unknown[],
+    next: (command: string, args: unknown[]) => unknown,
+  ): Promise<unknown>;
+  workspace: { configuration(params: { items: { section?: string }[] }): unknown[] };
+}
+
+interface ClientOptions {
+  documentSelector: unknown;
+  initializationOptions: unknown;
+  middleware: Middleware;
+}
+
+const coc = vi.hoisted(() => {
+  const state = {
+    clients: [] as {
+      id: string;
+      serverOptions: { command: string; args: string[] };
+      clientOptions: ClientOptions;
+      stop: ReturnType<typeof vi.fn>;
+      start: ReturnType<typeof vi.fn>;
+      sendNotification: ReturnType<typeof vi.fn>;
+      started: boolean;
+      initializeResult: { serverInfo?: { version: string } };
+    }[],
+    registered: [] as Record<string, (...args: unknown[]) => unknown>[],
+    disposed: [] as string[],
+    errors: [] as string[],
+    warnings: [] as string[],
+    executed: [] as unknown[][],
+    configChange: undefined as
+      ((event: { affectsConfiguration(s: string): boolean }) => void) | undefined,
+    setting: undefined as string | undefined,
+    download: false,
+    serverVersion: "0.0.1",
+  };
+  return state;
+});
+
+vi.mock("coc.nvim", () => {
+  class LanguageClient {
+    id: string;
+    started = true;
+    stop = vi.fn(() => Promise.resolve());
+    start = vi.fn(() => ({ dispose: () => undefined }));
+    sendNotification = vi.fn();
+    initializeResult = { serverInfo: { version: coc.serverVersion } };
+    constructor(
+      id: string,
+      _name: string,
+      public serverOptions: { command: string; args: string[] },
+      public clientOptions: ClientOptions,
+    ) {
+      this.id = id;
+      coc.clients.push(this);
+    }
+    ready = Promise.resolve();
+    onReady() {
+      return this.ready;
+    }
+  }
+  const commandTable: Record<string, (...args: unknown[]) => unknown> = {};
+  coc.registered.push(commandTable);
+  return {
+    LanguageClient,
+    commands: {
+      registerCommand(id: string, run: (...args: unknown[]) => unknown) {
+        commandTable[id] = run;
+        return { dispose: () => coc.disposed.push(id) };
+      },
+      executeCommand(...args: unknown[]) {
+        coc.executed.push(args);
+        return Promise.resolve();
+      },
+    },
+    services: {
+      registLanguageClient: () => ({ dispose: () => coc.disposed.push("client") }),
+    },
+    window: {
+      createOutputChannel: () => ({ show: vi.fn(), dispose: () => coc.disposed.push("output") }),
+      showErrorMessage: (message: string) => coc.errors.push(message),
+      showWarningMessage: (message: string) => coc.warnings.push(message),
+    },
+    workspace: {
+      document: Promise.resolve({ uri: "file:///w/A.java" }),
+      getConfiguration: () => ({
+        get: (key: string, fallback?: unknown) =>
+          key === "server.download" ? coc.download : fallback,
+        inspect: (key: string) => (key === "server.path" ? { globalValue: coc.setting } : {}),
+      }),
+      onDidChangeConfiguration(listener: typeof coc.configChange) {
+        coc.configChange = listener;
+        return { dispose: () => coc.disposed.push("configuration") };
+      },
+    },
+  };
+});
+
+const { activate } = await import("../src/index.ts");
+
+beforeEach(() => {
+  coc.clients.length = 0;
+  coc.disposed.length = 0;
+  coc.errors.length = 0;
+  coc.warnings.length = 0;
+  coc.executed.length = 0;
+  coc.setting = undefined;
+  coc.download = false;
+  coc.serverVersion = "0.0.1";
+});
+
+function context(): { storagePath: string; subscriptions: { dispose(): void }[] } {
+  return { storagePath: "/nonexistent-storage", subscriptions: [] };
+}
+
+describe("activation", () => {
+  it("refuses to start, naming where it looked, when no server is found", async () => {
+    coc.setting = "/no/such/vlie";
+    const original = process.env["PATH"];
+    process.env["PATH"] = "/no/such/dir";
+    try {
+      await activate(context() as never);
+    } finally {
+      process.env["PATH"] = original;
+    }
+    expect(coc.clients).toEqual([]);
+    expect(coc.errors[0]).toContain("/no/such/vlie");
+    expect(coc.errors[0]).toContain("releases/tag/v");
+  });
+
+  describe("with a server", () => {
+    const stub = resolve(import.meta.dirname, "fixtures/stub-vlie.sh");
+
+    it("warns once about a server of another minor version and keeps it (REQ-9968)", async () => {
+      coc.setting = stub;
+      coc.serverVersion = "0.2.0";
+      await activate(context() as never);
+      await vi.waitFor(() => expect(coc.warnings).toHaveLength(1));
+      expect(coc.warnings[0]).toContain("0.2.0");
+      coc.registered[0]?.["vlie.restartServer"]?.();
+      await vi.waitFor(() => expect(coc.clients[0]?.start).toHaveBeenCalledOnce());
+      expect(coc.warnings).toHaveLength(1);
+      expect(coc.clients).toHaveLength(1);
+    });
+
+    it("says nothing about a server of its own version", async () => {
+      coc.setting = stub;
+      await activate(context() as never);
+      await new Promise((done) => setImmediate(done));
+      expect(coc.warnings).toEqual([]);
+    });
+
+    it("starts `vlie lsp` for Java, Kotlin and Kotlin scripts", async () => {
+      coc.setting = stub;
+      const ctx = context();
+      await activate(ctx as never);
+      const [client] = coc.clients;
+      expect(client?.serverOptions.command).toBe(stub);
+      expect(client?.serverOptions.args).toEqual(["lsp"]);
+      expect(client?.clientOptions.documentSelector).toEqual([
+        { language: "java" },
+        { language: "kotlin" },
+        { scheme: "file", pattern: "**/*.kts" },
+      ]);
+      expect(client?.clientOptions.initializationOptions).toEqual({ telemetry: false });
+    });
+
+    it("handles vlie.showReferences locally and forwards the other commands", async () => {
+      coc.setting = stub;
+      await activate(context() as never);
+      const middleware = coc.clients[0]?.clientOptions.middleware;
+      if (!middleware) throw new Error("no client");
+      const next = vi.fn(() => Promise.resolve("server"));
+      const location = {
+        uri: "file:///w/B.java",
+        range: { start: { line: 1, character: 2 }, end: { line: 1, character: 5 } },
+      };
+      const position = { line: 3, character: 4 };
+      await middleware.executeCommand(
+        "vlie.showReferences",
+        ["file:///w/A.java", position, [location]],
+        next,
+      );
+      expect(next).not.toHaveBeenCalled();
+      expect(coc.executed).toEqual([
+        ["editor.action.showReferences", "file:///w/A.java", position, [location]],
+      ]);
+
+      coc.executed.length = 0;
+      await middleware.executeCommand("vlie.showReferences", ["file:///w/A.java", "bad", []], next);
+      expect(coc.executed).toEqual([]);
+
+      await middleware.executeCommand("vlie.sync", [], next);
+      expect(next).toHaveBeenLastCalledWith("vlie.sync", ["file:///w/A.java"]);
+      await middleware.executeCommand("vlie.restart", [], next);
+      expect(next).toHaveBeenLastCalledWith("vlie.restart", []);
+    });
+
+    it("answers workspace/configuration with the server's section only", async () => {
+      coc.setting = stub;
+      await activate(context() as never);
+      const middleware = coc.clients[0]?.clientOptions.middleware;
+      if (!middleware) throw new Error("no client");
+      const answer = middleware.workspace.configuration({
+        items: [{ section: "vlie" }, { section: "other" }],
+      });
+      expect(answer[1]).toBeNull();
+      expect(Object.keys(answer[0] as object)).not.toContain("server");
+    });
+
+    it("restarts the process, shows output, and disposes everything on shutdown", async () => {
+      coc.setting = stub;
+      const ctx = context();
+      await activate(ctx as never);
+      const commands = coc.registered[0] ?? {};
+      commands["vlie.restartServer"]?.();
+      await vi.waitFor(() => expect(coc.clients[0]?.start).toHaveBeenCalledOnce());
+      expect(coc.clients[0]?.stop).toHaveBeenCalledOnce();
+      expect(Object.keys(commands)).toEqual(
+        expect.arrayContaining(["vlie.restartServer", "vlie.showOutput"]),
+      );
+      for (const subscription of ctx.subscriptions) {
+        subscription.dispose();
+      }
+      expect(coc.disposed).toEqual(
+        expect.arrayContaining([
+          "client",
+          "vlie.restartServer",
+          "vlie.showOutput",
+          "configuration",
+          "output",
+        ]),
+      );
+    });
+
+    it("forwards a settings change as didChangeConfiguration, only for vlie", async () => {
+      coc.setting = stub;
+      await activate(context() as never);
+      coc.configChange?.({ affectsConfiguration: () => false });
+      expect(coc.clients[0]?.sendNotification).not.toHaveBeenCalled();
+      coc.configChange?.({ affectsConfiguration: (s) => s === "vlie" });
+      expect(coc.clients[0]?.sendNotification).toHaveBeenCalledWith(
+        "workspace/didChangeConfiguration",
+        { settings: { vlie: {} } },
+      );
+    });
+  });
+});
+
+describe("local commands", () => {
+  const position = { line: 0, character: 0 };
+  const location = { uri: "file:///a", range: { start: position, end: position } };
+
+  it("accepts well-formed references and rejects malformed ones", () => {
+    expect(parseShowReferences(["file:///a", position, [location]])).toEqual({
+      uri: "file:///a",
+      position,
+      locations: [location],
+    });
+    expect(parseShowReferences([1, position, []])).toBeUndefined();
+    expect(parseShowReferences(["file:///a", { line: -1, character: 0 }, []])).toBeUndefined();
+    expect(parseShowReferences(["file:///a", position, [{ uri: "x" }]])).toBeUndefined();
+    expect(parseShowReferences(["file:///a", position, "no"])).toBeUndefined();
+    expect(parseShowReferences([])).toBeUndefined();
+  });
+
+  it("adds the current document to a bare sync and keeps the caller's arguments", () => {
+    expect(syncArguments([], "file:///a")).toEqual(["file:///a"]);
+    expect(syncArguments(["file:///b"], "file:///a")).toEqual(["file:///b"]);
+    expect(syncArguments([], undefined)).toEqual([]);
+  });
+});
+
+describe("the manifest", () => {
+  const root = resolve(import.meta.dirname, "..");
+  const manifest = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {
+    version: string;
+    engines: { coc: string };
+    activationEvents: string[];
+    main: string;
+    files: string[];
+    contributes: {
+      commands: { command: string }[];
+      rootPatterns: { filetype: string; patterns: string[] }[];
+    };
+  };
+
+  it("activates for Java and Kotlin", () => {
+    expect(manifest.activationEvents).toEqual([
+      "onLanguage:java",
+      "onLanguage:kotlin",
+      // coc.nvim hides a server's commands from `:CocList commands` unless
+      // the manifest names them.
+      "onCommand:vlie.sync",
+      "onCommand:vlie.restart",
+      "onCommand:vlie.openBuildFile",
+    ]);
+    expect(manifest.engines.coc).toBeDefined();
+  });
+
+  it("carries the workspace version", () => {
+    const cargo = readFileSync(resolve(root, "../../../Cargo.toml"), "utf8");
+    expect(manifest.version).toBe(workspaceVersion(cargo));
+  });
+
+  it("ships only the bundle, the license and the readme", () => {
+    expect(manifest.main).toBe("lib/index.js");
+    expect(manifest.files).toEqual(["lib/index.js", "LICENSE", "README.md"]);
+  });
+
+  it("roots Java and Kotlin workspaces at the project, not at Vim's directory", () => {
+    const patterns = manifest.contributes.rootPatterns;
+    expect(patterns.map((p) => p.filetype)).toEqual(["java", "kotlin"]);
+    for (const { patterns: files } of patterns) {
+      expect(files).toEqual(expect.arrayContaining([".vlie.toml", "settings.gradle", "pom.xml"]));
+    }
+  });
+
+  it("lists the commands a user runs from :CocCommand", () => {
+    const listed = manifest.contributes.commands.map((c) => c.command);
+    expect(listed).toEqual(
+      expect.arrayContaining([
+        "vlie.sync",
+        "vlie.restart",
+        "vlie.restartServer",
+        "vlie.showOutput",
+      ]),
+    );
+  });
+});

@@ -113,6 +113,8 @@ def prepare(apply):
     manifests = [
         "editors/vscode/package.json",
         "editors/vscode/package-lock.json",
+        "editors/vim/coc-vlie/package.json",
+        "editors/vim/coc-vlie/package-lock.json",
         "editors/sublime/package.json",
         "grammars/package.json",
         "grammars/package-lock.json",

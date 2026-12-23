@@ -56,7 +56,8 @@ jobs:
             echo "::error::version $version isn't a plain X.Y.Z"
             exit 1
           fi
-          for manifest in editors/vscode/package.json editors/sublime/package.json grammars/package.json; do
+          for manifest in editors/vscode/package.json editors/vim/coc-vlie/package.json \
+            editors/sublime/package.json grammars/package.json; do
             test "$(jq -r .version "$manifest")" = "$version" || {
               echo "::error::$manifest does not carry workspace version $version"
               exit 1
@@ -914,3 +915,53 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
             --dir "$RUNNER_TEMP/published" --pattern 'vlie-*' --pattern SHA256SUMS
           tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/published" "$GITHUB_REPOSITORY"
+
+  # Publishes coc-vlie after the release it downloads its server from is
+  # public: it builds the package, drives that tarball in headless Vim against
+  # the released server, publishes the same file by npm trusted publishing and
+  # checks what the registry serves (`tools/publish-coc-vlie.sh`).
+  npm-coc-vlie:
+    name: Publish coc-vlie
+    needs: [meta, release]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No `registry-url`: it writes a token line to .npmrc, which npm would
+      # use instead of the workflow's identity.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-archives
+          path: ${{ runner.temp }}/server-archives
+      - name: Build and test the package
+        working-directory: editors/vim/coc-vlie
+        run: |
+          npm ci
+          npm exec -- tsc --noEmit
+          npm exec -- vitest run
+          npm run build
+          npm run -s check-package
+          npm run -s settings -- --check
+          npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Test the package in Vim against the released server
+        run: |
+          set -euo pipefail
+          archive="vlie-$VERSION-linux-x64-glibc.tar.gz"
+          (cd "$RUNNER_TEMP/server-archives" && sha256sum --check "$archive.sha256")
+          mkdir "$RUNNER_TEMP/server"
+          tar -xzf "$RUNNER_TEMP/server-archives/$archive" -C "$RUNNER_TEMP/server" vlie
+          command -v vim >/dev/null || { sudo apt-get update && sudo apt-get install -y vim-nox; }
+          editors/vim/test/run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"
+      - name: Publish to npm and check the registry
+        run: tools/publish-coc-vlie.sh "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"

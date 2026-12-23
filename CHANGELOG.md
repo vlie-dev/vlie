@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The language server no longer publishes type errors for unresolved names while
+  it is still indexing and loading the classpath.
+
+### Added
+
+- Vim integration: the `coc-vlie` extension for coc.nvim, published to npm with
+  each release, and ALE linters for `vlie check` and `vlie lsp`.
+
 ### Changed
 
 - Windows release binaries are signed with Authenticode through Azure Artifact

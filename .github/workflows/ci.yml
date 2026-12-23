@@ -54,6 +54,7 @@ jobs:
       grammars: ${{ steps.filter.outputs.grammars }}
       vscode: ${{ steps.filter.outputs.vscode }}
       clients: ${{ steps.filter.outputs.clients }}
+      vim: ${{ steps.filter.outputs.vim }}
       pr-base: ${{ steps.filter.outputs.pr-base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,6 +78,7 @@ jobs:
           grammars=false
           vscode=false
           clients=false
+          vim=false
           case "$EVENT" in
             pull_request) rust=false ;;
             schedule)
@@ -103,6 +105,7 @@ jobs:
                 grammars=true
                 vscode=true
                 clients=true
+                vim=true
               fi
               ;;
           esac
@@ -118,15 +121,17 @@ jobs:
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
               if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|vscode|release)\.yml)$' <<< "$paths"; then vscode=true; fi
               if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime)/)|^(mise\.toml|editors/test_clients\.py|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|clients)\.yml)$' <<< "$paths"; then clients=true; fi
+              if grep -Eq '^editors/vim/|^(mise\.toml|project/specs/SPC-08(80-editor-integrations|86-vim-integration)\.md|\.github/workflows/(ci|vim|release)\.yml)$' <<< "$paths"; then vim=true; fi
             else
               deny=true
               grammars=true
               vscode=true
               clients=true
+              vim=true
             fi
           fi
-          printf 'quick=%s\nrust=%s\ndeny=%s\ngrammars=%s\nvscode=%s\nclients=%s\n' \
-            "$quick" "$rust" "$deny" "$grammars" "$vscode" "$clients" >> "$GITHUB_OUTPUT"
+          printf 'quick=%s\nrust=%s\ndeny=%s\ngrammars=%s\nvscode=%s\nclients=%s\nvim=%s\n' \
+            "$quick" "$rust" "$deny" "$grammars" "$vscode" "$clients" "$vim" >> "$GITHUB_OUTPUT"
 
   contribution:
     name: Contribution policy
@@ -174,6 +179,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.clients == 'true'
     uses: ./.github/workflows/clients.yml
+
+  vim:
+    needs: changes
+    if: needs.changes.outputs.vim == 'true'
+    uses: ./.github/workflows/vim.yml
 
   # Clippy checks every target `cargo check` does, so this job checks only
   # the `alloc-stats` feature, which every other job leaves off.
@@ -580,6 +590,7 @@ jobs:
       - grammars
       - vscode
       - thin-clients
+      - vim
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -595,6 +606,7 @@ jobs:
           GRAMMARS: ${{ needs.changes.outputs.grammars }}
           VSCODE: ${{ needs.changes.outputs.vscode }}
           CLIENTS: ${{ needs.changes.outputs.clients }}
+          VIM: ${{ needs.changes.outputs.vim }}
         run: |
           expected=(changes)
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != 'dependabot[bot]' ]; then expected+=(contribution); fi
@@ -604,6 +616,7 @@ jobs:
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
           if [ "$VSCODE" = true ]; then expected+=(vscode); fi
           if [ "$CLIENTS" = true ]; then expected+=(thin-clients); fi
+          if [ "$VIM" = true ]; then expected+=(vim); fi
           required=$(printf '%s\n' "${expected[@]}" | jq -R . | jq -s .)
           jq -e --argjson required "$required" '
             . as $jobs

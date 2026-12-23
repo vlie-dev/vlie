@@ -1932,6 +1932,82 @@ async fn fully_parsed_reports_hold_back_classpath_imports() {
     );
 }
 
+/// A push client gets no semantic finding before `FullSemantic`: the
+/// classes a file declares aren't resolvable until the index and classpath
+/// load, so a type stage run earlier would report them as unresolved. Java
+/// and Kotlin get their type errors once the level is reached.
+#[cfg(unix)]
+#[tokio::test]
+async fn pushed_diagnostics_hold_back_semantic_stages_until_full_semantics() {
+    let workspace = tempfile::tempdir().unwrap();
+    let held = hold_classpath(workspace.path());
+    let documents = [
+        (
+            "java/App.java",
+            "java",
+            "class App {\n    App f() { return new Other(); }\n}\nclass Other {}\n",
+            "J08001",
+        ),
+        (
+            "kotlin/Main.kt",
+            "kotlin",
+            "class A\nclass B\nfun main() {\n    val n: A = B()\n}\n",
+            "K08001",
+        ),
+    ]
+    .map(|(relative, language, text, code)| {
+        let path = workspace.path().join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        (vlie_lsp::uri::from_path(&path).0, language, text, code)
+    });
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    // An explicit trace keeps the client from waiting for the index.
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "trace": "messages", "capabilities": {}}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    reach_level(&mut client, 1, "FullyParsed").await;
+    for (uri, language, text, _) in &documents {
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+    }
+    let mut early = std::collections::BTreeMap::new();
+    while early.len() < documents.len() {
+        let published = client.notification("textDocument/publishDiagnostics").await;
+        let uri = published["params"]["uri"].as_str().unwrap().to_owned();
+        early.insert(uri, published["params"]["diagnostics"].clone());
+    }
+    for (uri, diagnostics) in &early {
+        assert_eq!(diagnostics, &json!([]), "{uri} at FullyParsed");
+    }
+    release_classpath(held).await;
+    let mut waiting: Vec<_> = documents
+        .iter()
+        .map(|(uri, _, _, code)| (uri, *code))
+        .collect();
+    while !waiting.is_empty() {
+        let published = client.notification("textDocument/publishDiagnostics").await;
+        let codes: Vec<_> = published["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["code"].as_str().unwrap().to_owned())
+            .collect();
+        waiting
+            .retain(|(uri, code)| published["params"]["uri"] != uri.as_str() || codes != [*code]);
+    }
+}
+
 /// Wait until the server reports `level`, asking with request ids from
 /// `id` on; returns the next free id.
 async fn reach_level(client: &mut TestClient, mut id: i64, level: &str) -> i64 {
