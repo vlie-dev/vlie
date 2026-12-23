@@ -19,6 +19,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use vlie::output::OutputFormat;
 
 mod project_cli;
+mod usage;
 
 #[derive(Parser)]
 #[command(
@@ -197,7 +198,11 @@ enum Commands {
     },
     /// Panic on a spawned thread, to test the process-wide panic hook.
     #[command(hide = true, name = "panic-probe")]
-    PanicProbe,
+    PanicProbe {
+        /// Panic inside an isolation boundary, which recovers from it.
+        #[arg(long)]
+        caught: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -369,25 +374,21 @@ fn eprintln_lossy(args: std::fmt::Arguments<'_>) {
 /// panics of its request handlers and keeps the protocol's exit codes.
 static EXIT_ON_PANIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Install the process-wide panic hook: the default hook prints the panic
-/// message, then a panic on any thread exits 2 like every other failed run,
-/// never Rust's panic status 101 (REQ-0729).
-#[expect(
-    clippy::exit,
-    reason = "the hook ends the process from the panicking thread, which has no caller to return an exit code to"
-)]
-fn install_panic_hook() {
+fn main() {
+    // The default hook prints the panic message; then a panic that no
+    // isolation boundary catches ends the process with exit code 2 like every
+    // other failed run, never Rust's panic status 101 (REQ-0729). A panic the
+    // analysis driver or the fix offers catch stays a diagnostic or a skipped
+    // provider (REQ-9888, REQ-1460).
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default_hook(info);
-        if EXIT_ON_PANIC.load(std::sync::atomic::Ordering::Relaxed) {
+        if EXIT_ON_PANIC.load(std::sync::atomic::Ordering::Relaxed)
+            && !vlie_common::isolation::is_isolated()
+        {
             std::process::exit(2);
         }
     }));
-}
-
-fn main() {
-    install_panic_hook();
     reset_sigpipe();
     vlie_common::memory::set_purge(purge_allocator);
     // The work runs on a thread with the analysis stack, which the depth
@@ -551,12 +552,9 @@ fn install_lsp_log() {
 /// Enforce cross-subcommand option invariants that `clap`'s per-level
 /// `conflicts_with` cannot check on `global = true` flags (`SPC-0750`,
 /// `REQ-0731`).
-fn validate_cli(cli: &Cli) -> Result<(), clap::Error> {
+fn validate_cli(cli: &Cli) -> Result<(), &'static str> {
     if cli.quiet && cli.verbose {
-        return Err(Cli::command().error(
-            clap::error::ErrorKind::ArgumentConflict,
-            "the argument '--quiet' cannot be used with '--verbose'",
-        ));
+        return Err("the argument '--quiet' cannot be used with '--verbose'");
     }
     Ok(())
 }
@@ -603,109 +601,39 @@ fn run_init(options: vlie::init::InitOptions, quiet: bool) -> i32 {
     }
 }
 
-/// What a usage error says, by the kind of error clap found. Clap's own
-/// formatted text isn't used, so every Vlie error line has one form.
-fn usage_message(err: &clap::Error) -> String {
-    use clap::error::{ContextKind, ContextValue, ErrorKind};
-
-    let context = |kind| match err.get(kind) {
-        Some(ContextValue::String(value)) => Some(value.clone()),
-        Some(ContextValue::Strings(values)) => Some(values.join(", ")),
-        Some(ContextValue::StyledStr(value)) => Some(value.to_string()),
-        _ => None,
-    };
-    let arg = context(ContextKind::InvalidArg);
-    let value = context(ContextKind::InvalidValue);
-    let suggestion = context(ContextKind::SuggestedArg)
-        .or_else(|| context(ContextKind::SuggestedSubcommand))
-        .or_else(|| context(ContextKind::SuggestedValue));
-    let mut message = match (err.kind(), arg, value) {
-        (ErrorKind::UnknownArgument, Some(arg), _) => format!("unexpected argument '{arg}'"),
-        (ErrorKind::InvalidSubcommand, Some(name), _) => {
-            format!("unrecognized subcommand '{name}'")
-        }
-        (ErrorKind::InvalidValue | ErrorKind::ValueValidation, Some(arg), Some(value)) => {
-            let reason = match context(ContextKind::ValidValue) {
-                Some(valid) => format!("expected one of: {valid}"),
-                None => err_detail(err),
-            };
-            if reason.is_empty() {
-                format!("invalid value '{value}' for '{arg}'")
-            } else {
-                format!("invalid value '{value}' for '{arg}': {reason}")
-            }
-        }
-        (ErrorKind::ArgumentConflict, Some(arg), _) => match context(ContextKind::PriorArg) {
-            Some(prior) => format!("the argument '{arg}' cannot be used with '{prior}'"),
-            None => err_detail(err),
-        },
-        (ErrorKind::MissingRequiredArgument, _, _) => match context(ContextKind::InvalidArg) {
-            Some(args) => format!("the following required arguments weren't provided: {args}"),
-            None => err_detail(err),
-        },
-        (ErrorKind::MissingSubcommand, _, _) => "a subcommand is required".to_owned(),
-        (
-            ErrorKind::WrongNumberOfValues | ErrorKind::TooFewValues | ErrorKind::TooManyValues,
-            Some(arg),
-            _,
-        ) => {
-            format!("the wrong number of values was given for '{arg}'")
-        }
-        _ => err_detail(err),
-    };
-    if message.is_empty() {
-        message = "invalid command line".to_owned();
-    }
-    if let Some(suggestion) = suggestion {
-        message.push_str(&format!(" (a similar one: '{suggestion}')"));
-    }
-    message
-}
-
-/// The first line of clap's own text for `err`, without its `error:` prefix.
-fn err_detail(err: &clap::Error) -> String {
-    let text = err.render().to_string();
-    let line = text.lines().next().unwrap_or_default();
-    line.strip_prefix("error: ").unwrap_or(line).to_owned()
-}
-
-/// The one-line usage of the command `err` came from.
-fn usage_line(err: &clap::Error) -> String {
-    use clap::error::ContextKind;
-
-    let usage = match err.get(ContextKind::Usage) {
-        Some(clap::error::ContextValue::StyledStr(usage)) => usage.to_string(),
-        _ => Cli::command().render_usage().to_string(),
-    };
-    let first = usage.lines().next().unwrap_or_default().trim();
-    format!("usage: {}", first.strip_prefix("Usage: ").unwrap_or(first))
-}
-
-/// Report a usage error as `vlie: <what was wrong>` and the command's usage
-/// line on stderr, with no diagnostic code, and give its exit code, 2
-/// (REQ-0731). Help and version requests print as clap formats them and exit 0.
-fn report_usage_error(err: &clap::Error) -> i32 {
-    use clap::error::ErrorKind;
-
-    if matches!(
-        err.kind(),
-        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
-    ) {
-        let _ = err.print();
-        return 0;
-    }
-    eprintln_lossy(format_args!("vlie: {}", usage_message(err)));
-    eprintln_lossy(format_args!("{}", usage_line(err)));
+/// Print a usage error as `vlie: <what was wrong>` and the usage line on
+/// stderr (REQ-0731) and give its exit code, 2.
+fn report_usage_error(error: &usage::UsageError) -> i32 {
+    eprintln_lossy(format_args!("vlie: {}", error.message));
+    eprintln_lossy(format_args!("{}", error.usage));
     2
+}
+
+/// The usage error for `message` in the command the process was invoked as.
+fn usage_error(message: impl Into<String>) -> usage::UsageError {
+    usage::UsageError::new(&Cli::command(), &process_args(), message)
+}
+
+fn process_args() -> Vec<String> {
+    std::env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn run() -> i32 {
     let cli = match Cli::try_parse() {
         Ok(cli) => match validate_cli(&cli) {
             Ok(()) => cli,
-            Err(err) => return report_usage_error(&err),
+            Err(message) => return report_usage_error(&usage_error(message)),
         },
-        Err(err) => return report_usage_error(&err),
+        Err(err) if err.use_stderr() => {
+            let args = process_args();
+            return report_usage_error(&usage::UsageError::from_clap(&Cli::command(), &args, &err));
+        }
+        Err(help_or_version) => {
+            let _ = help_or_version.print();
+            return 0;
+        }
     };
     if matches!(cli.command, Some(Commands::Lsp { .. })) {
         EXIT_ON_PANIC.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -1034,6 +962,9 @@ fn run() -> i32 {
                     }
                     outcome.exit_code
                 }
+                Err(vlie::fmt::FmtError::Usage(message)) => {
+                    report_usage_error(&usage_error(message))
+                }
                 Err(e) => {
                     eprint!("Error: {e}");
                     let mut cause = std::error::Error::source(&e);
@@ -1070,8 +1001,16 @@ fn run() -> i32 {
                 }
             }
         }
-        Some(Commands::PanicProbe) => {
-            let _ = std::thread::spawn(|| panic!("panic-probe")).join();
+        Some(Commands::PanicProbe { caught }) => {
+            let _ = std::thread::spawn(move || {
+                if caught {
+                    let recovered = vlie_common::isolation::catch(|| panic!("panic-probe"));
+                    eprintln_lossy(format_args!("recovered: {}", recovered.is_err()));
+                } else {
+                    panic!("panic-probe");
+                }
+            })
+            .join();
             0
         }
         Some(Commands::Bench {
@@ -1345,50 +1284,16 @@ mod tests {
         for subcmd in ["version", "check", "sync"] {
             for argv in [["vlie", "-q", subcmd, "-v"], ["vlie", "-v", subcmd, "-q"]] {
                 let cli = Cli::try_parse_from(argv).expect("cross-level flags parse");
-                let err = validate_cli(&cli).unwrap_err();
                 assert_eq!(
-                    err.kind(),
-                    clap::error::ErrorKind::ArgumentConflict,
+                    validate_cli(&cli),
+                    Err("the argument '--quiet' cannot be used with '--verbose'"),
                     "{argv:?}"
                 );
-                assert_eq!(err.exit_code(), 2, "{argv:?}");
             }
         }
         for argv in [["vlie", "-q", "version"], ["vlie", "-v", "sync"]] {
             let cli = Cli::try_parse_from(argv).expect("single flag parses");
             assert!(validate_cli(&cli).is_ok(), "{argv:?}");
         }
-    }
-
-    /// REQ-0731: a usage error names what was wrong and the usage, with no
-    /// `error:` prefix and no diagnostic code, and exits 2; help exits 0.
-    #[test]
-    fn usage_errors_render_by_kind_and_exit_2() {
-        for (argv, expected) in [
-            (
-                vec!["vlie", "check", "--bogus"],
-                "vlie: unexpected argument '--bogus'",
-            ),
-            (
-                vec!["vlie", "bogus"],
-                "vlie: unrecognized subcommand 'bogus'",
-            ),
-            (
-                vec!["vlie", "sync", "--build-system", "ant"],
-                "vlie: invalid value 'ant' for '--build-system <BUILD_SYSTEM>'",
-            ),
-        ] {
-            let err = Cli::try_parse_from(&argv).err().expect("a usage error");
-            let message = usage_message(&err);
-            assert!(
-                format!("vlie: {message}").starts_with(expected),
-                "{argv:?}: {message}"
-            );
-            assert!(!message.starts_with("error"), "{argv:?}");
-            assert!(usage_line(&err).starts_with("usage: vlie"), "{argv:?}");
-            assert_eq!(report_usage_error(&err), 2, "{argv:?}");
-        }
-        let help = Cli::try_parse_from(["vlie", "--help"]).err().unwrap();
-        assert_eq!(report_usage_error(&help), 0);
     }
 }

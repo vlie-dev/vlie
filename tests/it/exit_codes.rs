@@ -18,38 +18,70 @@ fn run(args: &[&str]) -> (i32, String) {
     )
 }
 
-/// A usage error prints `vlie: …` and a usage line, with no `error:` prefix,
-/// and exits 2 in every command.
+/// A usage error prints `vlie: …` and the usage line of the invoked
+/// command, with no `error:` prefix and no diagnostic code, and exits 2.
 #[test]
 fn a_usage_error_exits_2_in_every_command() {
-    for args in [
-        &["check", "--bogus"][..],
-        &["sync", "--build-system", "ant"],
-        &["fmt", "--bogus"],
-        &["trust", "--bogus"],
-        &["version", "--bogus"],
-        &["bogus"],
-        &["-q", "version", "-v"],
+    for (args, usage) in [
+        (&["check", "--bogus"][..], "usage: vlie check"),
+        (&["check", "--jobs", "abc"], "usage: vlie check"),
+        (&["sync", "--build-system", "ant"], "usage: vlie sync"),
+        (&["sync", "--build-system"], "usage: vlie sync"),
+        (&["fmt", "--bogus"], "usage: vlie fmt"),
+        (&["fmt", "--stdin"], "usage: vlie fmt"),
+        (&["fmt", "--language", "java"], "usage: vlie fmt"),
+        (&["trust", "--bogus"], "usage: vlie trust"),
+        (&["version", "--bogus"], "usage: vlie version"),
+        (&["bench"], "usage: vlie bench"),
+        (&["-q", "version", "-v"], "usage: vlie version"),
+        (&["bogus"], "usage: vlie"),
     ] {
         let (code, stderr) = run(args);
         assert_eq!(code, 2, "{args:?}: {stderr}");
-        let mut lines = stderr.lines();
-        let first = lines.next().unwrap_or_default();
-        assert!(first.starts_with("vlie: "), "{args:?}: {stderr}");
+        let lines: Vec<&str> = stderr.lines().collect();
+        assert_eq!(lines.len(), 2, "{args:?}: {stderr}");
+        assert!(lines[0].starts_with("vlie: "), "{args:?}: {stderr}");
+        assert!(lines[1].starts_with(usage), "{args:?}: {stderr}");
         assert!(!stderr.contains("error:"), "{args:?}: {stderr}");
+        assert!(!stderr.contains("Error:"), "{args:?}: {stderr}");
         assert!(
-            lines.any(|line| line.starts_with("usage: vlie")),
-            "{args:?}: {stderr}"
+            !lines[0]
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|word| word.len() == 6
+                    && word.starts_with(['J', 'K'])
+                    && word[1..].bytes().all(|b| b.is_ascii_digit())),
+            "{args:?}: no diagnostic code: {stderr}"
         );
     }
 }
 
-/// A panic on a spawned thread exits 2, never Rust's 101.
+/// A value-parser error says its reason once.
+#[test]
+fn an_invalid_value_names_its_reason_once() {
+    let (_, stderr) = run(&["sync", "--build-system", "ant"]);
+    assert_eq!(
+        stderr.lines().next(),
+        Some(
+            "vlie: invalid value 'ant' for '--build-system <BUILD_SYSTEM>': expected 'gradle' or 'maven'"
+        )
+    );
+}
+
+/// A panic no boundary catches, on any thread, exits 2, never Rust's 101.
 #[test]
 fn a_panic_on_any_thread_exits_2() {
     let (code, stderr) = run(&["panic-probe"]);
     assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains("panic-probe"), "{stderr}");
+}
+
+/// A panic an isolation boundary catches, like the per-file boundary of
+/// `vlie check`, leaves the run going.
+#[test]
+fn a_caught_panic_does_not_end_the_run() {
+    let (code, stderr) = run(&["panic-probe", "--caught"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stderr.contains("recovered: true"), "{stderr}");
 }
 
 #[test]

@@ -31,7 +31,7 @@ pub(super) fn catch_unit<T>(db: &dyn Db, work: impl FnOnce() -> T) -> Result<T, 
     // handle and Salsa input handles. Salsa's state survives an unwind through
     // a query — it releases the query and lets the next caller re-execute it —
     // and the driver discards everything the unwound unit built.
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|payload| {
+    vlie_common::isolation::catch(std::panic::AssertUnwindSafe(work)).map_err(|payload| {
         match payload.downcast_ref::<salsa::Cancelled>() {
             Some(salsa::Cancelled::PropagatedPanic) => {
                 // The probe only reads the cancellation flag and holds no partial state.
