@@ -326,6 +326,86 @@ fn check_reports_the_forcing_pass_under_vlie_phases() {
     assert!(stderr.contains("  phase inference "), "{stderr}");
 }
 
+/// Write a JAR of one stored entry of `size` bytes, so its size on disk is
+/// `size` plus the zip headers.
+fn write_jar(path: &std::path::Path, size: usize) {
+    use std::io::Write as _;
+
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut jar = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    jar.start_file("padding.bin", stored).unwrap();
+    jar.write_all(&vec![0; size]).unwrap();
+    jar.finish().unwrap();
+}
+
+/// REQ-8884, REQ-8885: the check waits for the classpath prefetch only when
+/// the analyzed source, weighted 8 to 1, reaches the classpath bytes, never
+/// for `--file`, and says which on the `Cold run` line and in the
+/// `VLIE_PHASES=1` record. The classpath is a fixture JDK `rt.jar` of 1 MiB
+/// and a near-empty Kotlin stdlib, so a 256 KiB source (2 MiB weighted) covers
+/// it and a few bytes don't.
+#[test]
+fn check_reports_whether_it_joined_the_classpath_prefetch() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let jdk = tmp.path().join("jdk");
+    write_jar(&jdk.join("lib/rt.jar"), 1024 * 1024);
+    let stdlib = tmp.path().join("kotlin-stdlib.jar");
+    write_jar(&stdlib, 1);
+    let small = tmp.path().join("small");
+    let large = tmp.path().join("large");
+    for root in [&small, &large] {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    }
+    let big = large.join("B.java");
+    let comment = "x".repeat(256 * 1024);
+    std::fs::write(&big, format!("/* {comment} */\nclass B {{}}\n")).unwrap();
+
+    for (case, root, file, joined) in [
+        ("source under the classpath", &small, None, false),
+        ("source over the classpath", &large, None, true),
+        ("--file of that source", &large, Some(&big), false),
+    ] {
+        let mut command = Command::new(crate::vlie_bin());
+        command.args(["check", "--jobs", "1"]).arg(root);
+        if let Some(file) = file {
+            command.arg("--file").arg(file);
+        }
+        let output = command
+            .env("JAVA_HOME", &jdk)
+            .env("KOTLIN_STDLIB", &stdlib)
+            .env("XDG_CACHE_HOME", tmp.path().join("cache"))
+            .env("VLIE_PHASES", "1")
+            .env("VLIE_STORE", "0")
+            .output()
+            .expect("failed to run vlie binary");
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{case}: {stderr}");
+        assert!(
+            stderr.contains("2 classpath jar(s), 1.0 MiB."),
+            "{case}: the fixtures are the whole classpath: {stderr}"
+        );
+        let cold = stderr
+            .lines()
+            .find(|line| line.starts_with("Cold run "))
+            .unwrap_or_else(|| panic!("{case}: no `Cold run` line: {stderr}"));
+        let said = if joined {
+            ", prefetch joined before analysis."
+        } else {
+            ", prefetch left in the background."
+        };
+        assert!(cold.contains(said), "{case}: {cold}");
+        let record = format!("  prefetch joined={joined}");
+        assert!(
+            stderr.lines().any(|line| line == record),
+            "{case}: no `{record}` record: {stderr}"
+        );
+    }
+}
+
 #[test]
 fn check_format_json_emits_one_valid_ndjson_object_per_diagnostic() {
     let tmp = tempfile::TempDir::new().unwrap();

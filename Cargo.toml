@@ -183,7 +183,9 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
+parking_lot = { workspace = true }
 tempfile = "3"
+zip = { workspace = true }
 
 # The watch smoke test sends the console's Ctrl+Break to the child.
 [target.'cfg(windows)'.dev-dependencies]
