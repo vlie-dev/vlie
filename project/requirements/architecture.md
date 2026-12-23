@@ -22,6 +22,7 @@ A change MUST keep the parser, HIR, semantic, LSP and Starlark boundaries intact
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/crate_graph.rs]
 
 A crate in one architecture layer MUST NOT depend on a crate in a layer above it.
 
@@ -98,6 +99,7 @@ Background indexing of files that are not open MUST NOT trigger a full parse.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/crate_graph.rs]
 
 Code above the VFS layer MUST NOT read file content from the filesystem directly.
 

@@ -102,6 +102,17 @@ impl VlieDatabase {
         }))))
     }
 
+    /// A database that counts in `validated` each memo Salsa confirms
+    /// through its inputs, which a memo whose inputs a revision's writes
+    /// can't have touched, by durability, never needs.
+    pub fn with_validation_count(validated: Arc<std::sync::atomic::AtomicUsize>) -> Self {
+        Self::from_storage(salsa::Storage::new(Some(Box::new(move |event| {
+            if let salsa::EventKind::DidValidateMemoizedValue { .. } = event.kind {
+                validated.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }))))
+    }
+
     /// A database over `storage`, with every singleton handle unset.
     fn from_storage(storage: salsa::Storage<Self>) -> Self {
         let mut db = Self {

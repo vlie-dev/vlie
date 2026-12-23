@@ -354,9 +354,11 @@ pub fn apply_disk_changes<D: Db>(
 /// member kept a copy out, which its new text may bring back, or another
 /// member holds the text it took, so discovery may leave one of the two out.
 ///
-/// The hashes are of decoded text, so two files with different bytes that
-/// decode alike count as copies here; the discovery that follows compares
-/// their bytes and changes nothing.
+/// The hashes are of decoded text, as discovery's are, so two files with
+/// different bytes that decode alike count as copies here and in discovery,
+/// which leaves all but the first out (a file's undecodable bytes, which
+/// discovery also compares, are the one difference this check can't see, and
+/// so it may ask for a reconciliation that changes nothing).
 fn regroups<D: Db>(
     db: &D,
     vfs: &Vfs,

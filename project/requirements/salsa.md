@@ -32,6 +32,7 @@ A component other than the LSP main loop or the CLI main thread MUST NOT mutate 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-salsa/src/vfs_bridge.rs, crates/vlie-workspace/src/bootstrap.rs]
 
 The system MUST NOT create a second `SourceFile` input for a `FileId` that already has one; an existing input is updated through its setters.
 
