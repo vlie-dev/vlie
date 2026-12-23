@@ -762,6 +762,17 @@ impl<'db> InferenceContext<'db> {
                 vlie_hir::Expr::Assign { target, .. } => Some(*target),
                 _ => None,
             })
+            .flat_map(|target| {
+                // An annotated target, `@Suppress("UNUSED_VALUE") x = 1`, is
+                // the target and so is the expression it wraps.
+                let mut chain = vec![target];
+                let mut current = target;
+                while let vlie_hir::Expr::Annotated { expr, .. } = &bwsm.body.exprs[current] {
+                    chain.push(*expr);
+                    current = *expr;
+                }
+                chain
+            })
             .collect();
         let mut call_arguments: FxHashSet<ExprId<'db>> = bwsm
             .body

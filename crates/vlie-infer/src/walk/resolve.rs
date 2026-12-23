@@ -398,7 +398,9 @@ pub(super) fn infer_path<'db>(
                 .unwrap_or_else(|| ctx.error_ty());
             // Apply active smart-cast narrowings — local references reach here
             // as paths, so this is where narrowing takes effect on reads.
-            if let InferTy::Resolved(ty) = &base {
+            if let InferTy::Resolved(ty) = &base
+                && !ctx.is_assignment_target(expr_id)
+            {
                 return InferTy::Resolved(local_smartcast(ctx, expr_id, b, *ty));
             }
             base

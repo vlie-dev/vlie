@@ -970,8 +970,25 @@ fn declared_property<'db>(
         .find(|member| {
             member.name.as_str() == name.as_str()
                 && matches!(member.kind, vlie_def::MemberDeclKind::Property { .. })
+                && declared_by(db, member, &node)
         })
         .map(|member| crate::symbol::member_symbol(owner, member))
+}
+
+/// Whether the property `member` is the one `node` declares: a property
+/// declaration is its own member's location, and a header parameter shares its
+/// class's, so a member extension property of the same name is not it.
+fn declared_by(db: &dyn Db, member: &vlie_def::MemberDecl, node: &SyntaxNode) -> bool {
+    let Some(location) = member.source_location.as_ref() else {
+        return false;
+    };
+    let Some(declaration) = declaration_node(db, location.file, location.ast_id) else {
+        return false;
+    };
+    match node.kind() {
+        SyntaxKind::KT_PROPERTY_DECL => declaration.text_range() == node.text_range(),
+        _ => declaration.kind() != SyntaxKind::KT_PROPERTY_DECL,
+    }
 }
 
 /// Whether a Kotlin class parameter declares a property, by `val` or `var`.
@@ -1408,6 +1425,7 @@ pub(crate) mod tests {
         file: SourceFile,
         text: &str,
         name: &str,
+        hover_text: &str,
         uses: &[usize],
     ) {
         db.seal_workspace();
@@ -1419,7 +1437,10 @@ pub(crate) mod tests {
             assert_eq!(focus_start(&targets), declared, "definition of use {n}");
             let hover = crate::hover::hover(db.db(), file, offset)
                 .unwrap_or_else(|| panic!("no hover for use {n}"));
-            assert!(hover.markdown.contains(name), "hover of use {n}: {hover:?}");
+            assert!(
+                hover.markdown.contains(hover_text),
+                "hover of use {n}: {hover:?}"
+            );
         }
         let symbol = symbol_at(db.db(), file, declared).unwrap();
         let found: Vec<TextSize> = crate::references::find_references(db.db(), &symbol, false)
@@ -1452,7 +1473,7 @@ pub(crate) mod tests {
         for (text, name) in cases {
             let mut db = TestDb::new();
             let file = db.add_java(text).0;
-            assert_name_resolves(&mut db, file, text, name, &[1]);
+            assert_name_resolves(&mut db, file, text, name, "count", &[1]);
         }
     }
 
@@ -1464,18 +1485,42 @@ pub(crate) mod tests {
         let class = "class A(seed: Int) {\n    var count = seed\n    init { count = seed + 1 }\n}";
         let mut db = TestDb::new();
         let file = db.add_kotlin(class).0;
-        assert_name_resolves(&mut db, file, class, "seed", &[1, 2]);
+        assert_name_resolves(&mut db, file, class, "seed", "val seed: Int", &[1, 2]);
         let mut db = TestDb::new();
         let file = db.add_kotlin(class).0;
-        assert_name_resolves(&mut db, file, class, "count", &[1]);
+        assert_name_resolves(&mut db, file, class, "count", "count", &[1]);
         let header = "class B(var total: Int) { init { total = 1 } }";
         let mut db = TestDb::new();
         let file = db.add_kotlin(header).0;
-        assert_name_resolves(&mut db, file, header, "total", &[1]);
+        assert_name_resolves(&mut db, file, header, "total", "total", &[1]);
         let top = "val base = 1\nval next = base + 1";
         let mut db = TestDb::new();
         let file = db.add_kotlin(top).0;
-        assert_name_resolves(&mut db, file, top, "base", &[1]);
+        assert_name_resolves(&mut db, file, top, "base", "base", &[1]);
+        let sibling = "class P { val first = 1; val second = first + 1 }";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(sibling).0;
+        assert_name_resolves(&mut db, file, sibling, "first", "first", &[1]);
+    }
+
+    /// REQ-8606: a property used in an `init` block is the property, not a
+    /// member extension property of the same name.
+    #[test]
+    fn a_property_in_an_init_block_is_not_a_same_named_extension() {
+        let text = "class Ext {\n    val String.count: Int get() = 1\n    var count = 0\n    \
+                    init { count = 2 }\n}";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let declared = at(text, "count", 1);
+        let targets = definition(db.db(), file, at(text, "count", 2));
+        assert_eq!(focus_start(&targets), declared);
+        let symbol = symbol_at(db.db(), file, declared).unwrap();
+        let found: Vec<TextSize> = crate::references::find_references(db.db(), &symbol, false)
+            .iter()
+            .map(|r| r.range.start())
+            .collect();
+        assert_eq!(found, [at(text, "count", 2)]);
     }
 
     /// JLS 8.10.3: a record's header declares the record's name and, by

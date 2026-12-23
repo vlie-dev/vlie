@@ -101,6 +101,7 @@ Taken together, the codes in this theme report unresolved references at callees,
 
 ### K06004 UnresolvedReference
 
+- A bare name that is the target of an assignment is resolved for navigation but never reports `K06004`, even when it does not resolve, because a target such as a Java field reached through a lambda's implicit receiver does not resolve yet and reporting it would flag valid code.
 - Trigger: three inference-walk sites.
 - Callee (`infer_call`): receiver member lookup followed by scope resolution yields no candidate. A call on a receiver whose own type is `TypeKind::Error` reports nothing, because the receiver already carries the root-cause diagnostic and its unknown type can't show the callee is missing, as kotlinc reports the receiver alone. A `for` loop's synthetic `hasNext()` and `next()` (`SPC-0610`) each report when the iterator's type lacks them.
 - Bare name (`infer_path`): a dotted qualifier's first segment that is neither a package nor a type, or a standalone name with no candidate after the resolution guards.
