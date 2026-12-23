@@ -40,9 +40,9 @@ The system MUST NOT create a second `SourceFile` input for a `FileId` that alrea
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
-- verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs, crates/vlie-salsa/src/vfs_bridge.rs, crates/vlie-lsp/src/document/tests.rs]
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [crates/vlie-salsa/src/vfs_bridge.rs, crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs, crates/vlie-lsp/src/document/tests.rs]
 
 Input writes MUST carry the durability of their source: `LOW` for editor overlays, `MEDIUM` for saved files and `DiagnosticsConfig`, and `HIGH` for JDK and dependency stubs.
 

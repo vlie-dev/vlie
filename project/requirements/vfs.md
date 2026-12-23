@@ -126,11 +126,11 @@ Applying validated changes MUST update the existing `Workspace` input's file lis
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/change_pipeline.rs]
+- tests: [crates/vlie-salsa/src/vfs_bridge.rs, crates/vlie-vfs/tests/change_pipeline.rs]
 
-When a file is deleted, its `SourceFile` content MUST become empty before its `FileId` leaves the lookup map, so in-flight queries read empty content.
+When a file is deleted, its `SourceFile` content MUST become empty before its `FileId` leaves the lookup map, so in-flight queries read empty content. The deleted input MUST release its reparse base and persisted reader before removal.
 
 ## REQ-1631
 

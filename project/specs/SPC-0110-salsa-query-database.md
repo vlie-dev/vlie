@@ -26,6 +26,7 @@ states:
     REQ-1046,
     REQ-1047,
     REQ-1048,
+    REQ-1097,
     REQ-3513,
     REQ-7390,
     REQ-7404,
@@ -91,16 +92,20 @@ Every tracked query in the workspace takes `&dyn Db`, the single database trait 
 
 Only the LSP main loop or the CLI main thread mutates inputs via `&mut self` (handling LSP notifications, VFS change batches, CLI bootstrap, and project reloads); read-only request handlers clone `VlieDatabase` directly rather than using a `Snapshot<T>` wrapper (`REQ-1031`, `REQ-8302`). LSP request handlers (`crates/vlie-lsp/src/executor.rs::on_snapshot` taking `Fn(&VlieDatabase)`) and service functions (`vlie-service` taking `&dyn Db`) receive immutable references, enforcing `REQ-1031` and `REQ-1230` at compile time while only the LSP main loop or CLI main thread holds `&mut VlieDatabase`.
 
-Each `FileId` has exactly one `SourceFile`: `VfsChange::Create` makes it with `SourceFile::new` and registers it in `VlieDatabase::files`, and a `Create` for a `FileId` that already has one, such as a scan reaching an open document again, rewrites that input through `set_content`, `set_content_hash`, `set_language`, `set_path`, `set_undecodable`, and `set_reparse_base` rather than making a second (`REQ-1032`); edits via `VfsChange::Modify` or `edit_open_document` mutate the existing handle through `set_content`, `set_content_hash`, `set_undecodable`, `set_reparse_base`, and `set_language` (`crates/vlie-salsa/src/vfs_bridge.rs`, `REQ-1032`). On deletion, `apply_vfs_changes` clears content to `""` (`Durability::LOW`), resets `content_hash` to `ContentHash::UNKNOWN`, clears `undecodable`, and removes the `FileId` from `VlieDatabase::files`.
+Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In `crates/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` registers a fresh input or updates the registered input in place. A repeated create rewrites the content, hash, language, path, and undecodable record and clears any reparse base. `VfsChange::Modify` updates content and its hash on the existing input and clears any reparse base when it rewrites the text. It sets the language when the change supplies one and compares the undecodable record independently because different bytes can decode to the same text. Single ranged editor edits use `edit_open_document` to update the same input and retain an incremental reparse base (see `SPC-0470`).
 
-| Input / change source             | Durability                                                          | Changed by                         |
-| --------------------------------- | ------------------------------------------------------------------- | ---------------------------------- |
-| Singleton handles in `Handles`    | `HIGH` (`set_extension_config_files` uses `MEDIUM`)                 | Workspace load, config/sync reload |
-| Library / dependency `SourceFile` | `HIGH` via `.with_durability(...)` on `content`                     | Once per session                   |
-| Saved workspace `SourceFile`      | `MEDIUM` via `.with_durability(...)` on `content` and `undecodable` | Bootstrap and file watcher         |
-| Editor overlays and deleted files | `LOW` via `.with_durability(...)` on `content`                      | LSP `didOpen` / `didChange`        |
+`VfsChange::Create` and `VfsChange::Modify` apply the change's durability to each field they write (`REQ-1033`). A modification with the same hash and undecodable record, no explicit language, and no increase in recorded durability leaves the Salsa revision unchanged.
 
-Setters apply explicit durability with `.with_durability(...)` (`REQ-1033`): workspace bootstrap creates each scanned `SourceFile`, every field of it, at `MEDIUM`, or at `LOW` when an editor overlay supplies its text, and records it with `set_file_durability`. An input's durability never increases across revisions without a write of its value (`REQ-8388`): `VfsChange::Modify` writes text equal to the current text again only when it raises the file's recorded durability (`Db::file_durability`), as closing a document onto its saved text does, and Salsa reports that write at the field's previous durability, so every memo that read the less durable value is invalidated and none is verified across the rise, and invalidation propagates through interned wrapper types so no query returns a stale value through an interned handle (`REQ-8389`).
+`VfsChange::Delete` empties the content, resets its hash to `ContentHash::UNKNOWN`, and clears the undecodable record, reparse base, and persisted reader at `LOW` before removing the file from the lookup map (`REQ-1097`). A subsequent create registers a fresh input for that `FileId`.
+
+| Input / change source             | Durability                                          | Changed by                         |
+| --------------------------------- | --------------------------------------------------- | ---------------------------------- |
+| Singleton handles in `Handles`    | `HIGH` (`set_extension_config_files` uses `MEDIUM`) | Workspace load, config/sync reload |
+| Library / dependency `SourceFile` | `HIGH`                                              | Once per session                   |
+| Saved workspace `SourceFile`      | `MEDIUM`                                            | Bootstrap and disk reloads         |
+| Editor overlays and deleted files | `LOW`                                               | Editor changes and file deletions  |
+
+Workspace bootstrap creates each scanned `SourceFile` at `MEDIUM`, or at `LOW` when an editor overlay supplies its text, and records that durability with `set_file_durability`. An input's durability never increases across revisions without a write of its value (`REQ-8388`): without an explicit language update, `VfsChange::Modify` rewrites identical text only when it raises the file's recorded durability (`Db::file_durability`), as closing a document onto its saved text does, and Salsa reports that write at the field's previous durability, so every memo that read the less durable value is invalidated and none is verified across the rise, and invalidation propagates through interned wrapper types so no query returns a stale value through an interned handle (`REQ-8389`).
 
 ### Stored values and equality
 
