@@ -93,11 +93,9 @@ The release workflow authenticates to both the Visual Studio Marketplace and Ope
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tools/test-release-workflow.py]
+- tests: [tools/test-release-workflow.py, editors/vscode/test/package.test.ts]
 
-A release whose minor version is odd MUST be published on each extension registry's pre-release channel, and a release whose minor version is even MUST be published on each registry's release channel, each using a plain `major.minor.patch` version number.
-
-The Visual Studio Marketplace rejects SemVer pre-release version suffixes and requires pre-release and stable releases to have distinct version numbers, so both the server and every editor plugin denote pre-releases with an odd minor version and stable releases with an even minor version.
+A suffixed release MUST be marked as a pre-release on GitHub and in any registry that publishes it. npm MUST publish the full version under `next` for pre-releases and `latest` for stable releases. VS Code MUST use the numeric component in the package manifest and its pre-release flag for suffixed versions. Package formats with a separate pre-release encoding MUST use that format's notation.
 
 ## REQ-0958
 

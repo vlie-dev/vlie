@@ -57,11 +57,17 @@ jobs:
             echo "::error::cargo metadata reported no version for the vlie package"
             exit 1
           fi
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::version $version isn't a plain X.Y.Z"
+          numeric=$(python3 tools/release_version.py "$version" numeric)
+          git tag --list 'v*' | python3 tools/release_version.py "$version" check-tags
+          test "$(jq -r .version editors/vscode/package.json)" = "$numeric" || {
+            echo "::error::editors/vscode/package.json version must carry the numeric workspace version $numeric"
             exit 1
-          fi
-          for manifest in editors/vscode/package.json editors/vim/coc-vlie/package.json \
+          }
+          test "$(jq -r .vlieVersion editors/vscode/package.json)" = "$version" || {
+            echo "::error::editors/vscode/package.json vlieVersion must carry the full workspace version $version"
+            exit 1
+          }
+          for manifest in editors/vim/coc-vlie/package.json \
             editors/sublime/package.json grammars/package.json; do
             test "$(jq -r .version "$manifest")" = "$version" || {
               echo "::error::$manifest does not carry workspace version $version"
@@ -971,9 +977,7 @@ jobs:
           SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
         run: |
           set -euo pipefail
-          prerelease=false
-          minor=$(echo "$VERSION" | cut -d. -f2)
-          if [[ "$VERSION" == 0.0.* ]] || [ $((minor % 2)) -eq 1 ]; then prerelease=true; fi
+          prerelease=$(python3 tools/release_version.py "$VERSION" prerelease)
           notes="$RUNNER_TEMP/release-notes.md"
           python3 tools/release-notes.py notes "$VERSION" > "$notes"
           jq -r '"\nBuild: `\(.build_id)`\n\n### Native binary signing\n", (.signing | to_entries[] | "- \(.key): \(.value)")' dist/build-info.json >> "$notes"

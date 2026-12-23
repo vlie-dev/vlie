@@ -97,6 +97,13 @@ describe("what the server prints and what it doesn't hold (ADR-0482)", () => {
         .filter(Boolean)
         .filter((line) => (JSON.parse(line) as { event: string }).event === event).length;
     const logged = (text: string) => output().filter((line) => line.includes(text));
+    const extension = vscode.extensions.getExtension("vlie.vlie")!;
+    const { vlieVersion } = extension.packageJSON as { vlieVersion: string };
+    const versionMessage = `Vlie ${vlieVersion}`;
+    assert.equal(await vscode.commands.executeCommand("vlie.version"), versionMessage);
+    await until("the extension version in the Vlie output channel", () =>
+      output().some((line) => line.endsWith(versionMessage)),
+    );
     await until(
       "the failure and the warning in the Vlie output channel",
       () =>

@@ -14,7 +14,8 @@ export interface Tried {
 /** A binary that printed the version line, with the version it printed. */
 export type Found = Candidate & { version: string };
 
-const VERSION_LINE = /^vlie (\d+\.\d+\.\d+)$/;
+const VERSION_LINE =
+  /^vlie ((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/;
 
 /**
  * Runs `<path> version` and returns what it printed, or nothing when the file

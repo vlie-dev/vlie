@@ -31,10 +31,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                          |
-| Owning paths         | `tools/release-notes.py`, `tools/release-sbom.py`, `tools/package-server-archive.sh`, `tools/verify-release.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                      |
+| Owning paths         | `tools/release_version.py`, `tools/release-notes.py`, `tools/release-sbom.py`, `tools/package-server-archive.sh`, `tools/verify-release.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
 
 ## Scope
 
@@ -57,26 +57,27 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Server release inputs
 
-- **Version convention:** The extension shares the server's plain `major.minor.patch` version (both root `Cargo.toml` and `editors/vscode/package.json`; `REQ-6000, REQ-6018`). During GitHub-only pre-alpha, `0.0.N` denotes a pre-release. Afterwards odd minor numbers designate pre-releases and even minor numbers designate releases.
+- **Version convention:** `tools/release_version.py` validates the release version, derives its numeric part and stage, and classifies suffixed versions as pre-releases. The release workflow checks that the tag and workspace version match and that other version tags use distinct numeric parts. The VS Code package manifest uses the numeric part in `version` and the full version in `vlieVersion`. The description, output log, and **Vlie: Show Version** command show the full version. VSIX packaging passes `--pre-release` for suffixed builds and uses the full version in archive lookups and asset names.
+
 - **Archive matrix:** The release workflow compiles eight server binaries on native hosts and produces eight server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing, each `win32` archive is opened on its own architecture and runs both commands from the extracted binary before publication (a signed one is also verified with `tools/verify-windows-release.ps1` against its checksum and the expected signer), and both macOS archives are checked again after download on an Intel and an Apple Silicon Mac before publication (`REQ-9961`). Signature and notarization checks apply to signed binaries; an unsigned one gets the checksum and version checks and is recorded as not verified.
 
 ### Release preparation
 
-`python3 tools/release-notes.py prepare` uses the highest local `vX.Y.Z` tag
-in numeric version order and requires that tag to be an ancestor of `HEAD`.
-It considers only plain versions without leading zeros. With no version tags,
-version selection starts at `0.0.0` and the draft uses the Unreleased section.
-With a version tag, the draft also incorporates the qualifying first-parent
-commits since that tag.
+`python3 tools/release-notes.py prepare` orders version tags by SemVer and
+requires the highest tag to be an ancestor of `HEAD`. With a tag the draft
+incorporates qualifying first-parent commits since that tag. Without a tag it
+uses the Unreleased section and starts version selection at `0.0.0`.
 
 `--next patch` increments the patch by default. `--next minor` and
 `--next major` increment their component and reset lower components to zero.
-`--version X.Y.Z` overrides the increment and the result must exceed the
-starting version. An optional `--channel pre-release|release` must match the
-resulting version's channel. Pre-release covers `0.0.N` and odd minors, and
-release covers all other even minors (REQ-6063, REQ-0957).
+`--version` selects an explicit version for a stage change and is required
+for a major bump from a suffixed version or a minor bump from pre-alpha. The numeric part
+must increase. A patch retains the stage of its minor. Patch selection after
+`0.0.1` starts the pre-alpha series. An optional
+`--channel pre-release|release` checks the channel derived from the presence
+of a suffix.
 
-The command prints the dated `## [X.Y.Z] - YYYY-MM-DD` changelog entry by
+The command prints the dated `## [<version>] - YYYY-MM-DD` changelog entry by
 default. `--apply` requires a clean working tree, inserts the entry below
 Unreleased, and updates the versions in workspace, editor, and grammar
 manifests and their release lockfiles.
@@ -121,13 +122,13 @@ Bundling the platform's `vlie` binary inside each target VSIX removes a first-st
 
 `editors/vscode/scripts/package.ts` takes `--assets <dir> [--out <dir>]` (default `out/`) and performs the following steps:
 
-1. Reads `version` from `editors/vscode/package.json` and requires `SHA256SUMS` plus all eight `vlie-<version>-<platform>.{zip,tar.gz}` archives in `--assets`.
+1. Reads `vlieVersion` from `editors/vscode/package.json` and requires `SHA256SUMS` plus all eight `vlie-<version>-<platform>.{zip,tar.gz}` archives in `--assets`.
 2. Parses `SHA256SUMS` (`parseChecksums` in `scripts/release-assets.ts`) and verifies the SHA-256 digest of every archive (`verifyArchive`, `REQ-0951`).
 3. For each of the eight platforms in `PLATFORMS` (`REQ-0960` — no `web` target):
 
 - Clears `editors/vscode/server/`,
 - Extracts only `vlie` (or `vlie.exe` on Windows) into `server/`, applying `chmod 0o755` on non-Windows platforms (`extractBinary`, `REQ-0902`, `REQ-0952`),
-- Runs `vsce package --no-dependencies --target <platform> --out <out>/vlie-<version>-<platform>.vsix`.
+- Runs `vsce package --no-dependencies --target <platform> --out <out>/vlie-<version>-<platform>.vsix` and adds `--pre-release` for suffixed versions.
 
 1. Removes `editors/vscode/server/` in a `finally` block. GitHub pre-alpha releases attach all eight platform packages to the same release as the server archives (`REQ-0950`).
 
@@ -142,7 +143,7 @@ Packaging and publishing constraints for these artifacts:
 
 `editors/vscode/scripts/package-local.ts` (`REQ-0962`, `REQ-0963`) builds an unpublished `.vsix` locally with no server release and no network access beyond installed npm dependencies:
 
-- **With `--server <path>`:** Executes `<path> version` and fails unless stdout matches `vlie <version>` for `package.json`'s `version`, naming both versions on mismatch (`checkVersion`, `REQ-0963`). Refusing a version-mismatched `--server` binary preserves the invariant that a bundled binary always matches the extension's version (since `REQ-6000, REQ-6018` only warns on unbundled binaries); developers testing an ahead-of-version server use the fallback package with `vlie.server.path`. Maps the host `process.platform` / `process.arch` (using an `alpine-*` target when `/etc/alpine-release` exists) via `localPlatform`, copies the binary to `server/vlie` (or `server/vlie.exe`) with mode `0o755`, runs `scripts/check-package.ts`, and packages `vlie-<version>-<platform>-local.vsix`.
+- **With `--server <path>`:** Executes `<path> version` and fails unless stdout matches `vlie <version>` for `package.json`'s `vlieVersion`, naming both versions on mismatch (`checkVersion`, `REQ-0963`). Refusing a version-mismatched `--server` binary preserves the invariant that a bundled binary always matches the extension's version (since `REQ-6000, REQ-6018` only warns on unbundled binaries); developers testing an ahead-of-version server use the fallback package with `vlie.server.path`. Maps the host `process.platform` / `process.arch` (using an `alpine-*` target when `/etc/alpine-release` exists) via `localPlatform`, copies the binary to `server/vlie` (or `server/vlie.exe`) with mode `0o755`, runs `scripts/check-package.ts`, and packages `vlie-<version>-<platform>-local.vsix`.
 - **Without `--server`:** Removes `server/` and builds the fallback package `vlie-<version>-local.vsix`, which discovers `vlie` via `vlie.server.path` or `PATH`.
 - **Naming, cleanup, and isolation invariants:**
 - `-local` appears only in the output `.vsix` file name, never in `package.json`'s `version`, because VS Code and the Marketplace require plain `X.Y.Z` and changing the version would break the shared-version check (`REQ-6000, REQ-6018`).

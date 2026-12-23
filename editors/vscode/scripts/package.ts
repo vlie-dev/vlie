@@ -15,6 +15,7 @@ import {
   PLATFORMS,
   archiveName,
   extractBinary,
+  packageVersion,
   parseChecksums,
   verifyArchive,
 } from "./release-assets.ts";
@@ -28,9 +29,7 @@ if (!values.assets) {
 }
 const assets = resolve(values.assets);
 const out = resolve(values.out);
-const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-  version: string;
-};
+const { version, args: versionArgs } = packageVersion(root);
 
 const sumsFile = join(assets, "SHA256SUMS");
 if (!existsSync(sumsFile)) {
@@ -49,10 +48,14 @@ for (const platform of PLATFORMS) {
 
 const serverDir = join(root, "server");
 const vsce = (args: string[]) =>
-  execFileSync("npm", ["exec", "--", "vsce", "package", "--no-dependencies", ...args], {
-    cwd: root,
-    stdio: "inherit",
-  });
+  execFileSync(
+    "npm",
+    ["exec", "--", "vsce", "package", "--no-dependencies", ...versionArgs, ...args],
+    {
+      cwd: root,
+      stdio: "inherit",
+    },
+  );
 
 mkdirSync(out, { recursive: true });
 try {

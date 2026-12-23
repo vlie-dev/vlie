@@ -11,11 +11,11 @@ import re
 import subprocess
 from pathlib import Path
 
+from release_version import check_numeric_reuse, parse_version, tagged_versions
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = ROOT / "CHANGELOG.md"
-VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
-TAG_VERSION = re.compile("v" + VERSION.pattern)
 BUMP_COMPONENT = {"patch": 2, "minor": 1, "major": 0}
 SECTIONS = ("Breaking", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
 COMMIT = re.compile(r"(feat|fix|perf|docs|refactor|test|build|ci|chore)\([^)]+\)(!)?: (.+)")
@@ -51,29 +51,31 @@ def verification(tag, repo, run_url):
     )
 
 
-def version_text(version):
-    return ".".join(map(str, version))
-
-
 def select_version(base, bump, explicit, channel):
     if explicit is None:
+        if (bump == "major" and base.prerelease) or (bump == "minor" and base.stage == "pre-alpha"):
+            raise ValueError(f"Select the next stage explicitly with --version after {base.full}")
         component = BUMP_COMPONENT[bump]
-        lower_components = (0,) * (2 - component)
-        version = base[:component] + (base[component] + 1,) + lower_components
-    else:
-        match = VERSION.fullmatch(explicit)
-        if not match:
-            raise ValueError(f"Invalid release version: {explicit}")
-        version = tuple(map(int, match.groups()))
-
-    text = version_text(version)
-    if version <= base:
-        raise ValueError(f"Release version {text} must be greater than {version_text(base)}")
-    major, minor, _ = version
-    expected = "pre-release" if (major, minor) == (0, 0) or minor % 2 else "release"
+        numbers = base.numbers[:component] + (base.numbers[component] + 1,) + (0,) * (2 - component)
+        text = ".".join(map(str, numbers))
+        suffix = base.suffix
+        if bump == "patch" and base.full in {"0.0.0", "0.0.1"}:
+            suffix = "pre-alpha"
+        explicit = f"{text}-{suffix}" if suffix else text
+    version = parse_version(explicit)
+    if version.numbers <= base.numbers:
+        raise ValueError(f"Release version {version.full} must be greater than {base.full}")
+    starts_pre_alpha = base.full in {"0.0.0", "0.0.1"} and version.suffix == "pre-alpha"
+    if (
+        version.numbers[:2] == base.numbers[:2]
+        and version.suffix != base.suffix
+        and not starts_pre_alpha
+    ):
+        raise ValueError(f"Release version {version.full} must retain the stage of {base.full}")
+    expected = "pre-release" if version.prerelease else "release"
     if channel is not None and channel != expected:
-        raise ValueError(f"Version {text} requires the {expected} channel, got {channel}")
-    return text
+        raise ValueError(f"Version {version.full} requires the {expected} channel, got {channel}")
+    return version
 
 
 def draft(previous_tag, existing):
@@ -108,11 +110,13 @@ def draft(previous_tag, existing):
 
 
 def prepare(apply, bump, explicit, channel):
-    tags = git("tag", "--list", "v*").splitlines()
-    versions = (tuple(map(int, match.groups())) for tag in tags if (match := TAG_VERSION.fullmatch(tag)))
-    latest = max(versions, default=None)
-    version = select_version(latest or (0, 0, 0), bump, explicit, channel)
-    previous = f"v{version_text(latest)}" if latest is not None else ""
+    versions = list(tagged_versions(git("tag", "--list", "v*").splitlines()))
+    latest = max(versions, key=lambda version: version.order, default=None)
+    if explicit is not None:
+        check_numeric_reuse(parse_version(explicit), versions)
+    selected = select_version(latest or parse_version("0.0.0"), bump, explicit, channel)
+    version = selected.full
+    previous = f"v{latest.full}" if latest is not None else ""
     if previous:
         subprocess.run(["git", "merge-base", "--is-ancestor", previous, "HEAD"], cwd=ROOT, check=True)
     original = CHANGELOG.read_text()
@@ -146,18 +150,29 @@ def prepare(apply, bump, explicit, channel):
         path = ROOT / name
         text = path.read_text()
         data = json.loads(text)
+        manifest_version = selected.numeric if name.startswith("editors/vscode/") else version
         old = data["version"]
         replacements = 2 if data.get("packages", {}).get("", {}).get("version") == old else 1
-        updated[path] = re.sub(rf'("version": "){re.escape(old)}(")', rf"\g<1>{version}\2", text, count=replacements)
+        updated[path] = re.sub(rf'("version": "){re.escape(old)}(")', rf"\g<1>{manifest_version}\2", text, count=replacements)
+        if name == "editors/vscode/package.json":
+            updated[path] = re.sub(
+                r'("vlieVersion": ")[^"]+(")', rf"\g<1>{version}\2", updated[path], count=1
+            )
+            description = data["description"].split(" Vlie version ", 1)[0]
+            updated[path] = updated[path].replace(
+                json.dumps(data["description"]),
+                json.dumps(f"{description} Vlie version {version}."),
+                1,
+            )
     cargo = ROOT / "Cargo.toml"
     updated[cargo] = re.sub(
-        r'(\[workspace\.package\]\n[^\[]*?\bversion = ")[\d.]+(")',
+        r'(\[workspace\.package\]\n[^\[]*?\bversion = ")[^"]+(")',
         rf"\g<1>{version}\2", cargo.read_text(), count=1,
     )
     for name, pattern in (
-        ("editors/zed/extension.toml", r'(?m)^(version = ")[\d.]+(")'),
-        ("editors/zed/Cargo.toml", r'(?m)^(version = ")[\d.]+(")'),
-        ("editors/zed/Cargo.lock", r'(name = "vlie-zed"\nversion = ")[\d.]+(")'),
+        ("editors/zed/extension.toml", r'(?m)^(version = ")[^"]+(")'),
+        ("editors/zed/Cargo.toml", r'(?m)^(version = ")[^"]+(")'),
+        ("editors/zed/Cargo.lock", r'(name = "vlie-zed"\nversion = ")[^"]+(")'),
     ):
         path = ROOT / name
         updated[path] = re.sub(pattern, rf"\g<1>{version}\2", path.read_text(), count=1)
@@ -174,7 +189,7 @@ def main():
     preparation = subcommands.add_parser("prepare")
     preparation.add_argument("--apply", action="store_true")
     preparation.add_argument("--next", choices=BUMP_COMPONENT, default="patch", help="version component to increment")
-    preparation.add_argument("--version", metavar="X.Y.Z", help="explicit version, overriding --next")
+    preparation.add_argument("--version", metavar="X.Y.Z[-STAGE]", help="explicit version, overriding --next")
     preparation.add_argument("--channel", choices=("pre-release", "release"), help="expected channel of the version")
     subcommands.add_parser("notes").add_argument("version")
     verify = subcommands.add_parser("verification")
@@ -187,8 +202,7 @@ def main():
         elif args.command == "verification":
             print(verification(args.tag, args.repo, args.run_url))
         else:
-            if not VERSION.fullmatch(args.version):
-                raise ValueError(f"Invalid release version: {args.version}")
+            parse_version(args.version)
             print(notes(CHANGELOG.read_text(), args.version))
     except (ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"release: {error}\n")

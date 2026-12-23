@@ -86,6 +86,6 @@ A plugin negotiates the client protocol in addition to the server version check 
 - verification: judgement
 - verifier: person
 
-Before version 1.0, a release (a `0.0.N` pre-alpha release or a minor release) MAY break a public surface only with an entry under a `Breaking` heading in `CHANGELOG.md`; from version 1.0, a breaking change MUST ship in a major release. This is the only exception to `REQ-0801` through `REQ-0804`, and it never permits reusing a retired diagnostic code (`REQ-0800`).
+Before version 1.0, a release (a `0.0.N-pre-alpha` pre-alpha release or a minor release) MAY break a public surface only with an entry under a `Breaking` heading in `CHANGELOG.md`; from version 1.0, a breaking change MUST ship in a major release. This is the only exception to `REQ-0801` through `REQ-0804`, and it never permits reusing a retired diagnostic code (`REQ-0800`).
 
 A reader of the changelog finds every incompatible change in one place.

@@ -25,7 +25,7 @@ Both are thin clients: they start `vlie` and map its answers onto Vim, and hold 
 
 ## The coc.nvim extension
 
-`editors/vim/coc-vlie/` is the npm package `coc-vlie`, installed with `:CocInstall coc-vlie`. The published tarball holds one bundled `lib/index.js`, `LICENSE`, `README.md` and `package.json`. It requires coc.nvim `^0.0.82` and carries the workspace's exact `X.Y.Z` version.
+`editors/vim/coc-vlie/` is the npm package `coc-vlie`, installed with `:CocInstall coc-vlie`. The published tarball holds one bundled `lib/index.js`, `LICENSE`, `README.md` and `package.json`. It requires coc.nvim `^0.0.82` and carries the workspace's full version, including any stage suffix.
 
 - **Activation**: `java` and `kotlin` filetypes and the `vlie.sync`, `vlie.restart` and `vlie.openBuildFile` commands. The language client also selects `*.kts` files.
 - **Workspace root**: the manifest's `rootPatterns` for both filetypes are `.vlie.toml`, `settings.gradle(.kts)`, `pom.xml`, `build.gradle(.kts)` and `.git`, so the server's root is the project and not Vim's working directory.
@@ -51,6 +51,6 @@ The project root is the nearest directory holding `.vlie.toml`, a Gradle or Mave
 - `mise run ci:vim` checks formatting, lint and types, runs the unit tests, checks the package and settings, and runs `editors/vim/test/run.sh`: ALE in both modes and the packed extension in coc.nvim, in headless Vim against a server built from the checkout, with pinned ALE and coc.nvim releases.
 - `.github/workflows/vim.yml` runs the same stages and also fails when the recorded settings schema differs from the built server's. `ci.yml` calls it on merge groups and Dependabot pull requests for changes to `editors/vim/`, this specification, `SPC-0880`, `mise.toml`, `ci.yml`, `vim.yml` or `release.yml`, and on the full runs.
 - On a signed `v<version>` tag, the `npm-coc-vlie` job of `release.yml` runs after the GitHub release is public. It builds `coc-vlie`, drives the packed tarball in headless Vim against the released Linux x64 server, and publishes that same file with `tools/publish-coc-vlie.sh`. Manual runs and pull requests publish nothing.
-- A stable version (an even minor other than `0.0.N`) publishes under npm's `latest` dist-tag, which `:CocInstall coc-vlie` installs. A pre-release (`0.0.N` or an odd minor) publishes under `next` (`REQ-6064`, `REQ-0957`), and is installed by naming its version, `:CocInstall coc-vlie@<version>`, because coc.nvim can't select a dist-tag.
+- A stable version publishes under npm's `latest` dist-tag, which `:CocInstall coc-vlie` installs. A suffixed version publishes under `next` (`REQ-6064`, `REQ-0957`) and is installed by naming its full version, `:CocInstall coc-vlie@<version>`.
 - npm authenticates the job by OIDC trusted publishing, configured on npm for this repository's `release.yml`, so no registry token is stored (`REQ-0956`). npm attaches provenance.
 - The script skips a version the registry already holds, stops on any registry error other than not found, and checks that the version installs from the registry, that the served tarball is the tested one and, after publishing, that the dist-tag names it.

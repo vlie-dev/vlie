@@ -35,8 +35,9 @@ let client: LanguageClient | undefined;
 
 /** Starts one language client for Java and Kotlin and registers the extension's commands. */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const ownVersion = (context.extension.packageJSON as { version: string }).version;
+  const ownVersion = (context.extension.packageJSON as { vlieVersion: string }).vlieVersion;
   const output = vscode.window.createOutputChannel("Vlie", { log: true });
+  output.info(`Vlie ${ownVersion}`);
   const status = vscode.languages.createLanguageStatusItem("vlie.status", [
     { language: "java" },
     { language: "kotlin" },
@@ -327,6 +328,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // The process restart; the server's own `vlie.restart` only reindexes.
     vscode.commands.registerCommand("vlie.restartServer", replaceClient),
     vscode.commands.registerCommand("vlie.showOutput", () => output.show()),
+    vscode.commands.registerCommand("vlie.version", () => {
+      const message = `Vlie ${ownVersion}`;
+      void vscode.window.showInformationMessage(message);
+      return message;
+    }),
     vscode.workspace.registerTextDocumentContentProvider("vlie-debug", debugDocuments),
     ...DEBUG_VIEWS.map((view) =>
       vscode.commands.registerCommand(view.command, async () => {

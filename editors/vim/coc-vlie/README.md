@@ -8,7 +8,7 @@ server, with no JVM, for [coc.nvim](https://github.com/neoclide/coc.nvim).
 ```
 
 That installs the newest stable release. Name the version to install a
-pre-release: `:CocInstall coc-vlie@0.0.2`.
+pre-release: `:CocInstall coc-vlie@0.0.2-pre-alpha`.
 
 The extension starts `vlie lsp` for Java and Kotlin files. It looks for the
 server in this order: your `vlie.server.path` setting, the release of this

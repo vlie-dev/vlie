@@ -3,6 +3,7 @@
 
 """Regression checks for the release and contribution scripts."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -19,6 +20,9 @@ import zipfile
 from unittest import mock
 from pathlib import Path
 
+from release_version import parse_version
+
+
 TOOLS = Path(__file__).resolve().parent
 RELEASE = runpy.run_path(TOOLS / "release-notes.py")
 CONTRIBUTION = runpy.run_path(TOOLS / "check-contribution.py")
@@ -27,7 +31,28 @@ SBOM = runpy.run_path(TOOLS / "release-sbom.py")
 
 
 class Versions(unittest.TestCase):
-    def prepare(self, tags, *options):
+    def test_release_metadata(self):
+        for text, stage in (
+            ("0.0.2-pre-alpha", "pre-alpha"),
+            ("0.1.0-alpha", "alpha"),
+            ("0.1.1-alpha", "alpha"),
+            ("0.22.0-beta", "beta"),
+            ("0.23.0-rc", "rc"),
+            ("1.0.0", "stable"),
+        ):
+            with self.subTest(version=text):
+                version = parse_version(text)
+                self.assertEqual(version.full, text)
+                self.assertEqual(version.stage, stage)
+                self.assertEqual(version.numeric, text.split("-")[0])
+                self.assertEqual(version.prerelease, stage != "stable")
+                self.assertEqual(version.npm_tag, "latest" if stage == "stable" else "next")
+        self.assertLess(parse_version("1.0.0-rc").order, parse_version("1.0.0").order)
+        with self.assertRaises(ValueError):
+            parse_version("0.1.0-alpha.2")
+
+    @contextmanager
+    def release_repo(self, tags, files=None):
         with tempfile.TemporaryDirectory() as repo:
             root = Path(repo)
             subprocess.run(["git", "init", "-q", root], check=True)
@@ -42,28 +67,101 @@ class Versions(unittest.TestCase):
 
             (root / "tools").mkdir()
             script = root / "tools/release-notes.py"
+            (root / "tools/release_version.py").write_bytes((TOOLS / "release_version.py").read_bytes())
             script.write_bytes((TOOLS / script.name).read_bytes())
             (root / "CHANGELOG.md").write_text("## [Unreleased]\n\n### Fixed\n\n- Manual entry.\n")
-            git("commit", "--allow-empty", "-qm", "feat(cli): old entry")
+            for name, contents in (files or {}).items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(contents)
+            git("add", ".")
+            git("commit", "-qm", "feat(cli): old entry")
             for tag in tags:
                 git("tag", tag)
             git("commit", "--allow-empty", "-qm", "fix(cli): new entry")
-            return subprocess.run(
-                [sys.executable, script, "prepare", *options], cwd=root,
-                text=True, capture_output=True, check=False,
-            )
+            yield root
+
+    def prepare(self, tags, *options):
+        with self.release_repo(tags) as root:
+            return self.run_prepare(root, *options)
+
+    def run_prepare(self, root, *options):
+        return subprocess.run(
+            [sys.executable, "-B", root / "tools/release-notes.py", "prepare", *options], cwd=root,
+            text=True, capture_output=True, check=False,
+        )
+
+    def test_apply_updates_full_and_registry_versions(self):
+        manifest_paths = (
+            "editors/vscode/package.json",
+            "editors/vscode/package-lock.json",
+            "editors/vim/coc-vlie/package.json",
+            "editors/vim/coc-vlie/package-lock.json",
+            "editors/sublime/package.json",
+            "grammars/package.json",
+            "grammars/package-lock.json",
+        )
+        files = {}
+        for name in manifest_paths:
+            manifest = {"version": "0.0.1"}
+            if name.endswith("-lock.json"):
+                manifest["packages"] = {"": {"version": "0.0.1"}}
+            if name == "editors/vscode/package.json":
+                manifest.update(vlieVersion="0.0.1", description="Vlie server. Vlie version 0.0.1.")
+            files[name] = json.dumps(manifest, indent=2)
+        files.update({
+            "Cargo.toml": '[package]\nname = "vlie"\nversion.workspace = true\n[workspace.package]\nversion = "0.0.1"\n',
+            "src/lib.rs": "",
+            "editors/zed/Cargo.toml": '[package]\nname = "vlie-zed"\nversion = "0.0.1"\n',
+            "editors/zed/Cargo.lock": '[[package]]\nname = "vlie-zed"\nversion = "0.0.1"\n',
+            "editors/zed/extension.toml": 'version = "0.0.1"\n',
+        })
+        full = "0.0.2-pre-alpha"
+        with self.release_repo(["v0.0.1"], files) as root:
+            result = self.run_prepare(root, "--apply", "--version", full)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name in manifest_paths:
+                with self.subTest(path=name):
+                    manifest = json.loads((root / name).read_text())
+                    version = "0.0.2" if name.startswith("editors/vscode/") else full
+                    self.assertEqual(manifest["version"], version)
+                    if name.endswith("-lock.json"):
+                        self.assertEqual(manifest["packages"][""]["version"], version)
+                    if name == "editors/vscode/package.json":
+                        self.assertEqual(manifest["vlieVersion"], full)
+                        self.assertEqual(manifest["description"], f"Vlie server. Vlie version {full}.")
+            for name in ("Cargo.toml", "Cargo.lock", "editors/zed/Cargo.toml",
+                         "editors/zed/Cargo.lock", "editors/zed/extension.toml"):
+                self.assertIn(f'version = "{full}"', (root / name).read_text(), name)
+            self.assertIn(f"## [{full}]", (root / "CHANGELOG.md").read_text())
+
+    def test_release_workflow_tag_check_allows_reruns_but_rejects_reuse(self):
+        for tags, status in (
+            ("v0.0.2\n", 1),
+            ("v0.0.2-pre-alpha\n", 0),
+            ("v0.0.1\nunrelated\n", 0),
+        ):
+            with self.subTest(tags=tags):
+                result = subprocess.run(
+                    [sys.executable, TOOLS / "release_version.py", "0.0.2-pre-alpha", "check-tags"],
+                    input=tags, text=True, capture_output=True, check=False,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                if status:
+                    self.assertIn("reuses numeric version", result.stderr)
 
     def test_prepares_releases_from_the_highest_numeric_tag(self):
         cases = (
-            ([], (), "0.0.1"),
-            (["v0.0.1"], ("--channel", "pre-release"), "0.0.2"),
-            (["v0.0.1", "v0.0.2"], (), "0.0.3"),
-            (["v0.0.2"], ("--next", "minor", "--channel", "pre-release"), "0.1.0"),
-            (["v0.1.0", "v0.0.9"], (), "0.1.1"),
+            ([], (), "0.0.1-pre-alpha"),
+            (["v0.0.1"], ("--channel", "pre-release"), "0.0.2-pre-alpha"),
+            (["v0.0.1", "v0.0.2-pre-alpha"], (), "0.0.3-pre-alpha"),
+            (["v0.0.2-pre-alpha"], ("--version", "0.1.0-alpha", "--channel", "pre-release"), "0.1.0-alpha"),
+            (["v0.1.0-alpha", "v0.0.9"], (), "0.1.1-alpha"),
             (["v0.1.9"], ("--next", "minor", "--channel", "release"), "0.2.0"),
             (["v0.2.4"], ("--next", "major", "--channel", "release"), "1.0.0"),
             (["v0.9.9", "v0.10.3", "v2.0.0-rc.1", "v3.00.0"], (), "0.10.4"),
             (["v0.2.4"], ("--next", "major", "--version", "0.3.2"), "0.3.2"),
+            (["v0.23.0-rc"], ("--next", "major", "--version", "1.0.0"), "1.0.0"),
         )
         for tags, options, expected in cases:
             with self.subTest(tags=tags, options=options):
@@ -77,11 +175,14 @@ class Versions(unittest.TestCase):
 
     def test_refuses_invalid_versions_and_channel_mismatches(self):
         cases = (
+            (["v0.23.0-rc"], ("--next", "major"), "--version"),
+            (["v0.0.5-pre-alpha"], ("--next", "minor"), "--version"),
             (["v0.0.1"], ("--channel", "release"), "requires the pre-release channel"),
-            (["v0.2.4"], ("--version", "0.2.4"), "greater than"),
+            (["v0.2.4"], ("--version", "0.2.4-alpha"), "reuses numeric version"),
+            (["v0.1.0-alpha"], ("--version", "0.1.1-beta"), "must retain the stage"),
             (["v0.2.4"], ("--version", "0.2.3"), "greater than"),
             (["v0.2.4"], ("--version", "0.03.0"), "Invalid release version"),
-            (["v0.2.4"], ("--next", "minor", "--channel", "release"), "pre-release"),
+            (["v0.2.4-alpha"], ("--next", "minor", "--channel", "release"), "pre-release"),
             (["v0.2.4"], ("--next", "major", "--channel", "pre-release"), "release channel"),
             (["v0.2.4"], ("--version", "0.4.0", "--channel", "pre-release"), "release channel"),
         )
@@ -515,10 +616,10 @@ esac
 
     def test_only_stable_versions_reach_latest(self):
         channels = {
-            "0.0.2": "next",
-            "0.1.0": "next",
-            "0.3.4": "next",
-            "1.1.0": "next",
+            "0.0.2-pre-alpha": "next",
+            "0.1.0-alpha": "next",
+            "0.22.0-beta": "next",
+            "1.1.0-beta": "next",
             "0.2.0": "latest",
             "1.0.0": "latest",
         }

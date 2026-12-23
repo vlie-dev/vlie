@@ -1,8 +1,9 @@
 {
   "name": "vlie",
   "displayName": "Vlie",
-  "description": "Java and Kotlin from the Vlie language server, with no JVM.",
+  "description": "Java and Kotlin from the Vlie language server, with no JVM. Vlie version 0.0.1.",
   "version": "0.0.1",
+  "vlieVersion": "0.0.1",
   "publisher": "vlie",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
@@ -56,6 +57,11 @@
       {
         "command": "vlie.sync",
         "title": "Sync",
+        "category": "Vlie"
+      },
+      {
+        "command": "vlie.version",
+        "title": "Show Version",
         "category": "Vlie"
       },
       {

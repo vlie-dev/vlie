@@ -3,9 +3,10 @@
 // line; `lsp` serves an empty language server and appends one JSON line per
 // event to the file VLIE_STUB_LOG names.
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+const { vlieVersion } = require("../../package.json");
 
 if (process.argv[2] === "version") {
-  process.stdout.write("vlie 0.0.1\n");
+  process.stdout.write(`vlie ${vlieVersion}\n`);
   process.exit(0);
 }
 
@@ -43,7 +44,7 @@ connection.onInitialize((params) => {
         ],
       },
     },
-    serverInfo: { name: "vlie", version: "0.0.1" },
+    serverInfo: { name: "vlie", version: vlieVersion },
     experimental: { vlie: { requests: ["vlie/syntaxTree", "vlie/itemTree", "vlie/metrics"] } },
   };
 });

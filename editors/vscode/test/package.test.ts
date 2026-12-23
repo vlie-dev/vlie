@@ -3,23 +3,86 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { PLATFORMS, archiveName, binaryName } from "../scripts/release-assets.ts";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { PLATFORMS, archiveName, binaryName, packageVersion } from "../scripts/release-assets.ts";
 
 const root = join(import.meta.dirname, "..");
-const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
   version: string;
+  vlieVersion: string;
 };
 
+function packageFixture(cleanup: (callback: () => void) => void, packageManifest: typeof manifest) {
+  const dir = mkdtempSync(join(tmpdir(), "vlie-package-"));
+  cleanup(() => rmSync(dir, { recursive: true, force: true }));
+  const editor = join(dir, "editors", "vscode");
+  mkdirSync(editor, { recursive: true });
+  mkdirSync(join(dir, "tools"));
+  cpSync(join(root, "../../tools/release_version.py"), join(dir, "tools/release_version.py"));
+  writeFileSync(join(editor, "package.json"), JSON.stringify(packageManifest));
+  return editor;
+}
+
+describe("VS Code package version metadata", () => {
+  it.each([
+    ["0.0.2", "0.0.2-pre-alpha", ["--pre-release"]],
+    ["1.0.0", "1.0.0", []],
+  ] as const)("uses registry version %s for %s", (numeric, full, args) => {
+    const editor = packageFixture(onTestFinished, { version: numeric, vlieVersion: full });
+    expect(packageVersion(editor)).toEqual({ version: full, args });
+  });
+
+  it("rejects a numeric version that disagrees with the full version", ({ onTestFinished }) => {
+    const editor = packageFixture(onTestFinished, {
+      version: "0.0.3",
+      vlieVersion: "0.0.2-pre-alpha",
+    });
+    expect(() => packageVersion(editor)).toThrow("manifest version does not match 0.0.2-pre-alpha");
+  });
+});
+
 describe("npm run package (REQ-0950, REQ-0954)", () => {
-  it("builds one package per target, each holding that target's binary", () => {
+  it("builds one package per target, each holding that target's binary", ({ onTestFinished }) => {
+    const version = manifest.vlieVersion.includes("-") ? manifest.vlieVersion : "0.0.2-pre-alpha";
+    const numeric = version.split("-")[0]!;
+    const editor = packageFixture(onTestFinished, {
+      ...manifest,
+      version: numeric,
+      vlieVersion: version,
+    });
+    for (const name of [
+      "scripts",
+      "src",
+      "LICENSE",
+      "README.md",
+      "CHANGELOG.md",
+      ".vscodeignore",
+      "images",
+      "syntaxes",
+      "language-configuration",
+    ]) {
+      cpSync(join(root, name), join(editor, name), { recursive: true });
+    }
+    symlinkSync(join(root, "node_modules"), join(editor, "node_modules"), "junction");
     const assets = mkdtempSync(join(tmpdir(), "vlie-release-"));
     const out = mkdtempSync(join(tmpdir(), "vlie-vsix-"));
+    onTestFinished(() => rmSync(assets, { recursive: true, force: true }));
+    onTestFinished(() => rmSync(out, { recursive: true, force: true }));
     const sums = PLATFORMS.map((platform) => {
       const stage = mkdtempSync(join(tmpdir(), "vlie-stage-"));
+      onTestFinished(() => rmSync(stage, { recursive: true, force: true }));
       const exe = binaryName(platform);
       writeFileSync(join(stage, exe), `server for ${platform}\n`);
       const name = archiveName(version, platform);
@@ -35,7 +98,7 @@ describe("npm run package (REQ-0950, REQ-0954)", () => {
     writeFileSync(join(assets, "SHA256SUMS"), sums.join(""));
 
     const result = spawnSync("node", ["scripts/package.ts", "--assets", assets, "--out", out], {
-      cwd: root,
+      cwd: editor,
       encoding: "utf8",
     });
     expect(result.status, result.stderr).toBe(0);
@@ -44,9 +107,13 @@ describe("npm run package (REQ-0950, REQ-0954)", () => {
       const vsix = join(out, `vlie-${version}-${platform}.vsix`);
       const read = (entry: string) =>
         execFileSync("unzip", ["-p", vsix, entry], { encoding: "utf8" });
-      expect(read("extension.vsixmanifest")).toContain(`TargetPlatform="${platform}"`);
+      const manifest = read("extension.vsixmanifest");
+      expect(manifest).toContain(`TargetPlatform="${platform}"`);
+      expect(manifest).toContain(`Version="${numeric}"`);
+      expect(manifest).toContain("Microsoft.VisualStudio.Code.PreRelease");
+      expect(JSON.parse(read("extension/package.json"))).toMatchObject({ vlieVersion: version });
       expect(read(`extension/server/${binaryName(platform)}`)).toBe(`server for ${platform}\n`);
     }
-    expect(existsSync(join(root, "server"))).toBe(false);
+    expect(existsSync(join(editor, "server"))).toBe(false);
   }, 600_000);
 });

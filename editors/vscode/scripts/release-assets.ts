@@ -1,14 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
+
+/** Reads the full release version and the corresponding VSCE arguments. */
+export function packageVersion(root: string): { version: string; args: string[] } {
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+    version: string;
+    vlieVersion: string;
+  };
+  const field = (name: string) =>
+    execFileSync(
+      "python3",
+      [resolve(root, "../../tools/release_version.py"), manifest.vlieVersion, name],
+      { encoding: "utf8" },
+    ).trim();
+  if (field("numeric") !== manifest.version) {
+    throw new Error(`The VS Code manifest version does not match ${manifest.vlieVersion}.`);
+  }
+  return {
+    version: manifest.vlieVersion,
+    args: field("prerelease") === "true" ? ["--pre-release"] : [],
+  };
+}
 
 /** The native targets supported by the extension. */
 export const PLATFORMS = [
