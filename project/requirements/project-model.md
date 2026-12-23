@@ -555,10 +555,10 @@ Compiling a module without annotation processors produces nothing that Vlie's pr
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/maven/effective_tests.rs]
 
 `vlie sync` MUST read a Maven project's effective POM and the compile and test classpaths of every module in one Maven run, and where that run writes no classpath for a module, in one more Maven run that starts no lifecycle phase.
 
-Each Maven invocation starts a Java virtual machine and rebuilds the project model, adding several seconds of startup overhead per extra run. When a lifecycle plugin fails on a parent POM, Maven skips descendant modules, so a single fallback invocation that runs no lifecycle phase is required to recover the missing module classpaths.
+Each Maven invocation starts a Java virtual machine and rebuilds the project model, adding several seconds of startup overhead per extra run. When a lifecycle plugin fails on a parent POM, Maven skips descendant modules, so a single fallback invocation that runs no lifecycle phase is required to recover the missing module classpaths. The model run also writes each module's dependency tree, which resolves no archive. That one more run resolves each module's transitive classpath, and reactor siblings are module edges, never resolved as artifacts, so an unbuilt sibling SNAPSHOT never drops a module's transitive jars.

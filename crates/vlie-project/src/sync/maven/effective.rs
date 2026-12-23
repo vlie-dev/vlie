@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The effective-POM classpath fallback: one lifecycle-less Maven run over
-//! synthetic per-coordinate projects, for modules no `dependency:list` or
-//! `dependency:tree` reported.
+//! The effective-POM classpath resolve: one lifecycle-less Maven run over
+//! synthetic per-coordinate projects, for modules whose `dependency:list`
+//! was not written or was filtered.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -204,12 +204,10 @@ fn dependency_list_detailed(text: &str) -> Vec<DetailedListEntry> {
 pub(super) struct ModuleClasspath {
     pub(super) entries: Option<Vec<(String, String)>>,
     pub(super) unresolved: Vec<String>,
-}
-
-#[derive(Copy, Clone)]
-pub(super) enum Recovery {
-    Local,
-    Resolve,
+    /// Whether the resolve run settled every external dependency, resolving
+    /// it or confirming it unresolvable, so nothing on the classpath is a
+    /// retained guess.
+    pub(super) proven: bool,
 }
 
 /// Resolve classpaths from effective-POM `<dependencies>` in at most **one**
@@ -218,11 +216,16 @@ pub(super) enum Recovery {
 /// or version never poisons another (`REQ-9759`), retaining unproven
 /// dependencies on invocation/unrecognized failures, and recording unresolved
 /// coordinates per affected module (`REQ-8661`).
+///
+/// A module in `trees` takes the dependencies its `dependency:tree` names
+/// instead of those it declares: each at the exact version the tree resolved,
+/// with no transitive followed, so its classpath is the tree's. Reactor
+/// siblings are module edges, never resolved as artifacts.
 pub(super) fn effective_pom_classpaths(
-    recovery: Recovery,
     root: &Path,
     reactor: &[ReactorProject],
     modules: &[usize],
+    trees: &FxHashMap<usize, Vec<PomDependency>>,
     repository: &LocalRepository,
 ) -> Result<Vec<ModuleClasspath>, SyncError> {
     let find_sibling = |dep: &PomDependency| -> Option<usize> {
@@ -236,6 +239,8 @@ pub(super) fn effective_pom_classpaths(
 
     struct ModulePlan<'a> {
         module_idx: usize,
+        /// The dependencies come from a tree: their versions are final.
+        exact: bool,
         external: Vec<(&'a PomDependency, &'a str)>,
         order: Vec<Entry<'a>>,
     }
@@ -253,7 +258,15 @@ pub(super) fn effective_pom_classpaths(
         let mut visited_siblings: FxHashMap<(usize, bool), u8> = FxHashMap::default();
         let mut queue: VecDeque<(usize, String, bool)> = VecDeque::new();
 
-        for dep in &reactor[idx].dependencies {
+        let tree = trees.get(&idx);
+        // A tree lists no `system` archive, so the module's own declarations
+        // of them join its tree's dependencies.
+        let declared_system = reactor[idx]
+            .dependencies
+            .iter()
+            .filter(|d| tree.is_some() && d.scope == "system");
+        let direct = tree.unwrap_or(&reactor[idx].dependencies);
+        for dep in direct.iter().chain(declared_system) {
             if dep.scope == "system" {
                 if let Some(path) = &dep.system_path {
                     order.push(Entry::Local("system", path.clone()));
@@ -273,9 +286,10 @@ pub(super) fn effective_pom_classpaths(
                         order.push(Entry::Local(&dep.scope, out.to_string_lossy().into_owned()));
                     }
                     let rank = scope_rank(&dep.scope);
-                    if visited_siblings
-                        .get(&(sib, is_test_jar))
-                        .is_none_or(|&r| rank > r)
+                    if tree.is_none()
+                        && visited_siblings
+                            .get(&(sib, is_test_jar))
+                            .is_none_or(|&r| rank > r)
                     {
                         visited_siblings.insert((sib, is_test_jar), rank);
                         queue.push_back((sib, dep.scope.clone(), is_test_jar));
@@ -356,6 +370,7 @@ pub(super) fn effective_pom_classpaths(
         }
         plans.push(ModulePlan {
             module_idx: idx,
+            exact: tree.is_some(),
             order,
             external,
         });
@@ -372,7 +387,11 @@ pub(super) fn effective_pom_classpaths(
     let mut managements: Vec<Vec<&PomDependency>> = Vec::new();
     let mut management_of: Vec<usize> = Vec::with_capacity(plans.len());
     for plan in &plans {
-        let managed = managed_dependencies_of(&reactor[plan.module_idx]);
+        let managed = if plan.exact {
+            Vec::new()
+        } else {
+            managed_dependencies_of(&reactor[plan.module_idx])
+        };
         let id = managements
             .iter()
             .position(|known| *known == managed)
@@ -415,7 +434,7 @@ pub(super) fn effective_pom_classpaths(
         (0..unique_deps.len()).map(|_| None).collect();
     let mut outcome = FallbackRunOutcome::NotRun;
 
-    if matches!(recovery, Recovery::Resolve) && !unique_deps.is_empty() {
+    if !unique_deps.is_empty() {
         let fallback_dir = root.join(".vlie/fallback-reactor");
         let _ = std::fs::remove_dir_all(&fallback_dir);
         if std::fs::create_dir_all(&fallback_dir).is_ok() {
@@ -474,7 +493,11 @@ pub(super) fn effective_pom_classpaths(
     drop(child_by_key);
 
     let need_repo = child_resolved.iter().any(Option::is_none);
-    let repo_dir = need_repo.then(|| repository.path());
+    let repo_dir = if need_repo {
+        Some(repository.ensure()?)
+    } else {
+        None
+    };
 
     let mut recovered = Vec::with_capacity(plans.len());
 
@@ -483,6 +506,7 @@ pub(super) fn effective_pom_classpaths(
         let mut entries: Vec<(String, String)> = Vec::new();
         let mut entry_pos_by_path: FxHashMap<String, usize> = FxHashMap::default();
         let mut mod_unresolved: Vec<String> = Vec::new();
+        let mut proven = true;
 
         let mut push_or_upgrade = |scope: &str, path: String| {
             if let Some(&pos) = entry_pos_by_path.get(&path) {
@@ -559,6 +583,7 @@ pub(super) fn effective_pom_classpaths(
                     mod_unresolved.push(coord);
                 }
             } else {
+                proven = false;
                 match &outcome {
                     FallbackRunOutcome::InvocationFailed(err) => {
                         tracing::warn!(
@@ -592,6 +617,7 @@ pub(super) fn effective_pom_classpaths(
         recovered.push(ModuleClasspath {
             entries: (!entries.is_empty()).then_some(entries),
             unresolved: mod_unresolved,
+            proven,
         });
     }
 

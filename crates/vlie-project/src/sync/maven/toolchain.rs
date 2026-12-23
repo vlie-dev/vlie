@@ -181,8 +181,8 @@ pub(super) struct LocalRepository<'a> {
 
 impl LocalRepository<'_> {
     /// Ask for the repository in the same process as the recovery goals.
-    /// The help plugin writes to output, independently of dependency:tree
-    /// and dependency:list, which use outputFile.
+    /// The help plugin writes to output, independently of dependency:list,
+    /// which uses outputFile.
     pub(super) fn recover(
         &self,
         mut args: Vec<String>,
@@ -207,14 +207,30 @@ impl LocalRepository<'_> {
 
     /// The repository's directory, as [`local_repository`] finds it.
     pub(super) fn path(&self) -> &Path {
-        self.path
-            .get_or_init(|| local_repository(self.mvn, self.root, self.options))
+        self.path.get_or_init(|| {
+            local_repository(self.mvn, self.root, self.options)
+                .unwrap_or_else(|_| default_repository())
+        })
+    }
+
+    /// Find the repository now, so that an error that ends the sync (a
+    /// timeout, a cancel, no JVM) stops it, as [`Self::path`] can't.
+    ///
+    /// # Errors
+    ///
+    /// An error that [`SyncError::ends_sync`], from the run that asks Maven.
+    pub(super) fn ensure(&self) -> Result<&Path, SyncError> {
+        if let Some(path) = self.path.get() {
+            return Ok(path);
+        }
+        let found = local_repository(self.mvn, self.root, self.options)?;
+        Ok(self.path.get_or_init(|| found))
     }
 }
 
 /// The local repository Maven resolves into: `settings.localRepository`,
 /// else `~/.m2/repository`.
-fn local_repository(mvn: &Path, root: &Path, options: &SyncOptions) -> PathBuf {
+fn local_repository(mvn: &Path, root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
     let args = [
         "help:evaluate".to_string(),
         "-N".to_string(),
@@ -222,11 +238,11 @@ fn local_repository(mvn: &Path, root: &Path, options: &SyncOptions) -> PathBuf {
         "-q".to_string(),
         "-DforceStdout".to_string(),
     ];
-    maven_run(&mut Command::new(mvn), &args, root, options)
-        .ok()
+    let output = super::best_effort(maven_run(&mut Command::new(mvn), &args, root, options))?;
+    Ok(output
         .filter(|o| o.status.success())
         .and_then(|o| evaluated_local_repository(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_else(default_repository)
+        .unwrap_or_else(default_repository))
 }
 
 fn default_repository() -> PathBuf {

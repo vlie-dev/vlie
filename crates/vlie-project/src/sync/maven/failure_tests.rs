@@ -34,6 +34,23 @@ fn project(body: &str) -> (tempfile::TempDir, PathBuf) {
     (tmp, root)
 }
 
+/// Declares an external dependency in the project's effective POM, so a
+/// module the model run wrote no list for needs the resolve run.
+#[cfg(unix)]
+#[expect(
+    clippy::unwrap_used,
+    reason = "a temporary Maven fixture must be writable"
+)]
+fn declare_dependency(root: &Path) {
+    let fixture = root.join("effective-pom.fixture");
+    let pom = std::fs::read_to_string(&fixture).unwrap().replace(
+        "</build></project>",
+        "</build><dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId>\
+         <version>1</version></dependency></dependencies></project>",
+    );
+    std::fs::write(fixture, pom).unwrap();
+}
+
 /// REQ-1142: a POM Maven can't read fails the sync with Maven's `[ERROR]`
 /// lines, and writes no model.
 #[cfg(unix)]
@@ -157,8 +174,8 @@ fn a_model_run_past_the_timeout_fails_the_sync() {
     assert!(!root.join(".vlie/project.json").exists());
 }
 
-/// REQ-1130: a best-effort run past the timeout, here the dependency tree
-/// of a module the model run wrote no list for, ends the sync rather than
+/// REQ-1130: a best-effort run past the timeout, here the resolve run for
+/// a module the model run wrote no list for, ends the sync rather than
 /// leaving the module without a classpath in a model read as complete.
 #[cfg(unix)]
 #[test]
@@ -167,8 +184,9 @@ fn a_best_effort_run_past_the_timeout_fails_the_sync() {
         "here=\"$(dirname \"$0\")\"\ncase \"$*\" in\n\
          *help:effective-pom*) mkdir -p .vlie; cp \"$here/effective-pom.fixture\" \
          .vlie/effective-pom.xml; exit 0;;\n\
-         *dependency:tree*) exec sleep 60;;\nesac\nexit 0",
+         *fallback-reactor*) exec sleep 60;;\nesac\nexit 0",
     );
+    declare_dependency(&root);
     let options = SyncOptions::new(root.clone()).timeout(Duration::from_secs(2));
     let synced = sync_maven(&root, &options);
     assert!(
@@ -298,9 +316,10 @@ fn a_best_effort_run_without_a_jvm_fails_the_sync() {
         "here=\"$(dirname \"$0\")\"\ncase \"$*\" in\n\
          *help:effective-pom*) mkdir -p .vlie; cp \"$here/effective-pom.fixture\" \
          .vlie/effective-pom.xml; exit 0;;\n\
-         *dependency:tree*) echo 'Error: JAVA_HOME not found in your environment.' >&2; exit 1;;\n\
+         *fallback-reactor*) echo 'Error: JAVA_HOME not found in your environment.' >&2; exit 1;;\n\
          esac\nexit 0",
     );
+    declare_dependency(&root);
     let synced = sync_maven(&root, &SyncOptions::new(root.clone()));
     assert!(matches!(synced, Err(SyncError::NoJvm)), "{synced:?}");
     assert!(!root.join(".vlie/project.json").exists());
