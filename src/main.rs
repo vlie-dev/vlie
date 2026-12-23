@@ -195,6 +195,9 @@ enum Commands {
         #[command(subcommand)]
         scenario: BenchScenario,
     },
+    /// Panic on a spawned thread, to test the process-wide panic hook.
+    #[command(hide = true, name = "panic-probe")]
+    PanicProbe,
 }
 
 #[derive(Subcommand)]
@@ -361,7 +364,30 @@ fn eprintln_lossy(args: std::fmt::Arguments<'_>) {
     let _ = writeln!(std::io::stderr(), "{args}");
 }
 
+/// Whether a panic on any thread ends the process with exit code 2. Every
+/// command but `vlie lsp` sets it; the language server recovers from the
+/// panics of its request handlers and keeps the protocol's exit codes.
+static EXIT_ON_PANIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Install the process-wide panic hook: the default hook prints the panic
+/// message, then a panic on any thread exits 2 like every other failed run,
+/// never Rust's panic status 101 (REQ-0729).
+#[expect(
+    clippy::exit,
+    reason = "the hook ends the process from the panicking thread, which has no caller to return an exit code to"
+)]
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        if EXIT_ON_PANIC.load(std::sync::atomic::Ordering::Relaxed) {
+            std::process::exit(2);
+        }
+    }));
+}
+
 fn main() {
+    install_panic_hook();
     reset_sigpipe();
     vlie_common::memory::set_purge(purge_allocator);
     // The work runs on a thread with the analysis stack, which the depth
@@ -577,10 +603,114 @@ fn run_init(options: vlie::init::InitOptions, quiet: bool) -> i32 {
     }
 }
 
+/// What a usage error says, by the kind of error clap found. Clap's own
+/// formatted text isn't used, so every Vlie error line has one form.
+fn usage_message(err: &clap::Error) -> String {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+
+    let context = |kind| match err.get(kind) {
+        Some(ContextValue::String(value)) => Some(value.clone()),
+        Some(ContextValue::Strings(values)) => Some(values.join(", ")),
+        Some(ContextValue::StyledStr(value)) => Some(value.to_string()),
+        _ => None,
+    };
+    let arg = context(ContextKind::InvalidArg);
+    let value = context(ContextKind::InvalidValue);
+    let suggestion = context(ContextKind::SuggestedArg)
+        .or_else(|| context(ContextKind::SuggestedSubcommand))
+        .or_else(|| context(ContextKind::SuggestedValue));
+    let mut message = match (err.kind(), arg, value) {
+        (ErrorKind::UnknownArgument, Some(arg), _) => format!("unexpected argument '{arg}'"),
+        (ErrorKind::InvalidSubcommand, Some(name), _) => {
+            format!("unrecognized subcommand '{name}'")
+        }
+        (ErrorKind::InvalidValue | ErrorKind::ValueValidation, Some(arg), Some(value)) => {
+            let reason = match context(ContextKind::ValidValue) {
+                Some(valid) => format!("expected one of: {valid}"),
+                None => err_detail(err),
+            };
+            if reason.is_empty() {
+                format!("invalid value '{value}' for '{arg}'")
+            } else {
+                format!("invalid value '{value}' for '{arg}': {reason}")
+            }
+        }
+        (ErrorKind::ArgumentConflict, Some(arg), _) => match context(ContextKind::PriorArg) {
+            Some(prior) => format!("the argument '{arg}' cannot be used with '{prior}'"),
+            None => err_detail(err),
+        },
+        (ErrorKind::MissingRequiredArgument, _, _) => match context(ContextKind::InvalidArg) {
+            Some(args) => format!("the following required arguments weren't provided: {args}"),
+            None => err_detail(err),
+        },
+        (ErrorKind::MissingSubcommand, _, _) => "a subcommand is required".to_owned(),
+        (
+            ErrorKind::WrongNumberOfValues | ErrorKind::TooFewValues | ErrorKind::TooManyValues,
+            Some(arg),
+            _,
+        ) => {
+            format!("the wrong number of values was given for '{arg}'")
+        }
+        _ => err_detail(err),
+    };
+    if message.is_empty() {
+        message = "invalid command line".to_owned();
+    }
+    if let Some(suggestion) = suggestion {
+        message.push_str(&format!(" (a similar one: '{suggestion}')"));
+    }
+    message
+}
+
+/// The first line of clap's own text for `err`, without its `error:` prefix.
+fn err_detail(err: &clap::Error) -> String {
+    let text = err.render().to_string();
+    let line = text.lines().next().unwrap_or_default();
+    line.strip_prefix("error: ").unwrap_or(line).to_owned()
+}
+
+/// The one-line usage of the command `err` came from.
+fn usage_line(err: &clap::Error) -> String {
+    use clap::error::ContextKind;
+
+    let usage = match err.get(ContextKind::Usage) {
+        Some(clap::error::ContextValue::StyledStr(usage)) => usage.to_string(),
+        _ => Cli::command().render_usage().to_string(),
+    };
+    let first = usage.lines().next().unwrap_or_default().trim();
+    format!("usage: {}", first.strip_prefix("Usage: ").unwrap_or(first))
+}
+
+/// Report a usage error as `vlie: <what was wrong>` and the command's usage
+/// line on stderr, with no diagnostic code, and give its exit code, 2
+/// (REQ-0731). Help and version requests print as clap formats them and exit 0.
+fn report_usage_error(err: &clap::Error) -> i32 {
+    use clap::error::ErrorKind;
+
+    if matches!(
+        err.kind(),
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+    ) {
+        let _ = err.print();
+        return 0;
+    }
+    eprintln_lossy(format_args!("vlie: {}", usage_message(err)));
+    eprintln_lossy(format_args!("{}", usage_line(err)));
+    2
+}
+
 fn run() -> i32 {
-    let cli = Cli::parse();
-    if let Err(err) = validate_cli(&cli) {
-        err.exit();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => match validate_cli(&cli) {
+            Ok(()) => cli,
+            Err(err) => return report_usage_error(&err),
+        },
+        Err(err) => return report_usage_error(&err),
+    };
+    if matches!(cli.command, Some(Commands::Lsp { .. })) {
+        EXIT_ON_PANIC.store(false, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        EXIT_ON_PANIC.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     let format = cli.format;
     let config = cli.config;
@@ -940,6 +1070,10 @@ fn run() -> i32 {
                 }
             }
         }
+        Some(Commands::PanicProbe) => {
+            let _ = std::thread::spawn(|| panic!("panic-probe")).join();
+            0
+        }
         Some(Commands::Bench {
             scenario:
                 BenchScenario::Workspace {
@@ -1224,5 +1358,37 @@ mod tests {
             let cli = Cli::try_parse_from(argv).expect("single flag parses");
             assert!(validate_cli(&cli).is_ok(), "{argv:?}");
         }
+    }
+
+    /// REQ-0731: a usage error names what was wrong and the usage, with no
+    /// `error:` prefix and no diagnostic code, and exits 2; help exits 0.
+    #[test]
+    fn usage_errors_render_by_kind_and_exit_2() {
+        for (argv, expected) in [
+            (
+                vec!["vlie", "check", "--bogus"],
+                "vlie: unexpected argument '--bogus'",
+            ),
+            (
+                vec!["vlie", "bogus"],
+                "vlie: unrecognized subcommand 'bogus'",
+            ),
+            (
+                vec!["vlie", "sync", "--build-system", "ant"],
+                "vlie: invalid value 'ant' for '--build-system <BUILD_SYSTEM>'",
+            ),
+        ] {
+            let err = Cli::try_parse_from(&argv).err().expect("a usage error");
+            let message = usage_message(&err);
+            assert!(
+                format!("vlie: {message}").starts_with(expected),
+                "{argv:?}: {message}"
+            );
+            assert!(!message.starts_with("error"), "{argv:?}");
+            assert!(usage_line(&err).starts_with("usage: vlie"), "{argv:?}");
+            assert_eq!(report_usage_error(&err), 2, "{argv:?}");
+        }
+        let help = Cli::try_parse_from(["vlie", "--help"]).err().unwrap();
+        assert_eq!(report_usage_error(&help), 0);
     }
 }

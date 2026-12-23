@@ -248,6 +248,17 @@ Workspace file discovery is implemented in `vlie-workspace/src/bootstrap.rs` (`d
 
 ### Exit codes
 
+Every command except `vlie lsp` exits by outcome (`REQ-0729`):
+
+| Code | Meaning                                                                                              |
+| ---- | ---------------------------------------------------------------------------------------------------- |
+| `0`  | The command did what it was asked, and no diagnostic reached the `--fail-on` threshold.              |
+| `1`  | A diagnostic at or above `--fail-on` was found (`REQ-3224`).                                         |
+| `2`  | The run failed: a usage error, a configuration error, an untrusted workspace or an internal failure. |
+| `3`  | A target matched no declaration, or matched several and the candidates were listed.                  |
+
+`vlie lsp` keeps the protocol's codes in the table below. A process-wide panic hook, installed first in `main`, prints the default panic message and then exits `2` on a panic in any thread of every command but `vlie lsp`. A usage error, from `clap` or from a cross-subcommand check such as `--quiet` with `--verbose`, prints `vlie: <what was wrong>` and a `usage: vlie <command> …` line on stderr, built from the `clap::error::ErrorKind` and its context rather than `clap`'s formatted text. It carries no diagnostic code and no `error:` prefix, and exits `2` in every command (`REQ-0731`). `--help` and `--version` print and exit `0`.
+
 | Command        | Exit `0`                                                                                                             | Exit `1`                                                                                     | Exit `2`                                                                                                                                                                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vlie check`   | No reported diagnostic at or above `--fail-on` (default `error`); clean `--file` miss                                | At least one reported diagnostic has effective severity at or above `--fail-on` (`REQ-3224`) | Invalid CLI arguments (`clap`), untrusted stale-model refusal (`REQ-0669`), pre-answer sync lock or model-write I/O failure, missing/malformed `.vlie.toml`, watch/check I/O failure, analysis thread startup failure, or worker panic (`REQ-3227`)        |
