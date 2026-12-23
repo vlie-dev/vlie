@@ -37,13 +37,6 @@ use crate::parser::core::Parser;
 /// - Arithmetic operators (`+`, `-`, `*`, `/`, `%`) — newline terminates
 /// - `L_PAREN`, `L_BRACE`, `L_BRACKET` — only continue on same line
 #[inline]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "ADR-1560 names this continuation set, but the Pratt loop does not consult it yet"
-    )
-)]
 pub(crate) fn is_continuation_op(kind: SyntaxKind) -> bool {
     matches!(
         kind,
@@ -70,13 +63,6 @@ impl Parser<'_> {
     /// Used by the Kotlin Pratt expression loop to decide whether to keep
     /// parsing infix/postfix operators or to terminate the expression.
     #[inline]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "ADR-1560 says this guards the Kotlin Pratt loop, but the loop does not call it yet"
-        )
-    )]
     pub fn interrupted_with_newline(&self) -> bool {
         self.at_newline_boundary() && !is_continuation_op(self.current())
     }
@@ -185,6 +171,42 @@ mod tests {
     #[test]
     fn or_or_continues_across_newline() {
         // `a\n|| b` — PIPE_PIPE is continuation op
+        assert!(!check_interrupted("a\n|| b", 1));
+    }
+
+    #[test]
+    fn colon_continues_across_newline() {
+        assert!(!check_interrupted("a\n: b", 1));
+    }
+
+    #[test]
+    fn as_continues_across_newline() {
+        assert!(!check_interrupted("a\nas B", 1));
+    }
+
+    #[test]
+    fn as_safe_continues_across_newline() {
+        assert!(!check_interrupted("a\nas? B", 1));
+    }
+
+    #[test]
+    fn continuation_operator_before_newline_keeps_expression_open() {
+        // `a <op>\n b`: a newline after the operator never ends the expression,
+        // so one expression node spans the whole source.
+        for src in [
+            "a.\nb", "a?.\nb", "a as\nB", "a as?\nB", "a ?:\nb", "a &&\nb", "a ||\nb",
+        ] {
+            let parse = crate::parser::parse_kotlin_expr(src);
+            let root = crate::parser::SyntaxNode::new_root(parse.green().clone());
+            let expr = root.children().next().expect("expression node");
+            assert_eq!(expr.text().to_string(), src, "{src:?}");
+            assert!(parse.ok(), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn leading_logical_and_or_continue_across_newline() {
+        assert!(!check_interrupted("a\n&& b", 1));
         assert!(!check_interrupted("a\n|| b", 1));
     }
 

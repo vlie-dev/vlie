@@ -1158,8 +1158,8 @@ impl<'t> Parser<'t> {
     /// Whether an expression ends at the newline before the current token, as the full
     /// Kotlin parser ends it: the previous token can end an expression (an operator, `as`,
     /// `else` or an `if (...)` header still awaits an operand, as does a trailing `and`/`shl`-style infix name) and
-    /// the current token is not one that continues an expression across a newline (`.`,
-    /// `?.`, `?:`, `&&`, `||`, `as`, `else`, `catch`, `finally`).
+    /// the current token is not one that continues an expression across a newline (a token
+    /// accepted by `kotlin::newlines::is_continuation_op`, or `else`, `catch` or `finally`).
     fn expression_ends_before_newline(&self, header_close: Option<usize>) -> bool {
         debug_assert!(self.pos > 0);
         let prev = self.pos - 1;
@@ -1179,7 +1179,7 @@ impl<'t> Parser<'t> {
             return false;
         }
         let current = self.current();
-        !(crate::parser::kotlin::expressions::is_allow_newline_op(current)
+        !(crate::parser::kotlin::newlines::is_continuation_op(current)
             || current == SyntaxKind::KT_ELSE_KW
             || (current == SyntaxKind::IDENT && matches!(self.current_text(), "catch" | "finally")))
     }

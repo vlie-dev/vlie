@@ -5,21 +5,6 @@ pub(super) use super::*;
 
 // === Helpers ===
 
-/// ALLOW_NEWLINE_OPS: operators that continue an expression across newlines.
-pub(crate) fn is_allow_newline_op(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::DOT
-            | SyntaxKind::SAFE_DOT
-            | SyntaxKind::COLON
-            | SyntaxKind::KT_AS_KW
-            | SyntaxKind::KT_AS_SAFE_KW
-            | SyntaxKind::ELVIS
-            | SyntaxKind::AMP_AMP
-            | SyntaxKind::PIPE_PIPE
-    )
-}
-
 /// Is the given kind a valid expression start token?
 pub(crate) fn is_expr_start(kind: SyntaxKind) -> bool {
     matches!(
