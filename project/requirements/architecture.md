@@ -61,6 +61,7 @@ Long-lived semantic data, including HIR bodies, `InferenceResult`, and symbol in
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/class_parser.rs]
 - tests: [crates/vlie-testsuite/tests/counts.rs]
 
 Phase 0 diagnostics, the lexer, parser, and syntax-analysis errors, MUST NOT depend on `DiagnosticsConfig`, so a user can neither disable nor re-severity them.

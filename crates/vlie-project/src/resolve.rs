@@ -95,104 +95,14 @@ pub fn compute_jar_hash(path: &Path) -> Result<[u8; 16], ResolveError> {
     Ok(*vlie_common::ContentHash::of_classpath_entry(path)?.as_bytes())
 }
 
-/// JDK detector.
-///
-/// Locates the JDK installation and its modules jar or rt.jar.
-#[derive(Debug, Clone)]
-pub struct JdkDetector {
-    java_home: Option<PathBuf>,
-}
-
-impl JdkDetector {
-    pub fn new() -> Self {
-        let java_home = std::env::var("JAVA_HOME")
-            .ok()
-            .map(PathBuf::from)
-            .or_else(|| dirs::home_dir().map(|h| h.join("Library/Java/JavaVirtualMachines")))
-            .filter(|p| p.exists());
-
-        Self { java_home }
-    }
-
-    pub fn find_jdk_home(&self) -> Option<PathBuf> {
-        if let Some(ref home) = self.java_home
-            && home.exists()
-        {
-            return Some(home.clone());
-        }
-
-        if let Ok(java_home) = std::env::var("JAVA_HOME") {
-            let path = PathBuf::from(java_home);
-            if path.exists() {
-                return Some(path);
-            }
-        }
-
-        which::which("java")
-            .ok()
-            .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-            .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-            .filter(|p| p.exists())
-    }
-
-    pub fn find_modules_jar(&self) -> Option<PathBuf> {
-        self.find_jdk_home().and_then(|home| {
-            let jdk9_path = home.join("lib/modules");
-            if jdk9_path.exists() {
-                Some(jdk9_path)
-            } else {
-                let jdk8_path = home.join("jre/lib/rt.jar");
-                if jdk8_path.exists() {
-                    Some(jdk8_path)
-                } else {
-                    None
-                }
-            }
-        })
-    }
-
-    pub fn find_jdk_modules(&self) -> Vec<PathBuf> {
-        let Some(home) = self.find_jdk_home() else {
-            return Vec::new();
-        };
-
-        let mut modules = Vec::new();
-
-        if let Ok(entries) = std::fs::read_dir(home.join("jmods")) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().map(|e| e == "jmod").unwrap_or(false) {
-                    modules.push(path);
-                }
-            }
-        }
-
-        modules
-    }
-}
-
-impl Default for JdkDetector {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Resolves the archives a synced model names, each at the path its build
 /// resolved it to, and the JDK.
 #[derive(Debug, Clone)]
-pub struct DepResolver {
-    jdk: JdkDetector,
-}
+pub struct DepResolver;
 
 impl DepResolver {
     pub fn new() -> Self {
-        Self {
-            jdk: JdkDetector::new(),
-        }
-    }
-
-    pub fn resolve_jdk(&self) -> Option<PathBuf> {
-        self.jdk.find_modules_jar()
+        Self
     }
 
     /// Every archive `config` names, found and fingerprinted, and each one
@@ -506,7 +416,53 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use crate::resolve::{DepResolver, JdkDetector, ResolveError, ResolvedJar, compute_jar_hash};
+    use crate::resolve::{DepResolver, ResolveError, ResolvedJar, compute_jar_hash};
+
+    /// REQ-3126: an archive's key is its content, never its timestamp: a
+    /// rewrite of the same bytes at another time keeps the key, and other
+    /// bytes of the same length with the same time change it.
+    #[test]
+    fn jar_hash_follows_content_and_not_timestamps() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let jar = tmp.path().join("lib.jar");
+        let set_time = |secs: u64| {
+            std::fs::File::options()
+                .write(true)
+                .open(&jar)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+                .unwrap();
+        };
+        std::fs::write(&jar, b"first archive").unwrap();
+        set_time(1_000_000);
+        let first = compute_jar_hash(&jar).unwrap();
+        std::fs::write(&jar, b"first archive").unwrap();
+        set_time(2_000_000);
+        assert_eq!(compute_jar_hash(&jar).unwrap(), first);
+        std::fs::write(&jar, b"other archive").unwrap();
+        set_time(1_000_000);
+        assert_ne!(compute_jar_hash(&jar).unwrap(), first);
+    }
+
+    /// REQ-3126: a class directory's key is the relative path and content of
+    /// each class file, whatever its timestamps.
+    #[test]
+    fn class_directory_hash_follows_class_content() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let class = tmp.path().join("p/A.class");
+        std::fs::create_dir_all(class.parent().unwrap()).unwrap();
+        std::fs::write(&class, b"one").unwrap();
+        let first = compute_jar_hash(tmp.path()).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&class)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        assert_eq!(compute_jar_hash(tmp.path()).unwrap(), first);
+        std::fs::write(&class, b"two").unwrap();
+        assert_ne!(compute_jar_hash(tmp.path()).unwrap(), first);
+    }
 
     #[test]
     fn compute_jar_hash_nonexistent() {
@@ -600,20 +556,6 @@ mod tests {
             paths.contains(&gwt_jar) && paths.contains(&real_jar),
             "both jars sharing the same dependency id must be kept, got {paths:?}"
         );
-    }
-
-    #[test]
-    fn jdk_detector_new() {
-        let detector = JdkDetector::new();
-        // Just ensure it creates without panic
-        assert!(detector.java_home.is_some() || detector.java_home.is_none());
-    }
-
-    #[test]
-    fn dep_resolver_new() {
-        let resolver = DepResolver::new();
-        // Just ensure it creates without panic
-        let _ = resolver.jdk.java_home;
     }
 
     #[test]

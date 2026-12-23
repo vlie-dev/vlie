@@ -62,6 +62,7 @@ The Kotlin metadata decoder MUST choose how to interpret `d1` by the container k
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-project/src/resolve.rs, crates/vlie-stubs/src/queries.rs]
 - tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs]
 
 `KotlinClassInfo.kind` MUST keep its default value for every metadata container whose `k` is not 1, because the class kind answers a different question than the container kind.
@@ -131,6 +132,7 @@ A stub's origin MUST record the selected multi-release entry path, so diagnostic
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/queries.rs]
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
 
 Each stub cache write MUST become visible atomically, so a crash never leaves a partially written stub in place.

@@ -159,6 +159,7 @@ A gold fixture MUST be able to hold several source files, in Java, Kotlin, or bo
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
 
 Property tests MUST verify for every lexer that arbitrary UTF-8 input lexes losslessly, without empty tokens, and without panics.
 
@@ -226,10 +227,10 @@ When `corpus check` finds a round-trip or structural failure in a unit, the harn
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
 
-Class-stub tests MUST cover hermetic Java and Kotlin fixture JARs and at least three real Kotlin JARs, parsing at least ten classes per JAR and soft-skipping a real JAR that is absent.
+Class-stub tests MUST cover hermetic Java and Kotlin fixture JARs and at least three real Kotlin JARs, parsing at least ten classes per JAR and skipping a real JAR that is absent only outside continuous integration, which MUST provision each real JAR and fail a test that finds it absent.
 
 ## REQ-8940
 

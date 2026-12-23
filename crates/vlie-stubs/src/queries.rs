@@ -234,6 +234,8 @@ fn load_class_stub_cached_inner(
         Err(e) => tracing::debug!("stub cache read error: {}", e),
     }
 
+    #[cfg(test)]
+    tests::record_class_parse(jar_hash);
     let Some(stub) = read_stub(reader, path_str)? else {
         return Ok(None);
     };
@@ -1531,6 +1533,69 @@ mod tests {
     use tempfile::TempDir;
     use vlie_salsa::{JarEntry, VlieDatabase};
 
+    /// How many class files each archive, by content hash, has had parsed
+    /// since the process started, whichever thread parsed them.
+    static CLASS_PARSES: parking_lot::Mutex<rustc_hash::FxHashMap<[u8; 16], usize>> =
+        parking_lot::Mutex::new(rustc_hash::FxHashMap::with_hasher(
+            rustc_hash::FxBuildHasher,
+        ));
+
+    pub(super) fn record_class_parse(hash: [u8; 16]) {
+        *CLASS_PARSES.lock().entry(hash).or_default() += 1;
+    }
+
+    fn class_parses(hash: [u8; 16]) -> usize {
+        CLASS_PARSES.lock().get(&hash).copied().unwrap_or(0)
+    }
+
+    /// A jar of three classes and a manifest unique to `dir`, so no earlier run
+    /// cached it, with its content hash.
+    fn jar_of_classes(dir: &Path) -> (PathBuf, [u8; 16]) {
+        let class = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inner/Outer$Plain.class"),
+        )
+        .unwrap();
+        let path = dir.join("lib.jar");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for name in ["lazy/A.class", "lazy/B.class", "lazy/C.class"] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(&class).unwrap();
+        }
+        zip.start_file("META-INF/unique", options).unwrap();
+        zip.write_all(dir.as_os_str().as_encoded_bytes()).unwrap();
+        zip.finish().unwrap();
+        let hash = *vlie_common::ContentHash::of_file(&path).unwrap().as_bytes();
+        (path, hash)
+    }
+
+    /// REQ-3125: indexing an archive, by a `jar_class_index` query or by the
+    /// classpath prefetch, reads entry names and parses no class file; a
+    /// lookup parses exactly the one class it names.
+    #[test]
+    fn untouched_class_entries_are_never_parsed() {
+        let tmp = TempDir::new().unwrap();
+        let (path, hash) = jar_of_classes(tmp.path());
+        let db = VlieDatabase::new();
+        let jar = JarEntry::new(path, hash).jar_id(&db);
+        let index = jar_class_index(&db, jar);
+        assert!(index.contains("lazy.A") && index.contains("lazy.B") && index.contains("lazy.C"));
+        assert_eq!(class_parses(hash), 0);
+
+        let looked_up = lookup_class_stub(
+            &db,
+            jar,
+            InternedPath::new(&db, SmolStr::from("lazy/B.class")),
+        );
+        assert!(looked_up.is_some());
+        assert_eq!(class_parses(hash), 1);
+
+        let other = TempDir::new().unwrap();
+        let (path, hash) = jar_of_classes(other.path());
+        crate::prefetch::prefetch_archives(vec![JarEntry::new(path, hash)], 2).join();
+        assert_eq!(class_parses(hash), 0);
+    }
+
     thread_local! {
         pub(super) static ARCHIVE_HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
@@ -1755,6 +1820,84 @@ mod tests {
         assert!(waited < hold, "the lookup waited {waited:?} for the writer");
         crate::cache_writer::flush_stub_cache();
         assert!(disk_cache::read_archive_index(&hash, None).is_some());
+    }
+
+    /// REQ-3114: while another writer holds the store, `jar_class_index` and
+    /// `lookup_class_stub` build and return their results without waiting
+    /// for it and leave the store untouched, so neither query writes the
+    /// disk cache. Both results reach the store only through the cache
+    /// writer, once the store frees and the writer flushes.
+    #[test]
+    fn the_stub_queries_write_no_disk_cache_inside_a_query() {
+        crate::open_stub_cache();
+        let tmp = TempDir::new().unwrap();
+        // A class no earlier run cached: the jar's bytes carry this run's directory.
+        let class = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inner/Outer$Plain.class"),
+        )
+        .unwrap();
+        let path = tmp.path().join("lib.jar");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("pure/Plain.class", options).unwrap();
+        zip.write_all(&class).unwrap();
+        zip.start_file("META-INF/unique", options).unwrap();
+        zip.write_all(tmp.path().as_os_str().as_encoded_bytes())
+            .unwrap();
+        zip.finish().unwrap();
+        let hash = *vlie_common::ContentHash::of_file(&path).unwrap().as_bytes();
+        let cache_dir = disk_cache::default_cache_dir(None);
+        assert!(disk_cache::read_archive_index(&hash, None).is_none());
+        assert!(
+            disk_cache::read_class_stub_from_cache(hash, "pure/Plain.class", &cache_dir)
+                .unwrap()
+                .is_none()
+        );
+
+        let store = vlie_store::Store::shared(&cache_dir).unwrap();
+        let (held, holding) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let hold = std::time::Duration::from_secs(10);
+        let holder = std::thread::spawn(move || {
+            store.write(|_| {
+                held.send(()).unwrap();
+                let _ = released.recv_timeout(hold);
+                Ok(())
+            })
+        });
+        holding.recv().unwrap();
+
+        let db = VlieDatabase::new();
+        let jar = JarEntry::new(path, hash).jar_id(&db);
+        let started = std::time::Instant::now();
+        let index = jar_class_index(&db, jar);
+        let stub = lookup_class_stub(
+            &db,
+            jar,
+            InternedPath::new(&db, SmolStr::from("pure/Plain.class")),
+        );
+        let waited = started.elapsed();
+        let on_disk = (
+            disk_cache::read_archive_index(&hash, None).is_some(),
+            disk_cache::read_class_stub_from_cache(hash, "pure/Plain.class", &cache_dir)
+                .unwrap()
+                .is_some(),
+        );
+        release.send(()).unwrap();
+        holder.join().unwrap().unwrap();
+
+        assert!(index.contains("pure.Plain"));
+        assert!(stub.is_some_and(|stub| stub.fqn.ends_with("Plain")));
+        assert!(waited < hold, "a query waited {waited:?} for the writer");
+        assert_eq!(on_disk, (false, false), "a query wrote the disk cache");
+
+        crate::cache_writer::flush_stub_cache();
+        assert!(disk_cache::read_archive_index(&hash, None).is_some());
+        assert!(
+            disk_cache::read_class_stub_from_cache(hash, "pure/Plain.class", &cache_dir)
+                .unwrap()
+                .is_some()
+        );
     }
 
     fn make_test_jar() -> Vec<u8> {

@@ -2146,6 +2146,26 @@ mod tests {
         assert_eq!(java_8.unwrap().unreadable, None);
     }
 
+    /// REQ-8662: a class attribute no reader knows, here with a payload that
+    /// is no valid structure of any known attribute, is skipped, and the
+    /// class reads as it does without the attribute.
+    #[test]
+    fn an_unknown_class_attribute_is_skipped() {
+        let plain = parse_class_from_bytes(&class_bytes(65, 0x0021, 0x0001, None, &[])).unwrap();
+        for payload in [&[][..], &[0xFF; 3][..], &[0xCA, 0xFE, 0xBA, 0xBE, 0, 1][..]] {
+            let bytes = class_bytes(
+                65,
+                0x0021,
+                0x0001,
+                Some(("com.example.VlieCustom", payload)),
+                &[],
+            );
+            let stub = parse_class_from_bytes(&bytes)
+                .unwrap_or_else(|e| panic!("an unknown attribute failed the class: {e}"));
+            assert_eq!(stub, plain);
+        }
+    }
+
     /// A minimal class file named `internal_name` with one method `m` carrying
     /// `method_flags` and `descriptor` and no attributes or annotations.
     fn single_method_class_bytes(

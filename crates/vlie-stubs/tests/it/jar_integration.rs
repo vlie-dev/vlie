@@ -5,8 +5,11 @@
 //!
 //! Hermetic tests use committed JARs from `tests/fixtures/` and always run.
 //! JDK and Kotlin standard library tests skip locally when the machine lacks
-//! them and fail on CI, which installs both. Tests of other Kotlin libraries
-//! read them from the Gradle cache and skip when it lacks them.
+//! them and fail on CI, which installs both. Tests of the kotlinx coroutines
+//! and serialization JARs read them from `KOTLINX_COROUTINES_JAR` and
+//! `KOTLINX_SERIALIZATION_JAR`, else from the Gradle cache, and skip locally
+//! when both lack them; CI downloads both and fails a test that finds none
+//! (REQ-8939).
 
 use std::path::PathBuf;
 
@@ -833,7 +836,20 @@ fn find_gradle_jar(group: &str, artifact: &str, versions: &[&str]) -> Option<Pat
     None
 }
 
+/// The JAR the environment variable `var` names, when it is set.
+fn jar_from_env(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var).map(PathBuf::from)
+}
+
 fn coroutines_jar() -> Option<PathBuf> {
+    jar_from_env("KOTLINX_COROUTINES_JAR").or_else(coroutines_gradle_jar)
+}
+
+fn serialization_jar() -> Option<PathBuf> {
+    jar_from_env("KOTLINX_SERIALIZATION_JAR").or_else(serialization_gradle_jar)
+}
+
+fn coroutines_gradle_jar() -> Option<PathBuf> {
     find_gradle_jar(
         "org.jetbrains.kotlinx",
         "kotlinx-coroutines-core-jvm",
@@ -841,7 +857,7 @@ fn coroutines_jar() -> Option<PathBuf> {
     )
 }
 
-fn serialization_jar() -> Option<PathBuf> {
+fn serialization_gradle_jar() -> Option<PathBuf> {
     find_gradle_jar(
         "org.jetbrains.kotlinx",
         "kotlinx-serialization-core-jvm",
@@ -1111,7 +1127,7 @@ fn kotlin_stdlib_parse_collections() {
 #[test]
 fn coroutines_jar_contains_flow() {
     let Some(jar_path) = coroutines_jar() else {
-        eprintln!("skip: kotlinx-coroutines-core JAR not found in Gradle cache");
+        lacks("kotlinx-coroutines-core JAR", false);
         return;
     };
 
@@ -1210,11 +1226,60 @@ fn kotlin_stdlib_parse_ten_classes_succeed() {
     }
 }
 
+/// Parse at least `want` classes of the JAR at `jar_path`, panicking on one
+/// that fails to parse.
+fn assert_parses_classes(jar_path: &std::path::Path, want: usize) {
+    let mut reader = JarReader::from_path(jar_path).expect("open JAR");
+    let index = JarClassIndex::build_from_path(jar_path, None).expect("build index");
+    let mut parsed = 0;
+    for (fqn, _) in index.iter() {
+        let Some(class_path) = index.class_path_for(fqn) else {
+            continue;
+        };
+        if !class_path.ends_with(".class") || class_path.contains("module-info") {
+            continue;
+        }
+        let bytes = reader
+            .read_class_bytes(class_path)
+            .unwrap_or_else(|e| panic!("read {fqn}: {e}"));
+        let stub = parse_class_from_bytes(&bytes).unwrap_or_else(|e| panic!("parse {fqn}: {e}"));
+        assert!(!stub.fqn.is_empty(), "{fqn} parsed with no name");
+        parsed += 1;
+        if parsed >= want {
+            return;
+        }
+    }
+    panic!(
+        "{} holds {parsed} parseable classes, fewer than {want}",
+        jar_path.display()
+    );
+}
+
+/// REQ-8939: the real kotlinx-coroutines-core JAR parses at least ten classes.
+#[test]
+fn kotlinx_coroutines_jar_parses_ten_classes() {
+    let Some(jar_path) = coroutines_jar() else {
+        lacks("kotlinx-coroutines-core JAR", false);
+        return;
+    };
+    assert_parses_classes(&jar_path, 10);
+}
+
+/// REQ-8939: the real kotlinx-serialization-core JAR parses at least ten classes.
+#[test]
+fn kotlinx_serialization_jar_parses_ten_classes() {
+    let Some(jar_path) = serialization_jar() else {
+        lacks("kotlinx-serialization-core JAR", false);
+        return;
+    };
+    assert_parses_classes(&jar_path, 10);
+}
+
 /// #188: kotlinx-serialization JAR (third real Kotlin JAR) — parse index and verify metadata.
 #[test]
 fn kotlinx_serialization_jar_index_contains_serializable() {
     let Some(jar_path) = serialization_jar() else {
-        eprintln!("skip: kotlinx-serialization-core JAR not found in Gradle cache");
+        lacks("kotlinx-serialization-core JAR", false);
         return;
     };
 
@@ -1285,7 +1350,7 @@ fn kotlin_inline_companion_member_is_public_with_its_real_signature() {
 #[test]
 fn kotlin_file_facade_top_level_functions_are_enriched() {
     let Some(jar_path) = coroutines_jar() else {
-        eprintln!("skip: kotlinx-coroutines-core JAR not found");
+        lacks("kotlinx-coroutines-core JAR", false);
         return;
     };
     let mut reader = JarReader::from_path(&jar_path).expect("open coroutines JAR");

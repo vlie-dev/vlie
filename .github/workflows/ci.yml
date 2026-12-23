@@ -30,6 +30,11 @@ env:
   RUSTFLAGS: "-D warnings"
   KOTLIN_STDLIB_VERSION: "2.4.20"
   KOTLIN_STDLIB_SHA256: "2226de463d309d4a5500a481320b3dea515a6981dcae1def531fbc158884e25f"
+  # The real Kotlin libraries the class-stub tests parse (REQ-8939).
+  KOTLINX_COROUTINES_VERSION: "1.10.2"
+  KOTLINX_COROUTINES_SHA256: "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd"
+  KOTLINX_SERIALIZATION_VERSION: "1.9.0"
+  KOTLINX_SERIALIZATION_SHA256: "1f0afa172110e45a7231ef1b44ae8fd84c1ebaff96f3fc3ad68ef8c48120b59c"
 
 # Every Rust job installs the release `rust-toolchain.toml` pins, and every
 # other tool comes from `mise.toml`, with mise itself pinned here, so CI and a
@@ -294,6 +299,17 @@ jobs:
               "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/$KOTLIN_STDLIB_VERSION/kotlin-stdlib-$KOTLIN_STDLIB_VERSION.jar"
           fi
           sha256sum -c <(printf '%s  %s\n' "$KOTLIN_STDLIB_SHA256" "$jar")
+      - name: Download the kotlinx libraries
+        run: |
+          fetch() {
+            jar="$RUNNER_TEMP/kotlin/$1.jar"
+            curl --fail --silent --show-error --location --retry 5 --retry-connrefused \
+              --max-time 30 --retry-max-time 120 --output "$jar" \
+              "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/$1/$2/$1-$2.jar"
+            sha256sum -c <(printf '%s  %s\n' "$3" "$jar")
+          }
+          fetch kotlinx-coroutines-core-jvm "$KOTLINX_COROUTINES_VERSION" "$KOTLINX_COROUTINES_SHA256"
+          fetch kotlinx-serialization-core-jvm "$KOTLINX_SERIALIZATION_VERSION" "$KOTLINX_SERIALIZATION_SHA256"
       - name: Save the Kotlin standard library
         if: github.ref == 'refs/heads/main' && steps.kotlin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
@@ -304,7 +320,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kotlin-stdlib
-          path: ${{ runner.temp }}/kotlin/kotlin-stdlib.jar
+          path: |
+            ${{ runner.temp }}/kotlin/kotlin-stdlib.jar
+            ${{ runner.temp }}/kotlin/kotlinx-coroutines-core-jvm.jar
+            ${{ runner.temp }}/kotlin/kotlinx-serialization-core-jvm.jar
           if-no-files-found: error
           retention-days: 1
       - name: Install nextest
@@ -391,7 +410,10 @@ jobs:
           path: ${{ runner.temp }}/kotlin
       - &set-kotlin-stdlib
         name: Set the Kotlin standard library path
-        run: echo "KOTLIN_STDLIB=$RUNNER_TEMP/kotlin/kotlin-stdlib.jar" >> "$GITHUB_ENV"
+        run: |
+          echo "KOTLIN_STDLIB=$RUNNER_TEMP/kotlin/kotlin-stdlib.jar" >> "$GITHUB_ENV"
+          echo "KOTLINX_COROUTINES_JAR=$RUNNER_TEMP/kotlin/kotlinx-coroutines-core-jvm.jar" >> "$GITHUB_ENV"
+          echo "KOTLINX_SERIALIZATION_JAR=$RUNNER_TEMP/kotlin/kotlinx-serialization-core-jvm.jar" >> "$GITHUB_ENV"
       # The sync tests run real Gradle and Maven builds and fail when either is
       # missing.
       - name: Install Gradle, Maven and nextest
