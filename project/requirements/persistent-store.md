@@ -95,10 +95,11 @@ When the cache directory does not exist or is locked, a cache subcommand MUST pr
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/jdk.rs]
 
-The stub layer MUST find the active JDK without manual configuration, from `JAVA_HOME`, common install paths, or `java -version`.
+The stub layer MUST find the active JDK without manual configuration, from `JAVA_HOME`, common install paths, or the `java` launcher on `PATH`, without starting a JVM.
 
 ## REQ-8624
 

@@ -57,6 +57,30 @@ impl Default for FileId {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct ContentHash([u8; 16]);
 
+/// The length of a ZIP archive's end-of-central-directory record, without its comment.
+const EOCD_LEN: u64 = 22;
+
+/// Where the central directory of an archive of `len` bytes starts and how
+/// many bytes it holds, given the archive's last bytes `tail`: the record
+/// that ends the archive names the directory's size, and the directory
+/// ends where the record begins. `None` for a file that has no such record,
+/// or whose sizes sit in a ZIP64 record.
+fn central_directory(tail: &[u8], len: u64) -> Option<(u64, u64)> {
+    let record = tail.len().checked_sub(EOCD_LEN as usize)?;
+    let at = (0..=record).rev().find(|&at| {
+        tail[at..].starts_with(b"PK\x05\x06")
+            && usize::from(u16::from_le_bytes([tail[at + 20], tail[at + 21]])) == record - at
+    })?;
+    let size = u32::from_le_bytes(tail[at + 12..at + 16].try_into().ok()?);
+    let offset = u32::from_le_bytes(tail[at + 16..at + 20].try_into().ok()?);
+    if size == u32::MAX || offset == u32::MAX {
+        return None;
+    }
+    let record_start = len - (tail.len() - at) as u64;
+    let start = record_start.checked_sub(u64::from(size))?;
+    Some((start, u64::from(size)))
+}
+
 impl ContentHash {
     pub const UNKNOWN: Self = Self([0; 16]);
 
@@ -86,8 +110,8 @@ impl ContentHash {
         Ok(Self(hasher.digest128().to_le_bytes()))
     }
 
-    /// The content hash of a classpath entry: a file's bytes, as
-    /// [`Self::of_file`] streams them, or for a directory of `.class` files
+    /// The content hash of a classpath entry: an archive's, as
+    /// [`Self::of_archive`] gives it, or for a directory of `.class` files
     /// each class's relative path and content hash in sorted order.
     ///
     /// A directory's own mtime moves only when an entry is added or removed,
@@ -100,10 +124,47 @@ impl ContentHash {
         // A file is the common case, so it is read first with no `stat`: a
         // directory fails to open (Windows) or to read (`EISDIR`), and only
         // that failure asks the path whether it is a directory.
-        match Self::of_file(path) {
+        match Self::of_archive(path) {
             Err(_) if path.is_dir() => Self::of_class_directory(path),
             result => result,
         }
+    }
+
+    /// [`Self::of_archive`] for an archive already in memory as `bytes`.
+    pub fn of_archive_bytes(bytes: &[u8]) -> Self {
+        let tail = &bytes[bytes
+            .len()
+            .saturating_sub((EOCD_LEN + u64::from(u16::MAX)) as usize)..];
+        match central_directory(tail, bytes.len() as u64) {
+            Some((start, size)) => Self::of_bytes(&bytes[start as usize..(start + size) as usize]),
+            None => Self::of_bytes(bytes),
+        }
+    }
+
+    /// The content hash of the file at `path`: for a ZIP archive the hash of
+    /// its central directory, which names every entry with its size and CRC-32
+    /// and so moves with any entry's content while reading a few kilobytes
+    /// where the archive holds megabytes, and for any other file, such as a
+    /// runtime image, the hash [`Self::of_file`] streams. A ZIP64 archive,
+    /// whose central directory this does not locate, hashes as a whole file.
+    ///
+    /// # Errors
+    /// Returns the error opening or reading the file.
+    pub fn of_archive(path: &std::path::Path) -> std::io::Result<Self> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = std::fs::File::open(path)?;
+        let len = file.metadata()?.len();
+        let tail_len = len.min(EOCD_LEN + u64::from(u16::MAX));
+        file.seek(SeekFrom::Start(len - tail_len))?;
+        let mut tail = vec![0; tail_len as usize];
+        file.read_exact(&mut tail)?;
+        if let Some((start, size)) = central_directory(&tail, len) {
+            file.seek(SeekFrom::Start(start))?;
+            let mut directory = vec![0; size as usize];
+            file.read_exact(&mut directory)?;
+            return Ok(Self::of_bytes(&directory));
+        }
+        Self::of_file(path)
     }
 
     fn of_class_directory(path: &std::path::Path) -> std::io::Result<Self> {
@@ -175,6 +236,59 @@ impl Default for ContentHash {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An archive of `entries` bytes of local data, then the central
+    /// directory `directory` and the record that ends the archive, with
+    /// `comment`.
+    fn archive(entries: &[u8], directory: &[u8], comment: &[u8]) -> Vec<u8> {
+        let mut bytes = entries.to_vec();
+        bytes.extend(directory);
+        bytes.extend(b"PK\x05\x06\0\0\0\0\x01\0\x01\0");
+        bytes.extend((directory.len() as u32).to_le_bytes());
+        bytes.extend((entries.len() as u32).to_le_bytes());
+        bytes.extend((comment.len() as u16).to_le_bytes());
+        bytes.extend(comment);
+        bytes
+    }
+
+    fn archive_hash(bytes: &[u8]) -> ContentHash {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lib.jar");
+        std::fs::write(&path, bytes).unwrap();
+        ContentHash::of_classpath_entry(&path).unwrap()
+    }
+
+    /// An archive's key is its central directory, which holds each entry's
+    /// size and CRC-32: the same directory under other local data, or a
+    /// comment, keeps it, and another directory changes it.
+    #[test]
+    fn an_archive_hashes_its_central_directory() {
+        let directory = b"PK\x01\x02 entry a crc 1 PK\x01\x02 entry b crc 2";
+        let hash = archive_hash(&archive(b"local data", directory, b""));
+        assert_eq!(hash, ContentHash::of_bytes(directory));
+        assert_eq!(hash, archive_hash(&archive(b"other local", directory, b"")));
+        assert_eq!(
+            hash,
+            archive_hash(&archive(b"local data", directory, b"a comment"))
+        );
+        assert_ne!(
+            hash,
+            archive_hash(&archive(b"local data", b"PK\x01\x02 entry a crc 9", b""))
+        );
+    }
+
+    /// A file with no end-of-central-directory record, a runtime image for
+    /// one, and an archive with a ZIP64 marker hash as whole files.
+    #[test]
+    fn other_files_hash_as_a_whole() {
+        for bytes in [b"jimage bytes".to_vec(), b"x".to_vec(), Vec::new()] {
+            assert_eq!(archive_hash(&bytes), ContentHash::of_bytes(&bytes));
+        }
+        let mut zip64 = archive(b"local", b"directory", b"");
+        let size_at = zip64.len() - 10;
+        zip64[size_at..size_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(archive_hash(&zip64), ContentHash::of_bytes(&zip64));
+    }
 
     #[test]
     fn file_id_construction() {

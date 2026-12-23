@@ -43,40 +43,105 @@ impl JdkSource {
 /// Detect the JDK installation from the environment (REQ-8623).
 ///
 /// Checks `$JAVA_HOME` first, then the JDK macOS's `/usr/libexec/java_home`
-/// names, then the common install directories. An editor started from the
-/// macOS Dock has no `JAVA_HOME`, and macOS keeps each JDK one level down,
-/// at `<name>.jdk/Contents/Home`, so a directory of JDKs is searched for
-/// the newest one it holds (BUG-0853).
+/// names, then the common install directories, and last the `java`
+/// launcher on `PATH`. An editor started from the macOS Dock has no
+/// `JAVA_HOME`, and macOS keeps each JDK one level down, at
+/// `<name>.jdk/Contents/Home`, so a directory of JDKs is searched for the
+/// newest one it holds (BUG-0853). Windows installers put JDKs under
+/// `Program Files\Java` and one directory per vendor beside it. No step
+/// starts a JVM.
 pub fn detect_jdk() -> JdkSource {
-    if let Some(java_home) = std::env::var_os("JAVA_HOME") {
-        let home = PathBuf::from(java_home);
-        if let Some(source) = detect_from_home(&home) {
-            return source;
-        }
-    }
+    let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .collect();
+    let unix_roots: Vec<PathBuf> = UNIX_INSTALL_ROOTS.iter().map(PathBuf::from).collect();
+    detect_with(&Environment {
+        java_home: std::env::var_os("JAVA_HOME").map(PathBuf::from),
+        macos_java_home: None,
+        unix_roots: &unix_roots,
+        program_files: &program_files,
+        path: std::env::var_os("PATH"),
+    })
+}
 
-    if let Some(home) = macos_java_home()
-        && let Some(source) = detect_from_home(&home)
-    {
+/// What [`detect_jdk`] searches, in the order it searches it.
+struct Environment<'a> {
+    /// `$JAVA_HOME`.
+    java_home: Option<PathBuf>,
+    /// The home macOS's `java_home` tool names; the tool is run when `None`.
+    macos_java_home: Option<PathBuf>,
+    /// The directories Unix installers fill with JDKs.
+    unix_roots: &'a [PathBuf],
+    /// The values of the Windows `Program Files` variables.
+    program_files: &'a [PathBuf],
+    /// `$PATH`.
+    path: Option<std::ffi::OsString>,
+}
+
+fn detect_with(env: &Environment<'_>) -> JdkSource {
+    if let Some(source) = env.java_home.as_deref().and_then(detect_from_home) {
         return source;
     }
 
-    let common_paths = [
-        "/usr/lib/jvm/default-java",
-        "/usr/lib/jvm/default",
-        "/usr/lib/jvm/java",
-        "/usr/lib/jvm",
-        "/Library/Java/JavaVirtualMachines",
-        "/System/Library/Java/JavaVirtualMachines",
-    ];
+    let macos_home = env.macos_java_home.clone().or_else(macos_java_home);
+    if let Some(source) = macos_home.as_deref().and_then(detect_from_home) {
+        return source;
+    }
 
-    for path in &common_paths {
-        if let Some(source) = detect_in(Path::new(path)) {
+    let vendor_roots = env.program_files.iter().flat_map(|dir| {
+        WINDOWS_VENDOR_DIRS
+            .iter()
+            .map(move |vendor| dir.join(vendor))
+    });
+    for root in env.unix_roots.iter().cloned().chain(vendor_roots) {
+        if let Some(source) = detect_in(&root) {
             return source;
         }
     }
 
-    JdkSource::Unknown
+    env.path
+        .as_deref()
+        .and_then(java_home_on_path)
+        .and_then(|home| detect_from_home(&home))
+        .unwrap_or(JdkSource::Unknown)
+}
+
+/// The directories common Unix installers fill with JDKs, or hold one.
+const UNIX_INSTALL_ROOTS: [&str; 7] = [
+    "/usr/lib/jvm/default-java",
+    "/usr/lib/jvm/default",
+    "/usr/lib/jvm/java",
+    "/usr/lib/jvm",
+    "/Library/Java/JavaVirtualMachines",
+    "/System/Library/Java/JavaVirtualMachines",
+    "/usr/java",
+];
+
+/// The directories under `Program Files` that Windows installers fill with
+/// JDKs: Oracle's `Java` and the Eclipse Adoptium, Microsoft, Azul,
+/// Amazon Corretto, BellSoft and IBM Semeru distributions.
+const WINDOWS_VENDOR_DIRS: [&str; 7] = [
+    "Java",
+    "Eclipse Adoptium",
+    "Microsoft",
+    "Zulu",
+    "Amazon Corretto",
+    "BellSoft",
+    "Semeru",
+];
+
+/// The home of the JDK whose `java` launcher the first `PATH` directory in
+/// `path` holds, found by resolving the launcher's links without running it.
+/// A launcher that sits in no `bin` directory has no home.
+fn java_home_on_path(path: &std::ffi::OsStr) -> Option<PathBuf> {
+    let launcher = std::env::split_paths(path)
+        .flat_map(|dir| [dir.join("java"), dir.join("java.exe")])
+        .find(|candidate| candidate.is_file())?;
+    let launcher = launcher.canonicalize().ok()?;
+    let bin = launcher.parent()?;
+    (bin.file_name()? == "bin").then(|| bin.parent().map(Path::to_path_buf))?
 }
 
 /// The platform classes of the JDK installed at `home`, as a build's
@@ -374,6 +439,143 @@ mod tests {
             })
         );
         assert_eq!(detect_in(&dir.path().join("missing")), None);
+    }
+
+    fn jdk_home(home: &Path) {
+        std::fs::create_dir_all(home.join("lib")).unwrap();
+        std::fs::write(home.join("lib/modules"), b"").unwrap();
+    }
+
+    /// REQ-8623: the `java` launcher on `PATH` names its JDK's home, through
+    /// the links a package manager puts between the two, without running it.
+    #[cfg(unix)]
+    #[test]
+    fn the_java_launcher_on_path_names_its_jdk() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("jdk-21");
+        jdk_home(&home);
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        std::fs::write(home.join("bin/java"), b"").unwrap();
+        let shims = dir.path().join("shims");
+        std::fs::create_dir(&shims).unwrap();
+        std::os::unix::fs::symlink(home.join("bin/java"), shims.join("java")).unwrap();
+
+        let path = std::env::join_paths([dir.path().join("empty"), shims]).unwrap();
+        let found = java_home_on_path(&path).unwrap();
+        assert_eq!(found, home.canonicalize().unwrap());
+        assert!(matches!(
+            detect_from_home(&found),
+            Some(JdkSource::JImage { .. })
+        ));
+        assert_eq!(java_home_on_path(std::ffi::OsStr::new("")), None);
+    }
+
+    /// A launcher outside a `bin` directory names no JDK home.
+    #[test]
+    fn a_launcher_outside_a_bin_directory_has_no_home() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("java"), b"").unwrap();
+        assert_eq!(java_home_on_path(dir.path().as_os_str()), None);
+    }
+
+    /// An environment with nothing set, whose macOS tool is never run.
+    fn bare<'a>() -> Environment<'a> {
+        Environment {
+            java_home: None,
+            macos_java_home: Some(PathBuf::from("/nonexistent/java_home")),
+            unix_roots: &[],
+            program_files: &[],
+            path: None,
+        }
+    }
+
+    /// REQ-8623: each vendor directory a Windows installer uses, under the
+    /// value of any of the `Program Files` variables, gives its newest JDK.
+    #[test]
+    fn a_program_files_directory_gives_each_vendors_newest_jdk() {
+        for vendor in [
+            "Java",
+            "Eclipse Adoptium",
+            "Microsoft",
+            "Zulu",
+            "Amazon Corretto",
+            "BellSoft",
+            "Semeru",
+        ] {
+            let program_files = tempfile::tempdir().unwrap();
+            let root = program_files.path().join(vendor);
+            jdk_home(&root.join("jdk-17.0.9.9-hotspot"));
+            let newest = root.join("jdk-21.0.2.13-hotspot");
+            jdk_home(&newest);
+            let roots = [
+                PathBuf::from("/nonexistent"),
+                program_files.path().to_owned(),
+            ];
+            let found = detect_with(&Environment {
+                program_files: &roots,
+                ..bare()
+            });
+            assert_eq!(
+                found,
+                JdkSource::JImage {
+                    path: newest.join("lib/modules")
+                },
+                "{vendor}"
+            );
+        }
+    }
+
+    /// REQ-8623: `JAVA_HOME` wins over the install directories, which win
+    /// over `PATH`, and a JDK reachable only through `PATH` is found last.
+    #[cfg(unix)]
+    #[test]
+    fn detection_searches_the_environment_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let on_path = dir.path().join("on-path");
+        jdk_home(&on_path);
+        std::fs::create_dir_all(on_path.join("bin")).unwrap();
+        std::fs::write(on_path.join("bin/java"), b"").unwrap();
+        let path = std::env::join_paths([on_path.join("bin")]).unwrap();
+        let on_path_modules = JdkSource::JImage {
+            path: on_path.canonicalize().unwrap().join("lib/modules"),
+        };
+        assert_eq!(
+            detect_with(&Environment {
+                path: Some(path.clone()),
+                ..bare()
+            }),
+            on_path_modules
+        );
+
+        let installed = dir.path().join("installed");
+        jdk_home(&installed.join("jdk-21"));
+        let roots = [installed.clone()];
+        let from_roots = JdkSource::JImage {
+            path: installed.join("jdk-21/lib/modules"),
+        };
+        assert_eq!(
+            detect_with(&Environment {
+                unix_roots: &roots,
+                path: Some(path.clone()),
+                ..bare()
+            }),
+            from_roots
+        );
+
+        let home = dir.path().join("home");
+        jdk_home(&home);
+        assert_eq!(
+            detect_with(&Environment {
+                java_home: Some(home.clone()),
+                unix_roots: &roots,
+                path: Some(path),
+                ..bare()
+            }),
+            JdkSource::JImage {
+                path: home.join("lib/modules")
+            }
+        );
+        assert_eq!(detect_with(&bare()), JdkSource::Unknown);
     }
 
     #[test]

@@ -458,7 +458,7 @@ mod tests {
         zip.finish().unwrap();
         let copy = tmp.path().join("copy.jar");
         std::fs::copy(&original, &copy).unwrap();
-        let hash = *vlie_common::ContentHash::of_file(&original)
+        let hash = *vlie_common::ContentHash::of_archive(&original)
             .unwrap()
             .as_bytes();
         let read = |path| {

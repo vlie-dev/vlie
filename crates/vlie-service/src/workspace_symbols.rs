@@ -1283,7 +1283,9 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
         let entry = |name: &str| {
             let path = fixtures.join(name);
-            let hash = *vlie_common::ContentHash::of_file(&path).unwrap().as_bytes();
+            let hash = *vlie_common::ContentHash::of_archive(&path)
+                .unwrap()
+                .as_bytes();
             vlie_salsa::JarEntry::new(path, hash)
         };
         let mut db = TestDb::new();

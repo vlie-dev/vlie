@@ -303,6 +303,7 @@ When a dependency is missing or cannot be resolved, `vlie sync` and every comman
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/class_parser.rs]
 
 The class file parser MUST tolerate unknown attributes without failing.
 
@@ -312,6 +313,7 @@ The class file parser MUST tolerate unknown attributes without failing.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/class_parser.rs, crates/vlie-stubs/src/signature.rs]
 
 The class file parser MUST extract generic type information from the JVM `Signature` attribute and round-trip real JDK class files.
 
@@ -331,6 +333,7 @@ The stub layer MUST decode the `@kotlin.Metadata` annotation of a Kotlin library
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-def/src/decl_queries.rs]
 
 Every JAR listed in `.vlie/project.json` MUST be on the classpath when `vlie check` starts, with its types resolving lazily through `resolve_type_id` to correct superclasses and interfaces.
 

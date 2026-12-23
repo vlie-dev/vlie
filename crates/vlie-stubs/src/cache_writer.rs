@@ -167,7 +167,7 @@ const FLUSH_WAIT: Duration = Duration::from_secs(2);
 
 /// Wait until every stub queued so far is in the cache, or until `limit`
 /// passes when one is given.
-fn flush(limit: Option<Duration>) {
+pub(crate) fn flush(limit: Option<Duration>) {
     let Some(writer) = writer() else {
         return;
     };

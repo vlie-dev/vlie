@@ -218,7 +218,9 @@ mod tests {
         .unwrap();
         zip.write_all(b"class").unwrap();
         zip.finish().unwrap();
-        let hash = *vlie_common::ContentHash::of_file(&path).unwrap().as_bytes();
+        let hash = *vlie_common::ContentHash::of_archive(&path)
+            .unwrap()
+            .as_bytes();
         crate::open_stub_cache();
         assert!(read_archive_symbols(&hash, None, None).is_none());
 

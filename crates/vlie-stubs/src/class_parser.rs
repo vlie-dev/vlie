@@ -34,7 +34,31 @@ pub enum ParseError {
     SignatureError(String),
 }
 
+/// How often each class file, by content hash, has been parsed in this
+/// process, whichever thread parsed it, so a test can show that a path
+/// parses no class it does not need.
+#[cfg(test)]
+pub(crate) mod parse_counts {
+    use parking_lot::Mutex;
+    use rustc_hash::FxHashMap;
+
+    static COUNTS: Mutex<FxHashMap<[u8; 16], usize>> =
+        Mutex::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher));
+
+    pub(super) fn record(bytes: &[u8]) {
+        let hash = *vlie_common::ContentHash::of_bytes(bytes).as_bytes();
+        *COUNTS.lock().entry(hash).or_default() += 1;
+    }
+
+    pub(crate) fn of(bytes: &[u8]) -> usize {
+        let hash = *vlie_common::ContentHash::of_bytes(bytes).as_bytes();
+        COUNTS.lock().get(&hash).copied().unwrap_or(0)
+    }
+}
+
 pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
+    #[cfg(test)]
+    parse_counts::record(bytes);
     if bytes.len() < 10 {
         return Err(ParseError::Truncated);
     }
@@ -2144,6 +2168,26 @@ mod tests {
         assert_eq!(abstract_method.unwrap().unreadable, None);
         let java_8 = parse_class_from_bytes(&class_bytes(52, interface, 0x0001, None, &[]));
         assert_eq!(java_8.unwrap().unreadable, None);
+    }
+
+    /// REQ-8662: a class attribute no reader knows, here with a payload that
+    /// is no valid structure of any known attribute, is skipped, and the
+    /// class reads as it does without the attribute.
+    #[test]
+    fn an_unknown_class_attribute_is_skipped() {
+        let plain = parse_class_from_bytes(&class_bytes(65, 0x0021, 0x0001, None, &[])).unwrap();
+        for payload in [&[][..], &[0xFF; 3][..], &[0xCA, 0xFE, 0xBA, 0xBE, 0, 1][..]] {
+            let bytes = class_bytes(
+                65,
+                0x0021,
+                0x0001,
+                Some(("com.example.VlieCustom", payload)),
+                &[],
+            );
+            let stub = parse_class_from_bytes(&bytes)
+                .unwrap_or_else(|e| panic!("an unknown attribute failed the class: {e}"));
+            assert_eq!(stub, plain);
+        }
     }
 
     /// A minimal class file named `internal_name` with one method `m` carrying

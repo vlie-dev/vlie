@@ -122,6 +122,7 @@ For an archive declaring `Multi-Release: true` in its main manifest section, stu
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/jar.rs, crates/vlie-stubs/src/queries.rs]
 
 A stub's origin MUST record the selected multi-release entry path, so diagnostics and navigation can name the class version used.
 
@@ -152,6 +153,7 @@ When the stub cache's recorded format version is missing or differs from the cur
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
+- tests: [crates/vlie-stubs/src/queries.rs]
 
 Stub cache writes MUST happen outside Salsa queries, so that `lookup_class_stub` stays pure.
 
@@ -260,6 +262,7 @@ Vlie MUST NOT ship prebuilt stub bundles for third-party libraries; stubs come f
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/queries.rs]
 
 Stub loading MUST parse a `.class` file only when a lookup first needs it, because most dependencies are never touched in a given session.
 
@@ -269,6 +272,7 @@ Stub loading MUST parse a `.class` file only when a lookup first needs it, becau
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-project/src/resolve.rs, crates/vlie-common/src/file_id/mod.rs]
 
 The stub cache MUST key cached `ClassStub` values on the archive's content hash, not on file timestamps.
 

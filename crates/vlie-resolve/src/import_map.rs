@@ -2716,13 +2716,13 @@ mod tests {
             [
                 vlie_salsa::JarEntry::new(
                     jar_old.clone(),
-                    *vlie_common::ContentHash::of_file(&jar_old)
+                    *vlie_common::ContentHash::of_archive(&jar_old)
                         .unwrap()
                         .as_bytes(),
                 ),
                 vlie_salsa::JarEntry::new(
                     jar_new.clone(),
-                    *vlie_common::ContentHash::of_file(&jar_new)
+                    *vlie_common::ContentHash::of_archive(&jar_new)
                         .unwrap()
                         .as_bytes(),
                 ),
