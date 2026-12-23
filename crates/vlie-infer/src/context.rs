@@ -973,6 +973,11 @@ impl<'db> InferenceContext<'db> {
         InferTy::Resolved(crate::walk::capture_at_expression(self, id, t))
     }
 
+    /// Whether `id` is the target of an assignment.
+    pub(crate) fn is_assignment_target(&self, id: ExprId<'db>) -> bool {
+        self.assigned_variables.contains(&id)
+    }
+
     /// Whether this body's expression values carry their captures: a Java
     /// body.
     fn captures_java_values(&self) -> bool {

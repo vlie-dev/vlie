@@ -255,6 +255,7 @@ Scopes {
   92..94      " b"                  Path                <error>
   85..94      " return b"           Return              Nothing
   75..94      " if (cond) return b"  If                  Unit
+  108..110    " c"                  Path                <error>
   112..114    " 1"                  Literal             Int
   108..114    " c = 1"              Assign              Unit
   106..116    " { c = 1 }"          Block               Unit

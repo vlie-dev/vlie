@@ -280,6 +280,9 @@ pub(super) fn infer_path<'db>(
         // A `context(...)` parameter of an enclosing function/property is a resolved
         // binding the body resolver does not yet surface.
         && !name_is_enclosing_context_parameter(ctx, expr_id)
+        // An assignment target is resolved for navigation only: a name that
+        // fails to resolve there is not reported.
+        && !ctx.is_assignment_target(expr_id)
     {
         match kotlin_classify_qualifier(ctx, expr_id) {
             KtQualifier::UnresolvedSegment(seg, range) => {
@@ -1449,7 +1452,9 @@ fn member_smartcast<'db>(
     member_index: u32,
     base: InferTy<'db>,
 ) -> InferTy<'db> {
-    if super::flow::is_java(ctx) {
+    // The target of an assignment is written, not read, so no narrowing
+    // applies to it.
+    if super::flow::is_java(ctx) || ctx.is_assignment_target(expr_id) {
         return base;
     }
     let InferTy::Resolved(t) = base else {

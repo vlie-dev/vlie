@@ -106,7 +106,10 @@ fn eval_one_counted<'db>(
                 );
                 sched_child(stack, *target);
             } else {
+                // The target is a use of the variable, so its resolution
+                // is recorded for requests that read what a name names.
                 sched_child(stack, *value);
+                sched_child(stack, *target);
             }
         }
 
