@@ -79,6 +79,168 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             Language::Java,
             "package test;\n\nclass Dead {\n    int f() {\n        int x = 1;\n        x = 2;\n        return x;\n    }\n}\n",
         )],
+        DiagnosticKind::OptionalAsFieldOrParameterType => &[
+            (
+                "java/util/Optional.java",
+                Language::Java,
+                "package java.util;\n\npublic class Optional<T> {}\n",
+            ),
+            (
+                "java/util/Collection.java",
+                Language::Java,
+                "package java.util;\n\npublic interface Collection<E> {}\n",
+            ),
+            (
+                "java/util/List.java",
+                Language::Java,
+                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
+            ),
+            (
+                "java/util/ArrayList.java",
+                Language::Java,
+                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
+            ),
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.Optional;\n\nclass Advice {\n    Optional<String> name;\n}\n",
+            ),
+        ],
+        DiagnosticKind::ReturnsNullInsteadOfEmpty => &[
+            (
+                "java/util/Optional.java",
+                Language::Java,
+                "package java.util;\n\npublic class Optional<T> {}\n",
+            ),
+            (
+                "java/util/Collection.java",
+                Language::Java,
+                "package java.util;\n\npublic interface Collection<E> {}\n",
+            ),
+            (
+                "java/util/List.java",
+                Language::Java,
+                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
+            ),
+            (
+                "java/util/ArrayList.java",
+                Language::Java,
+                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
+            ),
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.List;\n\nclass Advice {\n    List<String> names() {\n        return null;\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::OptionalOfCollection => &[
+            (
+                "java/util/Optional.java",
+                Language::Java,
+                "package java.util;\n\npublic class Optional<T> {}\n",
+            ),
+            (
+                "java/util/Collection.java",
+                Language::Java,
+                "package java.util;\n\npublic interface Collection<E> {}\n",
+            ),
+            (
+                "java/util/List.java",
+                Language::Java,
+                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
+            ),
+            (
+                "java/util/ArrayList.java",
+                Language::Java,
+                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
+            ),
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.List;\nimport java.util.Optional;\n\nclass Advice {\n    Optional<List<String>> names;\n}\n",
+            ),
+        ],
+        DiagnosticKind::NestedOptionalType => &[
+            (
+                "java/util/Optional.java",
+                Language::Java,
+                "package java.util;\n\npublic class Optional<T> {}\n",
+            ),
+            (
+                "java/util/Collection.java",
+                Language::Java,
+                "package java.util;\n\npublic interface Collection<E> {}\n",
+            ),
+            (
+                "java/util/List.java",
+                Language::Java,
+                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
+            ),
+            (
+                "java/util/ArrayList.java",
+                Language::Java,
+                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
+            ),
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.Optional;\n\nclass Advice {\n    Optional<Optional<String>> name;\n}\n",
+            ),
+        ],
+        DiagnosticKind::OptionalAsCollectionElement => &[
+            (
+                "java/util/Optional.java",
+                Language::Java,
+                "package java.util;\n\npublic class Optional<T> {}\n",
+            ),
+            (
+                "java/util/Collection.java",
+                Language::Java,
+                "package java.util;\n\npublic interface Collection<E> {}\n",
+            ),
+            (
+                "java/util/List.java",
+                Language::Java,
+                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
+            ),
+            (
+                "java/util/ArrayList.java",
+                Language::Java,
+                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
+            ),
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.List;\nimport java.util.Optional;\n\nclass Advice {\n    List<Optional<String>> names;\n}\n",
+            ),
+        ],
+        DiagnosticKind::MutableStaticFinalCollection => &[
+            (
+                "java/util/Optional.java",
+                Language::Java,
+                "package java.util;\n\npublic class Optional<T> {}\n",
+            ),
+            (
+                "java/util/Collection.java",
+                Language::Java,
+                "package java.util;\n\npublic interface Collection<E> {}\n",
+            ),
+            (
+                "java/util/List.java",
+                Language::Java,
+                "package java.util;\n\npublic interface List<E> extends Collection<E> {}\n",
+            ),
+            (
+                "java/util/ArrayList.java",
+                Language::Java,
+                "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
+            ),
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.ArrayList;\nimport java.util.List;\n\nclass Advice {\n    static final List<String> NAMES = new ArrayList<>();\n}\n",
+            ),
+        ],
         DiagnosticKind::KUnusedVariable => &[(
             "test/unused.kt",
             Language::Kotlin,

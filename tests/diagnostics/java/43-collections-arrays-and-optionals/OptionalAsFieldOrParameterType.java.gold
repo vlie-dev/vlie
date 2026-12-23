@@ -1,0 +1,22 @@
+## Source
+//! enable: J43001
+//! verdict: javac 25.0.5 accept h=a76a8867c61b484d
+import java.util.Optional;
+
+class OptionalAsFieldOrParameterType {
+    Optional<String> name; //~ J43001 optional-field-or-parameter
+
+    OptionalAsFieldOrParameterType(Optional<String> name) { //~ J43001 optional-field-or-parameter
+        this.name = name;
+    }
+
+    void rename(Optional<String> next) { //~ J43001 optional-field-or-parameter
+        name = next;
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  6:5..6:21     "Optional<String>"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  8:36..8:52    "Optional<String>"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  12:17..12:33  "Optional<String>"

@@ -1,0 +1,28 @@
+## Source
+//! enable: J43002
+//! verdict: javac 25.0.5 accept h=194d33d6b524a32a
+import java.util.List;
+import java.util.Map;
+
+class ReturnsNullInsteadOfEmpty {
+    int[] array(boolean b) {
+        if (b) {
+            return null; //~ J43002 returns-null-for-container
+        }
+        return new int[0];
+    }
+
+    List<String> list() {
+        return null; //~ J43002 returns-null-for-container
+    }
+
+    Map<String, Integer> map() {
+        return null; //~ J43002 returns-null-for-container
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this array-returning method check for it. Return an empty array instead.  9:20..9:24    "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  15:16..15:20  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this map-returning method check for it. Return an empty map instead.  19:16..19:20  "null"

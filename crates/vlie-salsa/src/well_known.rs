@@ -134,6 +134,8 @@ well_known! {
         JavaUtilMap = ("java.util", ["Map"]),
         /// `java.util.Map.Entry`.
         JavaUtilMapEntry = ("java.util", ["Map", "Entry"]),
+        /// `java.util.Optional`.
+        JavaUtilOptional = ("java.util", ["Optional"]),
         /// `java.util.Comparator`.
         JavaUtilComparator = ("java.util", ["Comparator"]),
         /// `kotlin.Any`, the Kotlin top type.

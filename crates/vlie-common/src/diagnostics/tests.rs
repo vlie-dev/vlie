@@ -1086,10 +1086,34 @@ fn kotlin_compiler_warnings_are_warnings() {
     }
 }
 
+/// REQ-8962 to REQ-8967: the declared-type advice for `Optional` and
+/// collections is theme 43 advice with no javac counterpart, and every code
+/// is off by default.
+#[test]
+fn declared_type_advice_is_default_off_theme_43() {
+    use DiagnosticKind::*;
+
+    for (kind, code, severity) in [
+        (OptionalAsFieldOrParameterType, "J43001", Severity::Warning),
+        (ReturnsNullInsteadOfEmpty, "J43002", Severity::Warning),
+        (OptionalOfCollection, "J43003", Severity::Warning),
+        (NestedOptionalType, "J43004", Severity::Warning),
+        (OptionalAsCollectionElement, "J43005", Severity::Warning),
+        (MutableStaticFinalCollection, "J43006", Severity::Hint),
+    ] {
+        assert_eq!(kind.code(), code);
+        assert_eq!(kind.category(), Category::CollectionsArraysAndOptionals);
+        assert_eq!(kind.counterpart(), Counterpart::VlieOnly);
+        assert_eq!(kind.level_rule(), LevelRule::Fixed(severity), "{code}");
+        assert!(!kind.enabled_by_default(), "{code}");
+        assert!(kind.configurable(), "{code}");
+    }
+}
+
 /// REQ-3433: each language uses the four levels. Information and hint
 /// diagnostics are still few, so this records which (language, level) pairs
 /// some default level fills, and a new pair has to be added here; the pairs
-/// no descriptor fills yet are Java hints and Kotlin information and hints.
+/// no descriptor fills yet are Kotlin information and hints.
 #[test]
 fn default_levels_cover_the_recorded_pairs() {
     let filled: BTreeSet<(&str, Severity)> = DiagnosticKind::ALL
@@ -1101,6 +1125,7 @@ fn default_levels_cover_the_recorded_pairs() {
         ("J", Severity::Error),
         ("J", Severity::Warning),
         ("J", Severity::Information),
+        ("J", Severity::Hint),
         ("K", Severity::Error),
         ("K", Severity::Warning),
     ]

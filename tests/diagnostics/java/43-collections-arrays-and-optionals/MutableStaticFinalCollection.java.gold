@@ -1,0 +1,21 @@
+## Source
+//! enable: J43006
+//! verdict: javac 25.0.5 accept h=2d08308f0f886d6c
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+class MutableStaticFinalCollection {
+    static final List<String> NAMES = new ArrayList<>(); //~ J43006 unmutated-static-final-collection
+    static final Map<String, Integer> COUNTS = new HashMap<>(); //~ J43006 unmutated-static-final-collection
+
+    int count() {
+        return NAMES.size() + COUNTS.get("a");
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J43006    MutableStaticFinalCollection         The collection in 'NAMES' is never mutated in this file. Wrap it as unmodifiable, or build it with an immutable factory.  9:39..9:56    "new ArrayList<>()"
+J43006    MutableStaticFinalCollection         The collection in 'COUNTS' is never mutated in this file. Wrap it as unmodifiable, or build it with an immutable factory.  10:48..10:63  "new HashMap<>()"

@@ -1,0 +1,17 @@
+## Source
+//! enable: J43004
+//! verdict: javac 25.0.5 accept h=4f81cd17e0439acd
+import java.util.Optional;
+
+class NestedOptionalType {
+    Optional<Optional<String>> field; //~ J43004 optional-of-optional
+
+    Optional<Optional<Integer>> method() { //~ J43004 optional-of-optional
+        return Optional.empty();
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J43004    NestedOptionalType                   This 'Optional' holds another 'Optional', which is hard to reason about. Flatten it to one 'Optional'.  6:14..6:30    "Optional<String>"
+J43004    NestedOptionalType                   This 'Optional' holds another 'Optional', which is hard to reason about. Flatten it to one 'Optional'.  8:14..8:31    "Optional<Integer>"
