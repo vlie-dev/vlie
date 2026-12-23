@@ -86,10 +86,13 @@ GitHub Actions every Monday at 09:00 UTC. It groups minor and patch version
 updates by ecosystem. Keep GitHub's Grouped security updates setting disabled
 so security fixes arrive individually.
 
+Every Dependabot pull request goes through normal review, required CI, and
+Merge Queue. This includes grouped minor and patch updates, major version
+updates, and security fixes.
+
 Triage security alerts promptly and aim to merge a fix within seven calendar
-days of the alert, after review and required CI through Merge Queue. If a
-blocker prevents merging within seven days, record the blocker and next action
-in the alert or its pull request. Major version updates follow normal review.
+days of the alert. If a blocker prevents merging within seven days, record
+the blocker and next action in the alert or its pull request.
 
 CI accepts GitHub-verified Dependabot commits that modify supported dependency
 manifests, lockfiles, or workflow YAML files. The metadata workflow runs from
