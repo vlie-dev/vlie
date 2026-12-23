@@ -3,6 +3,7 @@
 
 //! Maven toolchain, host JDK, and local repository lookup helpers.
 
+use super::super::options::{BuildTool, SyncError};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -240,17 +241,17 @@ pub(super) fn evaluated_local_repository(stdout: &str) -> Option<PathBuf> {
 }
 
 /// The JDK Maven runs on, which compiles every module whose toolchain picks
-/// no other, found once per sync the way the capture finds the JDK it wraps.
+/// no other, found for each build root the sync extracts.
 pub(super) struct HostJdk {
     pub(super) home: Option<PathBuf>,
     pub(super) feature: Option<u32>,
 }
 
 impl HostJdk {
-    pub(super) fn find(root: &Path) -> Self {
-        let home = super::super::jdk::find(root).ok();
+    pub(super) fn find(root: &Path, options: &SyncOptions) -> Result<Self, SyncError> {
+        let home = super::super::jdk::find(root, BuildTool::Maven, options)?.ok();
         let feature = home.as_deref().and_then(vlie_common::jdk_feature_version);
-        Self { home, feature }
+        Ok(Self { home, feature })
     }
 
     /// Whether a compile whose toolchain requirement is `spec` runs another
@@ -290,7 +291,7 @@ impl HostJdk {
     }
 }
 
-fn same_directory(a: &Path, b: &Path) -> bool {
+pub(super) fn same_directory(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 

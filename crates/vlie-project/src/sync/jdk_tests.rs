@@ -6,8 +6,18 @@
 use super::*;
 use std::ffi::OsString;
 
-use super::jdk::find_in;
+use super::jdk::JdkNotFound;
+use super::options::{BuildTool, SyncError, SyncOptions};
 use std::os::unix::fs::{PermissionsExt, symlink};
+
+fn find_in(
+    root: &Path,
+    java_home: Option<&std::ffi::OsStr>,
+    path: Option<&std::ffi::OsStr>,
+) -> Result<PathBuf, JdkNotFound> {
+    let options = SyncOptions::new(root.to_path_buf());
+    super::jdk::find_in(root, java_home, path, BuildTool::Maven, &options).expect("discovery")
+}
 
 fn script(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().expect("fixture")).expect("fixture");
@@ -18,6 +28,8 @@ fn script(path: &Path, text: &str) {
 /// A JDK at `home` whose `bin/javac` exists and whose `bin/java` reports
 /// `home` as its `java.home`.
 fn jdk(home: &Path) {
+    std::fs::create_dir_all(home).expect("fixture");
+    std::fs::write(home.join("release"), "JAVA_VERSION=\"25\"\n").expect("fixture");
     script(&home.join("bin/javac"), "#!/bin/sh\n");
     script(
         &home.join("bin/java"),
@@ -115,7 +127,7 @@ fn each_failed_step_is_named() {
     let none = find_in(&root, None, Some(&joined(&[&empty]))).unwrap_err();
     assert_eq!(
         none.to_string(),
-        "JAVA_HOME is not set; no javac is on the path; no java is on the path"
+        "JAVA_HOME is not set; no java is on the path; no javac is on the path"
     );
 
     // A manager whose java reports a home with no javac.
@@ -154,6 +166,65 @@ fn a_java_shim_picks_the_version_of_the_project_it_runs_in() {
     symlink(&manager, shims.join("java")).unwrap();
     let found = find_in(&project, None, Some(&joined(&[&shims])));
     assert_eq!(found, Ok(pinned));
+}
+
+#[test]
+fn the_java_on_the_path_wins_over_another_javac() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (runs, compiles) = (root.join("jdk-runs"), root.join("jdk-compiles"));
+    jdk(&runs);
+    jdk(&compiles);
+    let bin = root.join("path");
+    std::fs::create_dir_all(&bin).unwrap();
+    symlink(runs.join("bin/java"), bin.join("java")).unwrap();
+    symlink(compiles.join("bin/javac"), bin.join("javac")).unwrap();
+    assert_eq!(find_in(&root, None, Some(&joined(&[&bin]))), Ok(runs));
+}
+
+#[test]
+fn a_shim_directory_named_bin_is_no_jdk() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let installed = root.join("installed");
+    jdk(&installed);
+    let bin = root.join("project/bin");
+    script(
+        &bin.join("hermit"),
+        &format!(
+            "#!/bin/sh\nexec '{}/bin/java' \"$@\"\n",
+            installed.display()
+        ),
+    );
+    symlink(bin.join("hermit"), bin.join("java")).unwrap();
+    symlink(bin.join("hermit"), bin.join("javac")).unwrap();
+    assert_eq!(find_in(&root, None, Some(&joined(&[&bin]))), Ok(installed));
+}
+
+#[test]
+fn a_hanging_java_ends_with_the_timeout_or_the_cancellation() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let bin = root.join("path");
+    script(&bin.join("java"), "#!/bin/sh\nexec sleep 600\n");
+    let path = joined(&[&bin, Path::new("/usr/bin"), Path::new("/bin")]);
+    let discover = |options: &SyncOptions| {
+        super::jdk::find_in(&root, None, Some(&path), BuildTool::Maven, options)
+    };
+
+    let mut options = SyncOptions::new(root.clone());
+    options.timeout = std::time::Duration::from_millis(200);
+    assert!(matches!(discover(&options), Err(SyncError::Timeout { .. })));
+
+    let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut options = SyncOptions::new(root.clone());
+    options = options.cancellable(cancelled.clone());
+    let canceller = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    assert!(matches!(discover(&options), Err(SyncError::Cancelled)));
+    canceller.join().unwrap();
 }
 
 /// The path with `dirs` before it, for the tests' `PATH`.

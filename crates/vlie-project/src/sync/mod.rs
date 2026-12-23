@@ -11,6 +11,8 @@ mod hashes;
 mod inputs;
 mod jdk;
 #[cfg(all(test, unix))]
+mod jdk_sync_tests;
+#[cfg(all(test, unix))]
 mod jdk_tests;
 mod maven;
 mod nested;
@@ -396,7 +398,7 @@ fn run_sync(
     if build_system == BuildSystem::Unknown {
         return Err(SyncError::NoBuild);
     }
-    let (options, uncaptured) = with_capture(options);
+    let (options, uncaptured) = with_capture(options, build_system)?;
     for _ in 0..MAX_SYNC_ATTEMPTS {
         let mut flight = InFlight::starting();
         let built = build_model(
@@ -463,11 +465,18 @@ fn run_sync(
 /// `options` with the capture kit the sync's compiles run with, so what the
 /// build's javac reports reaches the model (ADR-0592), and the reason the
 /// compiles run uncaptured when no kit could be built.
-fn with_capture(options: &SyncOptions) -> (SyncOptions, Option<String>) {
+fn with_capture(
+    options: &SyncOptions,
+    build_system: BuildSystem,
+) -> Result<(SyncOptions, Option<String>), SyncError> {
     let mut options = options.clone();
     let mut uncaptured = None;
     if options.capture.is_none() {
-        options.capture = match jdk::find(&options.project_dir) {
+        let build_tool = match build_system {
+            BuildSystem::Maven => BuildTool::Maven,
+            _ => BuildTool::Gradle,
+        };
+        options.capture = match jdk::find(&options.project_dir, build_tool, &options)? {
             Err(miss) => {
                 uncaptured = Some(format!(
                     "no JDK was found to build the capture plugin: {miss}"
@@ -483,7 +492,7 @@ fn with_capture(options: &SyncOptions) -> (SyncOptions, Option<String>) {
             }),
         };
     }
-    (options, uncaptured)
+    Ok((options, uncaptured))
 }
 
 /// One build root a sync's model is read from, the outermost or a nested

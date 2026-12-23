@@ -9,13 +9,14 @@ use std::process::Command;
 
 use rustc_hash::FxHashMap;
 
+use super::super::capture::CaptureKit;
 use super::super::config::ProjectConfig;
 use super::super::options::{BuildTool, SyncError, SyncOptions};
 use super::super::{ensure_workspace_trusted, tool};
 use super::compiler::JavaLevel;
 use super::pom::{ReactorProject, reactor_member};
 use super::recovery::{reactor_plugin_coordinates, uses_reactor_plugin};
-use super::toolchain::{HostJdk, Toolchains};
+use super::toolchain::{HostJdk, Toolchains, same_directory};
 use super::{NO_BUILD_CACHE, VERIFICATION_SKIPS, find_maven, maven_run};
 
 pub(super) const COMPILE_RECORDS: [&str; 2] = [
@@ -143,13 +144,14 @@ pub(super) fn compile_processors(
             .collect();
         args.extend(["-pl".to_string(), dirs.join(","), "-am".to_string()]);
     }
+    let kit = if uses_custom_toolchain {
+        None
+    } else {
+        host_kit(host, root, options)
+    };
     let run = |args: &[String]| {
         let mut cmd = Command::new(mvn);
-        if uses_custom_toolchain {
-            maven_run(&mut cmd, args, root, options)
-        } else {
-            maven_run(captured(&mut cmd, options), args, root, options)
-        }
+        maven_run(captured(&mut cmd, kit.as_ref()), args, root, options)
     };
     let started = std::time::Instant::now();
     let output = run(&args)?;
@@ -250,8 +252,32 @@ fn declares_processor(path: &Path) -> bool {
         .is_some_and(|mut archive| archive.by_name(SERVICE).is_ok())
 }
 
-fn captured<'c>(command: &'c mut Command, options: &SyncOptions) -> &'c mut Command {
-    if let Some(kit) = &options.capture {
+/// The capture kit that runs the javac of `host`, the JDK the build at
+/// `root` runs on. A nested build may run on another JDK than the one the
+/// sync's kit was built with; when no kit can be built with it, the build
+/// compiles uncaptured and the capture records why.
+fn host_kit(host: &HostJdk, root: &Path, options: &SyncOptions) -> Option<CaptureKit> {
+    let kit = options.capture.as_ref()?;
+    let Some(home) = host
+        .home
+        .as_deref()
+        .filter(|home| !same_directory(home, &kit.jdk))
+    else {
+        return Some(kit.clone());
+    };
+    let own = kit.for_jdk(home);
+    if own.is_none() {
+        kit.record_off(&format!(
+            "the capture plugin didn't build with the JDK at {}, which compiles {}",
+            home.display(),
+            root.display()
+        ));
+    }
+    own
+}
+
+fn captured<'c>(command: &'c mut Command, kit: Option<&CaptureKit>) -> &'c mut Command {
+    if let Some(kit) = kit {
         kit.apply(command);
         command.args(kit.maven_args());
     }
