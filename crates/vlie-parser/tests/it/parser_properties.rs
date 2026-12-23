@@ -51,9 +51,50 @@ const JAVA_FRAGMENTS: &[&str] = &[
 ];
 
 const KOTLIN_FRAGMENTS: &[&str] = &[
-    "fun ", "class ", "object ", "val ", "var ", "x", "(", ")", "{", "}", "<", ">", ";", ",", "=",
-    "->", "::", "\"s$x\"", "'c'", "1", "/*", "*/", "//", "\n", " ", "when ", "if ", "else ",
-    "return ", "import ", "package ", ".", "?", ":", "@A ",
+    "fun ",
+    "class ",
+    "object ",
+    "val ",
+    "var ",
+    "x",
+    "(",
+    ")",
+    "{",
+    "}",
+    "<",
+    ">",
+    ";",
+    ",",
+    "=",
+    "->",
+    "::",
+    "\"s$x\"",
+    "'c'",
+    "1",
+    "/*",
+    "*/",
+    "//",
+    "\n",
+    " ",
+    "when ",
+    "if ",
+    "else ",
+    "return ",
+    "import ",
+    "package ",
+    ".",
+    "?",
+    ":",
+    "@A ",
+    "const val ",
+    "get() ",
+    "set(v) ",
+    "fun f() { ",
+    "fun g() = ",
+    "val p = ",
+    "val q: Int = ",
+    "by lazy { ",
+    "init { ",
 ];
 
 fn soup(fragments: &'static [&'static str]) -> impl Strategy<Value = String> {
@@ -71,19 +112,25 @@ proptest! {
 
     #[test]
     fn java_parse_keeps_every_byte_of_token_soup(input in soup(JAVA_FRAGMENTS)) {
-        let parse = parse_java(&input, ParseMode::Full);
-        prop_assert_eq!(parse.tree().syntax().text().to_string(), input);
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let parse = parse_java(&input, mode);
+            prop_assert_eq!(parse.tree().syntax().text().to_string(), input.clone());
+        }
     }
 
     #[test]
     fn kotlin_parse_keeps_every_byte_of_any_ascii_input(input in "[\\x00-\\x7f]{0,200}") {
-        let parse = parse_kotlin(&input, ParseMode::Full);
-        prop_assert_eq!(parse.tree().syntax().text().to_string(), input);
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let parse = parse_kotlin(&input, mode);
+            prop_assert_eq!(parse.tree().syntax().text().to_string(), input.clone());
+        }
     }
 
     #[test]
     fn kotlin_parse_keeps_every_byte_of_token_soup(input in soup(KOTLIN_FRAGMENTS)) {
-        let parse = parse_kotlin(&input, ParseMode::Full);
-        prop_assert_eq!(parse.tree().syntax().text().to_string(), input);
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let parse = parse_kotlin(&input, mode);
+            prop_assert_eq!(parse.tree().syntax().text().to_string(), input.clone());
+        }
     }
 }
