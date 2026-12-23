@@ -540,6 +540,156 @@ mod tests {
         assert_eq!(answer(Jobs::Serial, true), reference);
     }
 
+    /// REQ-7385: analysis runs on at most `jobs` workers named
+    /// `vlie-analysis-{i}`, and `Jobs::Serial` runs on the calling thread.
+    #[test]
+    fn analysis_workers_never_exceed_jobs() {
+        use parking_lot::Mutex;
+        use std::collections::BTreeSet;
+        use std::sync::Barrier;
+        use std::sync::atomic::AtomicUsize;
+
+        let (db, _) = files(&["class A {}"]);
+        let caller = std::thread::current().id();
+        for (jobs, items, threads) in [
+            (Jobs::Serial, 5, 1),
+            (Jobs::pool(2), 6, 2),
+            (Jobs::pool(4), 12, 4),
+            (Jobs::pool(8), 3, 3),
+        ] {
+            let order: Vec<usize> = (0..items).collect();
+            // Every call waits for `threads` callers at once, so the pool
+            // provably reaches its width and `peak` shows any excess.
+            let rendezvous = Barrier::new(threads);
+            let (active, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            let seen = Mutex::new(BTreeSet::new());
+            let mut delivered = Vec::new();
+            fan_out(
+                db.db(),
+                jobs,
+                &order,
+                |_, &item| {
+                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    let thread = std::thread::current();
+                    seen.lock().insert((
+                        thread.id() == caller,
+                        thread.name().unwrap_or_default().to_owned(),
+                    ));
+                    rendezvous.wait();
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    Ok(item)
+                },
+                |step, item| delivered.push((step, item)),
+            )
+            .unwrap();
+
+            assert_eq!(peak.load(Ordering::SeqCst), threads, "{jobs:?}");
+            assert_eq!(
+                delivered,
+                order.iter().copied().enumerate().collect::<Vec<_>>(),
+                "{jobs:?}"
+            );
+            let seen = seen.into_inner();
+            if threads == 1 {
+                assert_eq!(seen.len(), 1, "{jobs:?}");
+                assert!(seen.iter().all(|(on_caller, _)| *on_caller), "{jobs:?}");
+            } else {
+                assert_eq!(seen.len(), threads, "{jobs:?}");
+                assert!(
+                    seen.iter().all(|(on_caller, name)| {
+                        !on_caller && name.starts_with("vlie-analysis-")
+                    }),
+                    "{seen:?}"
+                );
+            }
+        }
+    }
+
+    /// REQ-3120: the analysis of a classpath is the same with no prefetch,
+    /// with one joined first, with one running alongside, and with one
+    /// cancelled before it started. Each run owns copies of the archives, so
+    /// none reuses another's index.
+    #[test]
+    fn a_prefetch_never_changes_the_analysis() {
+        use vlie_stubs::prefetch_archives;
+
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+        let java_source = "import com.example.Dog; import com.example.Missing; \
+             class A { void f(Dog d) { d.noSuchMember(); } }";
+        let kotlin_source = "import com.example.KotlinDog\n\
+             import com.example.NoSuchKotlin\n\
+             fun g(d: KotlinDog) { d.noSuchMember() }";
+        #[derive(Clone, Copy, Debug)]
+        enum Mode {
+            Off,
+            Joined,
+            Concurrent,
+            Cancelled,
+        }
+        let analyze = |mode: Mode| {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let jars: Vec<vlie_salsa::JarEntry> = ["java-fixtures.jar", "kotlin-fixtures.jar"]
+                .into_iter()
+                .map(|name| {
+                    let copy = tmp.path().join(name);
+                    std::fs::copy(fixtures.join(name), &copy).unwrap();
+                    // An unhashed entry's memo slot follows its path, so the
+                    // copy cannot share a slot with any other run.
+                    vlie_salsa::JarEntry::new(copy, [0; 16])
+                })
+                .collect();
+            let mut db = TestDb::new();
+            let units = vec![db.add_java(java_source).0, db.add_kotlin(kotlin_source).0];
+            db.seal_workspace();
+            let classpath =
+                vlie_salsa::ClasspathInput::new(db.db(), std::sync::Arc::from(jars.as_slice()));
+            db.db_mut().set_classpath(classpath);
+
+            let running = match mode {
+                Mode::Off => None,
+                Mode::Cancelled => {
+                    // Dropping the handle cancels it, whatever it reached.
+                    drop(prefetch_archives(jars, 4));
+                    None
+                }
+                Mode::Joined => {
+                    prefetch_archives(jars, 4).join();
+                    None
+                }
+                Mode::Concurrent => Some(prefetch_archives(jars, 4)),
+            };
+            let reports = diagnostics_for(db.db(), &units, &Schedule::Given, Jobs::pool(2))
+                .unwrap()
+                .into_iter()
+                .map(|report| format!("{:?}", report.diagnostics))
+                .collect::<Vec<_>>();
+            if let Some(prefetch) = running {
+                prefetch.join();
+            }
+            reports
+        };
+
+        let reference = analyze(Mode::Off);
+        // The unknown member shows that the fixture class resolved, so the
+        // archives were read, and the other error is the deliberate import.
+        for (report, (class, missing)) in reference
+            .iter()
+            .zip([("Dog", "Missing"), ("KotlinDog", "NoSuchKotlin")])
+        {
+            assert!(report.contains("noSuchMember"), "{report}");
+            assert!(report.contains(missing), "{report}");
+            assert!(
+                !report.contains(&format!("\"com.example.{class}\"")),
+                "{report}"
+            );
+        }
+        for mode in [Mode::Joined, Mode::Concurrent, Mode::Cancelled] {
+            assert_eq!(analyze(mode), reference, "{mode:?}");
+        }
+    }
+
     /// A request no longer wanted ends the run as cancelled.
     #[test]
     fn no_snapshot_ends_the_run_as_cancelled() {

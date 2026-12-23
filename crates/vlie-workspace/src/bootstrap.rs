@@ -5542,6 +5542,73 @@ mod tests {
         );
     }
 
+    /// REQ-3121: the classpath lists the JDK's platform archives first, the
+    /// Kotlin stdlib next and the dependencies after them in a
+    /// stable order, which is the order the prefetch warms them in.
+    #[test]
+    fn scan_classpath_lists_platform_then_stdlib_then_dependencies_in_order() {
+        let root = tempfile::TempDir::new().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+        let dependencies: Vec<PathBuf> = [
+            "stdlib-slice.jar",
+            "java-fixtures.jar",
+            "kotlin-fixtures.jar",
+        ]
+        .into_iter()
+        .map(|name| {
+            let copy = root.path().join(format!("dep-{name}"));
+            std::fs::copy(fixtures.join(name), &copy).unwrap();
+            copy
+        })
+        .collect();
+        let mut module = module_with_roots("a", &[], &[]);
+        module.dependencies = dependencies
+            .iter()
+            .map(|path| vlie_project::sync::DependencyConfig {
+                id: path.to_string_lossy().into_owned(),
+                group: "g".into(),
+                artifact: "a".into(),
+                version: "1".into(),
+                classifier: None,
+                path: path.to_string_lossy().into_owned(),
+                source_path: None,
+                scope: "compile".into(),
+                direct: true,
+            })
+            .collect();
+        vlie_project::write_project_config(root.path(), &project(vec![module])).unwrap();
+
+        let scanned = || scan_classpath(&[root.path().to_path_buf()]).0;
+        let jars = scanned();
+        let order = |jars: &[JarEntry]| -> Vec<PathBuf> {
+            jars.iter().map(|jar| jar.path.clone()).collect()
+        };
+        assert_eq!(order(&jars), order(&scanned()), "the order is stable");
+        let position = |path: &Path| jars.iter().position(|jar| jar.path == path);
+        let first_dependency = dependencies
+            .iter()
+            .map(|path| position(path).expect("every dependency is listed"))
+            .min()
+            .unwrap();
+
+        let last_platform = jars.iter().rposition(|jar| jar.jdk_platform);
+        if vlie_common::testing::lacks("a JDK", last_platform.is_some()) {
+            return;
+        }
+        let last_platform = last_platform.unwrap();
+        assert!(
+            jars[..=last_platform].iter().all(|jar| jar.jdk_platform),
+            "platform archives come first"
+        );
+        assert!(last_platform < first_dependency);
+        let stdlib = vlie_stubs::detect_kotlin_stdlib();
+        if vlie_common::testing::lacks("the Kotlin standard library jar", stdlib.is_some()) {
+            return;
+        }
+        let stdlib = position(&stdlib.unwrap()).expect("the stdlib is listed");
+        assert!(last_platform < stdlib && stdlib < first_dependency);
+    }
+
     #[test]
     fn scan_classpath_deduplicates_missing_archives_preserving_first_seen_order() {
         let root_a = tempfile::TempDir::new().unwrap();

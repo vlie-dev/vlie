@@ -284,6 +284,16 @@ pub struct ServerState {
     pub(crate) format_configs: vlie_project::FormatConfigs,
     /// Where memory reclamation stands (ADR-0871).
     pub(crate) idle: crate::idle::Idle,
+    /// The background warming of the installed classpath's archive indexes.
+    /// Demand lookups stay authoritative; this only decides whether one
+    /// blocks. Replaced with each installed classpath and cancelled by a
+    /// reload, a shutdown or the session's end.
+    classpath_prefetch: vlie_stubs::Prefetch,
+    /// Set by the `shutdown` request, after which no warming starts.
+    shutting_down: bool,
+    /// The client's `jobs` initialization option, which outranks every other
+    /// source of the job count.
+    pub(crate) requested_jobs: Option<usize>,
     /// The session's place in the server's log, given up when the session
     /// ends (ADR-0469).
     _log: crate::logging::Attached,
@@ -334,6 +344,9 @@ impl ServerState {
             project_config: None,
             format_configs: vlie_project::FormatConfigs::default(),
             idle: crate::idle::Idle::default(),
+            classpath_prefetch: vlie_stubs::Prefetch::default(),
+            shutting_down: false,
+            requested_jobs: None,
         }
     }
 
@@ -486,7 +499,13 @@ impl ServerState {
                 .extend(params.root_uri.as_ref().and_then(uri::to_path));
         }
         self.delivery.configure(self.client.filter(), self.encoding);
-        let jobs = self.analysis_jobs(params.initialization_options.as_ref());
+        self.requested_jobs = params
+            .initialization_options
+            .as_ref()
+            .and_then(|options| options.get("jobs"))
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|jobs| usize::try_from(jobs).ok());
+        let jobs = self.analysis_jobs();
         let threads = crate::executor::start_analysis_runtime(jobs).map_err(|e| {
             async_lsp::ResponseError::new(async_lsp::ErrorCode::INTERNAL_ERROR, e.to_string())
         })?;
@@ -550,17 +569,13 @@ impl ServerState {
     /// first folder's `.vlie.toml` `[analysis] jobs`, then the machine's
     /// parallelism, with `0` at any of them meaning the machine's, as
     /// `vlie check` resolves `--jobs` (SPC-0130).
-    fn analysis_jobs(&self, options: Option<&serde_json::Value>) -> vlie_analysis::Jobs {
-        let requested = options
-            .and_then(|options| options.get("jobs"))
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|jobs| usize::try_from(jobs).ok());
+    fn analysis_jobs(&self) -> vlie_analysis::Jobs {
         let configured = self
             .roots
             .first()
             .and_then(|root| vlie_project::load_from(root).ok())
             .and_then(|config| config.analysis.jobs);
-        vlie_analysis::resolve_jobs(requested, configured).0
+        vlie_analysis::resolve_jobs(self.requested_jobs, configured).0
     }
 
     /// Index the workspace roots, as cancellable work-done progress, once
@@ -664,6 +679,7 @@ impl ServerState {
     fn supersede_indexing(&mut self) {
         self.scanning_sources = false;
         self.watch.discard_buffered();
+        self.classpath_prefetch.cancel();
         if let Some(progress) = self.indexing.take() {
             progress.cancel();
             progress.end("Superseded");
@@ -836,6 +852,7 @@ impl ServerState {
                 }
             }
         }
+        self.warm_classpath();
         self.db.gc_sweep();
         crate::executor::indexed(self);
         crate::watch::indexed(self);
@@ -864,6 +881,24 @@ impl ServerState {
         crate::refresh::request(self, crate::refresh::Cause::Indexed);
         self.schedule_open_diagnostics();
         crate::usages::collect(self);
+    }
+
+    /// Warm the installed classpath's archive indexes on the prefetch pool,
+    /// in classpath order, in place of what the pool still had queued. The
+    /// pool is at most `min(4, jobs)` threads off the event loop and the
+    /// analysis pool, and reloads reuse it. A session that was asked to shut
+    /// down warms nothing: an indexing that lands then only unblocks the flush.
+    fn warm_classpath(&mut self) {
+        if self.shutting_down {
+            return;
+        }
+        let archives = self
+            .db
+            .classpath()
+            .map(|classpath| classpath.jars(&self.db).to_vec())
+            .unwrap_or_default();
+        let jobs = delivery::analysis_jobs(self).threads();
+        self.classpath_prefetch.replace(archives, jobs);
     }
 
     pub(crate) fn open_files_parsed(&mut self) {
@@ -950,6 +985,8 @@ impl ServerState {
     fn flush_workspace_stores(
         &mut self,
     ) -> impl Future<Output = Result<(), async_lsp::ResponseError>> + Send + 'static + use<> {
+        self.shutting_down = true;
+        self.classpath_prefetch.cancel();
         crate::executor::on_snapshot_to_completion::<ShutdownRequest, _, _, _>(self, |state| {
             let write = crate::usages::IndexWrite::new(state);
             move |db| write.persist(db)
