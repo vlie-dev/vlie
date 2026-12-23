@@ -146,6 +146,8 @@ pub use structure::{
 };
 
 #[cfg(test)]
+mod multiplatform_tests;
+#[cfg(test)]
 mod tests {
     use parking_lot::Mutex;
     use std::sync::Arc;

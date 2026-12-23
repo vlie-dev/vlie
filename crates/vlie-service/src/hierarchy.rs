@@ -43,9 +43,11 @@ pub fn declaration(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Desti
         });
     if let Some(location) = location {
         let index = vlie_def::expect_actual::workspace_expect_actual_index(db);
-        let actual = index
-            .iter()
-            .find(|d| !d.is_expect && d.file == location.file && d.ast_id == location.ast_id);
+        let actual = index.iter().find(|d| {
+            !d.is_expect
+                && vlie_salsa::same_declaring_file(db, d.file, location.file)
+                && d.ast_id == location.ast_id
+        });
         if let Some(actual) = actual {
             let expects: Vec<Destination> = index
                 .iter()

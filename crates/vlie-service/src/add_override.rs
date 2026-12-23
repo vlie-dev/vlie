@@ -151,7 +151,7 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
 fn current_method(db: &dyn Db, file: SourceFile, method: &SymbolId) -> Option<SyntaxNode> {
     let symbol = method.resolve(db)?;
     let location = navigation::def_location(db, &symbol)?;
-    if location.file != file.file_id(db) {
+    if !vlie_salsa::same_declaring_file(db, location.file, file.file_id(db)) {
         return None;
     }
     let node = navigation::declaration_node(db, location.file, location.ast_id)?;

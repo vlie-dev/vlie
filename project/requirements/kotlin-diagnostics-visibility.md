@@ -20,11 +20,13 @@ When a type named in a Kotlin declaration's header is internal or private and st
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateFromOtherClass.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateTopLevelFromSamePackage.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateTopLevelViaImport.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleInternalAcrossCompilations.kt, tests/diagnostics/kotlin/04-visibility-and-access/InternalThroughRefinedFriendIsClean.kt]
+- tests: [tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateFromOtherClass.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateTopLevelFromSamePackage.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateTopLevelViaImport.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleInternalAcrossCompilations.kt, tests/diagnostics/kotlin/04-visibility-and-access/InternalThroughRefinedFriendIsClean.kt, tests/diagnostics/kotlin/04-visibility-and-access/ExtensionBesideInaccessibleMemberIsClean.kt, tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleFunctionTypedPropertyCallIsFlagged.kt]
 
 When a Kotlin member access on a directly typed receiver resolves to a private member outside its declaring class, to a protected member outside its owner and subtypes, or to an internal source member outside the compilation’s refinement and friend access, the semantic analysis MUST report K04002 InvisibleReference.
+
+A call that an extension in scope answers in the inaccessible member's place MUST NOT report K04002, as kotlinc selects the extension.
 
 ## REQ-5753
 

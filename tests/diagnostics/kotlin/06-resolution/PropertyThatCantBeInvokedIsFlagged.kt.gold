@@ -1,0 +1,13 @@
+## Source
+package p
+
+class Box(val size: Int)
+
+fun use(b: Box) {
+    b.size()
+    //~^ K06007
+}
+
+## Diagnostics
+  (count: 1)
+K06007    KFunctionExpected                    Expression 'size' of type 'Int' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  6:5..6:13     "b.size()"

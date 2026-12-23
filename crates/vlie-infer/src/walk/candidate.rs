@@ -270,7 +270,8 @@ impl<'db> Candidate<'db> {
         if function.receiver_type.is_some() != receiver.is_none()
             || !function.modifiers.contains(Modifiers::OPERATOR)
             || function.params.iter().any(|p| p.has_default)
-            || (function.visibility == Visibility::Private && file != ctx.file)
+            || (function.visibility == Visibility::Private
+                && !vlie_salsa::same_declaring_file(ctx.db, file, ctx.file))
         {
             return None;
         }

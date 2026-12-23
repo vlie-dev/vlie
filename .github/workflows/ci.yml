@@ -386,6 +386,16 @@ jobs:
       # missing.
       - name: Install Gradle, Maven and nextest
         run: mise install gradle maven github:nextest-rs/nextest
+      # The Maven sync test runs its build offline and downloads the plugins
+      # only when they are missing, so a run with this cache doesn't depend on
+      # Maven Central. An older cache still holds most of them.
+      - name: Restore the Maven repository of the sync tests
+        id: maven-cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ~/.m2/repository
+          key: maven-sync-tests-v1-${{ hashFiles('crates/vlie-project/src/sync/maven/compilation_tests.rs', 'mise.toml') }}
+          restore-keys: maven-sync-tests-v1-
       # The `ci` profile runs every test, so one failure doesn't hide the rest
       # of the full run (AGENTS.md, the gate).
       - run: >-
@@ -394,6 +404,20 @@ jobs:
           --workspace-remap .
           --profile ci
           --partition hash:${{ matrix.shard }}/4
+      # One shard runs the test and has a repository to save.
+      - name: Find the downloaded Maven repository
+        id: maven-repository
+        if: github.ref == 'refs/heads/main' && steps.maven-cache.outputs.cache-hit != 'true'
+        run: |
+          if [ -d ~/.m2/repository/org/apache/maven/plugins/maven-compiler-plugin ]; then
+            echo "filled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save the Maven repository of the sync tests
+        if: steps.maven-repository.outputs.filled == 'true'
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
 
   test:
     name: Test

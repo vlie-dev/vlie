@@ -2,7 +2,7 @@
 id: SPC-1620
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-6101,
@@ -38,6 +38,7 @@ Theme `11` covers applying a Kotlin call to its arguments: wrong argument count,
 - `K11004` and `K11005` run only when a single candidate exposes Kotlin-declared, non-vararg parameter names; the spread codes (`K11008`, `K11009`) run only against a single resolvable candidate.
 - Named-argument faults (`K11004`–`K11007`) and spread faults (`K11008`–`K11009`) each carry a dedicated diagnostic code rather than grouped cards because each failure mode requires its own diagnostic message, detection recipe, and independent suppression, matching Java theme `11`'s separation of arity, applicability, and varargs. Revisit this split if a fixture or corpus project causes two of these codes to fire on the same argument for a single fault, or if Java theme `11` merges its arity, applicability, and varargs codes.
 - `diagnose_kt_named_arguments` applies short-circuit precedence `K11007` -> `K11006` -> `K11004`/`K11005` and returns after the first finding; `diagnose_kt_spread_errors` likewise returns after the first `K11008` or `K11009` finding.
+- A bare Kotlin call whose name is also a constructible class in scope, as a factory function beside its class has, offers the class's constructors with the functions. A call that names a package, `a.b.Item(…)`, takes the class from that package. Where no function takes the arguments (`kt_function_takes`), the call is typed as a construction. `map_kotlin_call_args` decides that, by the rules a Kotlin call maps its arguments with: a lambda after the parentheses takes the last parameter, a `vararg` parameter in any position takes any number of positional arguments, and a parameter with a default may go without one. Otherwise the functions decide its type. The argument-mapping codes stay silent for such a call either way, because they don't match a constructor's parameters. A sealed or abstract class, an interface and an object offer no constructor, so a factory function beside one keeps every check.
 - An arity mismatch is diagnosed by `K11002` first and is not re-flagged by later argument-mapping codes. Ambiguity between applicable candidates belongs to theme `06` (`K06008`).
 
 ## Behaviour

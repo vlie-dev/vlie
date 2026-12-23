@@ -152,12 +152,15 @@ fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitRetu
 }
 
 /// Walk only branches that lack an acyclicity proof. The visited set is
-/// local to this evaluation and never retained in a fixpoint memo.
+/// local to this evaluation and never retained in a fixpoint memo. A view
+/// of a common file calls the functions its declaring file names, so its own
+/// function is found there.
 fn reaches_self<'db>(db: &'db dyn Db, func: FunctionLoc<'db>, reads: &[FunctionLoc<'db>]) -> bool {
     let mut pending = reads.to_vec();
     let mut visited = rustc_hash::FxHashSet::default();
+    let declared = func.declared(db);
     while let Some(callee) = pending.pop() {
-        if callee == func {
+        if callee == func || callee.declared(db) == declared {
             return true;
         }
         if visited.insert(callee) && !implicit_return(db, callee).acyclic {

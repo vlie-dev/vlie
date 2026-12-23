@@ -2,6 +2,7 @@
 //! change relinks one executable instead of one per file.
 
 mod lsp_process;
+mod multiplatform;
 mod smoke;
 mod sync_cli;
 mod trust_cli;

@@ -100,7 +100,9 @@ impl<'db> Access<'db> {
                 module(source) == module(here)
             }
             Visibility::Private => {
-                if !matches!(owner.origin(db), DeclOrigin::Source(f) if f == here) {
+                if !matches!(owner.origin(db), DeclOrigin::Source(f)
+                    if vlie_salsa::same_declaring_file(db, f, here))
+                {
                     return false;
                 }
                 if kotlin {

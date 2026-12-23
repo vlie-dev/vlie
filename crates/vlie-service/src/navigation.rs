@@ -385,7 +385,8 @@ pub(crate) fn declaration_node_at(
         .find(|node| node.kind() == kind && node.text_range() == range)
 }
 
-/// The declaration whose own name `token` is, with its location.
+/// The declaration whose own name `token` is, with its location, which names
+/// the file that declares `file`'s contents as every declaration's does.
 pub(crate) fn declaration_named(
     db: &dyn Db,
     file: SourceFile,
@@ -405,7 +406,7 @@ pub(crate) fn declaration_named(
         return None;
     }
     let location = vlie_def::SourceLocation {
-        file: file.file_id(db),
+        file: vlie_salsa::declaring_file(db, file.file_id(db)),
         ast_id: vlie_def::FileAstId(u32::try_from(index).ok()?),
     };
     Some((location, declaration))

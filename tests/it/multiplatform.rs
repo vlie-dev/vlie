@@ -1,0 +1,569 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `vlie check` over synced Kotlin multiplatform models, where a common
+//! source set's file is read in every compilation that refines it.
+
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::{Value, json};
+
+/// A file each source root of a project holds beside the test's own, with one
+/// error, which [`check`] expects of every root.
+const PROBE: &str = "Probe.kt";
+
+/// A project holding `files` and the model `modules`, never synced again.
+fn project(modules: &Value, files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    for (path, text) in files {
+        write(path, text);
+    }
+    for root in source_roots(modules) {
+        write(
+            &format!("{root}/{PROBE}"),
+            "package probe\n\nimport nowhere.Missing\n",
+        );
+    }
+    let model = json!({ "version": 3, "module_edges_complete": true, "modules": modules });
+    write(".vlie/project.json", &model.to_string());
+    dir
+}
+
+/// The path of every source root `modules` lists.
+fn source_roots(modules: &Value) -> Vec<String> {
+    let modules = modules.as_array().unwrap().iter();
+    modules
+        .flat_map(|module| module["source_roots"].as_array().unwrap())
+        .map(|root| root["path"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A module `id` whose source sets are `sets`, each a name, its platform and
+/// the sets it refines, with the sources of set `s` under `<id>/<s>`. Each
+/// `(set, module, compilation)` of `edges` puts another module's compilation
+/// on the class path of `set`.
+fn module(id: &str, sets: &[(&str, &str, &[&str])], edges: &[(&str, &str, &str)]) -> Value {
+    let roots: Vec<Value> = sets
+        .iter()
+        .map(|(set, ..)| {
+            json!({ "path": format!("{id}/{set}"), "kind": "source", "language": "kotlin" })
+        })
+        .collect();
+    let compilations: Vec<Value> = sets
+        .iter()
+        .map(|(set, platform, refines)| {
+            let classpath: Vec<Value> = edges
+                .iter()
+                .filter(|(from, ..)| from == set)
+                .map(|(_, module, compilation)| {
+                    json!({ "module": module, "compilation": compilation })
+                })
+                .collect();
+            json!({
+                "name": set,
+                "target_platform": platform,
+                "source_roots": [format!("{id}/{set}")],
+                "scopes": [set],
+                "kmp_depends_on": refines,
+                "classpath": classpath,
+            })
+        })
+        .collect();
+    let deps: Vec<Value> = edges
+        .iter()
+        .map(|(set, module, compilation)| {
+            json!({ "id": module, "scope": set, "compilation": compilation })
+        })
+        .collect();
+    json!({
+        "id": id, "source_roots": roots, "compilations": compilations, "module_deps": deps,
+    })
+}
+
+/// Each diagnostic of `vlie check` on `root`, as `file:line code` with the
+/// line counted from 0, sorted, without the ones [`PROBE`] gives.
+fn check(root: &Path) -> Vec<String> {
+    let mut found: Vec<String> = diagnostics(root)
+        .iter()
+        .map(|d| {
+            let (file, code) = (d["file"].as_str().unwrap(), d["code"].as_str().unwrap());
+            format!("{file}:{} {code}", d["range"]["start"]["line"])
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Each diagnostic of `vlie check` on `root` but [`PROBE`]'s. Every source
+/// root must give its probe's error in every compilation, so a project whose
+/// model is rejected or whose files aren't read fails here.
+fn diagnostics(root: &Path) -> Vec<Value> {
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--no-sync", "--quiet", "--format", "json"])
+        .arg(root)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let (mut probes, mut found) = (Vec::new(), Vec::new());
+    for line in String::from_utf8(output.stdout).unwrap().lines() {
+        let d: Value = serde_json::from_str(line).unwrap();
+        let (file, code) = (d["file"].as_str().unwrap(), d["code"].as_str().unwrap());
+        if let Some(root) = file.strip_suffix(&format!("/{PROBE}")) {
+            let message = d["message"].as_str().unwrap();
+            assert!(!message.contains("[only in"), "{message}");
+            probes.push(format!("{root} {code}"));
+        } else {
+            found.push(d);
+        }
+    }
+    let model = std::fs::read_to_string(root.join(".vlie/project.json")).unwrap();
+    let model: Value = serde_json::from_str(&model).unwrap();
+    let mut expected: Vec<String> = source_roots(&model["modules"])
+        .iter()
+        .map(|root| format!("{root} K03001"))
+        .collect();
+    expected.sort();
+    probes.sort();
+    assert_eq!(probes, expected);
+    found
+}
+
+const COMMON_AND_JVM: &[(&str, &str, &[&str])] = &[
+    ("commonMain", "common", &[]),
+    ("jvmMain", "jvm", &["commonMain"]),
+];
+
+const SHARED_JVM_AND_ANDROID: &[(&str, &str, &[&str])] = &[
+    ("sharedMain", "jvm", &[]),
+    ("jvmMain", "jvm", &["sharedMain"]),
+    ("androidMain", "android", &["sharedMain"]),
+];
+
+const THREE_SETS: &[(&str, &str, &[&str])] = &[
+    ("commonMain", "common", &[]),
+    ("jvmMain", "jvm", &["commonMain"]),
+    ("nativeMain", "native", &["commonMain"]),
+];
+
+/// kotlinc compiles a common source set once, so an import of its class
+/// names one declaration in every compilation that refines the set.
+#[test]
+fn a_common_class_is_one_declaration_in_each_refining_compilation() {
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[
+            ("app/commonMain/A.kt", "package p\n\nclass A\n"),
+            (
+                "app/commonMain/UsesA.kt",
+                "package q\n\nimport p.A\n\nclass UsesA(val a: A)\n",
+            ),
+            (
+                "app/jvmMain/J.kt",
+                "package q\n\nimport p.A\n\nfun wrap(a: A): UsesA = UsesA(a)\n",
+            ),
+        ],
+    );
+    assert_eq!(check(dir.path()), [] as [&str; 0]);
+}
+
+/// A consumer reads the source sets its class path edge reaches, each class
+/// once, and no sibling platform's class of the same name.
+#[test]
+fn a_consumer_reads_the_source_sets_its_edge_refines() {
+    let edges = &[
+        ("commonMain", "lib", "commonMain"),
+        ("jvmMain", "lib", "jvmMain"),
+        ("nativeMain", "lib", "nativeMain"),
+    ];
+    let dir = project(
+        &json!([
+            module("lib", THREE_SETS, &[]),
+            module("app", THREE_SETS, edges)
+        ]),
+        &[
+            ("lib/commonMain/A.kt", "package p\n\nclass A\n"),
+            ("lib/jvmMain/Os.kt", "package p\n\nclass Os(val pid: Int)\n"),
+            ("lib/nativeMain/Os.kt", "package p\n\nclass Os\n"),
+            (
+                "app/commonMain/C.kt",
+                "package q\n\nimport p.A\n\nclass C(val a: A)\n",
+            ),
+            (
+                "app/jvmMain/J.kt",
+                "package q\n\nimport p.A\nimport p.Os\n\nclass J(val a: A, val os: Os)\n",
+            ),
+            (
+                "app/nativeMain/N.kt",
+                "package q\n\nimport p.A\nimport p.Os\n\nclass N(val a: A, val os: Os)\n",
+            ),
+        ],
+    );
+    assert_eq!(check(dir.path()), [] as [&str; 0]);
+}
+
+/// An edge to a shared source set stands for the module's metadata, so an
+/// intermediate source set reads the dependency's shared sets compiled for
+/// all of its own targets, and the common one, compiled for more, doesn't.
+#[test]
+fn a_shared_source_set_reads_the_shared_sets_of_its_own_targets() {
+    let sets: &[(&str, &str, &[&str])] = &[
+        ("commonMain", "common", &[]),
+        ("threadedMain", "common", &["commonMain"]),
+        ("jvmMain", "jvm", &["threadedMain"]),
+        ("nativeMain", "native", &["threadedMain"]),
+        ("jsMain", "js", &["commonMain"]),
+    ];
+    let edges = &[
+        ("commonMain", "lib", "commonMain"),
+        ("threadedMain", "lib", "commonMain"),
+        ("jvmMain", "lib", "jvmMain"),
+        ("nativeMain", "lib", "nativeMain"),
+        ("jsMain", "lib", "jsMain"),
+    ];
+    let uses = |class: &str| format!("package q\n\nimport p.Lock\n\nclass {class}(val l: Lock)\n");
+    let dir = project(
+        &json!([module("lib", sets, &[]), module("app", sets, edges)]),
+        &[
+            ("lib/threadedMain/Lock.kt", "package p\n\nclass Lock\n"),
+            ("app/threadedMain/T.kt", &uses("T")),
+            ("app/commonMain/C.kt", &uses("C")),
+        ],
+    );
+    let found = check(dir.path());
+    assert!(!found.is_empty());
+    assert!(
+        found.iter().all(|d| d.starts_with("app/commonMain/C.kt:")),
+        "{found:?}"
+    );
+}
+
+/// A common factory function beside a platform class of its name leaves the
+/// class's constructor callable, though one declaration names the function
+/// in both compilations.
+#[test]
+fn a_common_factory_function_leaves_a_platform_constructor_callable() {
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[
+            (
+                "app/commonMain/Shape.kt",
+                "package p\n\ninterface Shape\n\nfun Square(side: Int): Shape = object : Shape {}\n",
+            ),
+            (
+                "app/jvmMain/Square.kt",
+                "package p\n\nprivate class Square(val side: Int, val name: String) : Shape\n\n\
+                 fun named(): Shape = Square(side = 1, name = \"a\")\n",
+            ),
+        ],
+    );
+    assert_eq!(check(dir.path()), [] as [&str; 0]);
+}
+
+/// A platform compilation reads one class for an `expect` class and its
+/// `actual`, in its own files and in the signatures of common declarations,
+/// within the module and across an edge.
+#[test]
+fn an_actual_class_stands_for_its_expect_class_in_a_platform_compilation() {
+    let edges = &[
+        ("commonMain", "lib", "commonMain"),
+        ("jvmMain", "lib", "jvmMain"),
+    ];
+    let dir = project(
+        &json!([
+            module("lib", COMMON_AND_JVM, &[]),
+            module("app", COMMON_AND_JVM, edges)
+        ]),
+        &[
+            (
+                "lib/commonMain/Clock.kt",
+                "package p\n\nexpect class Clock() {\n    class Zone()\n}\n\n\
+                 class Holder(val clock: Clock, val zone: Clock.Zone)\n\n\
+                 class Box<T>(val held: T)\n\n\
+                 fun boxed(): Box<Clock> = Box(Clock())\n",
+            ),
+            (
+                "lib/jvmMain/Clock.kt",
+                "package p\n\nactual class Clock actual constructor() {\n    \
+                 actual class Zone actual constructor()\n    fun nanos(): Long = 1L\n}\n\n\
+                 fun own(h: Holder): Clock = h.clock\n\n\
+                 fun zone(h: Holder): Clock.Zone = h.zone\n",
+            ),
+            (
+                "app/jvmMain/J.kt",
+                "package q\n\nimport p.Box\nimport p.Clock\nimport p.Holder\nimport p.boxed\n\n\
+                 fun read(h: Holder): Long = h.clock.nanos()\n\n\
+                 fun all(): Box<Clock> = boxed()\n",
+            ),
+            (
+                "app/commonMain/C.kt",
+                "package q\n\nimport p.Clock\n\nfun early(c: Clock): Clock = c\n",
+            ),
+        ],
+    );
+    assert_eq!(check(dir.path()), [] as [&str; 0]);
+}
+
+/// A common signature that names an `expect` class and an override or type
+/// argument that names its `actual` agree in every check: in the common file's
+/// own platform view, in the platform source set and in another module.
+#[test]
+fn an_override_or_bound_over_an_expect_class_accepts_its_actual() {
+    let edges = &[
+        ("commonMain", "lib", "commonMain"),
+        ("jvmMain", "lib", "jvmMain"),
+    ];
+    let uses = |name: &str| {
+        format!(
+            "package {name}\n\nimport p.Clock\nimport p.Num\nimport p.Src\n\n\
+             class {name}Src : Src {{\n    override fun clock(): Clock = Clock()\n    \
+             override val held: Clock = Clock()\n}}\n\n\
+             fun {name}Read(n: Num<Clock>): Clock = n.t\n"
+        )
+    };
+    let dir = project(
+        &json!([
+            module("lib", COMMON_AND_JVM, &[]),
+            module("app", COMMON_AND_JVM, edges)
+        ]),
+        &[
+            (
+                "lib/commonMain/Clock.kt",
+                "package p\n\nexpect class Clock()\n\nclass Num<T : Clock>(val t: T)\n\n\
+                 interface Src {\n    fun clock(): Clock\n    val held: Clock\n}\n",
+            ),
+            (
+                "lib/jvmMain/Clock.jvm.kt",
+                "package p\n\nactual class Clock actual constructor()\n",
+            ),
+            ("lib/commonMain/Early.kt", &uses("early")),
+            ("lib/jvmMain/Own.kt", &uses("own")),
+            ("app/commonMain/Shared.kt", &uses("shared")),
+            ("app/jvmMain/Far.kt", &uses("far")),
+        ],
+    );
+    assert_eq!(check(dir.path()), [] as [&str; 0]);
+}
+
+/// The Java check of a type argument reads a common class's bound as the
+/// `actual` the Java file sees.
+#[test]
+fn a_java_use_of_a_common_class_checks_its_bound_against_the_actual() {
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[
+            (
+                "app/commonMain/Clock.kt",
+                "package p\n\nexpect class Clock()\n\nclass Held<T : Clock>\n",
+            ),
+            (
+                "app/jvmMain/Clock.jvm.kt",
+                "package p\n\nactual class Clock actual constructor()\n",
+            ),
+            (
+                "app/jvmMain/Use.java",
+                "package p;\n\nclass Use {\n    Held<Clock> held;\n    Held<String> wrong;\n}\n",
+            ),
+        ],
+    );
+    assert_eq!(check(dir.path()), ["app/jvmMain/Use.java:4 J09003"]);
+}
+
+/// The same checks still report a type that isn't the `actual`.
+#[test]
+fn an_override_or_bound_over_an_expect_class_rejects_another_class() {
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[
+            (
+                "app/commonMain/Clock.kt",
+                "package p\n\nexpect class Clock()\n\nclass Other\n\n\
+                 class Num<T : Clock>(val t: T)\n\n\
+                 interface Src {\n    fun clock(): Clock\n    val held: Clock\n}\n",
+            ),
+            (
+                "app/jvmMain/Clock.jvm.kt",
+                "package p\n\nactual class Clock actual constructor()\n",
+            ),
+            (
+                "app/jvmMain/J.kt",
+                "package p\n\nclass J : Src {\n    override fun clock(): Other = Other()\n    \
+                 override val held: Other = Other()\n}\n\nfun read(n: Num<Other>): Int = 1\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/jvmMain/J.kt:3 K13007",
+            "app/jvmMain/J.kt:4 K13008",
+            "app/jvmMain/J.kt:7 K09006",
+        ]
+    );
+}
+
+/// A common declaration's signature names what the common source set's class
+/// path holds, whichever compilation reads it. A library only the platform
+/// source set depends on leaves the common signature's type unknown there
+/// too, so a use of it reports nothing, not even against a platform function
+/// of the member's name, while the platform source set's own use of the
+/// library is checked.
+#[test]
+fn a_common_signature_resolves_against_the_common_class_path() {
+    let dir = project(
+        &json!([
+            module("lib", COMMON_AND_JVM, &[]),
+            module("app", COMMON_AND_JVM, &[("jvmMain", "lib", "jvmMain")])
+        ]),
+        &[
+            ("lib/commonMain/Box.kt", "package p\n\nclass Box\n"),
+            (
+                "app/commonMain/Holder.kt",
+                "package q\n\nimport p.Box\n\nclass Holder(val box: Box)\n",
+            ),
+            (
+                "app/jvmMain/J.kt",
+                "package q\n\nimport p.Box\n\nfun shared(h: Holder) = h.box.nope()\n\n\
+                 fun own(b: Box) = b.gone()\n\n\
+                 fun nope(text: String) = text\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Holder.kt:2 K03001",
+            "app/commonMain/Holder.kt:4 K06001",
+            "app/jvmMain/J.kt:6 K06004",
+        ]
+    );
+}
+
+/// A view's own private, generic and anonymous declarations stay its
+/// own, though its file's declarations are named by the common source set.
+#[test]
+fn a_common_file_reaches_its_private_declarations_in_each_compilation() {
+    let source = "package p\n\n\
+        private class Hidden(val n: Int)\n\n\
+        private fun secret(): Hidden = Hidden(1)\n\n\
+        private val shared: Hidden = secret()\n\n\
+        private fun named(): Hidden = p.secret()\n\n\
+        interface Shape { fun area(): Int }\n\n\
+        fun <T> same(t: T): T {\n    val u: T = t\n    return u\n}\n\n\
+        fun shape(): Shape = object : Shape {\n    \
+        private val side: Int = shared.n\n    \
+        override fun area(): Int = same(side)\n}\n";
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[("app/commonMain/Shapes.kt", source)],
+    );
+    assert_eq!(check(dir.path()), [] as [&str; 0]);
+}
+
+/// A function of a common file whose implicit return type depends on itself is
+/// one error, at its declaration, in every compilation that reads the file.
+#[test]
+fn a_common_implicit_return_cycle_is_reported_at_its_declaration_alone() {
+    let source = "package p\n\n\
+        fun own() = own()\n\
+        fun first() = second()\n\
+        fun second() = first()\n\n\
+        class Box {\n    fun member() = member()\n}\n\n\
+        fun caller(): Int = own()\n";
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[("app/commonMain/Cycle.kt", source)],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Cycle.kt:10 K10001",
+            "app/commonMain/Cycle.kt:2 K10001",
+            "app/commonMain/Cycle.kt:3 K10001",
+            "app/commonMain/Cycle.kt:4 K10001",
+            "app/commonMain/Cycle.kt:7 K10001",
+        ]
+    );
+}
+
+/// A Java file of a source set two JVM targets share uses its own auxiliary
+/// and deprecated classes without a warning, and has its own classes checked,
+/// in every compilation.
+#[test]
+fn a_shared_java_file_owns_its_declarations_in_each_compilation() {
+    let source = "package p;\n\n\
+        public class Use {\n    \
+        @Deprecated static class Old { static int n = 1; }\n    \
+        int old() { return Old.n; }\n    \
+        Helper helper() { return null; }\n    \
+        int read() { return Helper.n; }\n}\n\n\
+        class Helper implements Runnable2 { static int n = 1; }\n\n\
+        interface Runnable2 { void run(); }\n";
+    let mut app = module("app", SHARED_JVM_AND_ANDROID, &[]);
+    for compilation in app["compilations"].as_array_mut().unwrap() {
+        compilation["java_compiler_args"] = json!(["-Xlint:all"]);
+    }
+    let dir = project(&json!([app]), &[("app/sharedMain/p/Use.java", source)]);
+    assert_eq!(check(dir.path()), ["app/sharedMain/p/Use.java:9 J13008"]);
+    // No compilation is named, because all of them report it.
+    let found = diagnostics(dir.path());
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(!message.contains("[only in"), "{message}");
+}
+
+/// Two classes of one name in the source sets a compilation reads are a real
+/// ambiguity, which one identity per declaration must not hide.
+#[test]
+fn an_import_of_two_declared_classes_stays_ambiguous() {
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[
+            ("app/commonMain/A.kt", "package p\n\nclass A\n"),
+            ("app/jvmMain/A.kt", "package p\n\nclass A(val n: Int)\n"),
+            (
+                "app/jvmMain/J.kt",
+                "package q\n\nimport p.A\n\nclass J(val a: A)\n",
+            ),
+        ],
+    );
+    assert_eq!(check(dir.path()), ["app/jvmMain/J.kt:2 K03007"]);
+}
+
+/// A class name used as a value is its companion object, looked up in the
+/// class the reader sees: the `actual` class in a platform compilation, the
+/// `expect` class in the common one.
+#[test]
+fn a_class_name_is_a_value_by_the_companion_the_reader_sees() {
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[
+            (
+                "app/commonMain/Api.kt",
+                "package p\n\nexpect class Plain()\n\n\
+                 expect class Named() {\n    companion object\n}\n\n\
+                 fun plain(): Any = Plain\n\nfun named(): Any = Named\n",
+            ),
+            (
+                "app/jvmMain/Jvm.kt",
+                "package p\n\nactual class Plain actual constructor() {\n    \
+                 companion object\n}\n\n\
+                 actual class Named actual constructor() {\n    \
+                 actual companion object\n}\n\nclass Bare\n\n\
+                 fun ownPlain(): Any = Plain\n\nfun ownNamed(): Any = Named\n\n\
+                 fun ownBare(): Any = Bare\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Api.kt:8 K06009",
+            "app/jvmMain/Jvm.kt:16 K06009"
+        ]
+    );
+}

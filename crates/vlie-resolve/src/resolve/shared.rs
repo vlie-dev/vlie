@@ -25,7 +25,7 @@ pub fn is_visible(
         Visibility::Protected => true,
         Visibility::Internal => vlie_salsa::can_read_internal(db, from_file, decl_file),
         Visibility::PackagePrivate => decl_package == from_package,
-        Visibility::Private => decl_file == from_file,
+        Visibility::Private => vlie_salsa::same_declaring_file(db, decl_file, from_file),
     }
 }
 

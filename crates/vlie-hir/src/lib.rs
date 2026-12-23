@@ -163,6 +163,23 @@ impl<'db> FunctionLoc<'db> {
         )
     }
 
+    /// The same body as the file that declares it addresses it: `self` in
+    /// [`vlie_salsa::declaring_file`], so the views of one common file agree.
+    pub fn declared(self, db: &'db dyn vlie_salsa::Db) -> FunctionLoc<'db> {
+        let file = self.file(db);
+        let declaring = vlie_salsa::declaring_file(db, file);
+        if declaring == file {
+            return self;
+        }
+        FunctionLoc::new(
+            db,
+            declaring,
+            self.item_loc(db).cloned(),
+            self.owner(db),
+            self.inner_path(db).clone(),
+        )
+    }
+
     /// The body of member `index` of the class `item_loc` names, or of the
     /// top-level function it names when `index` is 0.
     pub fn of_member(

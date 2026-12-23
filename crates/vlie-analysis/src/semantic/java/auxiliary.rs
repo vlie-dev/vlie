@@ -101,7 +101,7 @@ impl SemanticVisitor for AuxiliaryClassUseVisitor {
             let Some(declared_in) = vlie_def::auxiliary_class_file(cx.db(), tid) else {
                 continue;
             };
-            if declared_in == cx.file().file_id(cx.db()) {
+            if cx.declares(declared_in) {
                 continue;
             }
             // The class name a class header names is checked before the

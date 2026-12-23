@@ -63,8 +63,10 @@ pub fn moniker(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<Monike
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let token = identifier_at(&root, offset)?;
-    let at_declaration = def_target(db, &symbol)
-        .is_some_and(|t| t.file == file.file_id(db) && t.focus_range == token.text_range());
+    let at_declaration = def_target(db, &symbol).is_some_and(|t| {
+        vlie_salsa::same_declaring_file(db, t.file, file.file_id(db))
+            && t.focus_range == token.text_range()
+    });
     Some(Moniker {
         identifier,
         unique: match visibility {

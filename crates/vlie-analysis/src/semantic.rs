@@ -110,6 +110,13 @@ impl<'db> SemanticContext<'db> {
         self.file
     }
 
+    /// Whether `file`, the file a declaration names as its own, is the file
+    /// under analysis. A view of a shared source set's file reads the
+    /// declarations of the view that declares them.
+    pub fn declares(&self, file: vlie_common::FileId) -> bool {
+        vlie_salsa::same_declaring_file(self.db, file, self.file.file_id(self.db))
+    }
+
     /// Whether the check that reports `kind` runs on the file, as
     /// `vlie_salsa::check_enabled` decides it from the configuration and
     /// the file's compilation (ADR-0670).

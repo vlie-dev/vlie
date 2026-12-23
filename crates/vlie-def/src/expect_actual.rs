@@ -193,7 +193,8 @@ impl ExpectActualDecl {
     }
 }
 
-/// Index declarations once per owning source file, including class members.
+/// Index declarations once per declaring file
+/// ([`vlie_salsa::declaring_file`]), including class members.
 #[salsa::tracked(returns(clone))]
 pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
     let Some(workspace) = db.workspace() else {
@@ -202,22 +203,12 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
     let files = workspace.files(db).clone();
     let mut out: Vec<ExpectActualDecl> = Vec::new();
 
-    let mut paths = FxHashSet::default();
-    let mut owners = rustc_hash::FxHashMap::default();
-    if let Some(table) = db.file_compilations() {
-        for file in files.iter() {
-            if let Some(source) = db.lookup_file(*file)
-                && let Some(id) = table.by_file(db).get(file)
-            {
-                owners
-                    .entry(source.path(db).clone())
-                    .or_insert_with(FxHashSet::default)
-                    .insert(id.clone());
-            }
-        }
-    }
-    let mut ancestry = rustc_hash::FxHashMap::default();
     for &file_id in files.iter() {
+        // A shared file declares its symbols in the least refined source
+        // set, whatever order the workspace lists its views in.
+        if vlie_salsa::declaring_file(db, file_id) != file_id {
+            continue;
+        }
         let Some(source_file) = db.lookup_file(file_id) else {
             continue;
         };
@@ -225,39 +216,10 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
         let compilation = db
             .file_compilations()
             .and_then(|table| table.compilation_of(db, file_id));
-        let ancestors: Arc<[CompilationId]> =
-            if let (Some(table), Some(id)) = (db.file_compilations(), &compilation) {
-                let graph = table.compilations(db);
-                let ancestors = ancestry.entry(id.clone()).or_insert_with(|| {
-                    let mut ancestors = Vec::new();
-                    let mut pending = vec![id];
-                    let mut seen = FxHashSet::default();
-                    while let Some(next) = pending.pop() {
-                        if seen.insert(next)
-                            && let Some(set) = graph.get(next)
-                        {
-                            if next != id {
-                                ancestors.push(next.clone());
-                            }
-                            pending.extend(&set.kmp_depends_on);
-                        }
-                    }
-                    Arc::<[CompilationId]>::from(ancestors)
-                });
-                // A shared physical file declares its symbols in the least
-                // refined view, regardless of workspace enumeration order.
-                let path = source_file.path(db);
-                if owners
-                    .get(path)
-                    .is_some_and(|views| ancestors.iter().any(|a| views.contains(a)))
-                    || !paths.insert((id.module.clone(), path.clone()))
-                {
-                    continue;
-                }
-                Arc::clone(ancestors)
-            } else {
-                Arc::default()
-            };
+        let ancestors = match (db.file_compilations(), &compilation) {
+            (Some(table), Some(id)) => table.refinement(db).ancestors(id),
+            _ => Arc::default(),
+        };
         let tree = item_tree(db, source_file);
         let package: SmolStr = tree
             .package

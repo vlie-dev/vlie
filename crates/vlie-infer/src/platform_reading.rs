@@ -3,6 +3,9 @@
 
 //! Types one compilation reads from another compilation's declarations.
 //!
+//! A Kotlin platform compilation reads the `actual` of an `expect` class
+//! wherever a common declaration's signature names the `expect` class.
+//!
 //! javac reads another compilation's classes from its output on the class
 //! path, and it searches the platform first, so where the platform holds a
 //! class of the same binary name as a workspace declaration the reading
@@ -19,14 +22,15 @@ use vlie_salsa::Db;
 use vlie_types::{Type, TypeArg, TypeKind};
 
 /// `ty` as `view`'s compilation reads it: each workspace class at any depth
-/// that the view reads from its platform replaced by that platform class.
+/// that the view reads from its platform replaced by that platform class, and
+/// each `expect` class it sees an `actual` of by that `actual`.
 /// `ty` itself, rebuilding nothing, when the view replaces no class.
 pub(crate) fn canonicalize_type_in_view<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Type<'db> {
-    if view.compilation(db).is_none() || !vlie_def::has_platform_shadowed_sources(db) {
+    if view.compilation(db).is_none() || !vlie_def::has_reader_dependent_sources(db) {
         return ty;
     }
 

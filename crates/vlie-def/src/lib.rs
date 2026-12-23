@@ -12,6 +12,7 @@
 //! Also provides the `item_tree` Salsa tracked query and the `DefDb` trait
 //! for ergonomic access.
 
+mod actuals;
 mod ast_ids;
 mod canonical;
 mod collector;
@@ -32,8 +33,8 @@ pub mod persist;
 pub mod queries;
 
 pub use ast_ids::{declaration_node, declaration_nodes};
-pub(crate) use canonical::source_refs_shadowed_by_platform;
-pub use canonical::{canonical_in_view, has_platform_shadowed_sources};
+pub(crate) use canonical::source_refs_depend_on_reader;
+pub use canonical::{canonical_in_view, has_reader_dependent_sources};
 pub use collector::{
     class_item_from_node, java_anonymous_class_members, java_constructor_item_from_node,
     java_field_items_from_node, kotlin_object_literal_members, method_item_from_node,

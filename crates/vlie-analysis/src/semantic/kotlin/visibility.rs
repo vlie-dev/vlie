@@ -403,6 +403,7 @@ impl SemanticVisitor for KotlinInvisibleReferenceVisitor {
             return;
         };
         if let ReadDecision::Flag(cause) = read_decision(cx, node, hit.owner, hit.member.visibility)
+            && !call_reaches_another_class(cx, node, hit.owner)
         {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KInvisibleReference,
@@ -415,6 +416,35 @@ impl SemanticVisitor for KotlinInvisibleReferenceVisitor {
             ));
         }
     }
+}
+
+/// Whether `dot` is the callee of a call that inference resolved to a function
+/// of a class other than `owner`: an extension, which answers a call where the
+/// receiver's own member of the name isn't accessible.
+fn call_reaches_another_class<'db>(
+    cx: &SemanticContext<'db>,
+    dot: &SyntaxNode,
+    owner: TypeId<'db>,
+) -> bool {
+    let Some(call) = dot
+        .parent()
+        .filter(|parent| parent.kind() == SyntaxKind::KT_CALL_EXPR)
+    else {
+        return false;
+    };
+    let ptr = vlie_hir::CstPtr::new(call.text_range(), call.kind());
+    cx.functions().into_iter().any(|func| {
+        let body = vlie_hir::function_body(cx.db(), func);
+        let Some(&call) = body.source_map.expr_map.get(&ptr) else {
+            return false;
+        };
+        vlie_infer::inference(cx.db(), func)
+            .call_resolutions
+            .get(call)
+            .is_some_and(|def| {
+                matches!(def.kind, vlie_hir::DefKind::Function(member) if member.owner != owner)
+            })
+    })
 }
 
 /// K04003 — an assignment `receiver.prop = ...` targets a property whose setter

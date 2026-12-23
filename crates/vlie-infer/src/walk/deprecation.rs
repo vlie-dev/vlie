@@ -362,7 +362,7 @@ fn report_auxiliary_qualifiers<'db>(
         let Some(file) = vlie_def::auxiliary_class_file(ctx.db, *tid) else {
             continue;
         };
-        if file == ctx.func.file(ctx.db) {
+        if vlie_salsa::same_declaring_file(ctx.db, file, ctx.func.file(ctx.db)) {
             continue;
         }
         let at = ctx.expr_diagnostic_range(*id);
@@ -647,7 +647,7 @@ fn same_outermost_class(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
     let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
         return false;
     };
-    if file != ctx.func.file(ctx.db) {
+    if !vlie_salsa::same_declaring_file(ctx.db, file, ctx.func.file(ctx.db)) {
         return false;
     }
     let Some(sf) = ctx.db.lookup_file(file) else {

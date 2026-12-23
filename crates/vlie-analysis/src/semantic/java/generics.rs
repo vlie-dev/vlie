@@ -829,7 +829,7 @@ impl SemanticVisitor for TypeArgBoundsVisitor {
             let bounds: Vec<(TypeId<'_>, Type<'_>)> = bound_refs
                 .into_iter()
                 .filter_map(|bound_ref| {
-                    vlie_resolve::resolve_type_ref_in_class(cx.db(), tid, bound_ref)
+                    vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, bound_ref)
                 })
                 .map(|bound_tid| (bound_tid, applied(cx.db(), bound_tid)))
                 .collect();

@@ -335,8 +335,9 @@ impl<'db> DocScope<'_, 'db> {
         } else {
             packages.push(path.into());
         }
+        let from = self.file.file_id(self.db);
         packages.iter().find_map(|package| {
-            vlie_def::source_package_member(self.db, package, name)
+            vlie_def::source_package_member(self.db, from, package, name)
                 .into_iter()
                 .find_map(|top| {
                     let decl = navigation::type_decl(self.db, self.view, top.facade);

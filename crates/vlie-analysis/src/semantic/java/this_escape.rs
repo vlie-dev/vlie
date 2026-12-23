@@ -637,7 +637,8 @@ impl<'a, 'db> Scope<'a, 'db> {
 
     /// Whether `owner` is declared inside this top-level class.
     fn in_scope(&self, owner: TypeId<'db>) -> bool {
-        owner.origin(self.db) == DeclOrigin::Source(self.file_id)
+        matches!(owner.origin(self.db), DeclOrigin::Source(file)
+            if vlie_salsa::same_declaring_file(self.db, file, self.file_id))
             && owner.fqn(self.db).class_path.first() == Some(&self.top_name)
     }
 

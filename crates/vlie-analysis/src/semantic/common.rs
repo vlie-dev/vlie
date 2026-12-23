@@ -155,7 +155,7 @@ pub(super) fn resolve_in_owner<'db>(
 ) -> Option<TypeId<'db>> {
     match owner.origin(cx.db()) {
         vlie_salsa::DeclOrigin::Source(_) => {
-            vlie_resolve::resolve_type_ref_in_class(cx.db(), owner, type_ref)
+            vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), owner, type_ref)
         }
         _ => vlie_resolve::resolve_type_ref_to_id(cx.db(), &cx.import_map(), type_ref),
     }

@@ -38,8 +38,9 @@ When a qualified Kotlin type reference names an entry of an enum declaration, th
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt]
 
 When a Kotlin callee, bare name, qualifier segment, or member access resolves to no value anywhere in the resolution tower, the type inference MUST report K06004 UnresolvedReference.
 
@@ -66,8 +67,9 @@ When a Kotlin nested class is reached, as a reference or a constructor call, thr
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt]
 
 When a Kotlin call's callee is a value whose fully known type is neither a function type nor reachable by any invoke member or extension, the type inference MUST report K06007 FunctionExpected.
 
@@ -162,7 +164,7 @@ When more than one context parameter of the nearest enclosing Kotlin function ma
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/BareCompanionValueClean.kt, tests/diagnostics/kotlin/06-resolution/BuiltinCompanionValueClean.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsArgument.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsExpressionBody.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsLocalValue.kt, tests/diagnostics/kotlin/06-resolution/ClassifierBuiltinAsValue.kt, tests/diagnostics/kotlin/06-resolution/ClassifierUnitAsValueClean.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionBuiltinAny.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionEnumClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionInterface.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionSiblingRecovery.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionValueClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionAbstractClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionJavaClassFile.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionJavaRecord.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionSameNameFactoryFunction.kt, tests/diagnostics/kotlin/06-resolution/CompanionValueHasCompanionTypeClean.kt, tests/diagnostics/kotlin/06-resolution/CompanionValueIsNotItsClassTypeFlagged.kt, tests/diagnostics/kotlin/06-resolution/ClassifierInParenthesesIsAQualifierClean.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionObjectKindsAreValuesClean.kt, crates/vlie-def/src/decl_provider.rs, crates/vlie-stubs/src/kotlin_metadata.rs]
+- tests: [tests/diagnostics/kotlin/06-resolution/BareCompanionValueClean.kt, tests/diagnostics/kotlin/06-resolution/BuiltinCompanionValueClean.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsArgument.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsExpressionBody.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsLocalValue.kt, tests/diagnostics/kotlin/06-resolution/ClassifierBuiltinAsValue.kt, tests/diagnostics/kotlin/06-resolution/ClassifierUnitAsValueClean.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionBuiltinAny.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionEnumClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionInterface.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionSiblingRecovery.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionValueClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionAbstractClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionJavaClassFile.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionJavaRecord.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionSameNameFactoryFunction.kt, tests/diagnostics/kotlin/06-resolution/CompanionValueHasCompanionTypeClean.kt, tests/diagnostics/kotlin/06-resolution/CompanionValueIsNotItsClassTypeFlagged.kt, tests/diagnostics/kotlin/06-resolution/ClassifierInParenthesesIsAQualifierClean.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionObjectKindsAreValuesClean.kt, crates/vlie-def/src/decl_provider.rs, crates/vlie-stubs/src/kotlin_metadata.rs, tests/it/multiplatform.rs]
 
 When a Kotlin expression is a bare class, interface, or enum class name with no companion object standing where a value is expected (such as `val x = Foo`), type inference MUST report K06009 NoCompanionObject at that name.
 

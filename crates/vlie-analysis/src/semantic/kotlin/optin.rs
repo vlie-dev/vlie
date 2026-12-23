@@ -64,17 +64,18 @@ impl SemanticVisitor for KotlinOptInUsageVisitor {
     fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let fim = cx.import_map();
         for func in cx.functions() {
-            check_function(cx.db(), &fim, func, out);
+            check_function(cx, &fim, func, out);
         }
     }
 }
 
 fn check_function<'db>(
-    db: &'db dyn Db,
+    cx: &SemanticContext<'db>,
     caller_fim: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
+    let db = cx.db();
     let Some(sf) = db.lookup_file(func.file(db)) else {
         return;
     };
@@ -116,7 +117,7 @@ fn check_function<'db>(
             vlie_resolve::ResolvedName::Member { owner, .. } => Some(owner),
             _ => None,
         };
-        let Some(marker_name) = error_marker(db, &annotations, &declaring_fim, owner) else {
+        let Some(marker_name) = error_marker(cx, &annotations, &declaring_fim, owner) else {
             continue;
         };
         if allowed.iter().any(|m| m.as_str() == marker_name.as_str()) {
@@ -260,11 +261,12 @@ fn declaring_file<'db>(
 /// `owner` is the class declaring the annotated member, whose member types
 /// are in scope for its annotation names; a top-level declaration has none.
 fn error_marker<'db>(
-    db: &'db dyn Db,
+    cx: &SemanticContext<'db>,
     annotations: &[Annotation],
     declaring_fim: &FileImportMap<'db>,
     owner: Option<vlie_salsa::TypeId<'db>>,
 ) -> Option<SmolStr> {
+    let db = cx.db();
     for ann in annotations {
         let marker_type_ref = TypeRef::Named {
             qualifier: ann
@@ -278,8 +280,11 @@ fn error_marker<'db>(
             nullable: vlie_types::Nullability::NotNull,
         };
         let marker = match owner {
-            Some(owner) => vlie_resolve::resolve_type_ref_in_class(db, owner, &marker_type_ref),
-            None => resolve_type_ref_to_id(db, declaring_fim, &marker_type_ref),
+            Some(owner) => {
+                vlie_resolve::resolve_type_ref_in_class_in(db, cx.view(), owner, &marker_type_ref)
+            }
+            None => resolve_type_ref_to_id(db, declaring_fim, &marker_type_ref)
+                .map(|marker| vlie_def::canonical_in_view(db, cx.view(), marker)),
         };
         let Some(marker_tid) = marker else {
             continue;

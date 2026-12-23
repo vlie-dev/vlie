@@ -793,7 +793,7 @@ fn is_safe_varargs<'db>(
     let type_ref = vlie_def::TypeRef::named(qualifier, annotation.name.clone());
     let resolved = match owner.origin(ctx.db) {
         vlie_salsa::DeclOrigin::Source(_) => {
-            vlie_resolve::resolve_type_ref_in_class(ctx.db, owner, &type_ref)
+            vlie_resolve::resolve_type_ref_in_class_in(ctx.db, ctx.view, owner, &type_ref)
         }
         // A local or anonymous class is declared in the body being walked.
         // Its annotations are read where the body declares it (JLS 6.3).

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
+use vlie_def::KotlinValueParam;
 use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
@@ -2491,10 +2492,10 @@ fn kt_candidate_arity_info<'db>(
     use vlie_def::{Item, MemberItem, ParamItem};
 
     fn params_info(param_items: &[ParamItem]) -> (usize, bool, bool) {
+        // Kotlin allows a `vararg` parameter in any position.
         let is_vararg = param_items
-            .last()
-            .map(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG))
-            .unwrap_or(false);
+            .iter()
+            .any(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
         let has_default = param_items.iter().any(|p| p.has_default());
         (param_items.len(), is_vararg, has_default)
     }
@@ -2586,13 +2587,23 @@ pub(super) fn diagnose_kt_arity<'db>(
     true
 }
 
-/// Kotlin-declared parameter names for a call candidate, used by the
-/// named-argument diagnostics — `None` when the candidate's declaration is not
-/// readable Kotlin source (see [`kt_candidate_is_java_source`]) or its parameter
-/// list cannot be read (a classpath/bytecode owner).
-struct KtNamedParams {
-    names: Vec<SmolStr>,
-    is_vararg: bool,
+/// Whether some function of `candidates` can take the arguments of the Kotlin
+/// call `call`, by their count, names and position alone
+/// ([`vlie_def::map_kotlin_call_args`]). One whose parameters can't be read
+/// counts, because nothing rules it out.
+pub(super) fn kt_function_takes<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    candidates: &[ResolvedName<'db>],
+    arg_names: &[Option<SmolStr>],
+    arg_len: usize,
+) -> bool {
+    let trailing_lambda = super::call::trailing_lambda_of(ctx, call);
+    candidates.iter().any(|candidate| {
+        kt_candidate_params(ctx, candidate).is_none_or(|params| {
+            vlie_def::map_kotlin_call_args(&params, arg_len, arg_names, trailing_lambda).is_some()
+        })
+    })
 }
 
 fn kt_source_language<'db>(
@@ -2602,24 +2613,24 @@ fn kt_source_language<'db>(
     ctx.db.lookup_file(file).map(|sf| sf.language(ctx.db))
 }
 
-fn kt_candidate_named_params<'db>(
+/// The value parameters of a call candidate Kotlin source declares, or `None`
+/// for one another language or a class file declares (see
+/// [`kt_candidate_is_java_source`]) and for one that isn't a function.
+fn kt_candidate_params<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &ResolvedName<'db>,
-) -> Option<KtNamedParams> {
+) -> Option<Vec<KotlinValueParam>> {
     use vlie_def::{Item, MemberItem, ParamItem};
 
-    fn from_params(param_items: &[ParamItem]) -> KtNamedParams {
-        let is_vararg = param_items
-            .last()
-            .map(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG))
-            .unwrap_or(false);
-        KtNamedParams {
-            names: param_items
-                .iter()
-                .map(|p| SmolStr::new(p.name.as_str()))
-                .collect(),
-            is_vararg,
-        }
+    fn from_params(param_items: &[ParamItem]) -> Vec<KotlinValueParam> {
+        param_items
+            .iter()
+            .map(|param| KotlinValueParam {
+                name: SmolStr::new(param.name.as_str()),
+                has_default: param.has_default(),
+                is_vararg: param.modifiers.contains(vlie_def::Modifiers::VARARG),
+            })
+            .collect()
     }
 
     fn is_kotlin(lang: vlie_common::Language) -> bool {
@@ -2730,9 +2741,9 @@ pub(super) fn diagnose_kt_named_arguments<'db>(
         return true;
     }
 
-    let named_candidates: Vec<KtNamedParams> = candidates
+    let named_candidates: Vec<Vec<KotlinValueParam>> = candidates
         .iter()
-        .filter_map(|c| kt_candidate_named_params(ctx, c))
+        .filter_map(|c| kt_candidate_params(ctx, c))
         .collect();
 
     if named_candidates.is_empty() {
@@ -2755,11 +2766,11 @@ pub(super) fn diagnose_kt_named_arguments<'db>(
         return false;
     }
     let params = &named_candidates[0];
-    if params.is_vararg {
+    if params.iter().any(|param| param.is_vararg) {
         return false;
     }
 
-    let mut bound = vec![false; params.names.len()];
+    let mut bound = vec![false; params.len()];
     for (i, name) in arg_names.iter().enumerate() {
         match name {
             None => {
@@ -2768,7 +2779,7 @@ pub(super) fn diagnose_kt_named_arguments<'db>(
                 }
             }
             Some(n) => {
-                let Some(param_idx) = params.names.iter().position(|p| p == n) else {
+                let Some(param_idx) = params.iter().position(|p| p.name == *n) else {
                     ctx.in_progress
                         .diagnostics
                         .push(vlie_common::Diagnostic::with_args(
