@@ -386,6 +386,11 @@ fn every_request_answers_soundly_at_every_token() {
                 vlie_service::completion(db, file, offset)
             }) {
                 check_range(&mut findings, &at, "completion", text, completions.replace);
+                // At `FullSemantic` only the panic guard answers an empty
+                // incomplete list, so this is a swallowed panic.
+                if completions.items.is_empty() && completions.incomplete {
+                    findings.add(format!("{at} completion panicked"));
+                }
             }
             if let Some(Ok((range, _))) = findings.run(&format!("{at} prepare rename"), || {
                 vlie_service::prepare_rename(db, file, offset)
