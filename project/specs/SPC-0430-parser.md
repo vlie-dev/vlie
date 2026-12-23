@@ -84,7 +84,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | Java 25 and Kotlin 2.4 grammars, diet mode, and body-level incremental reparse are implemented; `Language::KotlinScript` routes to `parse_kotlin` under `KT_SOURCE_FILE`, and `queries::parse_with` routes `Language::Java` files to `parse_java_at`          |
+| Implementation | Java 25 and Kotlin 2.4 grammars, diet mode, and body-level incremental reparse are implemented; `Language::KotlinScript` routes to `parse_kotlin` under `KT_SOURCE_FILE`, and `queries::parse_with` routes `Language::Java` files to `parse_java_at`         |
 | Owning crate   | `vlie-parser` (`crates/vlie-parser/src/parser/`)                                                                                                                                                                                                             |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0440` (error recovery), `SPC-0450` (TreeSink and CST), `SPC-0460` (CST validator), `SPC-0470` (parse queries), `SPC-0170` (subtree reparse), `SPC-0180` (language versions), `SPC-0830` (benchmarks) |
 
@@ -100,15 +100,15 @@ Deterministic CI work-count gating lives in `crates/vlie-testsuite/tests/counts.
 
 Public entry points in `crates/vlie-parser/src/parser/mod.rs`:
 
-| Function                                                                                                 | Purpose                                                            |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `parse_java(source, mode) -> Parse<JavaFile>`                                                            | Parse a Java source file                                           |
+| Function                                                                                                 | Purpose                                                                                                                       |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `parse_java(source, mode) -> Parse<JavaFile>`                                                            | Parse a Java source file                                                                                                      |
 | `parse_java_at(path, source, mode) -> Parse<JavaFile>`                                                   | Parse a Java file by its logical path: `module-info.java` takes `parse_java_module`, any other name `parse_java` (`REQ-9002`) |
-| `parse_java_module(source) -> Parse<JavaFile>`                                                           | Parse `module-info.java`, always in `ParseMode::Full` (`REQ-1682`) |
-| `is_java_module_info_path(path) -> bool`                                                                 | Whether the last `/`-separated segment of `path` is exactly `module-info.java` |
-| `parse_kotlin(source, mode) -> Parse<KotlinFile>`                                                        | Parse a Kotlin source file                                         |
-| `parse_java_expr`, `parse_java_type`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Sub-grammar entry points for testing                               |
-| `parse_java_raw`, `parse_kotlin_raw`                                                                     | Event-only parsers returning event count for parser benchmarking   |
+| `parse_java_module(source) -> Parse<JavaFile>`                                                           | Parse `module-info.java`, always in `ParseMode::Full` (`REQ-1682`)                                                            |
+| `is_java_module_info_path(path) -> bool`                                                                 | Whether the last `/`-separated segment of `path` is exactly `module-info.java`                                                |
+| `parse_kotlin(source, mode) -> Parse<KotlinFile>`                                                        | Parse a Kotlin source file                                                                                                    |
+| `parse_java_expr`, `parse_java_type`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Sub-grammar entry points for testing                                                                                          |
+| `parse_java_raw`, `parse_kotlin_raw`                                                                     | Event-only parsers returning event count for parser benchmarking                                                              |
 
 In `queries::parse_with` (`crates/vlie-parser/src/queries.rs`), `Language::KotlinScript` routes to `parse_kotlin` (producing `KT_SOURCE_FILE`) and `Language::Java` routes to `parse_java_at` with the file's `path`, so a `module-info.java` takes the module entry point in `diet_cst` and `full_cst` alike. Every caller that holds a Java file's path calls `parse_java_at` too: `vlie-corpus`, `vlie-gold`, the edit transaction's syntax guard, `vlie fmt` (`format_source_at`), the agent output's re-parse, and `declaration_hash_of_text`. Text that is no file's, such as a library document, a completion probe or a range-format probe, is read by `parse_java` as an ordinary compilation unit.
 
