@@ -14,7 +14,10 @@
 //! transaction commits atomically, so a killed writer leaves the last
 //! committed state (REQ-9898). Readers never block, and one writer at a time
 //! is serialized across processes, so the server and a `vlie check` run share
-//! one store (REQ-9899).
+//! one store (REQ-9899). An instance waits at most two seconds for the write
+//! lock a peer holds, and runs read-only past that (REQ-8634); the operating
+//! system releases the lock of a process that died, so a dead holder never
+//! leaves it stale (REQ-8635).
 //!
 //! Every value carries an xxHash3 checksum of its payload. LMDB trusts the
 //! bytes it maps, so a value whose checksum fails marks the store corrupt: the
@@ -26,14 +29,19 @@
 //! that version's entries under their own key prefix, so no build clears or
 //! reads another's (REQ-1162).
 
+mod lock;
 pub mod rkyv_with;
 mod sys;
 mod table;
 mod writer;
 
+use std::fs::TryLockError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use self::lock::{WRITE_LOCK_FILE, WRITE_LOCK_POLL, WRITE_LOCK_TIMEOUT, WriterLock};
 
 use heed::types::Bytes;
 use heed::{CommitOrAbort, Database, Env, EnvOpenOptions};
@@ -90,6 +98,14 @@ pub enum StoreError {
     /// A value couldn't be encoded or decoded.
     #[error("store encoding error: {0}")]
     Encoding(String),
+    /// Another instance held the write lock past the time a write waits for
+    /// it, so this one runs in cache-read-only mode until a write finds the
+    /// lock free (REQ-8634).
+    #[error("store is read-only: another instance (process {holder}) holds the write lock")]
+    ReadOnly {
+        /// The process that recorded itself in the lock file, or `unknown`.
+        holder: String,
+    },
     /// A mapping or value failed validation. The next open rebuilds the store.
     #[error("store integrity check failed for {table}")]
     Corrupt {
@@ -112,6 +128,13 @@ pub struct Store {
     guard: sys::Guard,
     // Prevent recovery from replacing files underneath a live peer.
     _lease: std::fs::File,
+    /// The write lock file, locked by the one writer of every process at a
+    /// time; the mutex serializes this process's threads, because one file
+    /// handle can't tell them apart.
+    write_lock: Mutex<std::fs::File>,
+    /// Whether the last write waited the full timeout for a peer's write
+    /// lock, so writes fail at once until one finds the lock free.
+    read_only: AtomicBool,
     /// The value format version this process declared for each table; every
     /// key of the table is read and written under it.
     versions: [AtomicU32; 9],
@@ -210,6 +233,19 @@ impl Store {
             }
             Err(error) => return Err(error.into()),
         };
+        // A process killed while it read leaves its slot in the reader table,
+        // which keeps LMDB from reusing the pages that reader saw.
+        match env.clear_stale_readers() {
+            Ok(0) => {}
+            Ok(cleared) => tracing::debug!(cleared, "cleared the readers of dead processes"),
+            Err(error) => tracing::warn!(%error, "could not clear stale readers"),
+        }
+        let write_lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(dir.join(WRITE_LOCK_FILE))?;
         let guard = sys::Guard::new(dir, &env)?;
         let mapping = guard.mapping(&env);
         if !sys::guarded(mapping, || guard.extent_intact(&env)).unwrap_or(false) {
@@ -235,6 +271,8 @@ impl Store {
             corrupt: AtomicBool::new(false),
             guard,
             _lease: lease,
+            write_lock: Mutex::new(write_lock),
+            read_only: AtomicBool::new(false),
             versions: std::array::from_fn(|_| AtomicU32::new(0)),
             path: dir.to_path_buf(),
         };
@@ -298,7 +336,7 @@ impl Store {
     fn validate_format(&self) -> Result<(), StoreError> {
         let current = STORE_FORMAT_VERSION.to_le_bytes();
         let writer = env!("CARGO_PKG_VERSION").as_bytes();
-        self.write(|w| {
+        let written = self.write(|w| {
             let format = self.meta.get(w.txn, META_FORMAT)?;
             if format != Some(&current[..]) {
                 for table in Table::ALL {
@@ -309,12 +347,32 @@ impl Store {
             }
             self.meta.put(w.txn, META_WRITER, writer)?;
             Ok(())
-        })
+        });
+        match written {
+            // A peer holds the write lock; a store already in this format
+            // opens read-only, and one that needs the write can't open.
+            Err(StoreError::ReadOnly { .. })
+                if self
+                    .read(|txn| Ok(self.meta.get(txn, META_FORMAT)? == Some(&current[..])))
+                    .unwrap_or(false) =>
+            {
+                Ok(())
+            }
+            other => other,
+        }
     }
 
     /// The directory the environment lives in.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Whether this instance runs in cache-read-only mode, because a peer
+    /// held the write lock past the time a write waits for it (REQ-8634).
+    /// Reads work as usual, writes fail with [`StoreError::ReadOnly`], and a
+    /// write that finds the lock free ends the mode.
+    pub fn is_read_only(&self) -> bool {
+        self.read_only.load(Ordering::Relaxed)
     }
 
     /// Whether a read in this process found a value failing its checksum.
@@ -343,7 +401,7 @@ impl Store {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64);
-        self.write(|w| {
+        let recorded = self.write(|w| {
             self.meta.put(w.txn, &used_key, &now.to_le_bytes())?;
             let mut declared: Vec<(u64, Vec<u8>)> = self
                 .meta
@@ -369,7 +427,13 @@ impl Store {
                 self.meta.delete(w.txn, &key)?;
             }
             Ok(())
-        })
+        });
+        match recorded {
+            // The declaration holds in this process; the record of it and
+            // the removal of old versions wait for a writer.
+            Err(StoreError::ReadOnly { .. }) => Ok(()),
+            other => other,
+        }
     }
 
     /// `key` under the version this process declared for `table`.
@@ -532,6 +596,9 @@ impl Store {
     ) -> Result<R, StoreError> {
         self.guarded(mapping, || {
             self.check_extent()?;
+            // Held until the transaction ends, so the wait for LMDB's own
+            // writer mutex is never the one that stalls.
+            let _writer = self.lock_writer()?;
             let mut txn = self.env.write_txn()?;
             let result = f(&mut Writer {
                 store: self,
@@ -546,6 +613,57 @@ impl Store {
             txn.commit()?;
             Ok(result)
         })
+    }
+
+    /// Take the write lock every writer of the store shares, waiting up to
+    /// [`WRITE_LOCK_TIMEOUT`] for a peer to release it (REQ-8634).
+    ///
+    /// The lock is a file lock, which the operating system releases when its
+    /// holder exits however it exits, so the lock of a process that died is
+    /// free at once and never stale (REQ-8635). The holder records its process
+    /// id in the file, for the message of a writer that gives up. An instance
+    /// that gave up tries the lock once per write, instead of waiting again,
+    /// until it finds it free.
+    fn lock_writer(&self) -> Result<WriterLock<'_>, StoreError> {
+        let wait = if self.is_read_only() {
+            Duration::ZERO
+        } else {
+            WRITE_LOCK_TIMEOUT
+        };
+        let deadline = Instant::now() + wait;
+        let contended = || {
+            if !self.read_only.swap(true, Ordering::Relaxed) {
+                tracing::warn!(
+                    path = %self.path.display(),
+                    "another instance holds the store's write lock, so this one runs read-only"
+                );
+            }
+            let holder = std::fs::read_to_string(self.path.join(WRITE_LOCK_FILE))
+                .ok()
+                .map(|pid| pid.trim().to_owned())
+                .filter(|pid| !pid.is_empty())
+                .unwrap_or_else(|| "unknown".to_owned());
+            StoreError::ReadOnly { holder }
+        };
+        let Some(file) = self.write_lock.try_lock_for(wait) else {
+            return Err(contended());
+        };
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) => {
+                    if Instant::now() >= deadline {
+                        return Err(contended());
+                    }
+                    std::thread::sleep(WRITE_LOCK_POLL);
+                }
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
+        let held = WriterLock { file };
+        self.read_only.store(false, Ordering::Relaxed);
+        held.record_holder();
+        Ok(held)
     }
 
     /// Double the map, with no transaction of this process active.

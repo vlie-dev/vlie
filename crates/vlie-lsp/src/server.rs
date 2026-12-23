@@ -263,7 +263,7 @@ pub struct ServerState {
     /// server won't install.
     pub(crate) indexing: Option<Progress>,
     /// Whether a source scan can still install reads older than disk notifications.
-    scanning_sources: bool,
+    pub(crate) scanning_sources: bool,
     /// The source paths a close or a disk change brought up to date while
     /// the indexing in flight read the workspace. Its reads are older, so
     /// installing them would undo those changes, and each path is read
@@ -574,6 +574,10 @@ impl ServerState {
         self.indexing = Some(progress.clone());
         self.scanning_sources = true;
         self.synced_while_indexing.clear();
+        // The watchers start before the walk, so a change during it is
+        // buffered, and a later scan reads the disk after what it dropped.
+        self.watch.discard_buffered();
+        crate::workspace::begin_watching(self);
         let reader = self.vfs.disk_reader();
         let progress = progress.clone();
         let failed = progress.clone();
@@ -646,6 +650,7 @@ impl ServerState {
 
     fn supersede_indexing(&mut self) {
         self.scanning_sources = false;
+        self.watch.discard_buffered();
         if let Some(progress) = self.indexing.take() {
             progress.cancel();
             progress.end("Superseded");
@@ -684,6 +689,7 @@ impl ServerState {
 
     fn failed_index(&mut self, progress: &Progress, message: String) {
         self.indexing = None;
+        self.watch.discard_buffered();
         progress.end("Indexing failed");
         crate::executor::indexing_failed(self, async_lsp::ErrorCode::INTERNAL_ERROR, message);
     }
@@ -743,6 +749,7 @@ impl ServerState {
         }
         self.reapply_open_documents();
         crate::workspace::resync_after_indexing(self);
+        crate::workspace::replay_buffered(self);
         self.db.set_availability(AvailabilityLevel::FullyParsed);
         self.level_reached();
         self.schedule_open_diagnostics();
@@ -809,7 +816,7 @@ impl ServerState {
         }
         self.db.gc_sweep();
         crate::executor::indexed(self);
-        crate::workspace::register_watchers(self);
+        crate::watch::indexed(self);
         progress.end(format!("Indexed {total} files"));
         window::trace(self, format!("indexed {total} files"), || match &root {
             Some(root) => format!("root {}, {:?}", root.display(), started.elapsed()),

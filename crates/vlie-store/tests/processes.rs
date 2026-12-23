@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The store across processes: a writer killed mid-transaction, two
-//! writers at once, and a process whose peer grows the map (REQ-9898,
-//! REQ-9899, REQ-8250).
+//! writers at once, a process whose peer grows the map, and a peer that holds
+//! the write lock or dies holding it (REQ-9898, REQ-9899, REQ-8250,
+//! REQ-8634, REQ-8635).
 //!
 //! Each test re-executes this test binary as a child running one of the
 //! `child_*` entry points, selected by environment variables. An entry point
@@ -52,6 +53,7 @@ fn child(mode: &str, dir: &Path, first: u32) -> Command {
         "truncate" => "child_truncate",
         "verify" => "child_verify",
         "peer" => "child_peer",
+        "hold" => "child_holder",
         _ => "child_write",
     };
     command
@@ -556,4 +558,127 @@ fn truncated_mapping_is_quarantined_then_rebuilt() {
         .write(|w| w.put(Table::Stubs, b"key", &43u32))
         .unwrap();
     assert_eq!(store.get::<u32>(Table::Stubs, b"key"), Some(43));
+}
+
+/// How long a write waits for a peer's write lock before it runs read-only.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Holds the write lock, inside one write transaction, until killed, and
+/// tells its parent when it does.
+#[test]
+fn child_holder() {
+    if std::env::var(MODE).as_deref() != Ok("hold") {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    store
+        .write(|w| {
+            w.put(Table::ItemTree, &KEYS.to_be_bytes(), &value_for(KEYS))?;
+            println!("held");
+            std::io::stdout().flush().unwrap();
+            std::thread::sleep(Duration::from_secs(120));
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// Start a process that holds the write lock, once it does.
+fn holder(dir: &Path) -> std::process::Child {
+    let mut command = child("hold", dir, 0);
+    let mut holder = command.stdout(Stdio::piped()).spawn().unwrap();
+    // The test harness prints its own lines before the child's.
+    let held = BufReader::new(holder.stdout.as_mut().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line.contains("held"));
+    assert!(held, "the holder never took the write lock");
+    holder
+}
+
+/// REQ-8634: a write that can't take the write lock a peer holds within two
+/// seconds fails and leaves the instance read-only. Reads go on, later
+/// writes fail at once instead of waiting again, and a write that finds the
+/// lock free ends the mode.
+#[test]
+fn a_writer_that_waits_two_seconds_runs_read_only() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::shared(dir.path()).unwrap();
+    let key = 7_u32;
+    store
+        .write(|w| w.put(Table::ItemTree, &key.to_be_bytes(), &value_for(key)))
+        .unwrap();
+    let mut holder = holder(dir.path());
+
+    let started = std::time::Instant::now();
+    let refused = store
+        .write(|w| w.put(Table::ItemTree, &1_u32.to_be_bytes(), &value_for(1)))
+        .unwrap_err();
+    let waited = started.elapsed();
+    assert!(
+        waited >= LOCK_WAIT && waited < LOCK_WAIT * 4,
+        "the write waited {waited:?}"
+    );
+    let vlie_store::StoreError::ReadOnly { holder: named } = refused else {
+        panic!("expected a read-only refusal, got {refused:?}");
+    };
+    assert_eq!(named, holder.id().to_string());
+    assert!(store.is_read_only());
+
+    // Reads work, and a second write fails at once.
+    assert_eq!(
+        store.get::<(u32, u64)>(Table::ItemTree, &key.to_be_bytes()),
+        Some(value_for(key))
+    );
+    let started = std::time::Instant::now();
+    assert!(
+        store
+            .write(|w| w.put(Table::ItemTree, &2_u32.to_be_bytes(), &value_for(2)))
+            .is_err()
+    );
+    assert!(started.elapsed() < LOCK_WAIT / 2);
+
+    // The holder leaves, and the next write takes the lock.
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    store
+        .write(|w| w.put(Table::ItemTree, &3_u32.to_be_bytes(), &value_for(3)))
+        .unwrap();
+    assert!(!store.is_read_only());
+    assert_eq!(
+        store.get::<(u32, u64)>(Table::ItemTree, &3_u32.to_be_bytes()),
+        Some(value_for(3))
+    );
+}
+
+/// REQ-8635: the process that recorded itself in the lock file died, so its
+/// lock is stale: a write takes it at once, without waiting out the two
+/// seconds and without running read-only, and the killed transaction's
+/// writes never reached the store.
+#[test]
+fn the_lock_of_a_dead_process_is_taken_at_once() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut holder = holder(dir.path());
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+
+    let store = Store::shared(dir.path()).unwrap();
+    let started = std::time::Instant::now();
+    store
+        .write(|w| w.put(Table::ItemTree, &5_u32.to_be_bytes(), &value_for(5)))
+        .unwrap();
+    assert!(started.elapsed() < LOCK_WAIT, "{:?}", started.elapsed());
+    assert!(!store.is_read_only());
+    assert_eq!(
+        store.get::<(u32, u64)>(Table::ItemTree, &KEYS.to_be_bytes()),
+        None
+    );
+    let recorded = std::fs::read_to_string(store.path().join("writer.lock")).unwrap();
+    assert_eq!(recorded, std::process::id().to_string());
 }
