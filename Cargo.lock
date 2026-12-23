@@ -4101,6 +4101,7 @@ name = "vlie-stubs"
 version = "0.0.1"
 dependencies = [
  "cafebabe",
+ "fst",
  "parking_lot 0.13.0",
  "proptest",
  "rkyv",

@@ -23,6 +23,8 @@ use crate::class_stub::ClassStub;
 use crate::disk_cache;
 use crate::jar::JarClassIndex;
 use crate::jdk_modules::ModuleDescriptor;
+use crate::library_symbols::LibrarySymbolIndex;
+use crate::symbol_cache::{ArchiveSymbols, write_archive_symbols};
 
 /// The most stubs one write transaction commits, so a reader of another
 /// process never waits behind one long transaction.
@@ -54,8 +56,19 @@ struct IndexWrite {
     index: Arc<JarClassIndex>,
 }
 
+/// One queued archive symbol index, built from the archive hashed `hash` as
+/// Java release `release` and source set `source_set` see it, for the
+/// shared user cache.
+struct SymbolsWrite {
+    hash: [u8; 16],
+    release: Option<u16>,
+    source_set: Option<SmolStr>,
+    index: Arc<LibrarySymbolIndex>,
+}
+
 enum Message {
     Write(Write),
+    Symbols(SymbolsWrite),
     JdkModules(JdkModulesWrite),
     Index(IndexWrite),
     /// Answer once every write queued before it is committed.
@@ -122,6 +135,24 @@ pub(crate) fn queue_index(hash: [u8; 16], release: Option<u16>, index: Arc<JarCl
     }
 }
 
+/// Queue `index`, the symbol index of the archive hashed `hash` at `release`
+/// and `source_set`, for the shared user cache.
+pub(crate) fn queue_symbols(
+    hash: [u8; 16],
+    release: Option<u16>,
+    source_set: Option<SmolStr>,
+    index: Arc<LibrarySymbolIndex>,
+) {
+    if let Some(writer) = writer() {
+        let _ = writer.send(Message::Symbols(SymbolsWrite {
+            hash,
+            release,
+            source_set,
+            index,
+        }));
+    }
+}
+
 /// Wait until every entry queued so far is in the cache, as a process does
 /// before it exits so the next one starts warm. The wait ends after two
 /// seconds, because another process can hold the cache's write lock, and a
@@ -161,6 +192,7 @@ fn run(receive: &Receiver<Message>) {
         let mut writes = Vec::new();
         let mut descriptor_writes = Vec::new();
         let mut indexes = Vec::new();
+        let mut symbols = Vec::new();
         let mut flushes = Vec::new();
         let mut next = Some(first);
         while let Some(message) = next {
@@ -168,9 +200,10 @@ fn run(receive: &Receiver<Message>) {
                 Message::Write(write) => writes.push(write),
                 Message::JdkModules(write) => descriptor_writes.push(write),
                 Message::Index(index) => indexes.push(index),
+                Message::Symbols(write) => symbols.push(write),
                 Message::Flush(done) => flushes.push(done),
             }
-            next = if writes.len() + indexes.len() < BATCH {
+            next = if writes.len() + indexes.len() + symbols.len() < BATCH {
                 receive.try_recv().ok()
             } else {
                 None
@@ -178,6 +211,7 @@ fn run(receive: &Receiver<Message>) {
         }
         commit(writes);
         commit_indexes(&indexes);
+        commit_symbols(&symbols);
         for write in descriptor_writes {
             if let Err(e) = disk_cache::write_jdk_module_descriptors(
                 write.fingerprint,
@@ -219,6 +253,25 @@ fn commit_indexes(indexes: &[IndexWrite]) {
         .collect();
     if let Err(e) = disk_cache::write_archive_indexes(&indexes) {
         tracing::debug!("archive index cache write error: {e}");
+    }
+}
+
+/// Commit `symbols` to the shared user cache in one transaction.
+fn commit_symbols(symbols: &[SymbolsWrite]) {
+    if symbols.is_empty() {
+        return;
+    }
+    let archives: Vec<_> = symbols
+        .iter()
+        .map(|w| ArchiveSymbols {
+            hash: w.hash,
+            release: w.release,
+            source_set: w.source_set.as_deref(),
+            index: &w.index,
+        })
+        .collect();
+    if let Err(e) = write_archive_symbols(&archives) {
+        tracing::debug!("archive symbol index cache write error: {e}");
     }
 }
 

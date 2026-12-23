@@ -52,6 +52,28 @@ pub struct WorkspaceRun {
     /// Time to re-analyze one file after an edit inside one method body, or
     /// `None` when no file has a method body to edit.
     pub edit_reanalysis: Option<Duration>,
+    /// What searching the classpath's types and members cost, or `None` when
+    /// the workspace has no classpath archive.
+    #[serde(default)]
+    pub library_symbols: Option<LibrarySymbolRun>,
+}
+
+/// The `workspace/symbol` search of the classpath's archives in one timing
+/// run: the cold run builds each archive's symbol index and stores it, and
+/// every later run reads them from the library cache (SPC-0270).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LibrarySymbolRun {
+    /// Archives on the classpath.
+    pub archives: usize,
+    /// Time of the first search with dependencies, which brings every
+    /// archive's symbol index in.
+    pub first_search: Duration,
+    /// The fastest of the following searches, each for a new query.
+    pub repeat_search: Duration,
+    /// Class indexes this run built from archives rather than the cache.
+    pub class_indexes_built: usize,
+    /// Symbol indexes this run built from archives rather than the cache.
+    pub symbol_indexes_built: usize,
 }
 
 /// Bytes one never-evicted query retains per file, over a sample.
@@ -71,7 +93,7 @@ pub struct QueryRetained {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 enum ChildReport {
-    Timings(WorkspaceRun),
+    Timings(Box<WorkspaceRun>),
     Retained { queries: Option<Vec<QueryRetained>> },
 }
 
@@ -87,7 +109,7 @@ pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io:
     for run in 0..runs.max(1) {
         eprintln!("run {}/{}...", run + 1, runs.max(1));
         match spawn_child(&exe, project_dir, "timings", sample)? {
-            ChildReport::Timings(measured) => timings.push(measured),
+            ChildReport::Timings(measured) => timings.push(*measured),
             ChildReport::Retained { .. } => return Err(unexpected_child()),
         }
     }
@@ -107,7 +129,7 @@ pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io:
 /// Returns `Err` for an unknown mode or a report that can't be written.
 pub fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Result<()> {
     let report = match mode {
-        "timings" => ChildReport::Timings(measure_timings(project_dir)),
+        "timings" => ChildReport::Timings(Box::new(measure_timings(project_dir))),
         "retained" => ChildReport::Retained {
             queries: measure_retained(project_dir, sample),
         },
@@ -197,6 +219,7 @@ fn measure_timings(project_dir: &Path) -> WorkspaceRun {
         let _ = writeln!(std::io::stderr(), "warning: {warning}");
     }
     let edit_reanalysis = measure_edit(&mut db, &files);
+    let library_symbols = measure_library_symbols(&db);
 
     WorkspaceRun {
         files: files.len(),
@@ -207,7 +230,43 @@ fn measure_timings(project_dir: &Path) -> WorkspaceRun {
         rss_after_persisting,
         private_after_persisting,
         edit_reanalysis,
+        library_symbols,
     }
+}
+
+/// Search the classpath's archives for types and members: once to bring
+/// every archive's symbol index in, then for four more queries.
+fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
+    use vlie_service::{SearchScope, workspace_symbols};
+    let archives = db.classpath()?.jars(db).len();
+    let search = |query: &str| {
+        let started = Instant::now();
+        std::hint::black_box(workspace_symbols(db, query, &SearchScope::WorkspaceAndDeps));
+        started.elapsed()
+    };
+    let first_search = search("Map");
+    let repeat_search = ["List", "String", "stream", "Builder"]
+        .into_iter()
+        .map(search)
+        .min()?;
+    let builds = vlie_stubs::index_builds();
+    // The cold run's indexes reach the library cache on the writer thread;
+    // wait for them, as a server that exits would, so the next run reads them.
+    let waited = Instant::now();
+    while waited.elapsed() < Duration::from_secs(120) {
+        let flushing = Instant::now();
+        vlie_stubs::flush_stub_cache();
+        if flushing.elapsed() < Duration::from_secs(2) {
+            break;
+        }
+    }
+    Some(LibrarySymbolRun {
+        archives,
+        first_search,
+        repeat_search,
+        class_indexes_built: builds.class_indexes,
+        symbol_indexes_built: builds.symbol_indexes,
+    })
 }
 
 /// Analyze the first file with a method body, insert a space inside that
@@ -383,6 +442,52 @@ fn render_report(runs: &[WorkspaceRun], retained: Option<&[QueryRetained]>) -> S
         "  re-analysis after an edit  {}",
         seconds(|r| r.edit_reanalysis)
     );
+    // The first run builds and stores each archive's symbol index, so its
+    // search is the cold one; a hot run reads them from the library cache,
+    // and its time to FullyParsed plus its first search is the warm start of
+    // a workspace with library symbols (REQ-1320, target under 2 s).
+    if let Some(cold) = runs.first().and_then(|r| r.library_symbols.as_ref()) {
+        let _ = writeln!(
+            out,
+            "Library symbols over {} archive(s):\n  first search, cold         {:.3}s ({} class and {} symbol index(es) built)",
+            cold.archives,
+            cold.first_search.as_secs_f64(),
+            cold.class_indexes_built,
+            cold.symbol_indexes_built
+        );
+        let hot: Vec<(&WorkspaceRun, &LibrarySymbolRun)> = hot
+            .iter()
+            .filter_map(|r| r.library_symbols.as_ref().map(|l| (r, l)))
+            .collect();
+        let figure = |pick: &dyn Fn(&WorkspaceRun, &LibrarySymbolRun) -> f64| {
+            min_spread(hot.iter().map(|&(r, l)| pick(r, l)))
+                .map(|(min, spread)| format!("{min:.3}s ({spread:.3}s)"))
+                .unwrap_or_else(|| "n/a".to_owned())
+        };
+        let _ = writeln!(
+            out,
+            "  first search, hot          {}",
+            figure(&|_, l| l.first_search.as_secs_f64())
+        );
+        let _ = writeln!(
+            out,
+            "  later search, hot          {}",
+            figure(&|_, l| l.repeat_search.as_secs_f64())
+        );
+        let _ = writeln!(
+            out,
+            "  warm start with libraries  {}  (FullyParsed + first search; target under 2 s)",
+            figure(&|r, l| (r.fully_parsed + l.first_search).as_secs_f64())
+        );
+        let _ = writeln!(
+            out,
+            "  indexes built, hot         {}",
+            hot.iter()
+                .map(|(_, l)| l.class_indexes_built + l.symbol_indexes_built)
+                .max()
+                .map_or_else(|| "n/a".to_owned(), |n| n.to_string())
+        );
+    }
     match retained {
         Some(queries) => {
             let _ = writeln!(out, "Retained per file by never-evicted queries:");
@@ -424,6 +529,33 @@ mod tests {
     }
 
     #[test]
+    fn the_report_gives_the_library_symbol_warm_start() {
+        let run = |first: u64, built: usize| WorkspaceRun {
+            files: 3,
+            fully_parsed: Duration::from_millis(500),
+            peak_rss_after_indexing: None,
+            rss_after_indexing: None,
+            peak_rss_after_persisting: None,
+            rss_after_persisting: None,
+            private_after_persisting: None,
+            edit_reanalysis: None,
+            library_symbols: Some(LibrarySymbolRun {
+                archives: 7,
+                first_search: Duration::from_millis(first),
+                repeat_search: Duration::from_millis(4),
+                class_indexes_built: built,
+                symbol_indexes_built: built,
+            }),
+        };
+        let report = render_report(&[run(9_000, 7), run(300, 0)], None);
+        assert!(report.contains("Library symbols over 7 archive(s)"));
+        assert!(report.contains("first search, cold         9.000s (7 class and 7 symbol"));
+        assert!(report.contains("first search, hot          0.300s"));
+        assert!(report.contains("warm start with libraries  0.800s"));
+        assert!(report.contains("indexes built, hot         0"));
+    }
+
+    #[test]
     fn the_report_says_when_retained_bytes_are_unavailable() {
         let run = WorkspaceRun {
             files: 3,
@@ -434,6 +566,7 @@ mod tests {
             rss_after_persisting: None,
             private_after_persisting: None,
             edit_reanalysis: None,
+            library_symbols: None,
         };
         let report = render_report(&[run], None);
         assert!(report.contains("time to FullyParsed, cold  0.010s"));

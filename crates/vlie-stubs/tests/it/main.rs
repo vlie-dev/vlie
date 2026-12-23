@@ -7,3 +7,4 @@
 mod class_reader_properties;
 mod jar_integration;
 mod jimage;
+mod library_symbols;

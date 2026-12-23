@@ -26,6 +26,7 @@ use vlie_common::FileId;
 use vlie_def::persist::PerFileIndex;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
+use vlie_stubs::{LibrarySymbolEntry, LibrarySymbolIndex, LibrarySymbolKind};
 
 use crate::scope::SearchScope;
 use crate::structure::{Symbol, SymbolKind, document_symbols};
@@ -446,7 +447,7 @@ const LIMIT: usize = 256;
 pub enum FoundSymbol {
     /// A declaration in a workspace file.
     Workspace(FileSymbol),
-    /// A class of the classpath, which only
+    /// A type or member of a classpath archive, which only
     /// [`SearchScope::WorkspaceAndDeps`] searches.
     Library(LibrarySymbol),
 }
@@ -461,20 +462,40 @@ impl FoundSymbol {
     }
 }
 
-/// A classpath class a symbol search found.
+/// A type or member of a classpath archive a symbol search found.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LibrarySymbol {
     /// Its simple name.
     pub name: SmolStr,
-    /// Its qualified name as source spells it, `p.Outer.Inner` for a
-    /// member type.
+    /// Its qualified name as source spells it: `p.Outer.Inner` for a member
+    /// type and `p.Outer.method` for a member.
     pub fqn: SmolStr,
-    /// The names around it, dotted: its package, then any enclosing class.
+    /// The names around it, dotted: its package, then any enclosing class,
+    /// or the class that owns a member.
     pub container: SmolStr,
+    /// What it declares.
+    pub kind: SymbolKind,
+}
+
+impl From<LibrarySymbolKind> for SymbolKind {
+    fn from(kind: LibrarySymbolKind) -> Self {
+        match kind {
+            LibrarySymbolKind::Class => SymbolKind::Class,
+            LibrarySymbolKind::Interface => SymbolKind::Interface,
+            LibrarySymbolKind::Enum => SymbolKind::Enum,
+            LibrarySymbolKind::Record => SymbolKind::Record,
+            LibrarySymbolKind::Annotation => SymbolKind::Annotation,
+            LibrarySymbolKind::Object => SymbolKind::Object,
+            LibrarySymbolKind::Method => SymbolKind::Method,
+            LibrarySymbolKind::Field => SymbolKind::Field,
+            LibrarySymbolKind::Property => SymbolKind::Property,
+            LibrarySymbolKind::EnumConstant => SymbolKind::EnumConstant,
+        }
+    }
 }
 
 /// Equal names favor workspace declarations in source order, then library
-/// classes in qualified name order. Index positions point to declaration
+/// declarations in container, then kind order. Index positions point to declaration
 /// data read from the archive or the current file outline.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Candidate<'a> {
@@ -484,7 +505,7 @@ enum Candidate<'a> {
         unit: usize,
         position: usize,
     },
-    Library(&'a SmolStr),
+    Library(&'a LibrarySymbolEntry),
 }
 
 /// Field order defines the rank, best first. Only the score descends.
@@ -541,14 +562,11 @@ impl<'a> Best<'a> {
                 Candidate::Workspace { unit, position, .. } => {
                     symbol_at_slot(db, indexes[unit].symbols[position]).map(FoundSymbol::Workspace)
                 }
-                Candidate::Library(fqn) => Some(FoundSymbol::Library(LibrarySymbol {
-                    name: ranked.name.clone(),
-                    fqn: fqn.clone(),
-                    container: fqn
-                        .strip_suffix(ranked.name.as_str())
-                        .map(|rest| rest.trim_end_matches('.'))
-                        .unwrap_or_default()
-                        .into(),
+                Candidate::Library(entry) => Some(FoundSymbol::Library(LibrarySymbol {
+                    name: entry.name.clone(),
+                    fqn: entry.qualified_name(),
+                    container: entry.container.clone(),
+                    kind: entry.kind.into(),
                 })),
             })
             .collect()
@@ -566,9 +584,9 @@ fn symbol_at_slot(db: &dyn Db, (file, slot): (FileId, usize)) -> Option<FileSymb
 /// The declarations in `scope` whose names match `query` in any letter
 /// case, the best 256 of them, best first: exact, then prefix,
 /// camel-case humps, substring, subsequence, and last a workspace name
-/// within two edits (REQ-8600, REQ-1316). A classpath class, which
-/// [`SearchScope::WorkspaceAndDeps`] adds, matches as a subsequence or
-/// better.
+/// within two edits (REQ-8600, REQ-1316). A classpath type or public or
+/// protected member, which [`SearchScope::WorkspaceAndDeps`] adds, matches
+/// as a subsequence or better.
 pub fn workspace_symbols(db: &dyn Db, query: &str, scope: &SearchScope) -> Vec<FoundSymbol> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return Vec::new();
@@ -607,9 +625,19 @@ fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> Vec<FoundS
         })
         .collect();
     let indexes: Vec<Arc<UnitIndex>> = units.iter().map(|&unit| unit_index(db, unit)).collect();
-    let classpath = scope
-        .includes_dependencies()
-        .then(|| crate::importable::classpath_types(db));
+    let archives: Vec<Arc<LibrarySymbolIndex>> = if scope.includes_dependencies() {
+        db.classpath()
+            .map(|classpath| {
+                classpath
+                    .jars(db)
+                    .iter()
+                    .map(|entry| vlie_stubs::jar_symbol_index(db, entry.jar_id(db)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let subsequence = Subsequence::new(&lowered);
     // A Levenshtein automaton grows with the query, and a short query
     // already matches almost every name within two edits.
@@ -667,15 +695,19 @@ fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> Vec<FoundS
             }
         }
     }
-    for ty in classpath.iter().flat_map(|types| types.iter()) {
-        if !is_subsequence_ci(&lowered, &ty.simple) {
-            continue;
+    // A class several archives hold is one declaration, and it ranks the same
+    // whichever archive offers it.
+    let mut seen: FxHashSet<&LibrarySymbolEntry> = FxHashSet::default();
+    for archive in &archives {
+        for entry in archive.search(subsequence.clone()) {
+            if seen.insert(entry) {
+                best.offer(
+                    &entry.name,
+                    score(&entry.name, query, &lowered),
+                    Candidate::Library(entry),
+                );
+            }
         }
-        best.offer(
-            &ty.simple,
-            score(&ty.simple, query, &lowered),
-            Candidate::Library(&ty.fqn),
-        );
     }
     best.into_found(db, &indexes)
 }
@@ -747,13 +779,6 @@ fn score(name: &str, query: &str, lowered: &str) -> u32 {
 fn is_subsequence(needle: &str, hay: &str) -> bool {
     let mut hay = hay.chars();
     needle.chars().all(|c| hay.any(|h| h == c))
-}
-
-fn is_subsequence_ci(lowered_needle: &str, hay: &str) -> bool {
-    if lowered_needle.is_ascii() && hay.is_ascii() {
-        return is_subsequence_ascii(lowered_needle.as_bytes(), hay.as_bytes());
-    }
-    is_subsequence(lowered_needle, &hay.to_lowercase())
 }
 
 fn is_subsequence_ascii(lowered_needle: &[u8], hay: &[u8]) -> bool {
@@ -1187,6 +1212,101 @@ mod tests {
                 .iter()
                 .all(|found| matches!(found, FoundSymbol::Workspace(_)))
         );
+    }
+
+    /// REQ-7432: a symbol search over the dependencies finds an archive's
+    /// types and the public and protected members of its classes, from the
+    /// archive's own symbol index.
+    #[test]
+    fn the_dependency_scope_finds_library_types_and_members() {
+        let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../vlie-stubs/tests/fixtures/java-fixtures.jar");
+        let hash =
+            *vlie_common::ContentHash::of_bytes(&std::fs::read(&archive).unwrap()).as_bytes();
+        let mut db = TestDb::new();
+        db.add_java("package p; class Builder {}");
+        db.seal_workspace();
+        let entry = vlie_salsa::JarEntry::new(archive, hash);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
+        db.db_mut().set_classpath(classpath);
+        let library = |query: &str| -> Vec<(String, SymbolKind)> {
+            workspace_symbols(db.db(), query, &SearchScope::WorkspaceAndDeps)
+                .into_iter()
+                .filter_map(|found| match found {
+                    FoundSymbol::Library(symbol) => Some((symbol.fqn.to_string(), symbol.kind)),
+                    FoundSymbol::Workspace(_) => None,
+                })
+                .collect()
+        };
+
+        assert!(library("Gauge").contains(&("com.example.Gauge".into(), SymbolKind::Interface)));
+        assert!(library("Lid").contains(&("com.example.Box.Lid".into(), SymbolKind::Class)));
+        // The members of `Gauge` and `Box` take part, a package-private
+        // field and a constructor do not.
+        let builders = library("builder");
+        assert_eq!(
+            builders
+                .iter()
+                .filter(|(name, kind)| name == "com.example.Gauge.builder"
+                    && *kind == SymbolKind::Method)
+                .count(),
+            1
+        );
+        assert!(library("task").contains(&("com.example.Box.task".into(), SymbolKind::Method)));
+        assert!(
+            library("shared")
+                .iter()
+                .all(|(name, _)| !name.ends_with("Box.shared"))
+        );
+        assert!(
+            library("Box")
+                .iter()
+                .all(|(name, _)| !name.ends_with("Box.Box"))
+        );
+        // The workspace's own `Builder` ranks ahead of the library's `builder`.
+        let ranked = workspace_symbols(db.db(), "Builder", &SearchScope::WorkspaceAndDeps);
+        assert!(matches!(ranked.first(), Some(FoundSymbol::Workspace(_))));
+        assert!(ranked.len() > 1);
+        // A workspace-only search reads no archive.
+        assert!(
+            workspace_symbols(db.db(), "builder", &SearchScope::Workspace)
+                .iter()
+                .all(|found| matches!(found, FoundSymbol::Workspace(_)))
+        );
+    }
+
+    /// Replacing the classpath's archive on the same database drops the old
+    /// archive's symbols from the next answer and brings in the new one's.
+    #[test]
+    fn a_changed_classpath_changes_the_library_symbols() {
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+        let entry = |name: &str| {
+            let path = fixtures.join(name);
+            let hash = *vlie_common::ContentHash::of_file(&path).unwrap().as_bytes();
+            vlie_salsa::JarEntry::new(path, hash)
+        };
+        let mut db = TestDb::new();
+        db.seal_workspace();
+        let use_archive = |db: &mut TestDb, name: &str| {
+            let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry(name)].into());
+            db.db_mut().set_classpath(classpath);
+        };
+        let library = |db: &TestDb, query: &str| -> Vec<SmolStr> {
+            workspace_symbols(db.db(), query, &SearchScope::WorkspaceAndDeps)
+                .into_iter()
+                .filter_map(|found| match found {
+                    FoundSymbol::Library(symbol) => Some(symbol.fqn),
+                    FoundSymbol::Workspace(_) => None,
+                })
+                .collect()
+        };
+        use_archive(&mut db, "java-fixtures.jar");
+        assert!(library(&db, "Gauge").contains(&"com.example.Gauge".into()));
+        assert!(library(&db, "DataPoint").is_empty());
+        use_archive(&mut db, "kotlin-fixtures.jar");
+        assert!(library(&db, "Gauge").is_empty());
+        assert!(library(&db, "DataPoint").contains(&"com.example.DataPoint".into()));
     }
 
     #[test]

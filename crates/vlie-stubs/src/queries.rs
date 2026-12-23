@@ -10,6 +10,7 @@
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
@@ -23,6 +24,7 @@ use crate::class_stub::ClassStub;
 use crate::disk_cache::{self, default_cache_dir};
 use crate::jar::{JarClassIndex, JarReadError, JarReader};
 use crate::jdk::{JdkSource, list_jdk_entries, read_jdk_class};
+use crate::library_symbols::{LibrarySymbolIndex, library_class_name};
 
 /// Salsa tracked query that returns a `ClassStub` for a given class in a JAR or JDK source.
 ///
@@ -179,26 +181,45 @@ fn load_class_stub_cached(
     jar_hash: [u8; 16],
     path_str: &str,
 ) -> Option<Arc<ClassStub>> {
+    load_class_stub_through(
+        &mut ClassReader::new(Path::new(jar_path)),
+        jar_hash,
+        path_str,
+    )
+    .ok()
+    .flatten()
+}
+
+/// [`load_class_stub_cached`] reading through `reader`, which a caller that
+/// loads many classes of one archive opens once. `Ok(None)` is a class that
+/// does not parse; `Err` is a class that could not be read, which a caller
+/// that stores what it builds from stubs must not take for an empty class.
+fn load_class_stub_through(
+    reader: &mut ClassReader<'_>,
+    jar_hash: [u8; 16],
+    path_str: &str,
+) -> Result<Option<Arc<ClassStub>>, ReadError> {
     // An unreadable archive at scan time has no content identity. It can
     // become readable later, but no other archive can reuse that result.
     if jar_hash == [0; 16] {
-        return crate::timing::measure_decode(|| read_stub(jar_path, path_str));
+        return crate::timing::measure_decode(|| read_stub(reader, path_str));
     }
     if let Some(stub) = stub_memo().get(jar_hash, path_str) {
-        return Some(stub);
+        return Ok(Some(stub));
     }
-    let loaded = crate::timing::measure_decode(|| {
-        load_class_stub_cached_inner(jar_path, jar_hash, path_str)
-    })?;
-    stub_memo().insert(jar_hash, path_str, loaded.clone());
-    Some(loaded)
+    let loaded =
+        crate::timing::measure_decode(|| load_class_stub_cached_inner(reader, jar_hash, path_str))?;
+    if let Some(stub) = &loaded {
+        stub_memo().insert(jar_hash, path_str, stub.clone());
+    }
+    Ok(loaded)
 }
 
 fn load_class_stub_cached_inner(
-    jar_path: &str,
+    reader: &mut ClassReader<'_>,
     jar_hash: [u8; 16],
     path_str: &str,
-) -> Option<Arc<ClassStub>> {
+) -> Result<Option<Arc<ClassStub>>, ReadError> {
     // The shared cache's directory, resolved from the environment once per
     // process, and shared with every stub queued for the writer.
     static CACHE_DIR: OnceLock<Arc<Path>> = OnceLock::new();
@@ -208,24 +229,25 @@ fn load_class_stub_cached_inner(
 
     // 1. Shared disk cache.
     match disk_cache::read_class_stub_from_cache(jar_hash, path_str, &cache_dir) {
-        Ok(Some(stub)) => return Some(Arc::new(stub)),
+        Ok(Some(stub)) => return Ok(Some(Arc::new(stub))),
         Ok(None) => {}
         Err(e) => tracing::debug!("stub cache read error: {}", e),
     }
 
-    let stub = read_stub(jar_path, path_str)?;
+    let Some(stub) = read_stub(reader, path_str)? else {
+        return Ok(None);
+    };
     crate::cache_writer::queue(jar_hash, path_str, stub.clone(), cache_dir);
-    Some(stub)
+    Ok(Some(stub))
 }
 
-fn read_stub(jar_path: &str, path_str: &str) -> Option<Arc<ClassStub>> {
-    let bytes = match read_class_bytes(Path::new(jar_path), path_str) {
-        Ok(b) => b,
-        Err(e) => {
-            tracing::debug!("failed to read class bytes: {}", e);
-            return None;
-        }
-    };
+fn read_stub(
+    reader: &mut ClassReader<'_>,
+    path_str: &str,
+) -> Result<Option<Arc<ClassStub>>, ReadError> {
+    let bytes = reader.read(path_str).inspect_err(|e| {
+        tracing::debug!("failed to read class bytes: {}", e);
+    })?;
 
     // 3. Parse, then write back to the disk cache (best-effort).
     match crate::class_parser::parse_class_from_bytes(&bytes) {
@@ -236,15 +258,15 @@ fn read_stub(jar_path: &str, path_str: &str) -> Option<Arc<ClassStub>> {
             // toolchain JDK. Their header version is an artifact of the host
             // `ct.sym`, not a bytecode version javac rejects or warns on
             // (BUG-1011, REQ-9472).
-            if crate::jar::is_ct_sym_path(Path::new(jar_path)) {
+            if crate::jar::is_ct_sym_path(reader.path) {
                 stub.read_notes.major = 0;
                 stub.read_notes.minor = 0;
             }
-            Some(Arc::new(stub))
+            Ok(Some(Arc::new(stub)))
         }
         Err(e) => {
             tracing::debug!("failed to parse class: {}", e);
-            None
+            Ok(None)
         }
     }
 }
@@ -624,11 +646,14 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     // Miss: build from the archive, then persist for other processes. The
     // entry is opened first, which costs no `stat`; only a path that fails
     // to open is asked whether it is a class directory, whatever its name.
+    CLASS_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
+    let mut read = true;
     let index = match build_file_index(archive, release) {
         Ok(index) => index,
         Err(_) if archive.is_dir() => build_directory_index(archive),
         Err(e) => {
             tracing::warn!("failed to index {}: {e}", archive.display());
+            read = false;
             JarClassIndex::default()
         }
     };
@@ -639,7 +664,10 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     let current = hash == [0; 16]
         || vlie_common::ContentHash::of_classpath_entry(archive)
             .is_ok_and(|now| *now.as_bytes() == hash);
-    if current && hash != [0; 16] && !index.is_empty() {
+    // An archive read without a class, a manifest-only jar, is stored as the
+    // empty index it is, so a restart does not read it again; only an
+    // archive that could not be read stays out of the store.
+    if current && read && hash != [0; 16] {
         crate::cache_writer::queue_index(hash, release, index.clone());
     }
     BuiltIndex { index, current }
@@ -667,6 +695,156 @@ pub(crate) fn warm_archive_index(
     release: Option<u16>,
 ) -> Arc<JarClassIndex> {
     cached_jar_class_index(archive, hash, release)
+}
+
+/// The archive indexes this process built from archives, which one read from
+/// the shared library cache does not count.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct IndexBuilds {
+    /// Archive class indexes.
+    pub class_indexes: usize,
+    /// Archive symbol indexes.
+    pub symbol_indexes: usize,
+}
+
+static CLASS_INDEX_BUILDS: AtomicUsize = AtomicUsize::new(0);
+static SYMBOL_INDEX_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+/// How many archive indexes this process has built so far, so a restart over
+/// an unchanged classpath is seen to build none (REQ-7432).
+pub fn index_builds() -> IndexBuilds {
+    IndexBuilds {
+        class_indexes: CLASS_INDEX_BUILDS.load(Ordering::Relaxed),
+        symbol_indexes: SYMBOL_INDEX_BUILDS.load(Ordering::Relaxed),
+    }
+}
+
+/// Salsa tracked query that returns the declarations an archive offers
+/// `workspace/symbol`: its types and their members, as a persisted FST
+/// (SPC-0270).
+///
+/// It reads the archive's class index, so a changed archive builds a new
+/// one, and the shared library cache serves the rest: a process that
+/// indexed the same content before leaves its index there.
+#[salsa::tracked(returns(clone))]
+pub fn jar_symbol_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<LibrarySymbolIndex> {
+    let classes = jar_class_index(db, jar);
+    cached_jar_symbol_index(
+        Path::new(jar.path(db).as_str()),
+        jar.hash(db),
+        jar.release(db),
+        jar.source_set(db).as_ref(),
+        &classes,
+        // A cold build reads every class of the archive, so it gives way to
+        // a newer revision between classes.
+        &|| db.unwind_if_revision_cancelled(),
+    )
+}
+
+/// An archive's symbol index and whether the bytes it was built from still
+/// carry the content hash it was asked for.
+#[derive(Clone)]
+struct BuiltSymbols {
+    index: Arc<LibrarySymbolIndex>,
+    current: bool,
+}
+
+/// Build (or load) one archive's symbol index, memoizing across databases
+/// with the single-flight memo the class index uses.
+fn cached_jar_symbol_index(
+    archive: &Path,
+    hash: [u8; 16],
+    release: Option<u16>,
+    source_set: Option<&SmolStr>,
+    classes: &JarClassIndex,
+    cancelled: &dyn Fn(),
+) -> Arc<LibrarySymbolIndex> {
+    let fingerprint = (
+        hash,
+        release,
+        source_set.cloned(),
+        (hash == [0; 16]).then(|| archive_fingerprint(archive, release)),
+    );
+    type Slots = FxHashMap<
+        ([u8; 16], Option<u16>, Option<SmolStr>, Option<u64>),
+        Arc<OnceLock<BuiltSymbols>>,
+    >;
+    static MEMO: Mutex<Slots> = Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
+    let (built, slot) = single_flight(&MEMO, fingerprint.clone(), || {
+        build_archive_symbols(archive, hash, release, source_set, classes, cancelled)
+    });
+    if !built.current {
+        let mut memo = MEMO.lock();
+        if memo
+            .get(&fingerprint)
+            .is_some_and(|s| Arc::ptr_eq(s, &slot))
+        {
+            memo.remove(&fingerprint);
+        }
+    }
+    built.index
+}
+
+/// Read one archive's symbol index from the shared cache, or build it from
+/// the archive's classes and queue it for the cache.
+fn build_archive_symbols(
+    archive: &Path,
+    hash: [u8; 16],
+    release: Option<u16>,
+    source_set: Option<&SmolStr>,
+    classes: &JarClassIndex,
+    cancelled: &dyn Fn(),
+) -> BuiltSymbols {
+    if hash != [0; 16]
+        && let Some(index) = crate::symbol_cache::read_archive_symbols(
+            &hash,
+            release,
+            source_set.map(SmolStr::as_str),
+        )
+    {
+        return BuiltSymbols {
+            index: Arc::new(index),
+            current: true,
+        };
+    }
+    SYMBOL_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
+    // The archive opens once for every class its stub cache misses.
+    let mut reader = ClassReader::new(archive);
+    let mut entries = Vec::new();
+    let mut complete = true;
+    for (binary, entry) in classes.iter() {
+        cancelled();
+        let Some(name) = library_class_name(binary) else {
+            continue;
+        };
+        let stub = match entry
+            .path()
+            .strip_prefix(crate::jar::BUILTINS_SENTINEL_PREFIX)
+        {
+            Some(fqn) => classes.builtin_stub(fqn).cloned().map(Arc::new),
+            None => match load_class_stub_through(&mut reader, hash, entry.path()) {
+                Ok(stub) => stub,
+                Err(_) => {
+                    // A class that could not be read is not a class without
+                    // members, so what this build holds is not stored.
+                    complete = false;
+                    None
+                }
+            },
+        };
+        crate::library_symbols::class_entries(&name, stub.as_deref(), &mut entries);
+    }
+    let index = Arc::new(LibrarySymbolIndex::from_entries(entries));
+    // As for the class index, bytes replaced after the scan hashed them must
+    // not be filed under the earlier digest (REQ-3108).
+    let current = complete
+        && (hash == [0; 16]
+            || vlie_common::ContentHash::of_classpath_entry(archive)
+                .is_ok_and(|now| *now.as_bytes() == hash));
+    if current && hash != [0; 16] {
+        crate::cache_writer::queue_symbols(hash, release, source_set.cloned(), index.clone());
+    }
+    BuiltSymbols { index, current }
 }
 
 /// The archive index's schema, hashed into its key: bump it when the index
@@ -1127,31 +1305,59 @@ type MergedMemoEntry = (Vec<u64>, Arc<MergedClassIndex>);
 /// parallel test threads (ADR-0874).
 const MERGED_INDEX_MEMO: usize = 32;
 
-/// Read raw `.class` bytes from a JAR or JDK source.
-///
-/// `class_path` is the path within the archive:
-/// - For JARs: `java/lang/String.class`
-/// - For jimage: `/java.base/java/lang/String.class`
-fn read_class_bytes(jar_path: &Path, class_path: &str) -> Result<Vec<u8>, ReadError> {
-    // A class *directory* on the classpath: the entry name is the path under
-    // the root, exactly as it would be inside a JAR. Only a path that does
-    // not open as what its name says is asked.
-    let read_directory = |error: ReadError| {
-        if jar_path.is_dir() {
-            Ok(std::fs::read(jar_path.join(class_path))?)
-        } else {
-            Err(error)
+/// The class files of one classpath entry: its archive opened, with its
+/// central directory read, on the first class read and kept for the rest.
+/// A class is named by its path within the archive: `java/lang/String.class`
+/// for a JAR, `/java.base/java/lang/String.class` for a jimage.
+struct ClassReader<'a> {
+    path: &'a Path,
+    source: Option<ClassSource>,
+}
+
+enum ClassSource {
+    JImage(JdkSource),
+    Jar(JarReader<crate::jar::JarBytes>),
+    /// A class *directory* on the classpath: the entry name is the path
+    /// under the root, exactly as it would be inside a JAR.
+    Directory,
+}
+
+impl<'a> ClassReader<'a> {
+    fn new(path: &'a Path) -> Self {
+        ClassReader { path, source: None }
+    }
+
+    /// Open the entry as what its name says; only a path that does not open
+    /// that way is asked whether it is a directory.
+    fn open(path: &Path) -> Result<ClassSource, ReadError> {
+        if is_jimage_path(path) {
+            return Ok(ClassSource::JImage(JdkSource::JImage {
+                path: path.to_path_buf(),
+            }));
         }
-    };
-    if is_jimage_path(jar_path) {
-        let source = JdkSource::JImage {
-            path: jar_path.to_path_buf(),
-        };
-        read_jdk_class(&source, class_path).or_else(|e| read_directory(ReadError::Jdk(e)))
-    } else {
-        match JarReader::from_path(jar_path) {
-            Ok(mut jar) => jar.read_class_bytes(class_path).map_err(ReadError::Jar),
-            Err(e) => read_directory(ReadError::Jar(e)),
+        match JarReader::from_path(path) {
+            Ok(jar) => Ok(ClassSource::Jar(jar)),
+            Err(_) if path.is_dir() => Ok(ClassSource::Directory),
+            Err(e) => Err(ReadError::Jar(e)),
+        }
+    }
+
+    /// The bytes of the class file at `class_path`.
+    fn read(&mut self, class_path: &str) -> Result<Vec<u8>, ReadError> {
+        let path = self.path;
+        if self.source.is_none() {
+            self.source = Some(Self::open(path)?);
+        }
+        match self.source.as_mut() {
+            Some(ClassSource::JImage(source)) => read_jdk_class(source, class_path).or_else(|e| {
+                if path.is_dir() {
+                    Ok(std::fs::read(path.join(class_path))?)
+                } else {
+                    Err(ReadError::Jdk(e))
+                }
+            }),
+            Some(ClassSource::Jar(jar)) => jar.read_class_bytes(class_path).map_err(ReadError::Jar),
+            Some(ClassSource::Directory) | None => Ok(std::fs::read(path.join(class_path))?),
         }
     }
 }
@@ -1429,6 +1635,84 @@ mod tests {
         std::fs::write(&path, &scanned).unwrap();
         let index = cached_jar_class_index(&path, hash, None);
         assert!(index.contains("a.Scanned") && !index.contains("a.Replaced"));
+    }
+
+    /// A jar with `entries` unique to this run, so no cache an earlier run
+    /// filled answers for it, written to `dir`; its content hash comes back.
+    fn unique_jar(dir: &Path, entries: &[&str]) -> (PathBuf, [u8; 16]) {
+        let path = dir.join("lib.jar");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for entry in entries {
+            zip.start_file(*entry, options).unwrap();
+            zip.write_all(b"class").unwrap();
+        }
+        zip.start_file("META-INF/unique", options).unwrap();
+        zip.write_all(dir.as_os_str().as_encoded_bytes()).unwrap();
+        zip.finish().unwrap();
+        let hash = *vlie_common::ContentHash::of_file(&path).unwrap().as_bytes();
+        (path, hash)
+    }
+
+    /// REQ-7432: an archive that read without a nameable class, a jar with
+    /// a manifest alone or with the JDK's internal packages alone, is stored
+    /// as the empty index it is, so a restart builds nothing for it.
+    #[test]
+    fn an_archive_without_nameable_classes_is_stored_empty() {
+        crate::open_stub_cache();
+        let db = VlieDatabase::new();
+        for entries in [&[][..], &["sun/internal/Hidden.class"][..]] {
+            let tmp = TempDir::new().unwrap();
+            let (path, hash) = unique_jar(tmp.path(), entries);
+            let entry = JarEntry::new(path, hash);
+            assert!(disk_cache::read_archive_index(&hash, None).is_none());
+            assert!(jar_symbol_index(&db, entry.jar_id(&db)).is_empty());
+            crate::cache_writer::flush_stub_cache();
+            assert!(disk_cache::read_archive_index(&hash, None).is_some());
+            let stored = crate::symbol_cache::read_archive_symbols(&hash, None, None);
+            assert!(stored.is_some_and(|index| index.is_empty()));
+        }
+    }
+
+    /// A class that cannot be read is not a class without members: the index
+    /// built around it is served but neither stored nor kept in the memo, so
+    /// the next lookup builds again.
+    #[test]
+    fn an_index_built_around_an_unreadable_class_is_not_stored() {
+        crate::open_stub_cache();
+        let tmp = TempDir::new().unwrap();
+        let (path, hash) = unique_jar(tmp.path(), &["p/Gone.class"]);
+        let classes = JarClassIndex::build_from_path(&path, None).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let index = cached_jar_symbol_index(&path, hash, None, None, &classes, &|| {});
+        assert_eq!(
+            index
+                .entries()
+                .iter()
+                .map(|e| e.qualified_name())
+                .collect::<Vec<_>>(),
+            ["p.Gone"]
+        );
+        crate::cache_writer::flush_stub_cache();
+        assert!(crate::symbol_cache::read_archive_symbols(&hash, None, None).is_none());
+        // The memo gave the slot up, so a rebuilt archive is read afresh.
+        let restored = tmp.path().join("restored");
+        std::fs::create_dir(&restored).unwrap();
+        let (restored_path, _) = unique_jar(&restored, &["p/Gone.class"]);
+        let again = cached_jar_symbol_index(&restored_path, hash, None, None, &classes, &|| {});
+        assert!(!std::sync::Arc::ptr_eq(&index, &again));
+    }
+
+    /// A cancelled revision stops a cold build between classes.
+    #[test]
+    fn a_cold_symbol_build_checks_for_cancellation_between_classes() {
+        let tmp = TempDir::new().unwrap();
+        let (path, hash) = unique_jar(tmp.path(), &["p/A.class", "p/B.class"]);
+        let classes = JarClassIndex::build_from_path(&path, None).unwrap();
+        let outcome = std::panic::catch_unwind(|| {
+            cached_jar_symbol_index(&path, hash, None, None, &classes, &|| panic!("cancelled"))
+        });
+        assert!(outcome.is_err());
     }
 
     /// REQ-3114: a cold index lookup builds the index without waiting for
@@ -1981,8 +2265,12 @@ mod class_directory {
             archive_service_providers(root, "p.Svc"),
             vec![SmolStr::new("q.Impl")]
         );
-        assert_eq!(read_class_bytes(root, "A.class").unwrap(), b"\xca\xfe");
-        assert!(read_class_bytes(&root.join("none.jar"), "A.class").is_err());
+        assert_eq!(ClassReader::new(root).read("A.class").unwrap(), b"\xca\xfe");
+        assert!(
+            ClassReader::new(&root.join("none.jar"))
+                .read("A.class")
+                .is_err()
+        );
     }
 
     /// REQ-3107: a directory is a class directory although its name is the
@@ -1998,7 +2286,7 @@ mod class_directory {
             let built = build_archive_index(&root, [0; 16], release);
             assert!(built.index.contains("p.A"), "{name}");
             assert_eq!(
-                read_class_bytes(&root, "p/A.class").unwrap(),
+                ClassReader::new(&root).read("p/A.class").unwrap(),
                 b"\xca\xfe",
                 "{name}"
             );

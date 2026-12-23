@@ -142,7 +142,7 @@ fn ready_stores() -> &'static Mutex<FxHashMap<PathBuf, Arc<Store>>> {
 /// format and each table version's use), so only code outside every Salsa
 /// query calls it: [`open_stub_cache`], the stub cache's writer thread, and
 /// the cache's maintenance calls (REQ-3114).
-fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheError> {
+pub(crate) fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheError> {
     // The map holds only stores that finished their version checks, so a
     // thread that unwinds during initialization leaves every entry valid.
     let mut ready = ready_stores().lock();
@@ -160,7 +160,7 @@ fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheError> {
 /// `None`. A read inside a Salsa query goes through it, so the read neither
 /// opens nor writes the store; a store no one opened yet reads as empty, and
 /// the writer thread opens it with its first write.
-fn opened_library_store(cache_dir: &Path) -> Option<Arc<Store>> {
+pub(crate) fn opened_library_store(cache_dir: &Path) -> Option<Arc<Store>> {
     ready_stores().lock().get(cache_dir).cloned()
 }
 
@@ -305,7 +305,7 @@ fn stub_key(jar_hash: &[u8; 16], fqn: &str) -> Vec<u8> {
     vlie_store::archive_key(jar_hash, fqn)
 }
 
-fn archive_index_key(hash: &[u8; 16], release: Option<u16>) -> Vec<u8> {
+pub(crate) fn archive_index_key(hash: &[u8; 16], release: Option<u16>) -> Vec<u8> {
     archive_index_key_of(hash, release, INDEX_SCHEMA_VERSION, CACHE_FORMAT_VERSION)
 }
 
@@ -488,6 +488,11 @@ mod tests {
                             Table::DeclIndex,
                             &archive_index_key(&hash, release),
                             &JarClassIndex::default(),
+                        )?;
+                        w.put(
+                            Table::DeclIndex,
+                            &crate::symbol_cache::archive_symbols_key(&hash, release, None),
+                            &crate::library_symbols::LibrarySymbolIndex::default(),
                         )
                     })
                     .unwrap();
@@ -501,6 +506,15 @@ mod tests {
                 assert_eq!(
                     store
                         .get::<JarClassIndex>(Table::DeclIndex, &archive_index_key(&hash, release))
+                        .is_some(),
+                    stub
+                );
+                assert_eq!(
+                    store
+                        .get::<crate::library_symbols::LibrarySymbolIndex>(
+                            Table::DeclIndex,
+                            &crate::symbol_cache::archive_symbols_key(&hash, release, None),
+                        )
                         .is_some(),
                     stub
                 );
