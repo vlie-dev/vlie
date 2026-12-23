@@ -292,40 +292,43 @@ jobs:
         with:
           version: 2026.12.5
           install: false
-      - name: Restore the Kotlin standard library
+      - name: Restore the Kotlin libraries
         id: kotlin-cache
         uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
-          path: ${{ runner.temp }}/kotlin/kotlin-stdlib.jar
-          key: kotlin-stdlib-${{ env.KOTLIN_STDLIB_SHA256 }}
-      # All test and gold shards use one verified copy of the compiler-pinned JAR.
-      - name: Verify the Kotlin standard library
+          path: ${{ runner.temp }}/kotlin
+          key: kotlin-libs-${{ env.KOTLIN_STDLIB_SHA256 }}-${{ env.KOTLINX_COROUTINES_SHA256 }}-${{ env.KOTLINX_SERIALIZATION_SHA256 }}
+      # All test and gold shards use one verified copy of the compiler-pinned
+      # JARs. Maven Central rate-limits shared runner addresses, so a failed
+      # download is retried on its Google-hosted mirror; the checksum holds
+      # both to the same bytes.
+      - name: Download and verify the Kotlin libraries
         run: |
-          jar="$RUNNER_TEMP/kotlin/kotlin-stdlib.jar"
           mkdir -p "$RUNNER_TEMP/kotlin"
-          if [ ! -f "$jar" ] || ! sha256sum -c <(printf '%s  %s\n' "$KOTLIN_STDLIB_SHA256" "$jar") >/dev/null 2>&1; then
-            curl --fail --silent --show-error --location --retry 5 --retry-connrefused \
-              --max-time 30 --retry-max-time 120 --output "$jar" \
-              "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/$KOTLIN_STDLIB_VERSION/kotlin-stdlib-$KOTLIN_STDLIB_VERSION.jar"
-          fi
-          sha256sum -c <(printf '%s  %s\n' "$KOTLIN_STDLIB_SHA256" "$jar")
-      - name: Download the kotlinx libraries
-        run: |
           fetch() {
-            jar="$RUNNER_TEMP/kotlin/$1.jar"
-            curl --fail --silent --show-error --location --retry 5 --retry-connrefused \
-              --max-time 30 --retry-max-time 120 --output "$jar" \
-              "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/$1/$2/$1-$2.jar"
+            jar="$RUNNER_TEMP/kotlin/$1"
+            if ! sha256sum -c <(printf '%s  %s\n' "$3" "$jar") >/dev/null 2>&1; then
+              for repo in https://repo.maven.apache.org/maven2 \
+                  https://maven-central.storage-download.googleapis.com/maven2; do
+                curl --fail --silent --show-error --location --retry 5 --retry-connrefused \
+                  --max-time 30 --retry-max-time 120 --output "$jar" "$repo/$2" && break
+              done
+            fi
             sha256sum -c <(printf '%s  %s\n' "$3" "$jar")
           }
-          fetch kotlinx-coroutines-core-jvm "$KOTLINX_COROUTINES_VERSION" "$KOTLINX_COROUTINES_SHA256"
-          fetch kotlinx-serialization-core-jvm "$KOTLINX_SERIALIZATION_VERSION" "$KOTLINX_SERIALIZATION_SHA256"
-      - name: Save the Kotlin standard library
+          kotlin=org/jetbrains/kotlin/kotlin-stdlib/$KOTLIN_STDLIB_VERSION
+          fetch kotlin-stdlib.jar "$kotlin/kotlin-stdlib-$KOTLIN_STDLIB_VERSION.jar" "$KOTLIN_STDLIB_SHA256"
+          fetch_kotlinx() {
+            fetch "$1.jar" "org/jetbrains/kotlinx/$1/$2/$1-$2.jar" "$3"
+          }
+          fetch_kotlinx kotlinx-coroutines-core-jvm "$KOTLINX_COROUTINES_VERSION" "$KOTLINX_COROUTINES_SHA256"
+          fetch_kotlinx kotlinx-serialization-core-jvm "$KOTLINX_SERIALIZATION_VERSION" "$KOTLINX_SERIALIZATION_SHA256"
+      - name: Save the Kotlin libraries
         if: github.ref == 'refs/heads/main' && steps.kotlin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
-          path: ${{ runner.temp }}/kotlin/kotlin-stdlib.jar
-          key: kotlin-stdlib-${{ env.KOTLIN_STDLIB_SHA256 }}
+          path: ${{ runner.temp }}/kotlin
+          key: kotlin-libs-${{ env.KOTLIN_STDLIB_SHA256 }}-${{ env.KOTLINX_COROUTINES_SHA256 }}-${{ env.KOTLINX_SERIALIZATION_SHA256 }}
       - name: Upload the Kotlin standard library
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
