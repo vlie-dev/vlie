@@ -170,15 +170,15 @@ At a statement start (`statement_start`), matching `JAVA_STATEMENT_KEYWORDS` or 
 
 After `.` on a Kotlin value expression (`Members` with `statics == Some(false)`; not `?.`, not a type name, not Java), completion offers seven `CompletionKind::Snippet` items after the members (`REQ-9340`). Each replaces the typed prefix with the template text, and `CompletionItem::remove` records the receiver expression and the dot, which end where the prefix starts and which accepting the item also deletes, so the text edit stays on the cursor's line however many lines the receiver spans. The receiver's text is the expression written before the dot, ending on the dot's line. `super` is no expression, so it gets no template.
 
-| Label    | Offered for                                | Snippet                                |
-| -------- | ------------------------------------------ | -------------------------------------- |
-| `let`    | any expression                             | `expr.let { $0 }`                      |
-| `also`   | any expression                             | `expr.also { $0 }`                     |
-| `apply`  | any expression                             | `expr.apply { $0 }`                    |
-| `if`     | a `kotlin.Boolean` that is not nullable    | `if (expr) {` newline, `$0`, `}`       |
+| Label    | Offered for                                                                                                                                     | Snippet                                        |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `let`    | any expression                                                                                                                                  | `expr.let { $0 }`                              |
+| `also`   | any expression                                                                                                                                  | `expr.also { $0 }`                             |
+| `apply`  | any expression                                                                                                                                  | `expr.apply { $0 }`                            |
+| `if`     | a `kotlin.Boolean` that is not nullable                                                                                                         | `if (expr) {` newline, `$0`, `}`               |
 | `for`    | a non-nullable value whose class declares or inherits `operator fun iterator()`, or is or extends an array, `Iterator`, `Map` or `CharSequence` | `for (${1:item} in expr) {` newline, `$0`, `}` |
-| `val`    | any expression                             | `val ${1:name} = expr$0`               |
-| `return` | any expression                             | `return expr$0`                        |
+| `val`    | any expression                                                                                                                                  | `val ${1:name} = expr$0`                       |
+| `return` | any expression                                                                                                                                  | `return expr$0`                                |
 
 The receiver text escapes `\`, `$` and `}` as snippet text. A client without snippet support receives the same text with no tab stops in `insert`. The typed prefix keeps the templates `name_score` matches. The items score from `-1000` downward, below every member score, join the reserved items, with the statement keywords at a statement start, so the `LIMIT` cut keeps them, and are skipped by `inline_suggestion`, because inline text replaces only the typed prefix. The receiver's nullability comes from its inferred type; a receiver with no inferred type counts as nullable, so it gets neither `if` nor `for`.
 
