@@ -10,8 +10,7 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::Nullability;
 
-use super::{CompletionItem, CompletionKind, simple_item};
-use crate::access::Access;
+use super::{CompletionItem, CompletionKind, Site, simple_item};
 use crate::implementation::all_supertypes;
 
 /// The score of the first postfix item. It is below the score any member can
@@ -95,26 +94,31 @@ pub(super) struct Subject<'db> {
 }
 
 impl Subject<'_> {
-    fn satisfies(&self, access: &Access<'_>, needs: Needs) -> bool {
+    fn satisfies(&self, site: &Site<'_>, needs: Needs) -> bool {
         match needs {
             Needs::Any => true,
             Needs::Boolean => {
-                !self.nullable && self.owner.is(access.db, WellKnownType::KotlinBoolean)
+                !self.nullable && self.owner.is(site.access.db, WellKnownType::KotlinBoolean)
             }
-            Needs::Iterable => !self.nullable && is_iterable(access, self.owner),
+            Needs::Iterable => !self.nullable && is_iterable(site, self.owner),
         }
     }
 }
 
-/// Whether `for` can loop over a value of class `owner`: an array, a
-/// `Sequence`, or an `Iterable`.
-fn is_iterable<'db>(access: &Access<'db>, owner: TypeId<'db>) -> bool {
-    let db = access.db;
-    let iterable = |tid: TypeId<'db>| {
-        const ITERABLES: [WellKnownType; 12] = [
+/// Whether `for` can loop over a value of class `owner`: one that declares
+/// or inherits `operator fun iterator()`, or one of the standard types the
+/// loop reads through an extension: an array, an `Iterator`, a `Map` or a
+/// `CharSequence`.
+fn is_iterable<'db>(site: &Site<'db>, owner: TypeId<'db>) -> bool {
+    let db = site.access.db;
+    let looped = |tid: TypeId<'db>| {
+        const LOOPED: [WellKnownType; 15] = [
             WellKnownType::KotlinIterable,
             WellKnownType::KotlinMutableIterable,
             WellKnownType::JavaLangIterable,
+            WellKnownType::KotlinIterator,
+            WellKnownType::KotlinCharSequence,
+            WellKnownType::JavaLangCharSequence,
             WellKnownType::KotlinArray,
             WellKnownType::KotlinBooleanArray,
             WellKnownType::KotlinByteArray,
@@ -125,40 +129,45 @@ fn is_iterable<'db>(access: &Access<'db>, owner: TypeId<'db>) -> bool {
             WellKnownType::KotlinFloatArray,
             WellKnownType::KotlinDoubleArray,
         ];
-        ITERABLES.iter().any(|&known| tid.is(db, known))
-            || tid.fqn(db).is_named("kotlin.sequences", &["Sequence"])
+        LOOPED.iter().any(|&known| tid.is(db, known))
+            || tid.fqn(db).is_named("kotlin.collections", &["Map"])
     };
-    iterable(owner)
-        || all_supertypes(db, access.view, owner)
+    looped(owner)
+        || all_supertypes(db, site.access.view, owner)
             .into_iter()
-            .any(iterable)
+            .any(looped)
+        || super::members(site, owner, Some(false))
+            .iter()
+            .any(|item| item.kind == CompletionKind::Method && item.label == "iterator")
 }
 
-/// The postfix items after the `.` token `dot` that the typed `prefix`
-/// matches, for the receiver expression before it. Each replaces the
-/// receiver, the dot and the prefix, up to `end`.
+/// The postfix items after the `.` token `dot` that `matches` accepts by
+/// name, for the receiver expression before it. Accepting one deletes the
+/// receiver and the dot, which end at `typed`, where the typed prefix
+/// starts, and replaces the prefix with the template text, so the text edit
+/// stays on the cursor's line however many lines the receiver spans.
 pub(super) fn items<'db>(
-    access: &Access<'db>,
+    site: &Site<'db>,
     source: &str,
     dot: &SyntaxToken,
     receiver: &SyntaxNode,
     value: &Subject<'db>,
-    end: TextSize,
+    typed: TextSize,
     matches: impl Fn(&str) -> bool,
 ) -> Vec<CompletionItem> {
     let Some((start, written)) = written_expression(source, receiver, dot) else {
         return Vec::new();
     };
-    let replace = TextRange::new(start, end);
+    let remove = TextRange::new(start, typed);
     let escaped = escape(written);
     TEMPLATES
         .iter()
-        .filter(|template| matches(template.label) && value.satisfies(access, template.needs))
+        .filter(|template| matches(template.label) && value.satisfies(site, template.needs))
         .zip(0..)
         .map(|(template, rank)| CompletionItem {
             snippet: Some(template.snippet.replace("{}", &escaped)),
             insert: Some(template.plain.replace("{}", written)),
-            replace: Some(replace),
+            remove: Some(remove),
             score: FIRST_SCORE - rank,
             ..simple_item(template.label.to_owned(), CompletionKind::Snippet)
         })
@@ -184,7 +193,7 @@ fn written_expression<'a>(
         return None;
     }
     let written = source.get(usize::from(start)..usize::from(end))?;
-    // A receiver on another line than the dot would swallow the lines
+    // A receiver and its dot on different lines would swallow the lines
     // between them.
     (!source[usize::from(end)..usize::from(dot.text_range().start())].contains('\n'))
         .then_some((start, written))
@@ -209,7 +218,6 @@ pub(super) fn admits_null(nullability: Nullability) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use rowan::TextSize;
     use vlie_common::Language;
     use vlie_salsa::TestDb;
 
@@ -243,18 +251,22 @@ mod tests {
             .iter()
             .find(|item| item.label == label && item.kind == CompletionKind::Snippet)
             .unwrap_or_else(|| panic!("no postfix item {label}: {:?}", labels(found)));
-        let range = item
-            .replace
-            .expect("a postfix item replaces the expression");
+        let remove = item.remove.expect("a postfix item deletes the expression");
+        assert_eq!(remove.end(), found.replace.start());
         let inserted = if plain {
             item.insert.clone().unwrap()
         } else {
             item.snippet.clone().unwrap()
         };
+        // The prefix edit comes later in the text, so it applies first.
         let mut out = text.to_owned();
         out.replace_range(
-            usize::from(range.start())..usize::from(range.end()),
+            usize::from(found.replace.start())..usize::from(found.replace.end()),
             &inserted,
+        );
+        out.replace_range(
+            usize::from(remove.start())..usize::from(found.replace.start()),
+            "",
         );
         out
     }
@@ -391,15 +403,17 @@ fun fourth(flag: Boolean?) {
         Box.
     }
     fun third() {
-        val s = \"x\".
+        val a = 1
+        val s = \"$a}\".
     }
 }";
         for site in ["box?.", "Box.\n"] {
             let (found, _) = complete_at(text, site);
             assert!(postfix(&found).is_empty(), "{site}");
         }
-        let (found, text) = complete_at(text, "\"x\".");
-        assert!(accepted(&found, &text, "return", false).contains("return \"x\"$0"));
+        let (found, text) = complete_at(text, "\"$a}\".");
+        assert!(accepted(&found, &text, "return", false).contains("return \"\\$a\\}\"$0"));
+        assert!(accepted(&found, &text, "return", true).contains("return \"$a}\"\n"));
 
         let java = "class A { void run(String s) { s. } }";
         let mut db = TestDb::new();
@@ -408,6 +422,90 @@ fun fourth(flag: Boolean?) {
         let found = completion(db.db(), file, end_of(java, "s."));
         assert!(postfix(&found).is_empty());
         assert!(TEMPLATE_LABELS.iter().all(|l| !labels(&found).contains(l)));
-        let _ = TextSize::from(0);
+    }
+
+    /// REQ-9340: `for` follows what a Kotlin `for` loops over: a type with
+    /// `operator fun iterator()`, and the standard types the loop reads
+    /// through an extension, directly or as a supertype.
+    #[test]
+    fn for_is_offered_for_what_a_loop_reads() {
+        let text = "package kotlin.collections
+interface Map<K, V>
+interface Iterator<T>
+class Bag : Iterable<String> { override fun iterator(): Iterator<String> = TODO() }
+class Own { operator fun iterator(): Iterator<Int> = TODO() }
+class Pairs : Map<String, Int>
+class Cursor : Iterator<Int>
+class Plain
+fun f(bag: Bag, own: Own, pairs: Pairs, cursor: Cursor, text: String, plain: Plain) {
+    bag.
+}
+";
+        for (name, expected) in [
+            ("bag", true),
+            ("own", true),
+            ("pairs", true),
+            ("cursor", true),
+            ("text", true),
+            ("plain", false),
+        ] {
+            let source = text.replace("    bag.\n", &format!("    {name}.\n"));
+            let (found, _) = complete_at(&source, &format!("    {name}.\n"));
+            let offered = postfix(&found).iter().any(|item| item.label == "for");
+            assert_eq!(offered, expected, "{name}");
+        }
+    }
+
+    /// REQ-9340: a receiver spanning lines still gives edits on the cursor's
+    /// line: the prefix edit and a removal of the whole receiver.
+    #[test]
+    fn a_multi_line_receiver_is_removed_by_a_separate_edit() {
+        let text = "class Chain { fun map(f: (Int) -> Int): Chain = this }
+fun f(chain: Chain) {
+    chain.map {
+        it
+    }.re
+}
+";
+        let (found, text) = complete_at(text, "}.re");
+        let edited = accepted(&found, &text, "return", false);
+        assert!(
+            edited.contains("    return chain.map {\n        it\n    \\}$0\n"),
+            "{edited}"
+        );
+        let line = |at: rowan::TextSize| text[..usize::from(at)].matches('\n').count();
+        assert_eq!(line(found.replace.start()), line(found.replace.end()));
+    }
+
+    /// REQ-9340: `super` isn't an expression, so no template wraps it.
+    #[test]
+    fn super_gets_no_template() {
+        let text = "open class Base { fun go() {} }
+class Child : Base() {
+    fun run() {
+        super.
+    }
+}
+";
+        let (found, _) = complete_at(text, "super.");
+        assert!(postfix(&found).is_empty(), "{:?}", labels(&found));
+    }
+
+    /// REQ-9340: the templates stay at the end of a list that members fill
+    /// up to the cap.
+    #[test]
+    fn templates_survive_the_result_cap() {
+        let fields: String = (0..150)
+            .map(|n| format!("    val field{n}: Int = 0\n"))
+            .collect();
+        let text = format!(
+            "class Wide {{\n{fields}    fun run(wide: Wide) {{\n        wide.\n    }}\n}}\n"
+        );
+        let (found, _) = complete_at(&text, "wide.\n");
+        assert_eq!(found.items.len(), 100);
+        assert!(found.incomplete);
+        let tail: Vec<&str> = found.items[95..].iter().map(|i| &*i.label).collect();
+        assert_eq!(tail, ["let", "also", "apply", "val", "return"]);
+        assert_eq!(postfix(&found).len(), 5);
     }
 }

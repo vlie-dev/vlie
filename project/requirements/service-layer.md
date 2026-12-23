@@ -330,4 +330,4 @@ A library method's or constructor's parameter names, shown by completion, signat
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion/postfix.rs, crates/vlie-lsp/src/completion.rs]
 
-After `.` on a Kotlin expression, completion MUST offer the postfix templates `let`, `also`, `apply`, `if`, `for`, `val` and `return` after every real member, where accepting one replaces the expression, the dot and the typed prefix with the template text as a snippet. `if` MUST be offered only for a `Boolean` expression and `for` only for an iterable one, and neither for a nullable expression.
+After `.` on a Kotlin expression, completion MUST offer the postfix templates `let`, `also`, `apply`, `if`, `for`, `val` and `return` after every real member, where accepting one replaces the expression, the dot and the typed prefix with the template text as a snippet, with a text edit on the cursor's line and the expression removed by an additional edit. `if` MUST be offered only for a `Boolean` expression and `for` only for an iterable one, and neither for a nullable expression.

@@ -246,9 +246,13 @@ fn lowered_expr<'db>(
         .map(|(_, &expr)| expr)
 }
 
-/// Whether the inferred type of the lowered `receiver` admits `null`. A
-/// receiver with no inferred type is taken not to.
-pub(super) fn receiver_admits_null(db: &dyn Db, file: SourceFile, receiver: &SyntaxNode) -> bool {
+/// Whether the inferred type of the lowered `receiver` admits `null`, or
+/// `None` where it has no inferred type.
+pub(super) fn receiver_admits_null(
+    db: &dyn Db,
+    file: SourceFile,
+    receiver: &SyntaxNode,
+) -> Option<bool> {
     let core = core_range(receiver);
     crate::cursor_scope::bodies_at(db, file, receiver)
         .into_iter()
@@ -258,7 +262,6 @@ pub(super) fn receiver_admits_null(db: &dyn Db, file: SourceFile, receiver: &Syn
             let ty = inference.expr_types.get(expr)?;
             Some(super::postfix::admits_null(ty.nullability(db)))
         })
-        .unwrap_or(false)
 }
 
 /// [`Receiver::Package`] when the dotted names of `receiver` name a
