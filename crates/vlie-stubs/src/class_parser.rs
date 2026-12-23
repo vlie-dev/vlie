@@ -2007,14 +2007,15 @@ mod tests {
 
     #[test]
     fn a_class_method_is_never_default() {
-        let stub = parse_class_from_bytes(&inner_fixture("Outer$Plain")).unwrap();
-        assert!(stub.members.iter().all(|m| !matches!(
-            m.kind,
+        let stub = parse_class_from_bytes(&class_bytes(61, 0x0021, 0x0001, None, &[])).unwrap();
+        let method = stub.members.iter().find(|m| m.name == "test").unwrap();
+        assert!(matches!(
+            method.kind,
             MemberKind::Method {
-                is_default: true,
+                is_default: false,
                 ..
             }
-        )));
+        ));
     }
 
     #[test]
