@@ -112,7 +112,7 @@ struct Plan {
     schedule: Schedule,
 }
 
-fn analysis_jobs(state: &ServerState) -> Jobs {
+pub(crate) fn analysis_jobs(state: &ServerState) -> Jobs {
     vlie_analysis::resolve_jobs(
         None,
         state.project_config.as_ref().and_then(|c| c.analysis.jobs),

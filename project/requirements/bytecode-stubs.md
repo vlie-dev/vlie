@@ -211,6 +211,7 @@ The merged classpath index MUST NOT hold database-lifetime handles; it names an 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-stubs/src/prefetch.rs, crates/vlie-stubs/src/queries.rs]
 
 Analysis results MUST NOT depend on whether classpath prefetch has reached an archive; prefetch decides only whether a later lookup blocks.
 
@@ -218,10 +219,11 @@ Analysis results MUST NOT depend on whether classpath prefetch has reached an ar
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-stubs/src/prefetch.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-lsp/src/server/tests.rs]
 
-Classpath prefetch MUST run on its own pool, separate from the analysis pool, capped at `min(4, jobs)` threads, so a run pinned to `--jobs 1` does not acquire four more threads.
+Classpath prefetch MUST run on its own pool, separate from the analysis pool, capped at `min(4, jobs)` threads, so a run pinned to `--jobs 1` does not acquire four more threads. Canceling or dropping the prefetch MUST stop its workers from starting further archives, and a replacement MUST NOT run alongside the workers it replaces.
 
 ## REQ-3122
 
@@ -320,6 +322,7 @@ A per-archive index SHOULD be reused by every project on the machine that depend
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-analysis/src/driver.rs]
 
 The number of CPU-bound analysis threads `vlie check` runs MUST NOT exceed the configured `jobs` value.
 

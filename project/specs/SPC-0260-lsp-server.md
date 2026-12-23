@@ -155,8 +155,8 @@ After `initialized`, the server requests the client's `vlie` configuration (`wor
 
 1. The source scan discovers all roots and reports `Indexing: N/M files` as the integer percentage changes (`REQ-8808`). The first installed open buffer enables `OpenFilesParsed` and announces the level. If no file is open, the main loop advances through this level when it receives the scan.
 2. The main loop applies each workspace scan, loads the folder's LMDB indexes, reapplies project settings and editor overlays, sets and announces `FullyParsed` and schedules open-file diagnostics. The second job reads the classpath of the installed roots while requests can use workspace declarations.
-3. The main loop installs the classpath, sweeps transient memos, ends progress, announces `FullSemantic`, requests `Cause::Indexed` refreshes, registers watchers, schedules diagnostics and starts usage collection.
-4. A reload supersedes the active progress. The server discards the superseded results of either job.
+3. The main loop installs the classpath, starts warming its archive indexes on the bounded prefetch pool (`SPC-0740`), sweeps transient memos, ends progress, announces `FullSemantic`, requests `Cause::Indexed` refreshes, registers watchers, schedules diagnostics and starts usage collection.
+4. A reload supersedes the active progress and cancels the classpath warming. The server discards the superseded results of either job. The `shutdown` request cancels the warming without waiting on it.
 
 A scan of no root installs no source and loads no `.vlie.toml`, so the defaults hold, and its classpath is the platform alone: the detected JDK and the Kotlin standard library. Two sessions get it:
 

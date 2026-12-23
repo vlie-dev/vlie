@@ -383,3 +383,60 @@ fn close_params(path: &Path) -> gen_lsp_types::DidCloseTextDocumentParams {
         },
     }
 }
+
+/// A state whose classpath holds the stub fixtures' jars, copied so the
+/// archive indexes the prefetch builds belong to this test alone.
+fn state_with_classpath(dir: &Path) -> ServerState {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+    let jars: Vec<vlie_salsa::JarEntry> = ["java-fixtures.jar", "kotlin-fixtures.jar"]
+        .into_iter()
+        .map(|name| {
+            let copy = dir.join(name);
+            std::fs::copy(fixtures.join(name), &copy).unwrap();
+            vlie_salsa::JarEntry::new(copy, [0; 16])
+        })
+        .collect();
+    let mut state = ServerState::for_test();
+    let classpath = vlie_salsa::ClasspathInput::new(&state.db, Arc::from(jars.as_slice()));
+    state.db.set_classpath(classpath);
+    state
+}
+
+/// REQ-3120, REQ-3121: an installed classpath is warmed in the background,
+/// and each reload's classpath replaces the warming of the one before it.
+#[tokio::test]
+async fn an_installed_classpath_is_warmed_and_each_install_replaces_the_warming() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut state = state_with_classpath(dir.path());
+    assert!(state.classpath_prefetch.is_none());
+    for _ in 0..3 {
+        state.warm_classpath();
+        assert!(
+            state.classpath_prefetch.is_some(),
+            "every install holds the current warming"
+        );
+    }
+    state.classpath_prefetch.take().unwrap().join();
+}
+
+/// A reload cancels the warming of the classpath it replaces, and the
+/// shutdown request cancels it without waiting on it.
+#[tokio::test]
+async fn a_reload_and_the_shutdown_request_cancel_the_warming() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut state = state_with_classpath(dir.path());
+    let cancelled = |state: &ServerState| {
+        state
+            .classpath_prefetch
+            .as_ref()
+            .is_some_and(vlie_stubs::Prefetch::is_cancelled)
+    };
+    state.warm_classpath();
+    state.reload();
+    assert!(cancelled(&state), "kept for the next install to wait out");
+
+    state.warm_classpath();
+    assert!(!cancelled(&state));
+    drop(state.flush_workspace_stores());
+    assert!(cancelled(&state));
+}

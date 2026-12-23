@@ -284,6 +284,11 @@ pub struct ServerState {
     pub(crate) format_configs: vlie_project::FormatConfigs,
     /// Where memory reclamation stands (ADR-0871).
     pub(crate) idle: crate::idle::Idle,
+    /// The background warming of the installed classpath's archive indexes.
+    /// Demand lookups stay authoritative; this only decides whether one
+    /// blocks. Replaced with each installed classpath and cancelled by a
+    /// reload, a shutdown or the session's end.
+    classpath_prefetch: Option<vlie_stubs::Prefetch>,
     /// The session's place in the server's log, given up when the session
     /// ends (ADR-0469).
     _log: crate::logging::Attached,
@@ -334,6 +339,7 @@ impl ServerState {
             project_config: None,
             format_configs: vlie_project::FormatConfigs::default(),
             idle: crate::idle::Idle::default(),
+            classpath_prefetch: None,
         }
     }
 
@@ -664,6 +670,7 @@ impl ServerState {
     fn supersede_indexing(&mut self) {
         self.scanning_sources = false;
         self.watch.discard_buffered();
+        self.cancel_classpath_warming();
         if let Some(progress) = self.indexing.take() {
             progress.cancel();
             progress.end("Superseded");
@@ -836,6 +843,7 @@ impl ServerState {
                 }
             }
         }
+        self.warm_classpath();
         self.db.gc_sweep();
         crate::executor::indexed(self);
         crate::watch::indexed(self);
@@ -864,6 +872,33 @@ impl ServerState {
         crate::refresh::request(self, crate::refresh::Cause::Indexed);
         self.schedule_open_diagnostics();
         crate::usages::collect(self);
+    }
+
+    /// Cancel the warming without waiting on it. The handle stays, so the
+    /// next install's workers wait out the cancelled ones.
+    fn cancel_classpath_warming(&self) {
+        if let Some(prefetch) = &self.classpath_prefetch {
+            prefetch.cancel();
+        }
+    }
+
+    /// Warm the installed classpath's archive indexes on the prefetch pool,
+    /// in classpath order, replacing the warming of the classpath it
+    /// supersedes. The pool is `min(4, jobs)` threads off the event loop and
+    /// the analysis pool, and the replacement's workers wait out the
+    /// cancelled ones, so reloads never stack pools.
+    fn warm_classpath(&mut self) {
+        let archives = self
+            .db
+            .classpath()
+            .map(|classpath| classpath.jars(&self.db).to_vec())
+            .unwrap_or_default();
+        let jobs = delivery::analysis_jobs(self).threads();
+        self.classpath_prefetch = Some(vlie_stubs::prefetch_archives_after(
+            self.classpath_prefetch.take(),
+            archives,
+            jobs,
+        ));
     }
 
     pub(crate) fn open_files_parsed(&mut self) {
@@ -950,6 +985,7 @@ impl ServerState {
     fn flush_workspace_stores(
         &mut self,
     ) -> impl Future<Output = Result<(), async_lsp::ResponseError>> + Send + 'static + use<> {
+        self.cancel_classpath_warming();
         crate::executor::on_snapshot_to_completion::<ShutdownRequest, _, _, _>(self, |state| {
             let write = crate::usages::IndexWrite::new(state);
             move |db| write.persist(db)

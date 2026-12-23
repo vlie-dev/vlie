@@ -1573,6 +1573,63 @@ mod tests {
         assert!(first.contains("Test"));
     }
 
+    /// REQ-3120: warming and demand share one slot per archive, whichever
+    /// reaches it first, and a release-specific view keeps a slot of its own.
+    #[test]
+    fn warming_and_demand_share_one_index_per_archive_and_release() {
+        let tmp = TempDir::new().unwrap();
+        let jar_bytes = make_test_jar();
+        let jar_path = tmp.path().join("prefetch-race.jar");
+        std::fs::write(&jar_path, &jar_bytes).unwrap();
+        let hash = *vlie_common::ContentHash::of_bytes(&jar_bytes).as_bytes();
+        let entry = JarEntry::new(jar_path.clone(), hash);
+        let released = JarEntry::at_release(jar_path, hash, 8);
+
+        let db = VlieDatabase::new();
+        let barrier = std::sync::Barrier::new(2);
+        let (warmed, demanded) = std::thread::scope(|scope| {
+            let warm = scope.spawn(|| {
+                barrier.wait();
+                warm_archive_index(&entry.path, entry.hash, entry.release)
+            });
+            barrier.wait();
+            let demanded = jar_class_index(&db, entry.jar_id(&db));
+            (warm.join().unwrap(), demanded)
+        });
+        assert!(Arc::ptr_eq(&warmed, &demanded), "one build serves both");
+        assert!(demanded.contains("Test"));
+
+        let warmed_release = warm_archive_index(&released.path, released.hash, released.release);
+        let demanded_release = jar_class_index(&db, released.jar_id(&db));
+        assert!(Arc::ptr_eq(&warmed_release, &demanded_release));
+        assert!(
+            !Arc::ptr_eq(&warmed, &warmed_release),
+            "a release view is a separate slot"
+        );
+    }
+
+    /// REQ-3120: a cancelled prefetch leaves demand lookups building on
+    /// their own, and the results match a joined one's.
+    #[test]
+    fn a_cancelled_prefetch_leaves_demand_lookups_authoritative() {
+        let tmp = TempDir::new().unwrap();
+        let archives: Vec<JarEntry> = (0..3)
+            .map(|i| {
+                let path = tmp.path().join(format!("cancelled-{i}.jar"));
+                std::fs::write(&path, make_test_jar()).unwrap();
+                JarEntry::new(path, [0; 16])
+            })
+            .collect();
+        let prefetch = crate::prefetch_archives(archives.clone(), 4);
+        prefetch.cancel();
+        prefetch.join();
+
+        let db = VlieDatabase::new();
+        for archive in &archives {
+            assert!(jar_class_index(&db, archive.jar_id(&db)).contains("Test"));
+        }
+    }
+
     /// REQ-3117: a build that unwinds leaves its key's slot empty and the map
     /// lock usable, so the next caller builds again and every later caller
     /// shares that build.

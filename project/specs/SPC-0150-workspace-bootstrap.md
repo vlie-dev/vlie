@@ -132,7 +132,7 @@ Gold fixtures specify explicit module assignments via a `// MODULE: <id>` direct
 
 ### Classpath and toolchain platforms
 
-`scan_classpath` assembles the `JarEntry` pool for `ClasspathInput`:
+`scan_classpath` assembles the `JarEntry` pool for `ClasspathInput`. The pool's order is the prefetch priority (`SPC-0740`): the JDK platform archives come first, then the Kotlin stdlib, then the dependencies in a stable order.
 
 1. **Workspace JDK**: Opens the detected JDK's `ct.sym` at the synced project's target release when available, or falls back to the detected JDK runtime image (`jrt` / `modules`).
 2. **Per-compilation `--release` views**: Loads additional `ct.sym` release views named by individual compilations. `ct.sym` views are never wired as `--system`.
