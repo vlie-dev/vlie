@@ -219,6 +219,12 @@ fn generate_missed_sources(
     Ok(())
 }
 
+/// Whether a dependency of this type contributes to the classpath, directly
+/// as an archive or, for a `pom` type, through the dependencies it declares.
+fn follows_dependencies(kind: &str) -> bool {
+    kind == "pom" || is_classpath_artifact_type(kind)
+}
+
 fn scope_rank(scope: &str) -> u8 {
     match scope {
         "compile" => 4,
@@ -326,6 +332,7 @@ enum FallbackRunOutcome {
 struct DetailedListEntry {
     group: String,
     artifact: String,
+    kind: String,
     classifier: Option<String>,
     version: String,
     scope: String,
@@ -360,6 +367,7 @@ fn dependency_list_detailed(text: &str) -> Vec<DetailedListEntry> {
             Some(DetailedListEntry {
                 group: caps[1].to_string(),
                 artifact: caps[2].to_string(),
+                kind: caps[3].to_string(),
                 classifier: normalized_classifier(&caps[3], caps.get(4).map(|m| m.as_str()))
                     .map(str::to_string),
                 version: caps[5].to_string(),
@@ -432,13 +440,15 @@ fn effective_pom_classpaths(
             if let Some(sib) = find_sibling(dep) {
                 let is_test_jar =
                     dep.kind == "test-jar" || dep.classifier.as_deref() == Some("tests");
-                if is_test_jar || is_classpath_artifact_type(&dep.kind) {
-                    let out = if is_test_jar {
-                        &reactor[sib].outputs[1]
-                    } else {
-                        &reactor[sib].outputs[0]
-                    };
-                    order.push(Entry::Local(&dep.scope, out.to_string_lossy().into_owned()));
+                if is_test_jar || follows_dependencies(&dep.kind) {
+                    if is_test_jar || is_classpath_artifact_type(&dep.kind) {
+                        let out = if is_test_jar {
+                            &reactor[sib].outputs[1]
+                        } else {
+                            &reactor[sib].outputs[0]
+                        };
+                        order.push(Entry::Local(&dep.scope, out.to_string_lossy().into_owned()));
+                    }
                     let rank = scope_rank(&dep.scope);
                     if visited_siblings
                         .get(&(sib, is_test_jar))
@@ -448,7 +458,7 @@ fn effective_pom_classpaths(
                         queue.push_back((sib, dep.scope.clone(), is_test_jar));
                     }
                 }
-            } else if is_classpath_artifact_type(&dep.kind)
+            } else if follows_dependencies(&dep.kind)
                 && !dep.version.is_empty()
                 && !dep.version.contains("${")
             {
@@ -482,20 +492,22 @@ fn effective_pom_classpaths(
                 };
                 if let Some(sib2) = find_sibling(dep) {
                     let tj2 = dep.kind == "test-jar" || dep.classifier.as_deref() == Some("tests");
-                    if tj2 || is_classpath_artifact_type(&dep.kind) {
-                        let out = if tj2 {
-                            &reactor[sib2].outputs[1]
-                        } else {
-                            &reactor[sib2].outputs[0]
-                        };
-                        order.push(Entry::Local(eff_scope, out.to_string_lossy().into_owned()));
+                    if tj2 || follows_dependencies(&dep.kind) {
+                        if tj2 || is_classpath_artifact_type(&dep.kind) {
+                            let out = if tj2 {
+                                &reactor[sib2].outputs[1]
+                            } else {
+                                &reactor[sib2].outputs[0]
+                            };
+                            order.push(Entry::Local(eff_scope, out.to_string_lossy().into_owned()));
+                        }
                         let rank = scope_rank(eff_scope);
                         if visited_siblings.get(&(sib2, tj2)).is_none_or(|&r| rank > r) {
                             visited_siblings.insert((sib2, tj2), rank);
                             queue.push_back((sib2, eff_scope.to_string(), tj2));
                         }
                     }
-                } else if is_classpath_artifact_type(&dep.kind)
+                } else if follows_dependencies(&dep.kind)
                     && !dep.version.is_empty()
                     && !dep.version.contains("${")
                 {
@@ -654,6 +666,9 @@ fn effective_pom_classpaths(
             let child_idx = child_indices[pos];
             if let Some(resolved_list) = &child_resolved[child_idx] {
                 for item in resolved_list {
+                    if !is_classpath_artifact_type(&item.kind) {
+                        continue;
+                    }
                     let mapped_scope = if item.matches(dep) {
                         Some(scope)
                     } else {
@@ -686,9 +701,11 @@ fn effective_pom_classpaths(
             let repo = repo_dir.unwrap_or_else(|| Path::new(""));
             let candidate = expected_path_in_repo(dep, repo);
             let exists_on_disk = candidate.is_file();
+            // A `pom` dependency has no archive of its own to retain.
+            let has_archive = is_classpath_artifact_type(&dep.kind);
 
             if confirmed_unresolvable {
-                if exists_on_disk {
+                if exists_on_disk && has_archive {
                     push_or_upgrade(scope, candidate.to_string_lossy().into_owned());
                 }
                 if !mod_unresolved.contains(&coord) {
@@ -721,7 +738,9 @@ fn effective_pom_classpaths(
                 }
                 // Retain unproven dependencies (including uncached snapshots)
                 // rather than silently dropping them (`REQ-8661`).
-                push_or_upgrade(scope, candidate.to_string_lossy().into_owned());
+                if has_archive {
+                    push_or_upgrade(scope, candidate.to_string_lossy().into_owned());
+                }
                 if !exists_on_disk && !mod_unresolved.contains(&coord) {
                     mod_unresolved.push(coord);
                 }

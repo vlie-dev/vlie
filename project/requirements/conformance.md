@@ -713,11 +713,11 @@ Vlie MUST report every violation of the sealed-hierarchy rules of JLS 8.1.1.2, 8
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/pom_tests.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery.rs, crates/vlie-project/src/sync/maven/version.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/maven/unpacked.rs, crates/vlie-project/src/sync/nested/ownership_tests.rs, crates/vlie-project/src/sync/nested/wire.rs]
 
-`vlie sync` MUST give each module the project's default build compiles the same source roots and compile classpath that build uses for it, including dependencies selected by a classifier or a test-jar type.
+`vlie sync` MUST give each module the project's default build compiles the same source roots and compile classpath that build uses for it, including dependencies selected by a classifier or a test-jar type, the dependencies a `pom`-type dependency declares, and the compile-scope transitives of a `provided` dependency.
 
 A dependency the build resolves and sync drops turns every use of it into an unresolved-name Error on code that compiles: error-prone's `org.safere` dependency and netty's classifier-selected QUIC artifact show it.
 

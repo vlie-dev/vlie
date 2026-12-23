@@ -306,6 +306,119 @@ exit 0\n",
     );
 }
 
+/// A `pom`-type dependency contributes the dependencies it declares and not
+/// its own descriptor, and a `provided` dependency contributes its transitives.
+#[cfg(unix)]
+#[test]
+fn effective_pom_fallback_follows_pom_type_and_provided_transitives() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("pom.xml"),
+        "<project><modules><module>app</module></modules></project>",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("app/src/main/java")).unwrap();
+    std::fs::create_dir_all(root.join("app/src/test/java")).unwrap();
+    let canon = root.canonicalize().unwrap();
+    let base = archive(&canon, false);
+    let jar = |name: &str| {
+        let path = canon.join(name);
+        std::fs::copy(&base, &path).unwrap();
+        path
+    };
+    let unix_common = jar("unix-common.jar");
+    let svm = jar("svm.jar");
+    let graal = jar("graal-sdk.jar");
+    let descriptor = canon.join("unix-core.pom");
+    std::fs::write(&descriptor, "<project/>").unwrap();
+    std::fs::write(
+        root.join("mvnw"),
+        format!(
+            "#!/bin/sh\n\
+case \"$*\" in\n\
+  *help:effective-pom*)\n\
+mkdir -p \"{canon}/.vlie\"\n\
+cat > \"{canon}/.vlie/effective-pom.xml\" <<'EOF'\n\
+<projects>\n\
+  <project>\n\
+<groupId>x</groupId><artifactId>app</artifactId><version>1.0</version>\n\
+<build>\n\
+  <directory>{canon}/app/target</directory>\n\
+  <sourceDirectory>{canon}/app/src/main/java</sourceDirectory>\n\
+  <testSourceDirectory>{canon}/app/src/test/java</testSourceDirectory>\n\
+  <plugins>\n\
+    <plugin><artifactId>maven-compiler-plugin</artifactId><executions>\n\
+      <execution><id>default-compile</id><goals><goal>compile</goal></goals></execution>\n\
+      <execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution>\n\
+    </executions></plugin>\n\
+  </plugins>\n\
+</build>\n\
+<dependencies>\n\
+  <dependency><groupId>org.example</groupId><artifactId>unix-core</artifactId>\
+    <version>1.0</version><type>pom</type><scope>compile</scope></dependency>\n\
+  <dependency><groupId>org.example</groupId><artifactId>svm</artifactId>\
+    <version>1.0</version><scope>provided</scope></dependency>\n\
+</dependencies>\n\
+  </project>\n\
+</projects>\n\
+EOF\n\
+exit 1\n\
+;;\n\
+  *fallback-reactor*)\n\
+pom=\"\"\n\
+prev=\"\"\n\
+for a in \"$@\"; do\n\
+  if [ \"$prev\" = \"-f\" ]; then pom=\"$a\"; fi\n\
+  prev=\"$a\"\n\
+done\n\
+fdir=$(dirname \"$pom\")\n\
+for m in \"$fdir\"/m*; do\n\
+  [ -f \"$m/pom.xml\" ] || continue\n\
+  if grep -q \"<artifactId>unix-core</artifactId>\" \"$m/pom.xml\"; then\n\
+    printf 'The following files have been resolved:\
+        \\n   org.example:unix-core:pom:1.0:compile:{descriptor}\
+        \\n   org.example:unix-common:jar:1.0:compile:{unix_common}\\n' \
+        > \"$m/deps.txt\"\n\
+  else\n\
+    printf 'The following files have been resolved:\
+        \\n   org.example:svm:jar:1.0:compile:{svm}\
+        \\n   org.example:graal-sdk:jar:1.0:compile:{graal}\\n' \
+        > \"$m/deps.txt\"\n\
+  fi\n\
+done\n\
+;;\n\
+  *dependency:tree*)\n\
+exit 1\n\
+;;\n\
+esac\n\
+exit 0\n",
+            canon = canon.display(),
+            descriptor = descriptor.display(),
+            unix_common = unix_common.display(),
+            svm = svm.display(),
+            graal = graal.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let options = SyncOptions::new(root.to_path_buf());
+    let project = sync_maven(root, &options).unwrap();
+    let pooled = |path: &Path| {
+        project
+            .jar_pool
+            .iter()
+            .any(|j| j.path == path.to_string_lossy())
+    };
+    assert!(pooled(&unix_common), "{:?}", project.jar_pool);
+    assert!(pooled(&svm), "{:?}", project.jar_pool);
+    assert!(pooled(&graal), "{:?}", project.jar_pool);
+    assert!(!pooled(&descriptor), "{:?}", project.jar_pool);
+    let app = project.modules.iter().find(|m| m.id == ":app").unwrap();
+    assert!(app.unresolved_dependencies.is_empty());
+}
+
 #[cfg(unix)]
 #[test]
 fn generate_missed_sources_skips_modules_using_unbuilt_reactor_plugins() {
