@@ -797,6 +797,8 @@ fn kotlin_script_gets_import_organize_and_fix_all_actions() {
     db.add_java("package p.one;\npublic class Single {}");
     let text = "import b.B\nimport a.A\nval s: Single? = null\n";
     let (file, _) = db.add_file_lang(text, Language::KotlinScript);
+    let call = "val s = Single.make()\n";
+    let (call_file, _) = db.add_file_lang(call, Language::KotlinScript);
     db.seal_workspace();
     let shown = [unresolved_in(
         DiagnosticKind::KUnresolvedTypeRef,
@@ -813,5 +815,25 @@ fn kotlin_script_gets_import_organize_and_fix_all_actions() {
     assert_eq!(
         source_action(&db, file, &shown, ActionKind::FixAll).unwrap(),
         "import b.B\nimport a.A\nimport p.one.Single\nval s: Single? = null\n"
+    );
+
+    let shown = [unresolved_in(
+        DiagnosticKind::KUnresolvedReference,
+        call,
+        "Single",
+    )];
+    let actions = code_actions(db.db(), call_file, &shown);
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].title, "Import 'p.one.Single'");
+    let tx = compute_fix(
+        db.db(),
+        call_file,
+        &actions[0].data,
+        &FormatOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::transaction::apply(call, &tx.file_edits[0].edits),
+        "import p.one.Single\n\nval s = Single.make()\n"
     );
 }
