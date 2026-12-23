@@ -175,6 +175,30 @@ pub(super) fn find_system_tool(system: BuildSystem) -> Option<PathBuf> {
     which::which(command).ok()
 }
 
+/// Check the file type, platform suffix and the process's effective access.
+pub(super) fn launcher_ready(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let batch = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Access, AtFlags, CWD, accessat};
+        !batch && accessat(CWD, path, Access::EXEC_OK, AtFlags::EACCESS).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        batch
+            || path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    }
+    #[cfg(not(any(unix, windows)))]
+    !batch
+}
+
 /// Make the wrapper at `path` executable when it isn't, as a checkout that
 /// lost the executable bit leaves it, and say so (REQ-1139).
 ///

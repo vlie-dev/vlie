@@ -157,6 +157,11 @@ without locking or syncing. It distinguishes missing hashes from matching
 hashes and reports the last recorded failure alongside the published model's
 failed builds.
 
+Doctor inspects the initial build launcher JVM from `JAVA_HOME` or the
+`java` executable on `PATH`. The capture plugin uses its own JDK discovery,
+including the compiler needed to build it. Doctor does not use capture
+discovery to determine the launcher's JVM.
+
 ### `.vlie/project.json` schema (version 3)
 
 The Vlie writer records its release in the optional top-level

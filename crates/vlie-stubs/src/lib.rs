@@ -76,8 +76,8 @@ pub use automatic_module::{
 
 /// JDK detection and access.
 pub use jdk::{
-    JdkError, JdkSource, archive_version_fingerprint, check_jdk_readable, detect_jdk,
-    detect_jdk_with_origin, jdk_at, jdk_boot_companion_jars, jdk_jar_entry, list_jdk_classes,
+    JdkError, JdkSearch, JdkSource, archive_version_fingerprint, check_jdk_readable, detect_jdk,
+    inspect_jdk, jdk_at, jdk_boot_companion_jars, jdk_jar_entry, list_jdk_classes,
     list_jdk_entries, read_jdk_class,
 };
 
@@ -91,7 +91,7 @@ pub use jdk_modules::{
 
 /// Kotlin standard-library JAR detection.
 pub use jimage::JImageError;
-pub use kotlin_stdlib::detect_kotlin_stdlib;
+pub use kotlin_stdlib::{StdlibAvailability, detect_kotlin_stdlib, inspect_kotlin_stdlib};
 
 /// Salsa tracked queries for bytecode stubs.
 pub use library_symbols::{

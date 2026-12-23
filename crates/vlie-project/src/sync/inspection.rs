@@ -9,8 +9,9 @@ use serde::Deserialize;
 
 use crate::BuildSystem;
 
-use super::config::{
-    PROJECT_CONFIG_PATH, ProjectConfig, ProjectConfigError, load_project_config_with, read_model_at,
+use super::config::ProjectConfig;
+use super::model_file::{
+    PROJECT_CONFIG_PATH, ProjectConfigError, load_project_config_with, read_model_at,
 };
 use super::run::{RunRecord, RunState, load_run};
 
@@ -95,23 +96,38 @@ pub fn inspect_model(root: &Path) -> ModelInspection {
 /// A build launcher's origin and path.
 pub enum Launcher {
     /// The workspace wrapper selected by sync.
-    Wrapper(PathBuf),
+    Wrapper {
+        /// Resolved wrapper path.
+        path: PathBuf,
+        /// Whether the wrapper passes the platform's filesystem execution check.
+        launchable: bool,
+    },
     /// The system launcher selected from PATH.
     System(PathBuf),
 }
 
+/// Static launcher inspection for the selected build system.
+pub struct LauncherInspection {
+    /// Build system selected from the model and workspace.
+    pub system: BuildSystem,
+    /// Launcher or error encountered while resolving the wrapper.
+    pub launcher: std::io::Result<Option<Launcher>>,
+}
+
 /// Select the root build tool and locate its launcher without changing it.
+///
+/// # Errors
 /// The launcher result carries an I/O error if a wrapper cannot be resolved.
-pub fn inspect_launcher(
-    root: &Path,
-    model: Option<&ProjectConfig>,
-) -> (BuildSystem, std::io::Result<Option<Launcher>>) {
+pub fn inspect_launcher(root: &Path, model: Option<&ProjectConfig>) -> LauncherInspection {
     let system = super::selected_build_system(root, None, model);
     let launcher = super::tool::find_wrapper(root, system).map(|wrapper| match wrapper {
-        Some(path) => Some(Launcher::Wrapper(path)),
+        Some(path) => Some(Launcher::Wrapper {
+            launchable: super::tool::launcher_ready(&path),
+            path,
+        }),
         None => super::tool::find_system_tool(system).map(Launcher::System),
     });
-    (system, launcher)
+    LauncherInspection { system, launcher }
 }
 
 #[cfg(test)]

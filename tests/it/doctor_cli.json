@@ -3,6 +3,7 @@
     "hint": "Set JAVA_HOME to a JDK with a readable runtime image.",
     "origin": "JAVA_HOME",
     "path": "$ROOT/jdk/lib/modules",
+    "platform_default_unconfirmed": false,
     "status": "error",
     "summary": "Analysis JDK image is unreadable."
   },
@@ -24,6 +25,7 @@
     "summary": "Configuration read."
   },
   "kotlin_stdlib": {
+    "fallback_availability": "readable",
     "fallback_path": "$ROOT/kotlin-stdlib.jar",
     "hint": null,
     "model_jars": [],
@@ -54,11 +56,11 @@
     "writer_version": "0.0.2"
   },
   "sync_jdk": {
-    "hint": "Set JAVA_HOME to the JDK used for sync.",
+    "hint": "Set JAVA_HOME to a JDK with a launchable Java executable.",
     "launcher": null,
-    "path": null,
+    "path": "$ROOT/jdk",
     "status": "error",
-    "summary": "No sync JDK found."
+    "summary": "JAVA_HOME has no launchable Java executable."
   },
   "trust": {
     "hint": "If you trust this workspace, run vlie sync --trust.",

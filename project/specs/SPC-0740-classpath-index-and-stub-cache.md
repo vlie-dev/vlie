@@ -155,7 +155,6 @@ Every classpath type has a single interned `TypeId` keyed by binary name (`DeclO
 - **Hierarchy equality**. The tracked `hierarchy_copies_differ` query compares bytecode kind, static and inner class status, readability, nullability defaults, type parameters and complete superclass and interface references, including generic arguments on enclosing classes. Differences confined to members do not split a supertype memo. A reference shadowed by workspace source in any copy requires the caller's own compilation.
 - **Supertype memo sharing (REQ-9897).** The cycle-safe `view_matters` query joins `ViewDependence` across all ancestors, including parents named only by later copies. `None` pools the walk across compilations. `Compilation` preserves the reader's own compilation when workspace visibility matters. `Copies(scope)` keys the walk on the interned `ArchiveSelection(scope, ordered_visible)` with no compilation. All three paths preserve the Kotlin source view.
 - **Archive selection.** `archive_selection` restricts the reader's search order to the visible archives in `scope`. The scope includes every archive holding a hierarchy copy that can affect the walk. `selection_class_view` ranks the visible subsequence, hides the other archives in scope and leaves every archive outside it unranked and readable in pool order. This lets compilations share walks through nested bytecode supertypes even when only one lists the declaring library. A change to the order or visibility of relevant copies selects a different key. Ordinary compilation reads still use the full class view (REQ-5870).
-- **Reversal conditions:** Reconsider the explicit `ClassViewKey` design only if workspaces routinely load mostly disjoint copies per compilation (making per-compilation databases cheaper in memory than per-copy declarations) or if Salsa introduces ambient context-keyed queries.
 
 ### Release selection and JDK detection
 
@@ -169,9 +168,10 @@ Release-aware indexing combines `ct.sym`, multi-release JARs, and per-compilatio
 - **Classpath-first supertype resolution.** Bytecode supertypes resolve against the classpath before falling back to workspace source so a compiled library does not collide with newer sources in the same tree.
 - **Zero-config JDK detection (`REQ-8623`).** `vlie_stubs::jdk::detect_jdk` checks `$JAVA_HOME`, then macOS `/usr/libexec/java_home`, then the standard install directories, and last the `java` launcher on `PATH`. The directories are `/Library/Java/JavaVirtualMachines` on macOS, `/usr/lib/jvm` and `/usr/java` on Linux, and on Windows the `Java`, `Eclipse Adoptium`, `Microsoft`, `Zulu`, `Amazon Corretto`, `BellSoft`, and `Semeru` directories under `%ProgramFiles%`, `%ProgramW6432%`, and `%ProgramFiles(x86)%`. A directory of JDKs gives its newest, sorted by the version numbers in each name. The `PATH` step takes the first `java` or `java.exe` file, resolves its links, and uses the parent of its `bin` directory as the home, so a package manager's shim reaches the JDK it points to. No step starts a JVM or runs `java -version` (a build's own JDK is found separately by the sync, `SPC-0160`).
 
-`vlie doctor` uses the same default analysis JDK detection and reports the
-runtime image path, the discovery step that selected it, and readability.
-The report does not scan or register classpath archives.
+`vlie doctor` reports the default analysis platform candidate from
+`JAVA_HOME`, standard installation directories, or `PATH`. It reads only
+the filesystem. On macOS it leaves the system-selected default unconfirmed
+when discovery proceeds past `JAVA_HOME`.
 
 ### Archive reading and class directories
 

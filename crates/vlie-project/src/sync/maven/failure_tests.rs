@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use super::super::config::load_project_config;
+use super::super::model_file::load_project_config;
 use super::lifecycle_tests::{calls, effective_pom, fake_project, generated_sources};
 use super::*;
 

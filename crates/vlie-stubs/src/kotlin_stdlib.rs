@@ -58,6 +58,59 @@ pub fn detect_kotlin_stdlib() -> Option<PathBuf> {
     None
 }
 
+/// Filesystem availability of a JVM Kotlin standard-library JAR.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum StdlibAvailability {
+    /// A readable ZIP with a readable `kotlin.Unit` class.
+    Readable,
+    /// No file exists at the named path.
+    Missing,
+    /// The file could not be opened or does not carry the expected class.
+    Unusable,
+}
+
+/// Read a bounded identifying class from the archive without extraction.
+pub fn inspect_kotlin_stdlib(path: &Path) -> StdlibAvailability {
+    use std::io::Read as _;
+
+    // Unit is tiny. Bound decompression even for a mislabeled archive.
+    const MAX_UNIT_BYTES: u64 = 64 * 1024;
+    match path.metadata() {
+        Ok(metadata) if metadata.is_file() => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return StdlibAvailability::Missing;
+        }
+        _ => return StdlibAvailability::Unusable,
+    }
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return StdlibAvailability::Missing;
+        }
+        Err(_) => return StdlibAvailability::Unusable,
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return StdlibAvailability::Unusable;
+    };
+    let Ok(unit) = archive.by_name("kotlin/Unit.class") else {
+        return StdlibAvailability::Unusable;
+    };
+    let mut bytes = Vec::new();
+    if unit.size() <= MAX_UNIT_BYTES
+        && unit
+            .take(MAX_UNIT_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .is_ok()
+        && bytes.len() as u64 <= MAX_UNIT_BYTES
+        && crate::parse_class_from_bytes(&bytes)
+            .is_ok_and(|class| class.fqn.as_str() == "kotlin.Unit" && class.unreadable.is_none())
+    {
+        StdlibAvailability::Readable
+    } else {
+        StdlibAvailability::Unusable
+    }
+}
+
 /// True for a Kotlin stdlib JAR file name we want (the main artifact, not its
 /// `-sources`/`-javadoc` companions or the `-common`/`-js` variants).
 fn is_stdlib_jar(name: &str) -> bool {

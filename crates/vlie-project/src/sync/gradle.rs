@@ -13,7 +13,8 @@ use vlie_common::jdk_feature_version;
 mod retry;
 
 use super::Extracted;
-use super::config::{FailedBuild, ModelError, ProjectConfig};
+use super::config::{FailedBuild, ProjectConfig};
+use super::model_file::ModelError;
 use super::options::{BuildTool, SyncError, SyncOptions};
 use super::tool;
 
@@ -456,7 +457,7 @@ fn run_model(
     // whatever the exit code, so the sync names the rule and module (REQ-1127).
     let parsed = std::fs::File::open(output_path)
         .ok()
-        .map(|file| super::config::read_model(std::io::BufReader::new(file)));
+        .map(|file| super::model_file::read_model(std::io::BufReader::new(file)));
     let raw = match parsed {
         Some(Ok(raw)) => raw,
         Some(Err(ModelError::Invalid(violation))) => {
@@ -908,7 +909,7 @@ fn sync_and_merge_buildsrc(
         }
         return Ok(());
     };
-    let parsed = super::config::read_model(std::io::BufReader::new(file));
+    let parsed = super::model_file::read_model(std::io::BufReader::new(file));
     std::fs::remove_file(&output_path).ok();
     if let Ok(buildsrc_raw) = parsed {
         merge_buildsrc_model(root, raw, buildsrc_raw);

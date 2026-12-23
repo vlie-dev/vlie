@@ -76,7 +76,7 @@ pub enum SyncError {
     Cancelled,
     /// An existing project model could not be loaded.
     #[error(transparent)]
-    ProjectConfig(#[from] super::config::ProjectConfigError),
+    ProjectConfig(#[from] super::model_file::ProjectConfigError),
     /// The model the sync built breaks a rule the loader enforces, so none was
     /// written: it would load as no model at all.
     #[error("the sync built a project model that breaks a rule, so none was written: {0}")]

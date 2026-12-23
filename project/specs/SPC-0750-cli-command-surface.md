@@ -74,7 +74,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `lsp`, `version`, hidden `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                             |
+| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                   |
 | Owning modules | Root `vlie` package (`src/main.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/usage.rs`, `src/terminal.rs`, `src/lib.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`), `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
@@ -261,19 +261,27 @@ workspace directory, and output errors exit `2` (`REQ-1985`).
 The text report includes the following sections. Each has an `ok`, `warning`,
 or `error` status and findings with a fix hint when action is needed.
 
-- **Analysis JDK** gives the detected runtime image, its discovery source, and
-  whether Vlie can read the image. **Sync JDK** gives the JDK sync discovers
-  from `JAVA_HOME` or `PATH`, or identifies a launcher that needs execution
-  to resolve its JDK.
+- **Analysis JDK** gives the runtime image found on disk, its discovery source,
+  and whether Vlie can read it. On macOS, discovery outside `JAVA_HOME` leaves
+  the system-selected default unconfirmed because doctor does not invoke
+  `java_home`.
+- **Sync JDK** describes the initial Maven or Gradle launcher JVM. A configured
+  `JAVA_HOME` must provide a launchable Java executable. Without it, doctor
+  looks for `java` on `PATH` and reports a shim when its JVM home cannot be
+  resolved on disk. A successful check establishes filesystem readiness.
+  Launcher scripts, Gradle JVM retries, and build toolchains can affect the
+  JVM that runs the build.
 - **Kotlin stdlib** gives the discovered fallback JAR and paths of Kotlin
-  stdlib dependencies recorded in the model, with their presence on disk.
+  stdlib dependencies recorded in the model. It distinguishes missing files
+  from unusable archives by checking for a readable `kotlin.Unit` class.
 - **Build tool** gives the selected root build system and wrapper or system
-  launcher. Readiness reflects the filesystem and platform executable
-  permissions. Execution is unverified.
+  launcher. On Unix, wrapper readiness checks the invoking process's
+  effective execute access. Execution is unverified.
 - **Workspace trust** reports whether the workspace is trusted and the user
   trust list consulted. An invalid or disallowed trust list is an error.
 - **Model** reports the published model's path, writer version when recorded,
   freshness, failed builds, and any failure from the last sync run record.
+  A model without writer metadata shows `unknown` in text and `null` in JSON.
   It distinguishes current, stale, unrecorded hashes, missing, and invalid.
 - **Workspace store** and **Shared library store** give the store directories
   and byte counts summed over regular files. An absent store has size zero.
@@ -309,12 +317,11 @@ Workspace file discovery is implemented in `vlie-workspace/src/bootstrap.rs` (`d
 
 Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 
-| Code | Meaning                                                                                                                          |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The command did what it was asked, and no diagnostic reached the `--fail-on` threshold.                                          |
-| `1`  | A diagnostic at or above `--fail-on` was found (`REQ-3224`).                                                                     |
-| `2`  | The run failed: a usage error, a configuration error, an untrusted workspace or an internal failure.                             |
-| `3`  | Reserved for a target that matched no declaration, or matched several and the candidates were listed; no command returns it yet. |
+| Code | Meaning                                                                                                   |
+| ---- | --------------------------------------------------------------------------------------------------------- |
+| `0`  | The command did what it was asked, and no diagnostic reached the `--fail-on` threshold.                   |
+| `1`  | A check found diagnostics at or above `--fail-on` (`REQ-3224`), or `fmt --check` found unformatted files. |
+| `2`  | The run failed: a usage error, a configuration error, an untrusted workspace or an internal failure.      |
 
 `vlie lsp` keeps the protocol's codes in the table below.
 

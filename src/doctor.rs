@@ -9,9 +9,11 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Value, json};
 use vlie::output::OutputFormat;
-use vlie_project::sync::{JdkInspection, Launcher, ModelFreshness, ModelInspection};
+use vlie_project::sync::{
+    Launcher, LauncherInspection, LauncherJvm, ModelFreshness, ModelInspection,
+};
 use vlie_project::{BuildSystem, ProjectConfig};
-use vlie_stubs::{JdkSource, check_jdk_readable, detect_jdk_with_origin};
+use vlie_stubs::{JdkSource, check_jdk_readable, inspect_jdk};
 
 use crate::project_cli::{format_error_chain, plain, report_failure};
 
@@ -61,7 +63,9 @@ impl Section {
         writeln!(out, "{title} [{}] {}", self.status.label(), self.summary)?;
         if let Some(fields) = self.details.as_object() {
             for (key, value) in fields {
-                if !value.is_null() {
+                if key == "writer_version" && value.is_null() {
+                    writeln!(out, "  writer version: unknown")?;
+                } else if !value.is_null() {
                     let display = value
                         .as_str()
                         .map_or_else(|| value.to_string(), str::to_owned);
@@ -91,16 +95,18 @@ struct Report {
 }
 
 impl Report {
-    fn inspect(root: &Path, config: Option<&Path>) -> Self {
+    fn inspect(root: &Path, config: Option<&Path>, discovery: &JdkDiscovery) -> Self {
         let model = vlie_project::sync::inspect_model(root);
         let published = model.model.as_ref().ok().and_then(Option::as_ref);
-        let (analysis_jdk, origin) = detect_jdk_with_origin();
+        let launcher = vlie_project::sync::inspect_launcher(root, published);
+        let (analysis_jdk, origin) = (discovery.analysis)(root);
+        let jvm = (discovery.launcher)(root, launcher.system);
         Self {
             workspace: path_text(root),
             analysis_jdk: analysis_platform(&analysis_jdk, origin),
-            sync_jdk: sync_platform(root),
+            sync_jdk: sync_platform(jvm),
             kotlin_stdlib: kotlin_stdlib(published),
-            build_tool: build_tool(root, published),
+            build_tool: build_tool(launcher),
             trust: trust(root),
             model: model_section(&model),
             workspace_store: store(&vlie_def::persist::workspace_store_dir(root)),
@@ -129,6 +135,11 @@ impl Report {
     }
 }
 
+struct JdkDiscovery {
+    analysis: fn(&Path) -> (JdkSource, Option<&'static str>),
+    launcher: fn(&Path, BuildSystem) -> LauncherJvm,
+}
+
 /// Print a report for an existing workspace. The exit status describes
 /// whether the report could be produced.
 pub(crate) fn run(project: &Path, config: Option<&Path>, format: OutputFormat) -> i32 {
@@ -139,19 +150,31 @@ pub(crate) fn run(project: &Path, config: Option<&Path>, format: OutputFormat) -
             return report_failure(format!("cannot resolve {}: {error}", project.display()));
         }
     };
-    let report = Report::inspect(&root, config);
-    let mut out = io::stdout().lock();
-    let result = if format == OutputFormat::Json {
-        serde_json::to_writer_pretty(&mut out, &report)
-            .map_err(io::Error::other)
-            .and_then(|()| writeln!(out))
-    } else {
-        report.write_text(&mut out)
+    let discovery = JdkDiscovery {
+        analysis: |_| inspect_jdk(),
+        launcher: vlie_project::sync::inspect_launcher_jvm,
     };
-    match result.and_then(|()| out.flush()) {
+    match write_report(&root, config, format, &discovery, io::stdout().lock()) {
         Ok(()) => 0,
         Err(error) => report_failure(error),
     }
+}
+
+fn write_report(
+    root: &Path,
+    config: Option<&Path>,
+    format: OutputFormat,
+    discovery: &JdkDiscovery,
+    mut out: impl Write,
+) -> io::Result<()> {
+    let report = Report::inspect(root, config, discovery);
+    if format == OutputFormat::Json {
+        serde_json::to_writer_pretty(&mut out, &report).map_err(io::Error::other)?;
+        writeln!(out)?;
+    } else {
+        report.write_text(&mut out)?;
+    }
+    out.flush()
 }
 
 fn path_text(path: &Path) -> String {
@@ -160,7 +183,11 @@ fn path_text(path: &Path) -> String {
 
 fn analysis_platform(jdk: &JdkSource, origin: Option<&str>) -> Section {
     let path = jdk.path().map(path_text);
-    let details = json!({ "path": path, "origin": origin });
+    let platform_default_unconfirmed = cfg!(target_os = "macos") && origin != Some("JAVA_HOME");
+    let details = json!({
+        "path": path, "origin": origin,
+        "platform_default_unconfirmed": platform_default_unconfirmed,
+    });
     let hint = Some("Set JAVA_HOME to a JDK with a readable runtime image.");
     if !jdk.is_known() {
         return Section::new(Status::Error, "No analysis JDK found.", hint, details);
@@ -176,28 +203,47 @@ fn analysis_platform(jdk: &JdkSource, origin: Option<&str>) -> Section {
     Section::new(Status::Ok, "Analysis JDK found.", None, details)
 }
 
-fn sync_platform(root: &Path) -> Section {
-    use JdkInspection::*;
-    let (status, summary, path, launcher) = match vlie_project::sync::inspect_jdk(root) {
-        Found(path) => (Status::Ok, "Sync JDK found.", Some(path), None),
-        Launcher(path) => (
+fn sync_platform(jvm: LauncherJvm) -> Section {
+    let (status, summary, path, launcher) = match jvm {
+        LauncherJvm::Found { home, java } => (
+            Status::Ok,
+            "Initial build launcher JVM found.",
+            Some(home),
+            Some(java),
+        ),
+        LauncherJvm::InvalidHome(home) => (
+            Status::Error,
+            "JAVA_HOME has no launchable Java executable.",
+            Some(home),
+            None,
+        ),
+        LauncherJvm::Unresolved(path) => (
             Status::Warning,
-            "The Java launcher needs execution to resolve its JDK.",
+            "The Java launcher needs execution to resolve its JVM.",
             None,
             Some(path),
         ),
-        Missing => (Status::Error, "No sync JDK found.", None, None),
+        LauncherJvm::Missing => (
+            Status::Error,
+            "No Java executable found for the build launcher.",
+            None,
+            None,
+        ),
     };
     Section::new(
         status,
         summary,
-        (!matches!(status, Status::Ok)).then_some("Set JAVA_HOME to the JDK used for sync."),
+        (!matches!(status, Status::Ok))
+            .then_some("Set JAVA_HOME to a JDK with a launchable Java executable."),
         json!({ "path": path.as_deref().map(path_text), "launcher": launcher.as_deref().map(path_text) }),
     )
 }
 
 fn kotlin_stdlib(model: Option<&ProjectConfig>) -> Section {
+    use vlie_stubs::{StdlibAvailability, inspect_kotlin_stdlib};
+
     let fallback = vlie_stubs::detect_kotlin_stdlib();
+    let fallback_status = fallback.as_deref().map(inspect_kotlin_stdlib);
     let mut model_paths: Vec<_> = model
         .into_iter()
         .flat_map(|model| {
@@ -207,44 +253,64 @@ fn kotlin_stdlib(model: Option<&ProjectConfig>) -> Section {
                 .chain(model.modules.iter().flat_map(|m| &m.dependencies))
         })
         .filter(|dep| dep.group == "org.jetbrains.kotlin" && dep.artifact == "kotlin-stdlib")
-        .map(|dep| (dep.path.as_str(), Path::new(&dep.path).is_file()))
+        .map(|dep| dep.path.as_str())
         .collect();
     model_paths.sort_unstable();
     model_paths.dedup();
+    let model_jars: Vec<_> = model_paths
+        .into_iter()
+        .map(|path| (path, inspect_kotlin_stdlib(Path::new(path))))
+        .collect();
+    let label = |availability| match availability {
+        StdlibAvailability::Readable => "readable",
+        StdlibAvailability::Missing => "missing",
+        StdlibAvailability::Unusable => "unusable",
+    };
     let details = json!({
         "fallback_path": fallback.as_deref().map(path_text),
-        "model_jars": model_paths.iter().map(|(path, present)| json!({
-            "path": path, "present": present
+        "fallback_availability": fallback_status.map(label),
+        "model_jars": model_jars.iter().map(|(path, availability)| json!({
+            "path": path, "availability": label(*availability),
         })).collect::<Vec<_>>(),
     });
-    if model_paths.iter().any(|(_, present)| !present) {
-        return Section::new(
+    let bad_model = model_jars
+        .iter()
+        .any(|(_, status)| *status != StdlibAvailability::Readable);
+    let (status, summary, hint) = if fallback_status == Some(StdlibAvailability::Unusable) {
+        (
+            Status::Error,
+            "Fallback Kotlin stdlib is unusable.",
+            Some("Set KOTLIN_STDLIB to a readable Kotlin stdlib JAR."),
+        )
+    } else if bad_model {
+        (
             Status::Warning,
-            "A model Kotlin stdlib is missing.",
+            "A model Kotlin stdlib is missing or unusable.",
             Some("Run vlie sync to refresh dependency paths."),
-            details,
-        );
-    }
-    if fallback.is_some() || !model_paths.is_empty() {
-        return Section::new(Status::Ok, "Kotlin stdlib found.", None, details);
-    }
-    Section::new(
-        Status::Warning,
-        "No Kotlin stdlib found.",
-        Some("Set KOTLIN_STDLIB to a kotlin-stdlib JAR or sync Kotlin dependencies."),
-        details,
-    )
+        )
+    } else if fallback_status == Some(StdlibAvailability::Readable) || !model_jars.is_empty() {
+        (Status::Ok, "Kotlin stdlib found.", None)
+    } else {
+        (
+            Status::Warning,
+            "No Kotlin stdlib found.",
+            Some("Set KOTLIN_STDLIB to a kotlin-stdlib JAR or sync Kotlin dependencies."),
+        )
+    };
+    Section::new(status, summary, hint, details)
 }
 
-fn build_tool(root: &Path, model: Option<&ProjectConfig>) -> Section {
-    let (system, launcher) = vlie_project::sync::inspect_launcher(root, model);
+fn build_tool(LauncherInspection { system, launcher }: LauncherInspection) -> Section {
     let name = match system {
         BuildSystem::Gradle => Some("gradle"),
         BuildSystem::Maven => Some("maven"),
         BuildSystem::Unknown => None,
     };
     let (status, summary, hint, wrapper, system_launcher, readiness, error) = match launcher {
-        Ok(Some(Launcher::Wrapper(path))) if launcher_ready(&path) => (
+        Ok(Some(Launcher::Wrapper {
+            path,
+            launchable: true,
+        })) => (
             Status::Ok,
             "Build wrapper is launchable from disk.",
             None,
@@ -253,7 +319,10 @@ fn build_tool(root: &Path, model: Option<&ProjectConfig>) -> Section {
             "launchable",
             None,
         ),
-        Ok(Some(Launcher::Wrapper(path))) => (
+        Ok(Some(Launcher::Wrapper {
+            path,
+            launchable: false,
+        })) => (
             Status::Error,
             "Build wrapper is not launchable from disk.",
             Some("Restore the wrapper for this platform and its executable permissions."),
@@ -312,33 +381,6 @@ fn build_tool(root: &Path, model: Option<&ProjectConfig>) -> Section {
             "error": error,
         }),
     )
-}
-
-fn launcher_ready(path: &Path) -> bool {
-    let Ok(metadata) = path.metadata() else {
-        return false;
-    };
-    if !metadata.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
-            && !path.extension().is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat")
-            })
-    }
-    #[cfg(windows)]
-    {
-        path.extension().is_some_and(|ext| {
-            ext.eq_ignore_ascii_case("cmd")
-                || ext.eq_ignore_ascii_case("bat")
-                || ext.eq_ignore_ascii_case("exe")
-        })
-    }
-    #[cfg(not(any(unix, windows)))]
-    true
 }
 
 fn trust(root: &Path) -> Section {
@@ -531,10 +573,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_analysis_jdk_has_an_actionable_error() {
-        let section = analysis_platform(&JdkSource::Unknown, None);
-        assert!(matches!(section.status, Status::Error));
-        assert!(section.hint.unwrap().contains("JAVA_HOME"));
-        assert!(section.details["path"].is_null());
+    fn cli_report_finds_no_jdk_in_an_empty_search_environment() {
+        use clap::Parser as _;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let args = crate::Cli::try_parse_from([
+            "vlie",
+            "doctor",
+            "--format",
+            "json",
+            "--project",
+            fixture.path().to_str().unwrap(),
+        ])
+        .unwrap();
+        let Some(crate::Commands::Doctor { project }) = args.command else {
+            panic!("expected doctor subcommand");
+        };
+        let discovery = JdkDiscovery {
+            analysis: |root| {
+                vlie_stubs::JdkSearch {
+                    java_home: Some(root.join("missing-home")),
+                    unix_roots: &[root.join("empty-installations")],
+                    path: Some(root.as_os_str().to_os_string()),
+                    ..Default::default()
+                }
+                .inspect()
+            },
+            launcher: |root, _| {
+                vlie_project::sync::inspect_launcher_jvm_in(root, None, Some(root.as_os_str()))
+            },
+        };
+        let mut bytes = Vec::new();
+        write_report(
+            &project,
+            args.config.as_deref(),
+            args.format,
+            &discovery,
+            &mut bytes,
+        )
+        .unwrap();
+        let report: Value = serde_json::from_slice(&bytes).unwrap();
+        for section in ["analysis_jdk", "sync_jdk"] {
+            assert_eq!(report[section]["status"], "error");
+            assert!(report[section]["path"].is_null());
+            assert!(
+                report[section]["hint"]
+                    .as_str()
+                    .unwrap()
+                    .contains("JAVA_HOME")
+            );
+        }
     }
 }
