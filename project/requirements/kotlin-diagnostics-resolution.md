@@ -39,9 +39,9 @@ When a qualified Kotlin type reference names an entry of an enum declaration, th
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseOfUnknownMember.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasArgumentAndNullabilityAreKept.kt, tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasMemberUseIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasUnknownMember.kt, crates/vlie-def/src/type_aliases.rs]
 
 When a Kotlin callee, bare name, qualifier segment, or member access resolves to no value anywhere in the resolution tower, the type inference MUST report K06004 UnresolvedReference.
 
