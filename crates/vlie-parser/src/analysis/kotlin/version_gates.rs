@@ -10,6 +10,8 @@
 //! K27007 — DefinitelyNonNullTypeBelowMinVersion
 //! K27008 — RangeUntilOperatorBelowMinVersion
 //! K27009 — NestedTypeAliasBelowMinVersion
+//! K27010 — TrailingCommaBelowMinVersion
+//! K27011 — MultiDollarInterpolationBelowMinVersion
 //!
 //! Checks that a language feature requiring a newer Kotlin version than the
 //! project's target does not appear in the source. A compilation whose
@@ -24,7 +26,7 @@
 //! `KT_WHEN_GUARD` node (`vlie-parser/src/parser/kotlin/expressions/07_when_expression.rs::parse_when_guard`),
 //! so [`WhenGuardVersionCheck`] simply scopes to that node kind. Guards
 //! reached Stable in Kotlin 2.2 (preview behind `-Xwhen-guards` since 2.1) —
-//! see `project/research/RES-0180-version-gate-thresholds.md`.
+//! see the Kotlin 2.2 release notes (kotlinlang.org/docs/whatsnew22.html).
 //!
 //! `KT_CONTEXT_RECEIVER_LIST` (`context(...)` before a declaration) covers
 //! two distinct, version-unrelated Kotlin features under one CST shape: the
@@ -33,7 +35,7 @@
 //! "context parameters" (`context(name: Type)`, Stable since 2.4). Since the
 //! old form never stabilized, [`ContextReceiverVersionCheck`] gates on the
 //! only version either form is unconditionally safe to use:
-//! `KotlinVersion::V2_4`. See the research doc above for the full sourcing
+//! `KotlinVersion::V2_4`. See `SPC-1780` for the sourcing
 //! and the alternatives considered (e.g. splitting into two diagnostics by
 //! parameter-colon presence) and rejected for this pass.
 //!
@@ -67,6 +69,15 @@
 //! every default-target fixture — including `tests/pipeline/kotlin/02-statements/DestructuringFor.kt`,
 //! a fixture that specifically demonstrates the syntax parsing validly. Revisit
 //! once `LATEST` reaches 2.5.
+//!
+//! A trailing comma (`f(a, b,)`, stable since Kotlin 1.4,
+//! kotlinlang.org/docs/whatsnew14.html) is the last significant element of
+//! its list node before the closing delimiter, so
+//! [`TrailingCommaVersionCheck`] scopes to the list node kinds and inspects
+//! their direct tokens. Multi-dollar interpolation (`$$"..."`, stable since
+//! Kotlin 2.2, kotlinlang.org/docs/whatsnew22.html) lexes to a leading
+//! `INTERPOLATION_PREFIX` token under `KT_STRING_TEMPLATE_EXPR`, which
+//! [`MultiDollarInterpolationVersionCheck`] reports once per string.
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, KotlinVersion, Language, SyntaxKind};
 
@@ -545,6 +556,177 @@ impl SyntaxCheck for NestedTypeAliasVersionCheck {
     }
 }
 
+/// A trailing comma before the closing delimiter of an argument, parameter,
+/// type-argument, type-parameter, destructuring, index, context, lambda
+/// parameter, or `when`-condition list. Every such list keeps its commas as
+/// direct tokens of the list node, so the check inspects the significant
+/// element after each comma: a closing `)`, `]`, or `>`, the `->` of a
+/// `when` entry, or (for a lambda parameter list, whose `->` belongs to the
+/// enclosing lambda) the end of the list.
+pub(super) struct TrailingCommaVersionCheck;
+
+impl TrailingCommaVersionCheck {
+    pub(super) const LIST_KINDS: &'static [SyntaxKind] = &[
+        SyntaxKind::KT_PARAM_LIST,
+        SyntaxKind::KT_CLASS_PARAM_LIST,
+        SyntaxKind::KT_VALUE_ARG_LIST,
+        SyntaxKind::KT_TYPE_ARG_LIST,
+        SyntaxKind::KT_TYPE_PARAM_LIST,
+        SyntaxKind::KT_LAMBDA_PARAM_LIST,
+        SyntaxKind::KT_DESTRUCTURING_DECL,
+        SyntaxKind::KT_INDEX_EXPR,
+        SyntaxKind::KT_CONTEXT_RECEIVER_LIST,
+        SyntaxKind::KT_COLLECTION_LITERAL_EXPR,
+        SyntaxKind::KT_WHEN_ENTRY,
+    ];
+}
+
+/// Returns the range of the comma that directly precedes the end of `list`,
+/// ignoring trivia.
+fn trailing_comma(list: &SyntaxNode) -> Option<rowan::TextRange> {
+    let mut significant = list
+        .children_with_tokens()
+        .filter(|e| !e.kind().is_trivia())
+        .peekable();
+    while let Some(element) = significant.next() {
+        let Some(comma) = element.as_token().filter(|t| t.kind() == SyntaxKind::COMMA) else {
+            continue;
+        };
+        let closes = match significant.peek() {
+            Some(next) => match next.as_token().map(|t| t.kind()) {
+                Some(SyntaxKind::R_PAREN | SyntaxKind::R_BRACKET | SyntaxKind::GT) => true,
+                Some(SyntaxKind::ARROW) => list.kind() == SyntaxKind::KT_WHEN_ENTRY,
+                _ => false,
+            },
+            None => list.kind() == SyntaxKind::KT_LAMBDA_PARAM_LIST,
+        };
+        if closes {
+            return Some(comma.text_range());
+        }
+    }
+    None
+}
+
+impl SyntaxCheck for TrailingCommaVersionCheck {
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::KTrailingCommaBelowMinVersion]
+    }
+
+    fn name(&self) -> &'static str {
+        "KTrailingCommaVersionCheck"
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Kotlin]
+    }
+
+    fn visit(
+        &self,
+        node: &SyntaxNode,
+        parent_map: &ParentMap,
+        file: FileId,
+        language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        self.visit_with_context(
+            node,
+            parent_map,
+            &SyntaxContext::new(Default::default()),
+            file,
+            language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        context: &SyntaxContext,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        if context.kotlin_version() >= KotlinVersion::V1_4
+            || !Self::LIST_KINDS.contains(&node.kind())
+        {
+            return;
+        }
+        if let Some(range) = trailing_comma(node) {
+            out.push(Diagnostic::new(
+                DiagnosticKind::KTrailingCommaBelowMinVersion,
+                range,
+            ));
+        }
+    }
+}
+
+/// A multi-dollar interpolation prefix (`$$"..."`): the lexer emits one
+/// `INTERPOLATION_PREFIX` token directly under the string's
+/// `KT_STRING_TEMPLATE_EXPR`, so each prefixed string is reported once,
+/// anchored on its prefix.
+pub(super) struct MultiDollarInterpolationVersionCheck;
+
+impl SyntaxCheck for MultiDollarInterpolationVersionCheck {
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::KMultiDollarInterpolationBelowMinVersion]
+    }
+
+    fn name(&self) -> &'static str {
+        "KMultiDollarInterpolationVersionCheck"
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Kotlin]
+    }
+
+    fn visit(
+        &self,
+        node: &SyntaxNode,
+        parent_map: &ParentMap,
+        file: FileId,
+        language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        self.visit_with_context(
+            node,
+            parent_map,
+            &SyntaxContext::new(Default::default()),
+            file,
+            language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        context: &SyntaxContext,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        if node.kind() != SyntaxKind::KT_STRING_TEMPLATE_EXPR
+            || context
+                .target_versions()
+                .kotlin_feature_enabled("MultiDollarInterpolation")
+        {
+            return;
+        }
+        if let Some(prefix) = node
+            .children_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.kind() == SyntaxKind::INTERPOLATION_PREFIX)
+        {
+            out.push(Diagnostic::new(
+                DiagnosticKind::KMultiDollarInterpolationBelowMinVersion,
+                prefix.text_range(),
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -867,5 +1049,118 @@ mod tests {
             kotlin(1, 0),
         );
         assert!(diags.is_empty());
+    }
+
+    fn trailing_commas(source: &str, version: TargetVersions) -> Vec<Diagnostic> {
+        check_kotlin_with_version(source, TrailingCommaVersionCheck, version)
+    }
+
+    #[test]
+    fn trailing_comma_fires_below_1_4_in_every_list() {
+        for source in [
+            "fun f(a: Int,) {}",
+            "class C(val a: Int,)",
+            "val x = f(1, 2,)",
+            "fun <T,> g() {}",
+            "val y: Map<Int, Int,> = m",
+            "val l = { a: Int, -> a }",
+            "val (p, q,) = pair",
+            "val i = arr[1, 2,]",
+            "@N([1, 2,]) class K",
+            "context(a: A,) fun c() {}",
+            "val w = when (x) { 1, 2, -> 3 else -> 4 }",
+            "val t: (Int, Int,) -> Unit = g",
+            "@A(1,) class D",
+            "fun h(x: Int,\n) {}",
+        ] {
+            let diags = trailing_commas(source, kotlin(1, 3));
+            assert_eq!(diags.len(), 1, "{source}");
+            assert_eq!(diags[0].kind, DiagnosticKind::KTrailingCommaBelowMinVersion);
+        }
+    }
+
+    #[test]
+    fn trailing_comma_ok_at_1_4() {
+        let diags = trailing_commas("fun f(a: Int,) = f(1,)", kotlin(1, 4));
+        assert!(diags.is_empty());
+    }
+
+    #[test]
+    fn trailing_comma_ignores_ordinary_separators_and_nested_lists() {
+        for source in [
+            "fun f(a: Int, b: Int) = g(h(1, 2), 3)",
+            "val w = when (x) { 1, 2 -> 3 else -> 4 }",
+            "val l = { a: Int, b: Int -> a }",
+            "val m: Map<Int, List<Int>> = m",
+        ] {
+            assert!(trailing_commas(source, kotlin(1, 3)).is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    fn trailing_comma_is_reported_once_at_the_comma() {
+        let source = "val x = f(g(1,), 2,)";
+        let diags = trailing_commas(source, kotlin(1, 3));
+        assert_eq!(diags.len(), 2);
+        for d in &diags {
+            assert_eq!(&source[std::ops::Range::<usize>::from(d.range)], ",");
+        }
+    }
+
+    #[test]
+    fn trailing_comma_survives_malformed_input() {
+        let diags = trailing_commas("fun f(a: Int,", kotlin(1, 3));
+        assert!(diags.is_empty());
+    }
+
+    fn multi_dollar(source: &str, version: TargetVersions) -> Vec<Diagnostic> {
+        check_kotlin_with_version(source, MultiDollarInterpolationVersionCheck, version)
+    }
+
+    #[test]
+    fn multi_dollar_fires_below_2_2() {
+        for source in [
+            "val s = $$\"a$$b\"",
+            "val s = $$$\"a\"",
+            "val s = $\"a\"",
+            "val s = $$\"\"\"a$$b\"\"\"",
+        ] {
+            let diags = multi_dollar(source, kotlin(2, 1));
+            assert_eq!(diags.len(), 1, "{source}");
+            assert_eq!(
+                diags[0].kind,
+                DiagnosticKind::KMultiDollarInterpolationBelowMinVersion
+            );
+            assert!(
+                source[std::ops::Range::<usize>::from(diags[0].range)]
+                    .chars()
+                    .all(|c| c == '$'),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn multi_dollar_admitted_by_opt_in_below_2_2() {
+        let mut versions = kotlin(2, 1);
+        versions.kotlin_features =
+            vlie_common::KotlinFeatures::from_compiler_args(&["-Xmulti-dollar-interpolation"]);
+        assert!(multi_dollar("val s = $$\"a$$b\"", versions).is_empty());
+    }
+
+    #[test]
+    fn multi_dollar_ok_at_2_2() {
+        assert!(multi_dollar("val s = $$\"a$$b\"", kotlin(2, 2)).is_empty());
+    }
+
+    #[test]
+    fn multi_dollar_ignores_ordinary_templates_and_literal_dollars() {
+        for source in [
+            "val s = \"a$b ${c}\"",
+            "val s = \"\"\"$$ price\"\"\"",
+            "val s = \"\\$\"",
+        ] {
+            assert!(multi_dollar(source, kotlin(2, 1)).is_empty(), "{source}");
+        }
     }
 }

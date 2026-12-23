@@ -1301,10 +1301,11 @@ Every new syntax error code MUST come with a useful recovery: an ERROR node, a s
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/java/version_gates.rs, tests/diagnostics/java/27-version-gates/CompactSourceFile.java]
 
-When the target Java version predates a syntax feature, the validator MUST report the feature's use for `var` (Java 10), record patterns (21), unnamed `_` variables (22), and module imports, implicit classes with instance `main`, and flexible constructor bodies (25).
+When the target Java version predates a syntax feature, the validator MUST report the feature's use for record patterns (21), unnamed `_` variables (22), and module imports, implicit classes with instance `main`, and flexible constructor bodies (25). Below Java 10, `var` is an ordinary type name and is not a version gate (REQ-5260).
 
 ## REQ-8170
 
@@ -1314,7 +1315,7 @@ When the target Java version predates a syntax feature, the validator MUST repor
 - verification: judgement
 - verifier: person
 
-Every syntax-feature version gate MUST be documented in `language-versions.md`.
+Every syntax-feature version gate MUST be documented, with its stable-release threshold, in the target-language-versions and version-gate specifications (`SPC-0180`, `SPC-0490`, `SPC-1480`, `SPC-1780`).
 
 ## REQ-8171
 
@@ -1356,10 +1357,11 @@ When an identifier is glued to a Kotlin numeric literal, as in `123abc`, the par
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion.kt]
 
-When the target Kotlin version predates a syntax feature, the validator SHOULD report the feature's use for trailing commas (1.4), multi-dollar interpolation (2.2), nested type aliases (2.3), and name-based destructuring (2.5).
+When the target Kotlin version predates a syntax feature, the validator SHOULD report the feature's use for trailing commas (1.4, K27010), multi-dollar interpolation (2.2, K27011), nested type aliases (2.3, K27009), and name-based destructuring (2.5, not gated while `KotlinVersion::LATEST` is below 2.5).
 
 ## REQ-8176
 

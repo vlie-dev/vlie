@@ -239,6 +239,14 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     &[SyntaxKind::KT_TYPEALIAS_DECL],
                 ),
                 kind_scoped_check(
+                    version_gates::TrailingCommaVersionCheck,
+                    version_gates::TrailingCommaVersionCheck::LIST_KINDS,
+                ),
+                kind_scoped_check(
+                    version_gates::MultiDollarInterpolationVersionCheck,
+                    &[SyntaxKind::KT_STRING_TEMPLATE_EXPR],
+                ),
+                kind_scoped_check(
                     label::DuplicateLabel,
                     &[SyntaxKind::KT_FUN_DECL, SyntaxKind::KT_ANONYMOUS_FUN_EXPR],
                 ),

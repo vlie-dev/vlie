@@ -2,7 +2,7 @@
 id: SPC-0490
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states:
   [
     REQ-1980,
@@ -10,6 +10,8 @@ states:
     REQ-6857,
     REQ-6858,
     REQ-6859,
+    REQ-6862,
+    REQ-6863,
     REQ-7220,
     REQ-7653,
     REQ-7655,
@@ -26,7 +28,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                 |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `TargetVersions`, the 27-entry `JAVA_FEATURES` table, 9 Java version-gate checks (`J27001`–`J27014`), 5 Java restricted-identifier release checks (`J27015`–`J27018`), and 7 Kotlin version-gate checks (`K27001`–`K27009`) |
+| Implementation | **Implemented** — `TargetVersions`, the 27-entry `JAVA_FEATURES` table, 9 Java version-gate checks (`J27001`–`J27014`), 5 Java restricted-identifier release checks (`J27015`–`J27018`), and 9 Kotlin version-gate checks (`K27001`–`K27011`) |
 | Owning crates  | `vlie-parser` (`crates/vlie-parser/src/analysis/java/version_gates.rs`, `restricted.rs`, `modifier.rs`, `analysis/kotlin/version_gates.rs`), `vlie-common` (`crates/vlie-common/src/version.rs`)                                              |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0480` (CST validator), `SPC-0180` (target language versions)                                                                                                                                              |
 
@@ -94,19 +96,21 @@ Java restricted-identifier release warnings (`crates/vlie-parser/src/analysis/ja
 
 ### Kotlin version gates (`REQ-7220`, `REQ-7655`, `REQ-8170`, `REQ-9414`)
 
-Kotlin gates compare the resolved `KotlinVersion` against the feature's stable `sinceVersion` (`REQ-7220`), and admit a construct below it when the file's kotlinc arguments opt into the feature: `-Xwhen-guards` (`WhenGuards`), `-Xnested-type-aliases` (`NestedTypeAliases`), `-Xcontext-parameters` for a context list naming its parameters (`ContextParameters`), `-Xcontext-receivers` for a list of bare receiver types (`ContextReceivers`), or `-XXLanguage:+Feature` for any of them. Kotlin features whose `sinceVersion` is null (`ContextReceivers`, `LocalTypeAliases`, `FullValueClasses`) have no gate of their own; shared syntax shapes gate at the stable feature's release (for example, `KT_CONTEXT_RECEIVER_LIST` gates at 2.4 for `ContextParameters`, `REQ-7655`). Whenever `JavaVersion::LATEST` or `KotlinVersion::LATEST` advances, gates sitting at `LATEST` are re-checked for newly eligible features.
+Kotlin gates compare the resolved `KotlinVersion` against the feature's stable `sinceVersion` (`REQ-7220`), and admit a construct below it when the file's kotlinc arguments opt into the feature: `-Xwhen-guards` (`WhenGuards`), `-Xnested-type-aliases` (`NestedTypeAliases`), `-Xmulti-dollar-interpolation` (`MultiDollarInterpolation`), `-Xcontext-parameters` for a context list naming its parameters (`ContextParameters`), `-Xcontext-receivers` for a list of bare receiver types (`ContextReceivers`), or `-XXLanguage:+Feature` for any of them. Kotlin features whose `sinceVersion` is null (`ContextReceivers`, `LocalTypeAliases`, `FullValueClasses`) have no gate of their own; shared syntax shapes gate at the stable feature's release (for example, `KT_CONTEXT_RECEIVER_LIST` gates at 2.4 for `ContextParameters`, `REQ-7655`). Whenever `JavaVersion::LATEST` or `KotlinVersion::LATEST` advances, gates sitting at `LATEST` are re-checked for newly eligible features.
 
-| Code   | Name                                    | Trigger node / shape                               | Fires when target is                     | Req        |
-| ------ | --------------------------------------- | -------------------------------------------------- | ---------------------------------------- | ---------- |
-| K27001 | `KSealedInterfaceBelowMinVersion`       | `KT_CLASS_DECL` (interface, `sealed`)              | Kotlin < 1.5                             | `REQ-6851` |
-| K27002 | `KValueClassBelowMinVersion`            | `KT_CLASS_DECL` (`value`)                          | Kotlin < 1.5                             | `REQ-6852` |
-| K27003 | `KFunInterfaceBelowMinVersion`          | `KT_CLASS_DECL` (interface, `fun`)                 | Kotlin < 1.4                             | `REQ-6853` |
-| K27004 | `KDataObjectBelowMinVersion`            | `KT_OBJECT_DECL` (`data`)                          | Kotlin < 1.9                             | `REQ-6854` |
-| K27005 | `KWhenGuardBelowMinVersion`             | `KT_WHEN_GUARD`                                    | Kotlin < 2.2, no `-Xwhen-guards`         | `REQ-6855` |
-| K27006 | `KContextReceiverBelowMinVersion`       | `KT_CONTEXT_RECEIVER_LIST`                         | Kotlin < 2.4, no matching opt-in         | `REQ-6856` |
-| K27007 | `KDefinitelyNonNullTypeBelowMinVersion` | `KT_DEFINITELY_NON_NULL_TYPE`                      | Kotlin < 1.7                             | `REQ-6857` |
-| K27008 | `KRangeUntilOperatorBelowMinVersion`    | `KT_RANGE_EXPR` with a `RANGE_UNTIL` token (`..<`) | Kotlin < 1.8                             | `REQ-6858` |
-| K27009 | `KNestedTypeAliasBelowMinVersion`       | `KT_TYPEALIAS_DECL` under `KT_CLASS_BODY`          | Kotlin < 2.3, no `-Xnested-type-aliases` | `REQ-6859` |
+| Code   | Name                                       | Trigger node / shape                                                                                                                 | Fires when target is                            | Req        |
+| ------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | ---------- |
+| K27001 | `KSealedInterfaceBelowMinVersion`          | `KT_CLASS_DECL` (interface, `sealed`)                                                                                                | Kotlin < 1.5                                    | `REQ-6851` |
+| K27002 | `KValueClassBelowMinVersion`               | `KT_CLASS_DECL` (`value`)                                                                                                            | Kotlin < 1.5                                    | `REQ-6852` |
+| K27003 | `KFunInterfaceBelowMinVersion`             | `KT_CLASS_DECL` (interface, `fun`)                                                                                                   | Kotlin < 1.4                                    | `REQ-6853` |
+| K27004 | `KDataObjectBelowMinVersion`               | `KT_OBJECT_DECL` (`data`)                                                                                                            | Kotlin < 1.9                                    | `REQ-6854` |
+| K27005 | `KWhenGuardBelowMinVersion`                | `KT_WHEN_GUARD`                                                                                                                      | Kotlin < 2.2, no `-Xwhen-guards`                | `REQ-6855` |
+| K27006 | `KContextReceiverBelowMinVersion`          | `KT_CONTEXT_RECEIVER_LIST`                                                                                                           | Kotlin < 2.4, no matching opt-in                | `REQ-6856` |
+| K27007 | `KDefinitelyNonNullTypeBelowMinVersion`    | `KT_DEFINITELY_NON_NULL_TYPE`                                                                                                        | Kotlin < 1.7                                    | `REQ-6857` |
+| K27008 | `KRangeUntilOperatorBelowMinVersion`       | `KT_RANGE_EXPR` with a `RANGE_UNTIL` token (`..<`)                                                                                   | Kotlin < 1.8                                    | `REQ-6858` |
+| K27009 | `KNestedTypeAliasBelowMinVersion`          | `KT_TYPEALIAS_DECL` under `KT_CLASS_BODY`                                                                                            | Kotlin < 2.3, no `-Xnested-type-aliases`        | `REQ-6859` |
+| K27010 | `KTrailingCommaBelowMinVersion`            | trailing `COMMA` in a parameter, argument, type, destructuring, index, context, collection-literal, lambda, or `when`-condition list | Kotlin < 1.4                                    | `REQ-6862` |
+| K27011 | `KMultiDollarInterpolationBelowMinVersion` | `INTERPOLATION_PREFIX` under `KT_STRING_TEMPLATE_EXPR`                                                                               | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `REQ-6863` |
 
 `CompanionObjectInInvalidContext` (`K14002`) has no version condition and accepts companion objects inside interfaces at every Kotlin target (`REQ-6252`).
 
@@ -120,7 +124,7 @@ Kotlin gates compare the resolved `KotlinVersion` against the feature's stable `
 ### Testing and fixture coverage (`REQ-9414`)
 
 - **Boundary unit tests**: Every version-gated check carries unit tests on both sides of its version threshold using `check_java_with_version` and `check_kotlin_with_version` (`crates/vlie-parser/src/analysis/mod.rs:757-801`).
-- **Gold fixtures**: Java version gates (`J27001`–`J27014`) carry gold fixtures under `tests/diagnostics/java/27-version-gates/` at both rejecting and accepting target levels. Kotlin version gates (`K27001`–`K27009`) are tested by boundary unit tests in `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and have zero gold fixtures under `tests/diagnostics/kotlin/27-version-gates/` (`SPC-1780`).
+- **Gold fixtures**: Java version gates (`J27001`–`J27014`) carry gold fixtures under `tests/diagnostics/java/27-version-gates/` at both rejecting and accepting target levels. Kotlin version gates (`K27001`–`K27011`) carry boundary unit tests in `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and a rejecting and an accepting gold fixture each under `tests/diagnostics/kotlin/27-version-gates/` (`SPC-1780`).
 - **Default-target fixture rule**: Default-target fixtures run at `JavaVersion::LATEST` and `KotlinVersion::LATEST`, so any gate whose threshold exceeds `LATEST` fires unconditionally on default fixtures unless `LATEST` advances or fixtures explicitly override the target version.
 
 ## Failure paths

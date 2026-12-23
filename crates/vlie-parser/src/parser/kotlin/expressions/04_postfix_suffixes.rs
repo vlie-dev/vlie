@@ -334,6 +334,10 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                         }
                         skip_to_index_recovery(p);
                         while p.eat(SyntaxKind::COMMA) {
+                            // A trailing comma (`arr[i, j,]`) closes the list.
+                            if p.at(SyntaxKind::R_BRACKET) {
+                                break;
+                            }
                             if parse_expr(p).is_none() {
                                 p.error_context_diagnostic(
                                     DiagnosticKind::KUnexpectedInIndexArguments,

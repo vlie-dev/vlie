@@ -1,0 +1,7 @@
+## Source
+//! language-version: 1.8
+data object Singleton //~ K27004 data-object-below-1-9
+
+## Diagnostics
+  (count: 1)
+K27004    KDataObjectBelowMinVersion           Data objects require Kotlin 1.9+. Set 'languageVersion' to 1.9 or higher, or use a regular object.  2:1..2:22     "data object Singleton"

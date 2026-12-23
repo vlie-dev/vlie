@@ -124,17 +124,19 @@ Theme 27 also includes version-sensitive warnings and preview-API checks registe
 
 ### Kotlin version gates (`crates/vlie-parser/src/analysis/kotlin/version_gates.rs`)
 
-| Code     | Diagnostic                             | Fires when target is                     | Notes                                           |
-| -------- | -------------------------------------- | ---------------------------------------- | ----------------------------------------------- |
-| `K27003` | `FunInterfaceBelowMinVersion`          | Kotlin < 1.4                             | `fun interface`                                 |
-| `K27001` | `SealedInterfaceBelowMinVersion`       | Kotlin < 1.5                             | `sealed interface`                              |
-| `K27002` | `ValueClassBelowMinVersion`            | Kotlin < 1.5                             | `value class`                                   |
-| `K27007` | `DefinitelyNonNullTypeBelowMinVersion` | Kotlin < 1.7                             | `T & Any` (`KT_DEFINITELY_NON_NULL_TYPE`)       |
-| `K27008` | `RangeUntilOperatorBelowMinVersion`    | Kotlin < 1.8                             | `..<` (`RANGE_UNTIL` in `KT_RANGE_EXPR`)        |
-| `K27004` | `DataObjectBelowMinVersion`            | Kotlin < 1.9                             | `data object`                                   |
-| `K27005` | `WhenGuardBelowMinVersion`             | Kotlin < 2.2, no `-Xwhen-guards`         | `KT_WHEN_GUARD`                                 |
-| `K27009` | `NestedTypeAliasBelowMinVersion`       | Kotlin < 2.3, no `-Xnested-type-aliases` | `KT_TYPEALIAS_DECL` with parent `KT_CLASS_BODY` |
-| `K27006` | `ContextReceiverBelowMinVersion`       | Kotlin < 2.4, no matching opt-in         | `KT_CONTEXT_RECEIVER_LIST` (REQ-6856)           |
+| Code     | Diagnostic                                | Fires when target is                            | Notes                                                                                                        |
+| -------- | ----------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `K27003` | `FunInterfaceBelowMinVersion`             | Kotlin < 1.4                                    | `fun interface`                                                                                              |
+| `K27001` | `SealedInterfaceBelowMinVersion`          | Kotlin < 1.5                                    | `sealed interface`                                                                                           |
+| `K27002` | `ValueClassBelowMinVersion`               | Kotlin < 1.5                                    | `value class`                                                                                                |
+| `K27007` | `DefinitelyNonNullTypeBelowMinVersion`    | Kotlin < 1.7                                    | `T & Any` (`KT_DEFINITELY_NON_NULL_TYPE`)                                                                    |
+| `K27008` | `RangeUntilOperatorBelowMinVersion`       | Kotlin < 1.8                                    | `..<` (`RANGE_UNTIL` in `KT_RANGE_EXPR`)                                                                     |
+| `K27004` | `DataObjectBelowMinVersion`               | Kotlin < 1.9                                    | `data object`                                                                                                |
+| `K27005` | `WhenGuardBelowMinVersion`                | Kotlin < 2.2, no `-Xwhen-guards`                | `KT_WHEN_GUARD`                                                                                              |
+| `K27009` | `NestedTypeAliasBelowMinVersion`          | Kotlin < 2.3, no `-Xnested-type-aliases`        | `KT_TYPEALIAS_DECL` with parent `KT_CLASS_BODY`                                                              |
+| `K27006` | `ContextReceiverBelowMinVersion`          | Kotlin < 2.4, no matching opt-in                | `KT_CONTEXT_RECEIVER_LIST` (REQ-6856)                                                                        |
+| `K27010` | `TrailingCommaBelowMinVersion`            | Kotlin < 1.4                                    | trailing comma before a closing delimiter or `->`, including context and collection-literal lists (REQ-6862) |
+| `K27011` | `MultiDollarInterpolationBelowMinVersion` | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `INTERPOLATION_PREFIX` (`$$"..."`, REQ-6863)                                                                 |
 
 - **Stable-release gating and `K27006`**: Every Kotlin gate fires by default against the construct's stable release (REQ-7220, REQ-7221), and admits it earlier only under the compilation's explicit opt-in. For `K27006`, `KT_CONTEXT_RECEIVER_LIST` covers both unnamed context receivers (`context(Type)`, experimental since 1.6.20 and never stabilized, admitted under `-Xcontext-receivers`) and named context parameters (`context(name: Type)`, stable in 2.4 and admitted earlier under `-Xcontext-parameters`), so 2.4 is the default threshold.
 - **Name-based destructuring**: Name-based destructuring (`val (name = a) = ...`, Kotlin 2.5) is ungated while `KotlinVersion::LATEST` is 2.4.
@@ -153,4 +155,4 @@ Theme 27 also includes version-sensitive warnings and preview-API checks registe
 
 - **Convention detection text scan**: `detect_versions` (`crates/vlie-project/src/detector.rs`) uses regex matching over Gradle/Maven build files, so a version assignment in a comment, inactive profile, or unrelated task can match, and unquoted Gradle `JavaVersion.VERSION_17` enums are not parsed (synced models avoid this).
 - **Synced Kotlin version resolution**: `crates/vlie-workspace/src/bootstrap.rs` resolves a synced module's `kotlin` target from `kotlin_language_version`, then the last valid `-language-version` in `kotlin_compiler_args` (`KotlinVersion::from_compiler_args`), then `kotlin_version`, each read via `KotlinVersion::of_release` (supporting 2-part and 3-part SemVer release strings) and reads `kotlin_compiler_args` into `kotlin_features`.
-- **Opt-in Kotlin version gates**: The theme-27 gates read the compilation's `KotlinFeatures` as well as its `KotlinVersion`, so a project passing `-Xwhen-guards`, `-Xnested-type-aliases`, `-Xcontext-parameters` or `-Xcontext-receivers` (or the matching `-XXLanguage:+Feature`) in its kotlinc arguments gets no gate diagnostic for the opted-in construct; `-XXLanguage:+/-Feature` also governs `LevelRule::Gated` descriptors.
+- **Opt-in Kotlin version gates**: The theme-27 gates read the compilation's `KotlinFeatures` as well as its `KotlinVersion`, so a project passing `-Xwhen-guards`, `-Xnested-type-aliases`, `-Xmulti-dollar-interpolation`, `-Xcontext-parameters` or `-Xcontext-receivers` (or the matching `-XXLanguage:+Feature`) in its kotlinc arguments gets no gate diagnostic for the opted-in construct; `-XXLanguage:+/-Feature` also governs `LevelRule::Gated` descriptors.
