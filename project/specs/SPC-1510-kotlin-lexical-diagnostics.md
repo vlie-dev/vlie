@@ -227,13 +227,13 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 ### K00016 IntegerOverflow
 
-- **Trigger**: An `INT_LITERAL` or `LONG_LITERAL` token in a `KT_LITERAL_EXPR` whose value overflows after stripping `_` and the suffix: decimal literals must fit `i64` (oversized `Int` decimals promote to `Long`), hex and binary literals must fit `u64`, and unsigned suffixes (`u`/`U`, `uL`/`UL`, `lu`/`LU`) are skipped (`REQ-5516`).
+- **Trigger**: An `INT_LITERAL` or `LONG_LITERAL` token in a `KT_LITERAL_EXPR` whose value overflows after stripping `_` and the suffix: decimal literals must fit `i64` (oversized `Int` decimals promote to `Long`), hex and binary literals must fit `u64`, and literals with an unsigned suffix (`u`/`U`, `uL`/`UL`, `lu`/`LU`) in any radix must fit `u64` because a `u` literal beyond `UInt` promotes to `ULong` (`REQ-5516`).
 - **Message**: `"integer number too large"`
 - **Emission and detection**: Syntax analysis (`crates/vlie-parser/src/analysis/kotlin/literals.rs`), `IntegerOverflow` dispatched on `KT_LITERAL_EXPR`. Compiler ref: `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
 
 ### K00018 FloatOverflow
 
-- **Trigger**: A `FLOAT_LITERAL` or `DOUBLE_LITERAL` token in a `KT_LITERAL_EXPR` that parses as `f64` to infinity after removing `_` and stripping `f`/`F`/`d`/`D` (`REQ-5518`).
+- **Trigger**: A `FLOAT_LITERAL` or `DOUBLE_LITERAL` token in a `KT_LITERAL_EXPR` that parses as `f64` to infinity after removing `_` and stripping `f`/`F`/`d`/`D` (`REQ-5518`). `f`/`F` literals are checked against the `f64` range only, as `kotlinc` accepts values beyond `f32::MAX`.
 - **Message**: `"floating-point number too large"`
 - **Emission and detection**: Syntax analysis (`crates/vlie-parser/src/analysis/kotlin/literals.rs`), `FloatRangeCheck` dispatched on `KT_LITERAL_EXPR`. Compiler ref: `kotlinc` `FLOAT_LITERAL_OUT_OF_RANGE`.
 

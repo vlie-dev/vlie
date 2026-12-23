@@ -162,8 +162,9 @@ When a Kotlin binary literal contains a digit from 2 through 9, the lexer MUST r
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/00-lexical/IntegerOverflow.kt, tests/diagnostics/kotlin/00-lexical/UnsignedIntegerOverflow.kt, tests/diagnostics/kotlin/00-lexical/UnsignedAndFloat32LiteralsAccepted.kt]
 
-When a signed Kotlin decimal integer literal does not fit a 64-bit signed integer, or a hex or binary literal does not fit 64 unsigned bits, the syntax analysis MUST report K00016 IntegerOverflow. When a Kotlin integer literal carries an unsigned suffix (`u` or `uL`), the syntax analysis MUST NOT report K00016 IntegerOverflow.
+When a signed Kotlin decimal integer literal does not fit a 64-bit signed integer, or a hex or binary literal does not fit 64 unsigned bits, the syntax analysis MUST report K00016 IntegerOverflow. When a Kotlin integer literal carries an unsigned suffix (`u` or `uL`), the syntax analysis MUST report K00016 IntegerOverflow only when its value does not fit 64 unsigned bits, because a `u` literal that exceeds `UInt` promotes to `ULong`.
 
 ## REQ-5517
 

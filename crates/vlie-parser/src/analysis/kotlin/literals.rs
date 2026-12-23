@@ -6,9 +6,9 @@
 //! K00019 — KFloatUnderflow
 //!
 //! Kotlin integer literals: `INT_LITERAL` (32-bit, or unsigned `u`/`U` with no long
-//! marker — skipped here since unsigned `UInt`'s range differs), `LONG_LITERAL`
-//! (64-bit, `L`/`l` suffix, optionally preceded by `u`/`U` for `ULong` — also
-//! skipped, same reason).
+//! marker), `LONG_LITERAL` (64-bit, `L`/`l` suffix, optionally preceded by
+//! `u`/`U` for `ULong`). An unsigned literal that does not fit `UInt` promotes
+//! to `ULong`, so every unsigned literal is checked against `0..=u64::MAX`.
 //! Float literals: `FLOAT_LITERAL` (`f`/`F` suffix), `DOUBLE_LITERAL` (no suffix, or `d`/`D`).
 
 use std::borrow::Cow;
@@ -23,85 +23,31 @@ fn kt_integer_overflow(text: &str, kind: SyntaxKind) -> bool {
     let normalized = without_underscores(text);
     let normalized = normalized.as_ref();
 
-    if kind == SyntaxKind::LONG_LITERAL {
-        // Unsigned long (`10uL`) has a different (0..=u64::MAX) range than
-        // signed Long (i64) — skip it, same as unsigned Int below.
-        if ends_with_ignore_ascii_case(normalized, "ul") {
-            return false;
-        }
-        // Strip `l`/`L` suffix — lexer includes it in the token text.
-        let digits_part = strip_ascii_suffix(normalized, 'l');
-        let (radix, digits) = if let Some(hex) = strip_ascii_prefix(digits_part, "0x") {
-            (16u32, hex)
-        } else if let Some(bin) = strip_ascii_prefix(digits_part, "0b") {
-            (2u32, bin)
-        } else {
-            (10u32, digits_part)
-        };
-        if digits.is_empty() {
-            return false;
-        }
-        // For hex/binary Long, any 64-bit bit pattern is valid (0x8000000000000000 = Long.MIN_VALUE).
-        if radix != 10 {
-            return match u64::from_str_radix(digits, radix) {
-                Ok(_) => false,
-                Err(e) => matches!(
-                    e.kind(),
-                    IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
-                ),
-            };
-        }
-        return match i64::from_str_radix(digits, radix) {
-            Ok(_) => false,
-            Err(e) => matches!(
-                e.kind(),
-                IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
-            ),
-        };
+    // Unsigned literals (`u`, `uL`, `lu`) promote from `UInt` to `ULong`, so the
+    // only overflow is a value that does not fit in 64 bits, in any radix.
+    if let Some(unsigned) = strip_unsigned_suffix(normalized) {
+        let (radix, digits) = split_radix_prefix(unsigned);
+        return u64_overflows(digits, radix);
     }
 
-    // INT_LITERAL — could be unsigned (u/uL suffix) — skip those.
-    if ends_with_ignore_ascii_case(normalized, "ul")
-        || ends_with_ignore_ascii_case(normalized, "lu")
-        || ends_with_ignore_ascii_case(normalized, "u")
-    {
-        return false;
-    }
-
-    let (radix, digits): (u32, &str) = if let Some(hex) = strip_ascii_prefix(normalized, "0x") {
-        (16, hex)
-    } else if let Some(bin) = strip_ascii_prefix(normalized, "0b") {
-        (2, bin)
+    // `L`/`l` is part of the token text for `LONG_LITERAL`.
+    let unsuffixed = if kind == SyntaxKind::LONG_LITERAL {
+        strip_ascii_suffix(normalized, 'l')
     } else {
-        (10, normalized)
+        normalized
     };
-
-    if digits.is_empty() {
-        return false;
-    }
-
-    // Hex/binary integer literals without `L` are promoted to Long when they
-    // don't fit in Int, so the valid range is the full 64-bit unsigned pattern.
-    // Only flag if the bit string doesn't fit in 64 bits at all.
+    let (radix, digits) = split_radix_prefix(unsuffixed);
     if radix != 10 {
-        return match u64::from_str_radix(digits, radix) {
-            Ok(_) => false,
-            Err(e) => matches!(
-                e.kind(),
-                IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
-            ),
-        };
+        // Hex and binary literals may use any 64-bit pattern (`0x8000000000000000`
+        // is `Long.MIN_VALUE`), and an `Int` pattern beyond 32 bits promotes to `Long`.
+        return u64_overflows(digits, radix);
     }
-
-    // Decimal integer literals without `L` are promoted to Long when too large
-    // for Int (Kotlin infers the type). Only flag when the value exceeds Long.MAX_VALUE.
-    match i64::from_str_radix(digits, radix) {
-        Ok(_) => false,
-        Err(e) => matches!(
-            e.kind(),
-            IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
-        ),
-    }
+    // Decimal literals beyond `Int` promote to `Long`; flag only values above `Long.MAX_VALUE`.
+    !digits.is_empty()
+        && matches!(
+            digits.parse::<i64>(),
+            Err(ref e) if matches!(e.kind(), IntErrorKind::PosOverflow | IntErrorKind::NegOverflow)
+        )
 }
 
 #[cfg(test)]
@@ -122,6 +68,34 @@ fn without_underscores(text: &str) -> Cow<'_, str> {
     }
 }
 
+fn strip_unsigned_suffix(text: &str) -> Option<&str> {
+    ["ul", "lu", "u"].iter().find_map(|suffix| {
+        let index = text.len().checked_sub(suffix.len())?;
+        let candidate = text.get(index..)?;
+        candidate
+            .eq_ignore_ascii_case(suffix)
+            .then(|| &text[..index])
+    })
+}
+
+fn split_radix_prefix(text: &str) -> (u32, &str) {
+    if let Some(hex) = strip_ascii_prefix(text, "0x") {
+        (16, hex)
+    } else if let Some(bin) = strip_ascii_prefix(text, "0b") {
+        (2, bin)
+    } else {
+        (10, text)
+    }
+}
+
+fn u64_overflows(digits: &str, radix: u32) -> bool {
+    !digits.is_empty()
+        && matches!(
+            u64::from_str_radix(digits, radix),
+            Err(ref e) if matches!(e.kind(), IntErrorKind::PosOverflow | IntErrorKind::NegOverflow)
+        )
+}
+
 fn strip_ascii_suffix(text: &str, suffix: char) -> &str {
     if let Some((index, last)) = text.char_indices().next_back()
         && last.eq_ignore_ascii_case(&suffix)
@@ -138,11 +112,6 @@ fn strip_ascii_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     } else {
         None
     }
-}
-
-fn ends_with_ignore_ascii_case(text: &str, suffix: &str) -> bool {
-    text.get(text.len().saturating_sub(suffix.len())..)
-        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(suffix))
 }
 
 fn strip_float_suffix(text: &str) -> &str {
