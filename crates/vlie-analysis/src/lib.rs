@@ -77,6 +77,28 @@ pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     })
 }
 
+/// The diagnostics of `file`, before any filtering `all_diagnostics` does,
+/// that report a name that doesn't resolve ([`vlie_common::DiagnosticKind::is_unresolved_name`]).
+///
+/// `all_diagnostics` hides them for a file whose classpath is incomplete and
+/// for one the default build doesn't compile, because they say nothing about
+/// the project there. A caller that must not act on a file with an
+/// unresolved name, such as one deleting imports, asks here instead.
+pub fn unresolved_name_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
+    let stages = [
+        vlie_resolve::resolution_diagnostics(db, file),
+        vlie_infer::type_diagnostics(db, file),
+        semantic_diagnostics(db, file),
+        hir_diagnostics(db, file),
+    ];
+    stages
+        .iter()
+        .flat_map(|stage| stage.iter())
+        .filter(|d| d.kind.is_unresolved_name())
+        .cloned()
+        .collect()
+}
+
 /// Drops from `out[..syntax_len]`, the syntax stage's findings with their
 /// ranges trimmed, each syntax error javac's parser doesn't report
 /// (REQ-9787), and returns how many syntax findings are left.

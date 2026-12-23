@@ -843,6 +843,149 @@ fn fmt_organize_imports_organizes_then_formats_java_and_kotlin() {
     assert_eq!(again.status.code(), Some(0), "{again:?}");
 }
 
+/// Writes `text` to `root/name`, creating its directories.
+fn write_source(root: &std::path::Path, name: &str, text: &str) -> std::path::PathBuf {
+    let path = root.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// Runs `vlie fmt <args> <root>`.
+fn run_fmt(root: &std::path::Path, args: &[&str]) -> std::process::Output {
+    Command::new(crate::vlie_bin())
+        .arg("fmt")
+        .args(args)
+        .arg(root)
+        .output()
+        .expect("failed to run vlie fmt")
+}
+
+/// The project-local classes the organize fixtures import.
+fn write_imported_classes(root: &std::path::Path) {
+    for name in ["Alpha", "Beta", "Dead"] {
+        write_source(
+            root,
+            &format!("p/{name}.java"),
+            &format!("package p;\n\npublic class {name} {{}}\n"),
+        );
+    }
+}
+
+/// REQ-6221, REQ-9931: a file that doesn't parse keeps its import block,
+/// whether the error is in a method body, a string literal or Kotlin.
+#[test]
+fn fmt_organize_imports_skips_files_that_do_not_parse() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    write_imported_classes(root);
+    let body = "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass Body {\n    Alpha a;\n    Beta b;\n    void f() {\n        int x = (;\n    }\n}\n";
+    let literal = "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass Lit {\n    Alpha a;\n    Beta b;\n    String s = \"open;\n}\n";
+    let kotlin = "package k\n\nimport b.B\nimport a.A\n\nclass Use {\n    fun f() {\n        val x = (\n    }\n}\n";
+    let files = [
+        write_source(root, "q/Body.java", body),
+        write_source(root, "q/Lit.java", literal),
+        write_source(root, "k/Use.kt", kotlin),
+    ];
+    let out = run_fmt(root, &["--organize-imports"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    for (file, text) in files.iter().zip([body, literal, kotlin]) {
+        let after = std::fs::read_to_string(file).unwrap();
+        fn imports(t: &str) -> Vec<&str> {
+            t.lines().filter(|l| l.starts_with("import")).collect()
+        }
+        assert_eq!(imports(&after), imports(text), "{}", file.display());
+    }
+}
+
+/// REQ-6221, REQ-9931: a file with an unresolved name keeps its unused
+/// imports, however the name is used, in a directory with no build file.
+#[test]
+fn fmt_organize_imports_keeps_the_imports_of_files_with_unresolved_names() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    write_imported_classes(root);
+    let cases = [
+        ("Type", "Alpha a;\n    Missing m;"),
+        ("Method", "Alpha a;\n    void f() { missing(); }"),
+        ("Field", "Alpha a;\n    int f() { return this.missing; }"),
+        ("Name", "Alpha a;\n    int f() { return missing; }"),
+    ];
+    let mut files = Vec::new();
+    for (name, body) in cases {
+        let text = format!(
+            "package q;\n\nimport p.Dead;\nimport p.Alpha;\n\nclass {name} {{\n    {body}\n}}\n"
+        );
+        files.push(write_source(root, &format!("q/{name}.java"), &text));
+    }
+    let out = run_fmt(root, &["--organize-imports"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    for file in files {
+        let after = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            after.contains("import p.Alpha;\nimport p.Dead;\n"),
+            "{}: {after}",
+            file.display()
+        );
+    }
+}
+
+/// REQ-6221, REQ-9931: a selected file the workspace scan leaves out, an
+/// identical copy of another and one under a resources directory, is
+/// organized too, and a second run changes nothing.
+#[test]
+fn fmt_organize_imports_organizes_copies_and_resources() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    write_imported_classes(root);
+    let text = "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass Same {\n    Alpha a;\n    Beta b;\n}\n";
+    let organized = "package q;\n\nimport p.Alpha;\nimport p.Beta;\n\nclass Same {\n    Alpha a;\n    Beta b;\n}\n";
+    let files = [
+        write_source(root, "one/Same.java", text),
+        write_source(root, "two/Same.java", text),
+        write_source(root, "src/main/resources/Same.java", text),
+    ];
+    let check = run_fmt(root, &["--check", "--organize-imports"]);
+    assert_eq!(check.status.code(), Some(1), "{check:?}");
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    for name in ["one/Same.java", "two/Same.java", "resources/Same.java"] {
+        assert!(stderr.contains(name), "{name}: {stderr}");
+    }
+    let write = run_fmt(root, &["--organize-imports"]);
+    assert_eq!(write.status.code(), Some(0), "{write:?}");
+    for file in &files {
+        assert_eq!(std::fs::read_to_string(file).unwrap(), organized);
+    }
+    let again = run_fmt(root, &["--check", "--organize-imports"]);
+    assert_eq!(again.status.code(), Some(0), "{again:?}");
+}
+
+/// REQ-6221, REQ-9931: `[lint.rules]` turning J50001 off doesn't keep an
+/// unused import, and `--stdin` can't organize.
+#[test]
+fn fmt_organize_imports_ignores_lint_rules_and_refuses_stdin() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    write_imported_classes(root);
+    write_source(root, ".vlie.toml", "[lint.rules]\n\"J50001\" = \"off\"\n");
+    let user = write_source(
+        root,
+        "q/User.java",
+        "package q;\n\nimport p.Dead;\nimport p.Alpha;\n\nclass User {\n    Alpha a;\n}\n",
+    );
+    let out = run_fmt(root, &["--organize-imports"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(
+        std::fs::read_to_string(&user).unwrap(),
+        "package q;\n\nimport p.Alpha;\n\nclass User {\n    Alpha a;\n}\n"
+    );
+    let stdin = Command::new(crate::vlie_bin())
+        .args(["fmt", "--stdin", "--language", "java", "--organize-imports"])
+        .output()
+        .expect("failed to run vlie fmt --stdin");
+    assert_eq!(stdin.status.code(), Some(2), "{stdin:?}");
+}
+
 /// REQ-8851, REQ-3203: `vlie fmt --stdin --language <lang>` formats stdin to
 /// stdout and exits 2 on invalid arguments or missing language.
 #[test]

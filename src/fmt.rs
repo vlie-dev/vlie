@@ -9,15 +9,17 @@
 //! `.gitignore`), filters by `--changed-since <REF>` when requested, and runs
 //! per-file formatting outside Salsa (`SPC-0110`) through `vlie-formatter`.
 
+mod options;
+mod organize;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub(crate) use options::{options_for, options_or_default};
 use rustc_hash::FxHashSet;
 use vlie_common::Language;
-use vlie_formatter::FormatOptions;
-use vlie_formatter::imports::ImportLayout;
-use vlie_project::{ConfigError, FormatConfigs, FormatOverrides, FormatSection, FormatSettings};
+use vlie_project::{ConfigError, FormatConfigs};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::{FileLanguage, Vfs};
 
@@ -30,8 +32,9 @@ pub struct FmtOptions {
     pub check: bool,
     /// Print unified diffs of changes to stdout without modifying files on disk.
     pub diff: bool,
-    /// Organize each file's imports before formatting it: remove the unused
-    /// and duplicate imports and order the rest (`REQ-9931`).
+    /// Organize each file's imports before formatting it: remove the
+    /// duplicate imports, in Java the unused ones too, and order the rest
+    /// (`REQ-9931`).
     pub organize_imports: bool,
     /// Bypass the format cache (`REQ-8216`). `vlie fmt` keeps no cache, so
     /// every run formats every target and the flag changes nothing.
@@ -137,21 +140,7 @@ pub fn run_fmt<R: std::io::Read>(
     }
 
     if options.organize_imports {
-        // Resolving imports needs the classpath and full semantics, which a
-        // plain formatting run doesn't load.
-        let scanned = vlie_workspace::bootstrap_classpath_roots(&mut db, &roots);
-        for warning in &scanned {
-            warnings.push(warning.to_string());
-        }
-        // The project's `[lint]` table decides what `vlie check` reports, not
-        // what organizing removes, so the analysis runs with the defaults and
-        // reports every severity, the unused imports among them.
-        let diagnostics = vlie_workspace::diagnostics_config(
-            &db,
-            &vlie_project::Config::default(),
-            Some(vlie_common::Severity::Hint),
-        );
-        db.set_diagnostics_config(diagnostics);
+        warnings.extend(organize::prepare(&mut db, &roots));
     }
 
     let configs = FormatConfigs::default();
@@ -174,7 +163,8 @@ pub fn run_fmt<R: std::io::Read>(
             .and_then(|n| n.to_str())
             .unwrap_or_default();
         let organized = if options.organize_imports {
-            organize_imports(&db, &vfs, &path, &content.text, &fmt_opts)
+            let file = organize::analyzed_file(&mut db, &mut vfs, &path, language, &content.text);
+            organize::organized_text(&db, file, &fmt_opts)
         } else {
             None
         };
@@ -207,70 +197,6 @@ pub fn run_fmt<R: std::io::Read>(
         0
     };
     Ok(outcome)
-}
-
-/// `text` with the import block of the file at `path` organized, or `None`
-/// when the block is organized already or the file isn't organized: a file
-/// that doesn't parse is skipped, as formatting skips it, and one with an
-/// unresolved name keeps its unused imports (`REQ-9931`).
-fn organize_imports(
-    db: &VlieDatabase,
-    vfs: &Vfs,
-    path: &Path,
-    text: &str,
-    options: &FormatOptions,
-) -> Option<String> {
-    let id = vfs.lookup(&Vfs::canonical_path(path))?;
-    let file = db.lookup_file(id)?;
-    if file.content(db).as_ref() != text
-        || !vlie_parser::queries::parser_diagnostics(db, file).is_empty()
-    {
-        return None;
-    }
-    let shown = vlie_analysis::all_diagnostics(db, file);
-    vlie_service::fixes::organized_text(db, file, &shown, options)
-}
-
-/// Resolves the formatter options of a file from its nearest `.vlie.toml`
-/// and `.editorconfig`, as the language server does (`REQ-8872`).
-pub(crate) fn options_for(
-    configs: &FormatConfigs,
-    path: &Path,
-    language: Language,
-) -> Result<FormatOptions, FmtError> {
-    let settings = configs
-        .resolve(language, path, FormatOverrides::default())
-        .map_err(FmtError::Config)?;
-    Ok(options_of(settings))
-}
-
-/// The formatter options of a file for output that isn't a formatting run,
-/// such as the quick fixes of `vlie check`. A malformed `.vlie.toml` is
-/// logged and its format settings are ignored for that file, as in the
-/// language server, so a check still reports.
-pub(crate) fn options_or_default(
-    configs: &FormatConfigs,
-    path: &Path,
-    language: Language,
-) -> FormatOptions {
-    options_for(configs, path, language).unwrap_or_else(|error| {
-        tracing::warn!(%error, "laying out fixes without the malformed .vlie.toml");
-        let settings = FormatSection::default().resolve(language, path, FormatOverrides::default());
-        options_of(settings)
-    })
-}
-
-/// The formatter options a file's resolved settings give.
-fn options_of(settings: FormatSettings) -> FormatOptions {
-    FormatOptions::new(
-        settings.indent_style,
-        settings.indent_width,
-        settings.line_width,
-    )
-    .with_imports(ImportLayout::new(
-        settings.static_imports,
-        settings.alias_imports,
-    ))
 }
 
 fn run_stdin<R: std::io::Read>(

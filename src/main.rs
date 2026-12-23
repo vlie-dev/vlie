@@ -165,8 +165,8 @@ enum Commands {
         #[arg(long)]
         diff: bool,
 
-        /// Organize each file's imports before formatting it: remove unused
-        /// and duplicate imports and order the rest.
+        /// Organize each file's imports before formatting it: remove duplicate
+        /// imports (and, in Java, unused ones) and order the rest.
         #[arg(long)]
         organize_imports: bool,
 

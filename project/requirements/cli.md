@@ -736,7 +736,6 @@ The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule per dis
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/smoke.rs, crates/vlie-service/src/fixes/tests.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic batch fix, refactor, and rename) and a single-tool Starlark MCP server (`vlie_eval` paired with an API reference resource) backed by an atomic transactional edit engine supporting `read_only`, `dry_run`, and `commit` modes with in-memory Salsa overlay verification and compare-and-swap rollback. The direct subcommands MUST include `vlie fmt --organize-imports`, which organizes the imports of each selected Java and Kotlin file before formatting it and reports both changes under `--check` and `--diff`.
 

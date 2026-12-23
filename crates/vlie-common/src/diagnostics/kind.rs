@@ -2428,3 +2428,26 @@ diagnostics! {
     /// [`Self::JInternalLimit`].
     KInternalLimit = "K90002" => vlie_only, "This code nests deeper than Vlie can analyze, so Vlie stopped analyzing the deepest part here. Other diagnostics in the file still hold.";
 }
+
+impl DiagnosticKind {
+    /// Whether this diagnostic reports a name, type, qualifier, method,
+    /// field or import that doesn't resolve, in Java or Kotlin. A file that
+    /// has one may lose the import that resolves it, so organizing imports
+    /// keeps every import of such a file.
+    #[must_use]
+    pub fn is_unresolved_name(self) -> bool {
+        matches!(
+            self,
+            Self::UnresolvedName
+                | Self::UnresolvedTypeRef
+                | Self::UnresolvedQualifierSegment
+                | Self::UnresolvedMethod
+                | Self::UnresolvedField
+                | Self::UnresolvedImport
+                | Self::KUnresolvedImport
+                | Self::KUnresolvedTypeRef
+                | Self::KUnresolvedReference
+                | Self::KUnresolvedReferenceWrongReceiver
+        )
+    }
+}
