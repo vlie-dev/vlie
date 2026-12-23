@@ -94,11 +94,13 @@ pub(crate) fn revision_record(source: &UpstreamSource) -> String {
     format!(".vlie-corpus-ref-{}", source.repo.replace('/', "-"))
 }
 
-/// The directory beside `source`'s files in the cache where its archive is
-/// extracted before it replaces them.
+/// The directory where `source`'s archive is extracted before it replaces
+/// the files in `cache`. It sits beside the language's cache directory, on the
+/// same filesystem, so no scan of that directory sees a partial extraction.
 fn staging_dir(cache: &Path, source: &UpstreamSource) -> PathBuf {
-    cache.join(format!(
-        ".vlie-corpus-staging-{}",
+    let lang = cache.file_name().unwrap_or_default().to_string_lossy();
+    cache.with_file_name(format!(
+        ".vlie-corpus-staging-{lang}-{}",
         source.repo.replace('/', "-")
     ))
 }
@@ -131,7 +133,14 @@ fn install(cache: &Path, source: &UpstreamSource, body: &[u8]) -> Result<u32> {
         fs::remove_dir_all(&staging)?;
     }
     fs::create_dir_all(&staging)?;
-    let extracted = extract(body, source, &staging)?;
+    let extracted = match extract(body, source, &staging) {
+        Ok(extracted) => extracted,
+        Err(error) => {
+            // Best effort: the failed extraction is the error to report.
+            let _ = fs::remove_dir_all(&staging);
+            return Err(error);
+        }
+    };
 
     match fs::remove_file(cache.join(revision_record(source))) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
@@ -223,24 +232,51 @@ mod tests {
     #[test]
     fn new_ref_drops_files_it_no_longer_has() {
         for name in ["", "named"] {
-            let cache = tempfile::tempdir().unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let cache = tempfile::tempdir_in(dir.path()).unwrap();
             let source = source(name);
             let first = tarball(&[("tests/data/a.kt", "a"), ("tests/data/b.kt", "b")]);
             let second = tarball(&[("tests/data/b.kt", "b2"), ("tests/data/c.kt", "c")]);
             assert_eq!(install(cache.path(), &source, &first).unwrap(), 2);
+            let record = cache.path().join(revision_record(&source));
+            fs::write(&record, "old\n").unwrap();
             assert_eq!(install(cache.path(), &source, &second).unwrap(), 2);
 
             let root = cache.path().join(name).join("tests/data");
             assert!(!root.join("a.kt").exists(), "source `{name}` kept a.kt");
             assert_eq!(fs::read_to_string(root.join("b.kt")).unwrap(), "b2");
             assert!(root.join("c.kt").exists());
+            assert!(!record.exists(), "source `{name}` kept the old record");
             assert!(!staging_dir(cache.path(), &source).exists());
         }
     }
 
     #[test]
+    fn failed_extraction_leaves_the_old_tree_and_no_staged_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir_in(dir.path()).unwrap();
+        let source = source("");
+        let good = tarball(&[("tests/data/a.kt", "a")]);
+        install(cache.path(), &source, &good).unwrap();
+        let record = cache.path().join(revision_record(&source));
+        fs::write(&record, "old\n").unwrap();
+
+        let big = "x".repeat(1 << 16);
+        let mut bad = tarball(&[("tests/data/new.kt", big.as_str())]);
+        bad.truncate(bad.len() / 2);
+        assert!(install(cache.path(), &source, &bad).is_err());
+
+        assert!(cache.path().join("tests/data/a.kt").exists());
+        assert!(!cache.path().join("tests/data/new.kt").exists());
+        assert_eq!(fs::read_to_string(&record).unwrap(), "old\n");
+        assert!(!staging_dir(cache.path(), &source).exists());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn replacing_one_source_keeps_its_neighbors() {
-        let cache = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir_in(dir.path()).unwrap();
         let neighbor = cache.path().join("other/keep.kt");
         fs::create_dir_all(neighbor.parent().unwrap()).unwrap();
         fs::write(&neighbor, "x").unwrap();
