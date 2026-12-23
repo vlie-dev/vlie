@@ -466,6 +466,14 @@ fn worker_exit_code_with(
     }
 }
 
+/// The exit code of a `vlie check` that produced no answer: a configuration
+/// error or analysis canceled before every file was checked. Both exit 2
+/// (REQ-3227), so a caller can tell a failed run from a clean one.
+fn check_failure_exit(error: &vlie::CheckError, stderr: &mut dyn std::io::Write) -> i32 {
+    let _ = writeln!(stderr, "Error: {error}");
+    2
+}
+
 fn run_watch_command(
     project_dir: &std::path::Path,
     options: vlie::WatchOptions<'_>,
@@ -901,10 +909,7 @@ fn run() -> i32 {
                 |warning| eprintln_lossy(format_args!("warning: {warning}")),
             ) {
                 Ok(outcome) => outcome,
-                Err(e) => {
-                    eprintln_lossy(format_args!("Error: {e}"));
-                    return 2;
-                }
+                Err(e) => return check_failure_exit(&e, &mut std::io::stderr()),
             };
             if !quiet {
                 eprintln!(
@@ -1274,6 +1279,15 @@ fn report_file_timings(timings: &[vlie::FileTiming], dest: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_canceled_check_exits_2_with_an_error_line() {
+        let mut stderr = Vec::new();
+        let error = vlie::CheckError::Analysis(vlie_analysis::DriverError::Cancelled);
+        assert_eq!(check_failure_exit(&error, &mut stderr), 2);
+        let stderr = String::from_utf8(stderr).unwrap();
+        assert!(stderr.starts_with("Error: "), "{stderr}");
+    }
 
     #[test]
     fn check_logs_panics_with_and_without_phases() {

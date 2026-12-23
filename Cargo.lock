@@ -3665,6 +3665,7 @@ dependencies = [
  "pulldown-cmark",
  "rowan",
  "rustc-hash 2.1.4",
+ "salsa",
  "serde",
  "serde_json",
  "shlex",

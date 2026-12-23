@@ -20,6 +20,9 @@ pub enum WatchError {
     /// `.vlie.toml` is malformed or holds an invalid value.
     #[error(transparent)]
     Config(#[from] vlie_project::ConfigError),
+    /// Analysis was canceled before every file was checked.
+    #[error(transparent)]
+    Analysis(#[from] vlie_analysis::DriverError),
     /// Writing formatted diagnostics to `--output` failed.
     #[error("could not write output to {}: {source}", path.display())]
     Output {
@@ -100,7 +103,7 @@ pub fn run_check_watch(
     let (mut session, senders) = WatchSession::new(loaded, project_dir, options.only);
 
     let initial_files = session.scope(&files_indexed);
-    let Some(initial) = session.check(&initial_files, &interrupted) else {
+    let Some(initial) = session.check(&initial_files, &interrupted)? else {
         return Ok(());
     };
 
@@ -146,7 +149,7 @@ pub fn run_check_watch(
         // A batch that only removes files still renders, so a consumer
         // reading each batch's report, as SARIF ones do, sees the removed
         // files' diagnostics gone.
-        let Some(diagnostics) = session.check(&batch.affected, &interrupted) else {
+        let Some(diagnostics) = session.check(&batch.affected, &interrupted)? else {
             break;
         };
         emit_watch_output(
