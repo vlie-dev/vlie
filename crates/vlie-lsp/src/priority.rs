@@ -62,7 +62,9 @@ impl PriorityLayer {
         }
     }
 
-    /// A pool sized for `jobs`, as [`Budget::for_jobs`] sizes it.
+    /// A pool sized for `jobs`: one permit for each worker beside a batch's
+    /// coordinator, `jobs - 1`, at most half the snapshot guard's limit of
+    /// 16 live database snapshots, and at least one.
     pub fn for_jobs(jobs: vlie_analysis::Jobs) -> Self {
         PriorityLayer {
             budget: Budget::for_jobs(jobs),
