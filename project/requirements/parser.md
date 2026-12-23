@@ -140,6 +140,7 @@ Each Kotlin parse function that calls `kt_expect` MUST set `p.context_error_code
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs, tests/pipeline/kotlin/02-statements/nl_leading_and_and_continues.kt, tests/pipeline/kotlin/02-statements/nl_trailing_dot_continues.kt, tests/pipeline/kotlin/02-statements/nl_plus_breaks_statement.kt]
 
 When a newline precedes the next Kotlin token outside `()`, `[]`, and `<>` and that token is not a continuation operator, the Kotlin parser MUST end the current expression.
 
@@ -149,6 +150,7 @@ When a newline precedes the next Kotlin token outside `()`, `[]`, and `<>` and t
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs, tests/pipeline/kotlin/02-statements/nl_leading_and_and_continues.kt, tests/pipeline/kotlin/02-statements/nl_trailing_dot_continues.kt, tests/pipeline/kotlin/02-statements/nl_plus_breaks_statement.kt]
 
 The Kotlin parser MUST NOT treat `in`, `!in`, `is`, `!is`, `::`, arithmetic operators, or brackets as newline continuation operators.
 

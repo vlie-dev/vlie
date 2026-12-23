@@ -190,6 +190,27 @@ mod tests {
     }
 
     #[test]
+    fn continuation_operator_before_newline_keeps_expression_open() {
+        // `a <op>\n b`: a newline after the operator never ends the expression,
+        // so one expression node spans the whole source.
+        for src in [
+            "a.\nb", "a?.\nb", "a as\nB", "a as?\nB", "a ?:\nb", "a &&\nb", "a ||\nb",
+        ] {
+            let parse = crate::parser::parse_kotlin_expr(src);
+            let root = crate::parser::SyntaxNode::new_root(parse.green().clone());
+            let expr = root.children().next().expect("expression node");
+            assert_eq!(expr.text().to_string(), src, "{src:?}");
+            assert!(parse.ok(), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn leading_logical_and_or_continue_across_newline() {
+        assert!(!check_interrupted("a\n&& b", 1));
+        assert!(!check_interrupted("a\n|| b", 1));
+    }
+
+    #[test]
     fn plus_breaks_at_newline() {
         // `a\n+b` — PLUS is not continuation op → interrupted
         assert!(check_interrupted("a\n+b", 1));
