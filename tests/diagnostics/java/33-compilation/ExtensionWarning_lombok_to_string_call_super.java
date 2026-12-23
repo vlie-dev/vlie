@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 accept h=b9f7aea23e1ffaec compiler.warn.proc.messager@18:1
+//! verdict: javac 25.0.5 accept h=038d93a274da57bb compiler.warn.proc.messager@18:1
 // ===== file: lombok.config =====
 lombok.toString.callSuper = WARN
 // ===== file: lombok/Generated.java =====

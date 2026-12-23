@@ -1,6 +1,6 @@
 //! tests: J22004 plugin-constant-value
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=f33fa1a327801361 compiler.err.duplicate.case.label@39:13
+//! verdict: javac 25.0.5 reject h=940ead1452891e2b compiler.err.duplicate.case.label@39:13
 // ===== file: p/lombok.config =====
 lombok.fieldNameConstants.uppercase = true
 // ===== file: lombok/Generated.java =====

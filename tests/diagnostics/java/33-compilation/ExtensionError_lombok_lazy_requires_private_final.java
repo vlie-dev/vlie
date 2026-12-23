@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=2b723aa4e9ea7ce4 compiler.err.proc.messager@16:5 compiler.err.proc.messager@18:5
+//! verdict: javac 25.0.5 reject h=1b4e867cdabce1d7 compiler.err.proc.messager@16:5 compiler.err.proc.messager@18:5
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

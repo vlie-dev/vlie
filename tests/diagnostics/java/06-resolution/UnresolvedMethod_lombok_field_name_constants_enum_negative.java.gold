@@ -2,7 +2,7 @@
 //! tests: J06005 lombok-field-name-constants-as-enum
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=41c0cc3c9cc2a794
+//! verdict: javac 25.0.5 accept h=e1542e03fd306ac0
 // ===== file: q/lombok.config =====
 lombok.fieldNameConstants.uppercase = true
 // ===== file: lombok/Generated.java =====

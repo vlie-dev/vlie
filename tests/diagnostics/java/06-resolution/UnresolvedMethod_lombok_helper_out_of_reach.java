@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=0e2ebb9d02d7d1d7 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@14:17 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@26:16
+//! verdict: javac 25.0.5 reject h=f1d1701b6d086996 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@14:17 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@26:16
 // ===== file: lombok/experimental/Helper.java =====
 package lombok.experimental;
 public @interface Helper {}

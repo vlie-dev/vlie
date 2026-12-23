@@ -1,6 +1,6 @@
 //! xlint: deprecation
 //! processors: lombok
-//! verdict: javac 25.0.5 accept h=0de865d72ebc82bc compiler.warn.has.been.deprecated@55:15 compiler.warn.has.been.deprecated@57:10 compiler.warn.has.been.deprecated@59:17
+//! verdict: javac 25.0.5 accept h=b5400a70eaf57e43 compiler.warn.has.been.deprecated@55:15 compiler.warn.has.been.deprecated@57:10 compiler.warn.has.been.deprecated@59:17
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

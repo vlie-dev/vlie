@@ -3,7 +3,7 @@
 //! module-source-path: none
 //! module-options: :lib --add-exports alpha/p=ALL-UNNAMED
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cc3e2e3b2e56e186
+//! verdict: javac 25.0.5 accept h=66040484319466d0
 // ===== file: lib/module-info.java =====
 // MODULE: :lib ->
 module alpha {

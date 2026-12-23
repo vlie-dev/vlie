@@ -1,7 +1,7 @@
 ## Source
 //! tests: J23001 lombok-sneaky-throws-array-names-another-type
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=b2ec580f07080529 compiler.err.unreported.exception.need.to.catch.or.throw@24:17
+//! verdict: javac 25.0.5 reject h=c3b49f2a3a05dbfa compiler.err.unreported.exception.need.to.catch.or.throw@24:17
 // ===== file: lombok/Lombok.java =====
 package lombok;
 public final class Lombok { public static RuntimeException sneakyThrow(Throwable t) { return null; } }

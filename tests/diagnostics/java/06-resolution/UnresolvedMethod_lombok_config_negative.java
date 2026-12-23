@@ -1,7 +1,7 @@
 //! tests: J06005 lombok-config-changes-names
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f666b8aa725a3fe6
+//! verdict: javac 25.0.5 accept h=93228462156eff41
 // ===== file: lombok.config =====
 lombok.accessors.chain = true
 lombok.getter.noIsPrefix = true

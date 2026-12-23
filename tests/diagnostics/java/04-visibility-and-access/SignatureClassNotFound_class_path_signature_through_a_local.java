@@ -1,7 +1,7 @@
 //! source: 25
 //! module-options: :lib --add-exports java.base/sun.nio.ch=ALL-UNNAMED
 //! tests: J04012 class-path-signature-class-read-through-a-local
-//! verdict: javac 25.0.5 reject h=3d2e2449f1de0956 compiler.err.cant.access(compiler.misc.class.file.not.found,-)@24:31
+//! verdict: javac 25.0.5 reject h=655fa414e0fe8e13 compiler.err.cant.access(compiler.misc.class.file.not.found,-)@24:31
 // ===== file: lib/api/Api.java =====
 // MODULE: :lib ->
 // Build module :lib exports sun.nio.ch to its unnamed module, so its

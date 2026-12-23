@@ -2,7 +2,7 @@
 //! tests: J21001 lombok-constructor-assigns-its-fields
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6a1f65919db92e16
+//! verdict: javac 25.0.5 accept h=7ecf2d97e2623f05
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

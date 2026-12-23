@@ -2,6 +2,6 @@
 //! source: 17
 //! options: -target 11
 //! compilation: J33054
-//! verdict: javac 25.0.5 reject h=9d7612105d7c115f compiler.err.source.target.conflict@0:0
+//! verdict: javac 25.0.5 reject h=9e89bbbd860a177f compiler.err.source.target.conflict@0:0
 class TargetBelowSource {
 }

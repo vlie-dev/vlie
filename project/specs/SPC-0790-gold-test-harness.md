@@ -209,7 +209,7 @@ For every diagnostics fixture, `check_diagnostics_fixture` enforces:
 - Compiles multi-module fixtures (`// MODULE: :a -> :b`) in dependency order, patching a module whose `module-info.java` declares the same module name as a dependency with `--patch-module`.
 - Rewrites only the `//! verdict:` line (adjusting `//! at:` line numbers if inserting a new verdict line shifts the body), reports changed fixtures, and prints any recorded javac key not mapped by a descriptor.
 
-In `diagnostics.rs`, for every fixture where `carries_javac_verdict` holds, the harness verifies without invoking a compiler that `//! verdict:` is present, matches `reference.toml`'s javac version, and matches `vlie_common::fixture_source_hash` (first 8 bytes of xxh3-128 over the fixture bytes after the `//!` header plus input header lines), naming `cargo xtask verdict <path>` on failure (`REQ-9423`, `REQ-9425`).
+In `diagnostics.rs`, for every fixture where `carries_javac_verdict` holds, the harness verifies without invoking a compiler that `//! verdict:` is present, matches `reference.toml`'s javac version, and matches `vlie_common::fixture_source_hash` (first 8 bytes of xxh3-128 over the `release:`, `source:`, `preview:`, `xlint:`, `options:`, `module-options:`, `module-source-path:` and `processors:` header lines, in order, followed by the fixture bytes after the `//!` header; a change to any other header line keeps the hash), naming `cargo xtask verdict <path>` on failure (`REQ-9423`, `REQ-9425`).
 
 Kotlin version-gate fixtures may also record a direct kotlinc run in the same header grammar. They name the compiler version, outcome, fixture hash and any source-positioned diagnostics. The javac freshness check applies only to all-Java fixtures.
 

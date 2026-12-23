@@ -2,7 +2,7 @@
 //! source: 25
 //! tests: J04010 type-patched-by-another-compilation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=becda10901aabf60
+//! verdict: javac 25.0.5 accept h=4f4a2db0ce7bd806
 // ===== file: patchmodule/java.base/sun/nio/ch/Added.java =====
 // MODULE: :lib ->
 // Build module :lib patches a public class into java.base's sun.nio.ch,

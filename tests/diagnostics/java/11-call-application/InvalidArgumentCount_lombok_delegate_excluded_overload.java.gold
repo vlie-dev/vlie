@@ -1,6 +1,6 @@
 ## Source
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=16081fb5700eb80a compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.method)@27:9 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.method)@34:10
+//! verdict: javac 25.0.5 reject h=ae7fede4041e0efa compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.method)@27:9 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.method)@34:10
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

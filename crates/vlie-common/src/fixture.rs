@@ -549,18 +549,21 @@ fn parse_entry(entry: &str) -> Result<VerdictDiagnostic, String> {
 
 /// The header keys whose lines change how the reference compiler runs on a
 /// fixture, so a verdict captured before one of them changed is stale.
-const VERDICT_INPUT_KEYS: [&str; 5] = [
+const VERDICT_INPUT_KEYS: [&str; 8] = [
     "release",
+    "source",
     "preview",
     "xlint",
     "options",
+    "module-options",
     "module-source-path",
+    "processors",
 ];
 
 /// The hash a verdict records of the fixture it was captured on: the first 8
 /// bytes, in hex, of the xxh3-128 hash of the header lines that change how
-/// the compiler runs (`release:`, `preview:`, `xlint:`, `options:` and
-/// `module-source-path:`), in order, followed by the text after the leading
+/// the compiler runs (`release:`, `source:`, `preview:`, `xlint:`, `options:`,
+/// `module-options:`, `module-source-path:` and `processors:`), in order, followed by the text after the leading
 /// run of `//!` header lines. Rewriting any other header line, such as the
 /// verdict itself, leaves it unchanged; a fixture with no input line hashes
 /// its body alone.
@@ -578,9 +581,9 @@ pub fn fixture_source_hash(source: &[u8]) -> String {
         body_start += line.len();
         let is_input = std::str::from_utf8(line)
             .ok()
-            .and_then(|line| line.strip_prefix("//! "))
+            .and_then(|line| line.strip_prefix("//!"))
             .and_then(|rest| rest.split_once(':'))
-            .is_some_and(|(key, _)| VERDICT_INPUT_KEYS.contains(&key));
+            .is_some_and(|(key, _)| VERDICT_INPUT_KEYS.contains(&key.trim()));
         if is_input {
             hashed.extend_from_slice(line);
         }
@@ -781,6 +784,9 @@ mod tests {
             "//! xlint: all\n",
             "//! options: --add-modules m\n",
             "//! module-source-path: none\n",
+            "//! source: 8\n",
+            "//! processors: lombok\n",
+            "//! module-options: :app -nowarn\n",
         ] {
             assert_ne!(
                 fixture_source_hash(body.as_bytes()),
@@ -793,6 +799,45 @@ mod tests {
                     format!("//! expect: none\n{input}//! tests: J1\n{body}").as_bytes()
                 ),
                 "{input:?}"
+            );
+            assert_eq!(
+                fixture_source_hash(format!("{input}{body}").as_bytes()),
+                fixture_source_hash(format!("{input}//! from: A.java\n{body}").as_bytes()),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn editing_a_compiler_input_line_changes_the_source_hash() {
+        for (before, after) in [
+            ("//! source: 8\n", "//! source: 9\n"),
+            ("//! processors: lombok\n", "//! processors: other\n"),
+            (
+                "//! module-options: :app -nowarn\n",
+                "//! module-options: :app -Werror\n",
+            ),
+        ] {
+            assert_ne!(
+                fixture_source_hash(format!("{before}class A {{}}\n").as_bytes()),
+                fixture_source_hash(format!("{after}class A {{}}\n").as_bytes()),
+                "{before:?}"
+            );
+        }
+        assert_eq!(
+            fixture_source_hash(b"//! from: A.java\nclass A {}\n"),
+            fixture_source_hash(b"//! from: B.java\nclass A {}\n")
+        );
+    }
+
+    /// The header parser trims a key, so every spelling it accepts is hashed.
+    #[test]
+    fn the_source_hash_reads_a_key_however_it_is_spaced() {
+        for line in ["//!source: 8\n", "//!  source : 8\n"] {
+            assert_ne!(
+                fixture_source_hash(b"class A {}\n"),
+                fixture_source_hash(format!("{line}class A {{}}\n").as_bytes()),
+                "{line:?}"
             );
         }
     }

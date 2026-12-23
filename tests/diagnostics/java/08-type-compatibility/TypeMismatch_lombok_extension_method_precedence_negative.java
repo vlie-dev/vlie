@@ -1,7 +1,7 @@
 //! tests: J08001 lombok-extension-method-precedence
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=49f8a12bd2400e94
+//! verdict: javac 25.0.5 accept h=b035dcf4d5a927aa
 // ===== file: lombok/experimental/ExtensionMethod.java =====
 package lombok.experimental;
 public @interface ExtensionMethod { Class<?>[] value(); boolean suppressBaseMethods() default true; }

@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 accept h=10ab2ce3af645cd2 compiler.warn.proc.messager@72:1 compiler.warn.proc.messager@74:1 compiler.warn.proc.messager@77:5 compiler.warn.proc.messager@77:5 compiler.warn.proc.messager@82:5 compiler.warn.proc.messager@82:5 compiler.warn.proc.messager@87:5 compiler.warn.proc.messager@91:5 compiler.warn.proc.messager@93:12 compiler.warn.proc.messager@95:13 compiler.warn.proc.messager@97:9 compiler.warn.proc.messager@99:9
+//! verdict: javac 25.0.5 accept h=09e5e2d80fc7cd9b compiler.warn.proc.messager@72:1 compiler.warn.proc.messager@74:1 compiler.warn.proc.messager@77:5 compiler.warn.proc.messager@77:5 compiler.warn.proc.messager@82:5 compiler.warn.proc.messager@82:5 compiler.warn.proc.messager@87:5 compiler.warn.proc.messager@91:5 compiler.warn.proc.messager@93:12 compiler.warn.proc.messager@95:13 compiler.warn.proc.messager@97:9 compiler.warn.proc.messager@99:9
 // ===== file: lombok.config =====
 lombok.val.flagUsage = WARNING
 lombok.cleanup.flagUsage = WARNING
