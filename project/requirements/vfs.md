@@ -338,7 +338,7 @@ kotlinc reads source files as UTF-8 and reads no javac option, so a module's `-e
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-8269]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-common/src/undecodable.rs, crates/vlie-lsp/src/document/tests.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-common/src/undecodable.rs, crates/vlie-parser/tests/it/edit_durability.rs, crates/vlie-lsp/src/document/tests.rs]
 
 A source file's Salsa input MUST hold the undecodable byte sequences the VFS recorded for its text from disk, set on every path that sets the text from disk, changed when only those sequences change, and empty while an editor's text replaces the file's.
 

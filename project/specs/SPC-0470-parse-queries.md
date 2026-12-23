@@ -78,7 +78,7 @@ Diet and full parsing run on the same Java and Kotlin parser implementations, di
 
 ### Incremental open-document reparse
 
-`edit_open_document(db, file, edit)` (`queries.rs:355-383`) snapshots the open document's current `full_cst` and `diet_cst` results into `vlie_salsa::ReparseBase`, applies the single `TextEdit`, updates `reparse_base`, `content_hash`, and `content` (`Durability::LOW`), and clears `undecodable` (`REQ-8271`).
+`edit_open_document(db, file, edit)` snapshots the open document's current `full_cst` and `diet_cst` results into `vlie_salsa::ReparseBase` and applies the single `TextEdit`. It writes `reparse_base`, `content_hash`, and `content` at `Durability::LOW`, clears an existing `undecodable` record at the same durability, and records the text as `LOW` (`REQ-1033`, `REQ-8271`).
 
 In `vlie-lsp`, `crates/vlie-lsp/src/document.rs::did_change` calls `edit_open_document` on the primary `FileId` for a single ranged `TextDocumentContentChangePartial` edit. Multi-change batches, whole-document replacements, and secondary compilation views fall back to `VfsChange::modify`, which clears `reparse_base` and triggers a full reparse.
 

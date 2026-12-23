@@ -98,14 +98,15 @@ Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In `crates/vlie
 
 `VfsChange::Delete` empties the content, resets its hash to `ContentHash::UNKNOWN`, and clears the undecodable record, reparse base, and persisted reader at `LOW` before removing the file from the lookup map (`REQ-1097`). A subsequent create registers a fresh input for that `FileId`.
 
-| Input / change source             | Durability                                          | Changed by                         |
-| --------------------------------- | --------------------------------------------------- | ---------------------------------- |
-| Singleton handles in `Handles`    | `HIGH` (`set_extension_config_files` uses `MEDIUM`) | Workspace load, config/sync reload |
-| Library / dependency `SourceFile` | `HIGH`                                              | Once per session                   |
-| Saved workspace `SourceFile`      | `MEDIUM`                                            | Bootstrap and disk reloads         |
-| Editor overlays and deleted files | `LOW`                                               | Editor changes and file deletions  |
+| Input or operation                            | Durability of written fields                                                                                                                   |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Singleton handles in `Handles`                | `HIGH`, with `MEDIUM` for `set_extension_config_files`                                                                                         |
+| Fresh `SourceFile`                            | All fields take the source durability, including `MEDIUM` for scanned disk files and `LOW` for editor overlays. Library inputs can use `HIGH`. |
+| VFS create of a held file or VFS modification | Each written field takes the change's durability. A modification that raises the recorded durability rewrites every field.                     |
+| Single ranged editor edit                     | `LOW` on content, hash, and reparse base, and on the undecodable record when it is cleared.                                                    |
+| File deletion                                 | `LOW` on the cleared fields.                                                                                                                   |
 
-Workspace bootstrap creates each scanned `SourceFile` at `MEDIUM`, or at `LOW` when an editor overlay supplies its text, and records that durability with `set_file_durability`. An input's durability never increases across revisions without a write of its value (`REQ-8388`): without an explicit language update, `VfsChange::Modify` rewrites identical text only when it raises the file's recorded durability (`Db::file_durability`), as closing a document onto its saved text does, and Salsa reports that write at the field's previous durability, so every memo that read the less durable value is invalidated and none is verified across the rise, and invalidation propagates through interned wrapper types so no query returns a stale value through an interned handle (`REQ-8389`).
+The file lookup entry records the text's durability through `set_file_durability`. On a `VfsChange::Modify` that raises this durability, such as closing an editor overlay onto saved text, the bridge rewrites every field even when the text matches. It keeps the file identity, path, persisted reader, and language, applying an explicit language if supplied. It clears the reparse base even when it is already empty. Salsa reports each write at the field's old durability, so readers can observe the transition before taking the fast path at the new durability (`REQ-8388`, `REQ-8389`).
 
 ### Stored values and equality
 

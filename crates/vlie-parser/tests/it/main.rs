@@ -6,6 +6,7 @@
 //! `layer_cst` stay their own binaries, because each runs its own harness.
 
 mod corpus_regressions;
+mod edit_durability;
 mod java_lexer_error_recovery_basic;
 mod java_lexer_error_recovery_diagnostics;
 mod kotlin_lexer_errors;
