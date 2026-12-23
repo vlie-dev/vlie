@@ -500,7 +500,7 @@ fn a_category_relevels_or_disables_a_theme_but_turns_no_code_on() {
     // A code turned on outranks its disabled theme.
     let config = Config {
         levels: &[("K29001", Severity::Warning)],
-        off_categories: &[theme.clone()],
+        off_categories: std::slice::from_ref(&theme),
         ..Config::default()
     };
     assert_eq!(
