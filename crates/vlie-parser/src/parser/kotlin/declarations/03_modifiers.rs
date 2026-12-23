@@ -12,11 +12,41 @@ pub(crate) fn parse_modifiers_pub(p: &mut Parser) {
 }
 
 pub(crate) fn parse_modifiers(p: &mut Parser) {
+    parse_modifiers_flags(p);
+}
+
+/// Soft-keyword modifiers a declaration parser reads from the modifier list that
+/// `parse_modifiers_flags` actually consumed.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ConsumedModifiers {
+    /// `const`
+    pub(crate) is_const: bool,
+    /// `inline`
+    pub(crate) is_inline: bool,
+}
+
+impl ConsumedModifiers {
+    /// Modifiers present in either `self` or `other`.
+    pub(crate) fn union(self, other: Self) -> Self {
+        Self {
+            is_const: self.is_const || other.is_const,
+            is_inline: self.is_inline || other.is_inline,
+        }
+    }
+}
+
+/// Parse the modifier list like `parse_modifiers` and report which modifiers it consumed.
+///
+/// Reading the flags from the tokens the parser takes, rather than from a second
+/// lookahead scan, keeps them in step with every annotation form `parse_annotation`
+/// accepts.
+pub(crate) fn parse_modifiers_flags(p: &mut Parser) -> ConsumedModifiers {
+    let mut consumed = ConsumedModifiers::default();
     let has_modifiers = is_modifier_start(p);
     if !has_modifiers {
         // Interface members may omit a body even when they have no explicit modifiers.
         p.method_body_required = p.implicit_no_body_depth == 0;
-        return;
+        return consumed;
     }
 
     // Reset: body is required unless we're in an implicit-no-body context (Kotlin interface)
@@ -28,10 +58,12 @@ pub(crate) fn parse_modifiers(p: &mut Parser) {
             parse_annotation(p);
         } else if p.at(SyntaxKind::IDENT) {
             // Soft keyword modifier — check for no-body keywords
-            let text = p.current_text();
-            if text == "abstract" || text == "external" || text == "expect" {
+            let text = p.current_text().to_owned();
+            if matches!(text.as_str(), "abstract" | "external" | "expect") {
                 p.method_body_required = false;
             }
+            consumed.is_const |= text == "const";
+            consumed.is_inline |= text == "inline";
             p.bump();
         } else if p.at(SyntaxKind::KT_FUN_KW) {
             // `fun` as modifier before `interface` (fun interface)
@@ -41,6 +73,7 @@ pub(crate) fn parse_modifiers(p: &mut Parser) {
         }
     }
     m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
+    consumed
 }
 
 /// Check if current token starts a modifier.
@@ -56,87 +89,6 @@ pub(crate) fn is_modifier_start(p: &Parser) -> bool {
         return true;
     }
     false
-}
-
-/// Look ahead through modifier tokens to check if a specific keyword appears before `fun`.
-pub(crate) fn has_modifier_before_fun(p: &Parser, keyword: &str) -> bool {
-    has_modifier_before(p, keyword, SyntaxKind::KT_FUN_KW)
-}
-
-/// Look ahead through the modifiers, annotations and `context(...)` clauses that
-/// precede a declaration keyword, and report whether `keyword` is one of the modifiers.
-///
-/// Used before `parse_modifiers` consumes the prefix, so the declaration parser knows a
-/// modifier such as `const` when it reaches `val`.
-pub(crate) fn has_modifier_in_declaration_prefix(p: &Parser, keyword: &str) -> bool {
-    has_modifier_before(p, keyword, SyntaxKind::KT_VAL_KW)
-        || has_modifier_before(p, keyword, SyntaxKind::KT_VAR_KW)
-}
-
-/// Whether `keyword` appears among the modifiers that precede a `stop` token.
-fn has_modifier_before(p: &Parser, keyword: &str, stop: SyntaxKind) -> bool {
-    let mut offset = 0;
-    loop {
-        let kind = p.nth(offset);
-        if kind == stop {
-            return false;
-        }
-        if kind == SyntaxKind::IDENT {
-            if p.nth_text(offset) == keyword {
-                return true;
-            }
-            if p.nth_text(offset) == "context" && p.nth(offset + 1) == SyntaxKind::L_PAREN {
-                offset = skip_balanced(p, offset + 1, SyntaxKind::L_PAREN, SyntaxKind::R_PAREN);
-                continue;
-            }
-            if !is_modifier_keyword(p.nth_text(offset)) {
-                return false;
-            }
-            offset += 1;
-        } else if kind == SyntaxKind::AT {
-            offset += 1;
-            if p.nth(offset) == SyntaxKind::L_BRACKET {
-                // `@[A B(1)]` annotation group.
-                offset = skip_balanced(p, offset, SyntaxKind::L_BRACKET, SyntaxKind::R_BRACKET);
-                continue;
-            }
-            if p.nth(offset) == SyntaxKind::IDENT && p.nth(offset + 1) == SyntaxKind::COLON {
-                offset += 2;
-            }
-            if p.nth(offset) == SyntaxKind::IDENT {
-                offset += 1;
-                while p.nth(offset) == SyntaxKind::DOT && p.nth(offset + 1) == SyntaxKind::IDENT {
-                    offset += 2;
-                }
-            }
-            if p.nth(offset) == SyntaxKind::L_PAREN {
-                offset = skip_balanced(p, offset, SyntaxKind::L_PAREN, SyntaxKind::R_PAREN);
-            }
-        } else {
-            return false;
-        }
-    }
-}
-
-/// Offset just past the delimiter pair that opens at `offset` (or of `EOF`).
-fn skip_balanced(p: &Parser, mut offset: usize, open: SyntaxKind, close: SyntaxKind) -> usize {
-    debug_assert_eq!(p.nth(offset), open);
-    let mut depth = 0u32;
-    loop {
-        let kind = p.nth(offset);
-        if kind == SyntaxKind::EOF {
-            return offset;
-        }
-        offset += 1;
-        if kind == open {
-            depth += 1;
-        } else if kind == close {
-            depth -= 1;
-            if depth == 0 {
-                return offset;
-            }
-        }
-    }
 }
 
 /// Look ahead through modifier tokens to check if a specific keyword appears before a class/interface keyword.

@@ -5,10 +5,6 @@ pub(super) use super::*;
 
 // === Property Declaration ===
 
-/// Accessor names that end a skipped property initializer or delegate when they start
-/// the next line.
-const PROPERTY_ACCESSORS: &[&str] = &["get", "set"];
-
 /// Parse property: `val/var name: Type = expr` or `val/var name by delegate`
 ///
 /// In diet mode the initializer expression is skipped into an `EXPRESSION_BODY_STUB`
@@ -48,7 +44,7 @@ pub(crate) fn parse_property_decl(
 
     // Initializer, delegate, or nothing
     if p.at(SyntaxKind::EQ) && p.is_diet() && !is_const {
-        p.diet_skip_expression_body(PROPERTY_ACCESSORS);
+        p.diet_skip_expression_body();
     } else if p.eat(SyntaxKind::EQ) {
         expressions::parse_required_expr(p);
     } else if p.at(SyntaxKind::IDENT) && p.current_text() == "by" {
@@ -253,7 +249,7 @@ pub(crate) fn parse_property_delegate(p: &mut Parser) {
         // Wrap the delegate expression in EXPRESSION_BODY_STUB — the delegate type
         // is a semantic concern resolved from the delegate's getValue return type.
         let stub_m = p.start();
-        p.diet_skip_expression(stub_m, PROPERTY_ACCESSORS);
+        p.diet_skip_expression(stub_m);
     } else {
         expressions::parse_required_expr(p);
     }
@@ -569,7 +565,7 @@ pub(crate) fn parse_getter_body(p: &mut Parser, m: crate::parser::marker::Marker
         }
     } else if p.at(SyntaxKind::EQ) {
         if p.is_diet() {
-            p.diet_skip_expression_body(&["set"]);
+            p.diet_skip_expression_body();
         } else {
             p.bump(); // =
             expressions::parse_required_expr(p);
@@ -653,7 +649,7 @@ pub(crate) fn parse_setter_body(p: &mut Parser, m: crate::parser::marker::Marker
         }
     } else if p.at(SyntaxKind::EQ) {
         if p.is_diet() {
-            p.diet_skip_expression_body(&["get"]);
+            p.diet_skip_expression_body();
         } else {
             p.bump(); // =
             expressions::parse_required_expr(p);

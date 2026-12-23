@@ -61,28 +61,13 @@ pub(crate) fn parse_fun_decl(p: &mut Parser, m: crate::parser::marker::Marker, i
         p.kt_expect_in(SyntaxKind::R_BRACKET, DiagnosticKind::KExpectedRBracket);
     }
 
-    // Optional body (block or `= expr`)
-    let skip_body = p.is_diet() && !is_inline;
-    if p.at(SyntaxKind::L_BRACE) {
-        if skip_body {
-            p.diet_skip_block();
+    // Optional body (block or `= expr`). An `inline` function's body stays in full, with
+    // every declaration inside it, even in a diet parse.
+    if p.at(SyntaxKind::L_BRACE) || p.at(SyntaxKind::EQ) {
+        if is_inline {
+            p.with_full_bodies(parse_fun_body);
         } else {
-            crate::parser::kotlin::statements::parse_body_block(p);
-        }
-    } else if p.at(SyntaxKind::EQ) {
-        if skip_body {
-            p.diet_skip_expression_body(&[]);
-        } else {
-            p.bump(); // =
-            // After `=`, check if this is an annotated declaration (e.g. `= @Anno class Foo {}`)
-            // which PSI includes as a local declaration in the function body. Kotlin requires
-            // an expression here (EXPRESSION_EXPECTED) — a declaration isn't valid, so flag it.
-            if is_expression_body_declaration(p) {
-                p.error_diagnostic(DiagnosticKind::KExpressionBodyIsDeclaration);
-                parse_declaration(p);
-            } else {
-                expressions::parse_required_expr(p);
-            }
+            parse_fun_body(p);
         }
     } else if p.method_body_required && has_name {
         // Named concrete function without body: emit ERROR node + diagnostic.
@@ -100,6 +85,30 @@ pub(crate) fn parse_fun_decl(p: &mut Parser, m: crate::parser::marker::Marker, i
         SyntaxKind::KT_ANONYMOUS_FUN_EXPR
     };
     m.complete(p, kind);
+}
+
+/// Parse a function's block body or `= expr` body, skipping it in diet mode.
+fn parse_fun_body(p: &mut Parser) {
+    if p.at(SyntaxKind::L_BRACE) {
+        if p.is_diet() {
+            p.diet_skip_block();
+        } else {
+            crate::parser::kotlin::statements::parse_body_block(p);
+        }
+    } else if p.is_diet() {
+        p.diet_skip_expression_body();
+    } else {
+        p.bump(); // =
+        // After `=`, check if this is an annotated declaration (e.g. `= @Anno class Foo {}`)
+        // which PSI includes as a local declaration in the function body. Kotlin requires
+        // an expression here (EXPRESSION_EXPECTED) — a declaration isn't valid, so flag it.
+        if is_expression_body_declaration(p) {
+            p.error_diagnostic(DiagnosticKind::KExpressionBodyIsDeclaration);
+            parse_declaration(p);
+        } else {
+            expressions::parse_required_expr(p);
+        }
+    }
 }
 
 /// Check if position after `=` in a function looks like an annotated declaration

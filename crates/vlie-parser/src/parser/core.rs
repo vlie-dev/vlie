@@ -65,6 +65,8 @@ pub(crate) struct Parser<'t> {
     pub(crate) class_body_inside_function_depth: u32,
     /// Parse mode: Full or Diet.
     pub(crate) mode: ParseMode,
+    /// Nesting depth of bodies kept in full inside a diet parse (see `with_full_bodies`).
+    full_body_depth: u32,
     /// Context-specific diagnostic kind for recovery.
     /// Set by inner parsers (e.g. type parse sets KtUnexpectedInType). Recovery helpers
     /// call `context_kind()` to retrieve the corresponding kind for the current context.
@@ -180,6 +182,7 @@ impl<'t> Parser<'t> {
             function_body_depth: 0,
             class_body_inside_function_depth: 0,
             mode,
+            full_body_depth: 0,
             context_error_code: None,
             last_error_offset: None,
             method_body_required: false,
@@ -287,8 +290,19 @@ impl<'t> Parser<'t> {
 
     /// Returns `true` when the parser is in diet mode (body-skipping mode).
     #[inline]
+    ///
+    /// A body kept in full inside a diet parse (a Kotlin `inline` function's) reports
+    /// `false`, so every declaration inside it parses as it does in a full parse.
     pub(crate) fn is_diet(&self) -> bool {
-        self.mode == ParseMode::Diet
+        self.mode == ParseMode::Diet && self.full_body_depth == 0
+    }
+
+    /// Run `f` with bodies kept in full even in diet mode.
+    pub(crate) fn with_full_bodies<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.full_body_depth += 1;
+        let result = f(self);
+        self.full_body_depth -= 1;
+        result
     }
 
     /// Returns the diagnostic kind for the current context.
@@ -1025,21 +1039,21 @@ impl<'t> Parser<'t> {
 
     /// Skip a Kotlin expression body (`= expr`) in diet mode, emitting an `EXPRESSION_BODY_STUB` node.
     ///
-    /// After an accessor, a sibling accessor can start on the next line.
     /// Precondition: current token is `=`.
-    pub(crate) fn diet_skip_expression_body(&mut self, next_accessors: &[&str]) {
+    pub(crate) fn diet_skip_expression_body(&mut self) {
         debug_assert!(self.at(SyntaxKind::EQ));
         let m = self.start();
         self.bump(); // =
-        self.diet_skip_expression(m, next_accessors);
+        self.diet_skip_expression(m);
     }
 
     /// Skip a Kotlin expression after `=` or `by` into the open stub marker.
     ///
-    /// The scan is balanced over `()`, `[]` and `{}` and stops, at depth zero, at a `;`,
-    /// at an unmatched closer, at a declaration boundary on a new line, or at a
-    /// line-leading identifier in `next_accessors` (a sibling accessor).
-    pub(crate) fn diet_skip_expression(&mut self, m: Marker, next_accessors: &[&str]) {
+    /// The scan is balanced over `()`, `[]` and `{}` and ends where the full parser
+    /// ends the expression: at a `;`, an unmatched closer, EOF, or the start of a line
+    /// when the expression is complete and the line's first token cannot continue it
+    /// (see [`Parser::expression_ends_before_newline`]).
+    pub(crate) fn diet_skip_expression(&mut self, m: Marker) {
         if self.at_non_expr_declaration_keyword() {
             m.complete(self, SyntaxKind::EXPRESSION_BODY_STUB);
             return;
@@ -1049,67 +1063,100 @@ impl<'t> Parser<'t> {
         let mut brace_depth: u32 = 0;
         // An expression can start on the next line with a token such as `object`.
         let start = self.pos;
+        // `if (...)`, `while (...)`, `for (...)`, `when (...)` and `catch (...)` need a body
+        // after their parenthesized header, so the `)` that closes one does not end an
+        // expression.
+        let mut header_pending = false;
+        let mut in_header = false;
+        let mut header_close: Option<usize> = None;
         loop {
-            match self.current() {
+            let top = paren_depth == 0 && bracket_depth == 0 && brace_depth == 0;
+            let kind = self.current();
+            match kind {
+                SyntaxKind::EOF => break,
+                SyntaxKind::R_PAREN if paren_depth == 0 => break,
+                SyntaxKind::R_BRACKET if bracket_depth == 0 => break,
+                SyntaxKind::R_BRACE if brace_depth == 0 => break,
+                SyntaxKind::SEMICOLON if top => break,
+                _ => {}
+            }
+            if top && self.pos != start {
+                // A keyword that cannot start an expression ends it wherever it stands, as
+                // the full parser leaves it to the enclosing declaration list. After `.`,
+                // `?.` or `::` the full parser reads any keyword as a member name instead.
+                let member_name = matches!(
+                    self.source.kind_at(self.pos - 1),
+                    SyntaxKind::DOT | SyntaxKind::SAFE_DOT | SyntaxKind::COLON_COLON
+                );
+                if self.at_non_expr_declaration_keyword() && !member_name {
+                    break;
+                }
+                if self.source.has_newline_before(self.pos)
+                    && self.expression_ends_before_newline(header_close)
+                {
+                    break;
+                }
+            }
+            match kind {
                 SyntaxKind::L_PAREN => {
+                    if top && header_pending {
+                        in_header = true;
+                    }
                     paren_depth += 1;
-                    self.bump();
                 }
                 SyntaxKind::R_PAREN => {
-                    if paren_depth == 0 {
-                        break;
-                    }
                     paren_depth -= 1;
-                    self.bump();
-                }
-                SyntaxKind::L_BRACKET => {
-                    bracket_depth += 1;
-                    self.bump();
-                }
-                SyntaxKind::R_BRACKET => {
-                    if bracket_depth == 0 {
-                        break;
+                    if paren_depth == 0 && in_header {
+                        in_header = false;
+                        header_close = Some(self.pos);
                     }
-                    bracket_depth -= 1;
-                    self.bump();
                 }
-                SyntaxKind::L_BRACE => {
-                    brace_depth += 1;
-                    self.bump();
-                }
-                SyntaxKind::R_BRACE => {
-                    if brace_depth == 0 {
-                        break;
-                    }
-                    brace_depth -= 1;
-                    self.bump();
-                }
-                SyntaxKind::SEMICOLON
-                    if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 =>
-                {
-                    break;
-                }
-                SyntaxKind::EOF => break,
-                _ if self.pos != start
-                    && paren_depth == 0
-                    && bracket_depth == 0
-                    && brace_depth == 0
-                    && (self.at_expression_body_boundary()
-                        || (self.source.has_newline_before(self.pos)
-                            && self.at(SyntaxKind::IDENT)
-                            && next_accessors.contains(&self.current_text())
-                            && !matches!(
-                                self.source.kind_at(self.pos - 1),
-                                SyntaxKind::DOT | SyntaxKind::SAFE_DOT
-                            )
-                            && crate::parser::kotlin::declarations::is_accessor_context(self))) =>
-                {
-                    break;
-                }
-                _ => self.bump(),
+                SyntaxKind::L_BRACKET => bracket_depth += 1,
+                SyntaxKind::R_BRACKET => bracket_depth -= 1,
+                SyntaxKind::L_BRACE => brace_depth += 1,
+                SyntaxKind::R_BRACE => brace_depth -= 1,
+                _ => {}
             }
+            header_pending = top
+                && (matches!(
+                    kind,
+                    SyntaxKind::KT_IF_KW
+                        | SyntaxKind::KT_WHILE_KW
+                        | SyntaxKind::KT_FOR_KW
+                        | SyntaxKind::KT_WHEN_KW
+                ) || (kind == SyntaxKind::IDENT && self.current_text() == "catch"));
+            self.bump();
         }
         m.complete(self, SyntaxKind::EXPRESSION_BODY_STUB);
+    }
+
+    /// Whether an expression ends at the newline before the current token, as the full
+    /// Kotlin parser ends it: the previous token can end an expression (an operator, `as`,
+    /// `else` or an `if (...)` header still awaits an operand, as does a trailing `and`/`shl`-style infix name) and
+    /// the current token is not one that continues an expression across a newline (`.`,
+    /// `?.`, `?:`, `&&`, `||`, `as`, `else`, `catch`, `finally`).
+    fn expression_ends_before_newline(&self, header_close: Option<usize>) -> bool {
+        debug_assert!(self.pos > 0);
+        let prev = self.pos - 1;
+        if !can_end_expression(self.source.kind_at(prev)) || header_close == Some(prev) {
+            return false;
+        }
+        // `a and\n b`: a well-known infix function name at the end of a line waits for its
+        // right operand.
+        if self.source.kind_at(prev) == SyntaxKind::IDENT
+            && prev > 0
+            && can_end_expression(self.source.kind_at(prev - 1))
+            && matches!(
+                self.source.text_at(prev),
+                "and" | "or" | "xor" | "shl" | "shr" | "ushr" | "to" | "until" | "downTo" | "step"
+            )
+        {
+            return false;
+        }
+        let current = self.current();
+        !(crate::parser::kotlin::expressions::is_allow_newline_op(current)
+            || current == SyntaxKind::KT_ELSE_KW
+            || (current == SyntaxKind::IDENT && matches!(self.current_text(), "catch" | "finally")))
     }
 
     /// Returns `true` when the current token is a hard Kotlin declaration
@@ -1127,97 +1174,6 @@ impl<'t> Parser<'t> {
                 | SyntaxKind::IMPORT_KW
                 | SyntaxKind::PACKAGE_KW
         )
-    }
-
-    /// Returns `true` when the current position is a declaration boundary for expression bodies.
-    pub(crate) fn at_expression_body_boundary(&self) -> bool {
-        if !self.source.has_newline_before(self.pos) {
-            return false;
-        }
-        self.is_kotlin_declaration_boundary_at(0) || self.at_context_receiver_declaration_boundary()
-    }
-
-    fn at_context_receiver_declaration_boundary(&self) -> bool {
-        if self.current() != SyntaxKind::IDENT
-            || self.current_text() != "context"
-            || self.nth(1) != SyntaxKind::L_PAREN
-        {
-            return false;
-        }
-
-        let mut offset = 1;
-        let mut depth = 0_u32;
-        loop {
-            match self.nth(offset) {
-                SyntaxKind::L_PAREN => depth += 1,
-                SyntaxKind::R_PAREN => {
-                    if depth == 0 {
-                        return false;
-                    }
-                    depth -= 1;
-                    offset += 1;
-                    if depth == 0 {
-                        break;
-                    }
-                    continue;
-                }
-                SyntaxKind::EOF => return false,
-                _ => {}
-            }
-            offset += 1;
-        }
-
-        self.is_kotlin_declaration_boundary_at(offset)
-    }
-
-    fn is_kotlin_declaration_boundary_at(&self, offset: usize) -> bool {
-        matches!(
-            self.nth(offset),
-            SyntaxKind::KT_FUN_KW
-                | SyntaxKind::KT_VAL_KW
-                | SyntaxKind::KT_VAR_KW
-                | SyntaxKind::KT_CLASS_KW
-                | SyntaxKind::KT_INTERFACE_KW
-                | SyntaxKind::KT_OBJECT_KW
-                | SyntaxKind::KT_TYPEALIAS_KW
-                | SyntaxKind::IMPORT_KW
-                | SyntaxKind::PACKAGE_KW
-                | SyntaxKind::AT
-        ) || (self.nth(offset) == SyntaxKind::IDENT
-            && matches!(
-                self.nth_text(offset),
-                "enum"
-                    | "sealed"
-                    | "annotation"
-                    | "data"
-                    | "value"
-                    | "inline"
-                    | "open"
-                    | "abstract"
-                    | "override"
-                    | "public"
-                    | "private"
-                    | "protected"
-                    | "internal"
-                    | "expect"
-                    | "actual"
-                    | "companion"
-                    | "init"
-                    | "final"
-                    | "lateinit"
-                    | "tailrec"
-                    | "noinline"
-                    | "crossinline"
-                    | "reified"
-                    | "suspend"
-                    | "external"
-                    | "inner"
-                    | "const"
-                    | "vararg"
-                    | "operator"
-                    | "infix"
-                    | "constructor"
-            ))
     }
 
     // === Kotlin Newline Extensions ===
@@ -1341,4 +1297,38 @@ impl<'t> Parser<'t> {
     pub(crate) fn finish(self) -> Vec<Event> {
         self.events
     }
+}
+
+/// Whether a Kotlin token can be the last token of an expression, so that a newline after
+/// it may end the expression.
+fn can_end_expression(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::INT_LITERAL
+            | SyntaxKind::LONG_LITERAL
+            | SyntaxKind::FLOAT_LITERAL
+            | SyntaxKind::DOUBLE_LITERAL
+            | SyntaxKind::CHAR_LITERAL
+            | SyntaxKind::STRING_LITERAL
+            | SyntaxKind::TEXT_BLOCK
+            | SyntaxKind::STRING_TEMPLATE_END
+            | SyntaxKind::IDENT
+            | SyntaxKind::R_PAREN
+            | SyntaxKind::R_BRACKET
+            | SyntaxKind::R_BRACE
+            | SyntaxKind::GT
+            | SyntaxKind::QUESTION
+            | SyntaxKind::BANG_BANG
+            | SyntaxKind::PLUS_PLUS
+            | SyntaxKind::MINUS_MINUS
+            | SyntaxKind::KT_THIS_KW
+            | SyntaxKind::KT_SUPER_KW
+            | SyntaxKind::KT_NULL_KW
+            | SyntaxKind::KT_TRUE_KW
+            | SyntaxKind::KT_FALSE_KW
+            | SyntaxKind::KT_CLASS_KW
+            | SyntaxKind::KT_BREAK_KW
+            | SyntaxKind::KT_CONTINUE_KW
+            | SyntaxKind::KT_RETURN_KW
+    )
 }

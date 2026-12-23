@@ -13,15 +13,13 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
     let has_enum_mod = has_modifier_before_class(p, "enum");
     let has_expect_mod = has_modifier_before_class(p, "expect");
     let has_external_mod = has_modifier_before_class(p, "external");
-    let is_inline_fun = has_modifier_before_fun(p, "inline");
-    let is_const = has_modifier_in_declaration_prefix(p, "const");
-    parse_modifiers(p);
+    let mut modifiers = parse_modifiers_flags(p);
 
     // Handle `context(...)` clause (context parameters)
     if p.at(SyntaxKind::IDENT) && p.current_text() == "context" && p.nth(1) == SyntaxKind::L_PAREN {
         parse_context_receiver_list(p);
         // After context clause, there may be more modifiers
-        parse_modifiers(p);
+        modifiers = modifiers.union(parse_modifiers_flags(p));
     }
 
     match p.current() {
@@ -30,11 +28,11 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
             return true;
         }
         SyntaxKind::KT_FUN_KW => {
-            parse_fun_decl(p, m, is_inline_fun);
+            parse_fun_decl(p, m, modifiers.is_inline);
             return true;
         }
         SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW => {
-            parse_property_decl(p, m, is_const);
+            parse_property_decl(p, m, modifiers.is_const);
             return true;
         }
         SyntaxKind::KT_OBJECT_KW => {

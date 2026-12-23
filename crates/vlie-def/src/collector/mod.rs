@@ -1444,14 +1444,24 @@ fun g(x: Int = ) {}
         let src = "@Deprecated(since = \"9\")\nopen module com.example.app {\n    requires transitive java.base;\n    requires static java.sql;\n    exports com.example.api to com.other, com.more;\n    opens com.example.internal;\n    uses com.example.Service;\n    provides com.example.Service with com.example.impl.One, com.example.impl.Two;\n}\n";
         let (diet, full, diet_tree, full_tree) = diet_and_full(src, Language::Java);
         assert_eq!(format!("{diet:#?}"), format!("{full:#?}"));
-        assert!(
-            diet.text()
-                .to_string()
-                .contains("provides com.example.Service"),
-            "directives stay in the diet tree"
+        assert_eq!(
+            node_texts(&diet, vlie_common::SyntaxKind::MODULE_DIRECTIVE).len(),
+            6,
+            "every directive stays in the diet tree"
         );
         assert!(!node_texts(&diet, vlie_common::SyntaxKind::ANNOTATION).is_empty());
         assert_eq!(diet_tree, full_tree);
+        let Item::Module(module) = &diet_tree.items[0] else {
+            panic!("module-info declares a module")
+        };
+        assert_eq!(module.name.as_str(), "com.example.app");
+        assert_eq!(module.requires.len(), 2);
+        assert_eq!(module.exports.len(), 1);
+        assert_eq!(module.exports[0].to.len(), 2);
+        assert_eq!(module.opens.len(), 1);
+        assert_eq!(module.uses.len(), 1);
+        assert_eq!(module.provides.len(), 1);
+        assert_eq!(module.provides[0].impls.len(), 2);
     }
 
     #[test]
@@ -1583,5 +1593,37 @@ fun g(x: Int = ) {}
                 .iter()
                 .any(|t| t.contains("\"UNCHECKED_CAST\", \"x\""))
         );
+    }
+
+    #[test]
+    fn kotlin_multiline_initializers_diet_equals_full() {
+        for src in [
+            "private val listener = existing ?:\n    object : Listener { override fun on() {} }\nfun after() {}\n",
+            "fun f() = a ?:\n    object : B {}\nfun g() {}\n",
+            "val x = if (c)\n    object : Foo {}\nelse null\nfun h() {}\n",
+            "val y = x as\n    value\nfun i() {}\n",
+            "class C {\n    val a = b and\n        c\n    var d: Int = 0\n        get() = field\n        private set\n    val e by lazy {\n        1\n    }\n    val f: Int = 1\n    field = 2\n}\n",
+            "class A {\n    val z = null ?:\n    val x = 4\n    val y = null ?:\n    fun baz() = 5\n    val q = \"a\".\n    val r = 4\n    var a = 24.\n    var b = 42.0\n}\n",
+            "val a =\nval b = 1\nval c = (1 +\nfun d() {}\n",
+            "val version = \"1\"\nprintln(version)\ndependencies { api(version) }\nval other = 2\n",
+        ] {
+            let (_, _, diet_tree, full_tree) = diet_and_full(src, Language::Kotlin);
+            assert!(!diet_tree.items.is_empty(), "{src}");
+            assert_eq!(diet_tree, full_tree, "{src}");
+        }
+    }
+
+    #[test]
+    fn kotlin_inline_function_with_local_properties_diet_equals_full() {
+        let src = "inline fun f(): Int {\n    val x = compute(1)\n    var y = 2\n    val d by lazy { 3 }\n    return x + y + d\n}\nfun g() = 1\n";
+        let (diet, full, diet_tree, full_tree) = diet_and_full(src, Language::Kotlin);
+        assert_eq!(diet_tree, full_tree);
+        let function = |root: &vlie_parser::SyntaxNode| {
+            root.descendants()
+                .find(|n| n.kind() == vlie_common::SyntaxKind::KT_FUN_DECL)
+                .map(|n| format!("{n:#?}"))
+                .expect("inline function")
+        };
+        assert_eq!(function(&diet), function(&full));
     }
 }

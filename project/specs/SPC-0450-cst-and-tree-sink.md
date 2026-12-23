@@ -35,7 +35,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | `TreeSink`, lossless green/red Rowan CST, hex-aligned `SyntaxKind`, identifier model, auxiliary nodes, and diet CST stubs are implemented; Kotlin property `= expr` initializers parse in full in diet mode, and Kotlin scripts parse under `KT_SOURCE_FILE` |
+| Implementation | `TreeSink`, lossless green/red Rowan CST, hex-aligned `SyntaxKind`, identifier model, auxiliary nodes, and diet CST stubs are implemented; only Kotlin `const val` initializers parse in full in diet mode, and Kotlin scripts parse under `KT_SOURCE_FILE` |
 | Owning crates  | `vlie-parser` (`crates/vlie-parser/src/parser/tree_sink.rs`, `parser/mod.rs`), `vlie-common` (`crates/vlie-common/src/syntax_kind/mod.rs`, `kind_impl.rs`)                                                                                                   |
 | Related specs  | `SPC-0120` (Salsa database), `SPC-0190` (pipeline invariants), `SPC-0340` (formatter), `SPC-0350` (refactoring), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0440` (parser error recovery), `SPC-0470` (parse queries), `SPC-0480` (typed AST)  |
 
