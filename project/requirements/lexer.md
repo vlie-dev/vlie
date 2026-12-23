@@ -221,7 +221,7 @@ When an edit touches more than half of the cached tokens, `TokenCache::edit` MUS
 - verification: behavioural
 - tests: [crates/vlie-parser/src/token_cache/tests.rs]
 
-`TokenCache::edit` MUST return `Trivial` only when the edit lies inside one trivia token and the edited span of the new source still lexes to a single token of that kind, and the cache MUST then hold the new source, token lengths, and offsets; an insertion of non-trivia text MUST NOT be classified `Trivial`.
+`TokenCache::edit` MUST return `Trivial` only when a re-lex of the edited span of the new source leaves the non-trivia tokens unchanged, and the cache MUST then hold the new source, token lengths, and offsets; an insertion of non-trivia text MUST NOT be classified `Trivial`.
 
 ## REQ-7606
 

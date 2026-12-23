@@ -106,21 +106,28 @@ impl TokenCache {
         0..end
     }
 
+    /// Apply `edits`, which turn the cached source into `new_source`.
+    ///
+    /// On every result other than `FallbackFullLex`, the cache holds the new
+    /// source and the tokens and offsets of a fresh lex of that source. After
+    /// `FallbackFullLex` the cache is unchanged and the caller must rebuild it
+    /// with a full lex.
     pub fn edit(&mut self, new_source: Arc<str>, edits: &[Edit]) -> EditResult {
         if edits.is_empty() {
             return EditResult::Unchanged;
         }
 
         let combined = combine_edits(edits);
+        let [edit] = combined.as_slice() else {
+            return EditResult::FallbackFullLex;
+        };
+        if self.tokens.is_empty() {
+            return EditResult::FallbackFullLex;
+        }
         let dirty_range = compute_dirty_range(&combined, new_source.len());
 
         if self.edit_crosses_string_boundary(dirty_range.clone()) {
             return EditResult::FallbackFullLex;
-        }
-
-        if let Some(result) = self.try_single_token_fast_path(&new_source, &combined) {
-            self.source = new_source;
-            return result;
         }
 
         let total_tokens = self.tokens.len();
@@ -129,149 +136,154 @@ impl TokenCache {
             .offsets
             .partition_point(|&o| o < dirty_range.end)
             .min(total_tokens);
-        if affected_end.saturating_sub(affected_start) > total_tokens / 2 {
+        let affected = affected_end.saturating_sub(affected_start);
+        if affected > 1 && affected > total_tokens / 2 {
             return EditResult::FallbackFullLex;
         }
 
-        let result = self.incremental_relex(&new_source, &combined, dirty_range);
-        if let EditResult::Replaced { .. } = result {
-            self.source = new_source;
+        match self.relex_window(&new_source, edit) {
+            Some(result) => {
+                self.source = new_source;
+                result
+            }
+            None => EditResult::FallbackFullLex,
         }
-        result
     }
 
-    /// Re-lex the one cached token that contains a single edit, using the
-    /// token's span in `new_source`. When that span still lexes to one token
-    /// of the same kind, the token is updated in place and later offsets are
-    /// shifted; the result is `Trivial` for a trivia token and `Replaced`
-    /// otherwise. Returns `None` when the edit needs a wider re-lex.
-    fn try_single_token_fast_path(
-        &mut self,
-        new_source: &str,
-        combined: &[Edit],
-    ) -> Option<EditResult> {
-        let [edit] = combined else {
+    /// Re-lex a token-aligned window around `edit` and splice it in.
+    ///
+    /// The window starts at the checkpoint at or before the token preceding
+    /// the edited one, so a merge with the left neighbor is lexed together. It
+    /// ends a few tokens past the edit, and is spliced only after the re-lexed
+    /// tokens resynchronize with two consecutive old tokens at their shifted
+    /// offsets (or the window reaches the end of the file). Returns `None`,
+    /// leaving the cache untouched, when that cannot be proven: the edit does
+    /// not describe `new_source`, the window holds string or template state,
+    /// the lexer reports a diagnostic, or the tokens do not resynchronize.
+    fn relex_window(&mut self, new_source: &str, edit: &Edit) -> Option<EditResult> {
+        const LOOKAHEAD: usize = 4;
+
+        let total = self.tokens.len();
+        let old_len = self.byte_range().end;
+        let removed = i64::from(edit.old_end.checked_sub(edit.old_start)?);
+        let delta = i64::from(edit.new_len) - removed;
+        let new_len = u32::try_from(new_source.len()).ok()?;
+        if edit.old_end > old_len
+            || i64::from(new_len) != i64::from(old_len) + delta
+            || u64::from(edit.new_start) + u64::from(edit.new_len) > u64::from(new_len)
+        {
             return None;
-        };
-        let idx = self
+        }
+
+        let first = self
             .offsets
             .partition_point(|&o| o <= edit.old_start)
-            .checked_sub(1)?;
-        let token = self.tokens[idx];
-        let token_start = self.offsets[idx];
-        let token_end = token_start + token.len;
-        if edit.old_end > token_end {
+            .saturating_sub(1);
+        let window_start =
+            self.checkpoints[self.find_nearest_checkpoint(first.saturating_sub(1))].token_index;
+        let first_unaffected = self.offsets.partition_point(|&o| o < edit.old_end);
+        let hi = (first_unaffected + LOOKAHEAD).min(total);
+        if window_start >= hi {
+            return None;
+        }
+        if self.tokens[..window_start]
+            .iter()
+            .map(|t| t.kind)
+            .fold(0i32, |depth, kind| match kind {
+                SyntaxKind::TEMPLATE_ENTRY_START => depth + 1,
+                SyntaxKind::TEMPLATE_ENTRY_END => depth - 1,
+                _ => depth,
+            })
+            != 0
+            || self.tokens[window_start..hi]
+                .iter()
+                .any(|t| is_stateful_token(t.kind))
+        {
             return None;
         }
 
-        let new_end = i64::from(token_end) + i64::from(edit.new_len)
-            - i64::from(edit.old_end - edit.old_start);
-        let new_start =
-            i64::from(token_start) + i64::from(edit.new_start) - i64::from(edit.old_start);
-        let new_end = usize::try_from(new_end).ok()?;
-        let new_start = usize::try_from(new_start).ok()?;
-        if new_start > new_end || new_end > new_source.len() {
+        let start = self.offsets[window_start];
+        let old_hi_end = self.offsets[hi - 1] + self.tokens[hi - 1].len;
+        let new_hi_end = u32::try_from(i64::from(old_hi_end) + delta).ok()?;
+        let relexed = token_stream_in_range(
+            self.language,
+            new_source,
+            start as usize..new_hi_end as usize,
+        )?;
+        if !relexed.diagnostics.is_empty()
+            || relexed.tokens.iter().any(|t| is_stateful_token(t.kind))
+        {
             return None;
         }
-        let lexed = token_stream_in_range(self.language, new_source, new_start..new_end)?;
-        let [new_token] = lexed.tokens.as_slice() else {
-            return None;
+
+        let mut new_tokens = relexed.tokens;
+        let (splice_end, new_count) = if hi == total {
+            (total, new_tokens.len())
+        } else {
+            // The last token ends at the cut and may be truncated.
+            new_tokens.pop();
+            self.resync(&new_tokens, start, first_unaffected, hi, delta)?
         };
-        if new_token.kind != token.kind || new_token.len as usize != new_end - new_start {
-            return None;
-        }
 
-        let delta = i64::from(new_token.len) - i64::from(token.len);
-        for offset in &mut self.offsets[idx + 1..] {
-            *offset = (i64::from(*offset) + delta) as u32;
+        let old_nontrivia = self.tokens[window_start..splice_end]
+            .iter()
+            .filter(|t| !t.kind.is_trivia());
+        let new_nontrivia = new_tokens[..new_count]
+            .iter()
+            .filter(|t| !t.kind.is_trivia());
+        let trivial = old_nontrivia.eq(new_nontrivia);
+
+        let old_end = self.offsets.get(splice_end).copied().unwrap_or(old_len);
+        let new_end = u32::try_from(i64::from(old_end) + delta).ok()?;
+        let mut new_offsets = Vec::with_capacity(new_count);
+        let mut offset = start;
+        for token in &new_tokens[..new_count] {
+            new_offsets.push(offset);
+            offset += token.len;
         }
-        self.tokens[idx] = *new_token;
-        Some(if token.kind.is_trivia() {
+        for later in &mut self.offsets[splice_end..] {
+            // Shifted offsets stay below `new_len`, which fits in `u32`.
+            *later = (i64::from(*later) + delta) as u32;
+        }
+        self.tokens
+            .splice(window_start..splice_end, new_tokens.drain(..new_count));
+        self.offsets.splice(window_start..splice_end, new_offsets);
+        self.rebuild_checkpoints();
+
+        Some(if trivial {
             EditResult::Trivial
         } else {
             EditResult::Replaced {
-                old_range: token_start..token_end,
-                new_range: new_start as u32..new_end as u32,
+                old_range: start..old_end,
+                new_range: start..new_end,
             }
         })
     }
 
-    /// Re-lex a token-aligned window that starts at the nearest checkpoint
-    /// before the edit and ends one token past it, then splice the window's
-    /// tokens into the cache and shift later offsets by the edit's length
-    /// change. The window reaches one token to each side of the edit so a
-    /// merge or split with a neighbor is lexed together. Falls back to a full
-    /// re-lex when the window is not safe to lex in isolation.
-    fn incremental_relex(
-        &mut self,
-        new_source: &str,
-        combined: &[Edit],
-        dirty_range: Range<u32>,
-    ) -> EditResult {
-        let Some(last) = combined.last() else {
-            return EditResult::Unchanged;
-        };
-        let new_end_of_edits = last.new_start + last.new_len;
-        let delta = i64::from(new_end_of_edits) - i64::from(last.old_end);
-
-        let edit_idx = self.offsets.partition_point(|&o| o <= dirty_range.start);
-        let window_start =
-            self.checkpoints[self.find_nearest_checkpoint(edit_idx.saturating_sub(1))].token_index;
-        let window_end =
-            (self.offsets.partition_point(|&o| o < dirty_range.end) + 1).min(self.tokens.len());
-        if window_start >= window_end {
-            return EditResult::FallbackFullLex;
-        }
-        if self.tokens[window_start..window_end]
-            .iter()
-            .any(|t| is_stateful_token(t.kind))
-        {
-            return EditResult::FallbackFullLex;
-        }
-
-        let old_window_start = self.offsets[window_start];
-        let old_window_end = self.offsets[window_end - 1] + self.tokens[window_end - 1].len;
-        // The window starts at or before the first edit, so its start is unchanged.
-        let new_window_start = i64::from(old_window_start);
-        let new_window_end = i64::from(old_window_end) + delta;
-        let (Ok(new_start), Ok(new_end)) = (
-            usize::try_from(new_window_start),
-            usize::try_from(new_window_end),
-        ) else {
-            return EditResult::FallbackFullLex;
-        };
-        if new_start > new_end || new_end > new_source.len() {
-            return EditResult::FallbackFullLex;
-        }
-
-        let Some(relexed) = token_stream_in_range(self.language, new_source, new_start..new_end)
-        else {
-            return EditResult::FallbackFullLex;
-        };
-        if !relexed.diagnostics.is_empty()
-            || relexed.tokens.iter().any(|t| is_stateful_token(t.kind))
-        {
-            return EditResult::FallbackFullLex;
-        }
-
-        let mut offset = old_window_start;
-        let mut new_offsets = Vec::with_capacity(relexed.tokens.len());
-        for token in &relexed.tokens {
-            new_offsets.push(offset);
+    /// Find the first re-lexed token `p` that, with its successor, equals the
+    /// old tokens `j` and `j + 1` (with `first_unaffected <= j`, `j + 1 < hi`)
+    /// at their offsets shifted by `delta`. Returns `(j, p)`.
+    fn resync(
+        &self,
+        new_tokens: &[Token],
+        start: u32,
+        first_unaffected: usize,
+        hi: usize,
+        delta: i64,
+    ) -> Option<(usize, usize)> {
+        let mut offset = start;
+        for (p, token) in new_tokens.iter().enumerate() {
+            for j in first_unaffected..hi.saturating_sub(1) {
+                if i64::from(self.offsets[j]) + delta == i64::from(offset)
+                    && self.tokens[j] == *token
+                    && new_tokens.get(p + 1) == Some(&self.tokens[j + 1])
+                {
+                    return Some((j, p));
+                }
+            }
             offset += token.len;
         }
-        for later in &mut self.offsets[window_end..] {
-            *later = (i64::from(*later) + delta) as u32;
-        }
-        self.tokens
-            .splice(window_start..window_end, relexed.tokens.iter().copied());
-        self.offsets.splice(window_start..window_end, new_offsets);
-        self.rebuild_checkpoints();
-
-        EditResult::Replaced {
-            old_range: old_window_start..old_window_end,
-            new_range: new_start as u32..new_end as u32,
-        }
+        None
     }
 
     fn edit_crosses_string_boundary(&self, range: Range<u32>) -> bool {
@@ -281,21 +293,12 @@ impl TokenCache {
             if tok_end <= range.start || tok_start >= range.end {
                 continue;
             }
-            match self.tokens[i].kind {
-                SyntaxKind::STRING_LITERAL
-                | SyntaxKind::TEXT_BLOCK
-                | SyntaxKind::STRING_TEMPLATE_START
-                | SyntaxKind::STRING_TEMPLATE_END
-                | SyntaxKind::STRING_REF
-                | SyntaxKind::TEMPLATE_ENTRY_START
-                | SyntaxKind::TEMPLATE_ENTRY_END => {
-                    let crossed_start = range.start >= tok_start && range.start < tok_end;
-                    let crossed_end = range.end > tok_start && range.end <= tok_end;
-                    if crossed_start || crossed_end {
-                        return true;
-                    }
+            if is_stateful_token(self.tokens[i].kind) {
+                let crossed_start = range.start >= tok_start && range.start < tok_end;
+                let crossed_end = range.end > tok_start && range.end <= tok_end;
+                if crossed_start || crossed_end {
+                    return true;
                 }
-                _ => {}
             }
         }
         false
@@ -363,10 +366,11 @@ fn combine_edits(edits: &[Edit]) -> Vec<Edit> {
     let mut current = sorted[0].clone();
 
     for edit in sorted.iter().skip(1) {
-        let current_end = current.new_start + current.new_len;
-        if edit.old_start <= current_end {
-            current.new_len = (current_end.max(edit.new_start + edit.new_len)) - current.new_start;
+        if edit.old_start <= current.old_end {
+            let new_end = (current.new_start + current.new_len).max(edit.new_start + edit.new_len);
             current.new_start = current.new_start.min(edit.new_start);
+            current.new_len = new_end - current.new_start;
+            current.old_end = current.old_end.max(edit.old_end);
             continue;
         }
         combined.push(current);

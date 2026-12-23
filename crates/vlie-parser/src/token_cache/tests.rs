@@ -271,29 +271,168 @@ fn edit_without_a_lexer_falls_back_to_full_lex() {
     assert!(token_stream_in_range(Language::Groovy, "abc", 0..3).is_none());
 }
 
-fn fresh_cache(source: &str) -> TokenCache {
-    let lexed = token_stream_in_range(Language::Java, source, 0..source.len()).unwrap();
+const LANGUAGES: [Language; 2] = [Language::Java, Language::Kotlin];
+
+fn fresh_cache(language: Language, source: &str) -> TokenCache {
+    let lexed = token_stream_in_range(language, source, 0..source.len()).unwrap();
     let mut offsets = Vec::new();
     let mut offset = 0u32;
     for token in &lexed.tokens {
         offsets.push(offset);
         offset += token.len;
     }
-    TokenCache::new(Language::Java, Arc::from(source), lexed.tokens, offsets)
+    TokenCache::new(language, Arc::from(source), lexed.tokens, offsets)
 }
 
-/// Apply `edit` and assert the cache matches a fresh lex of `new_source`
-/// unless the result is `FallbackFullLex`; returns the result.
-fn apply_and_compare(old: &str, new: &str, edit: Edit) -> EditResult {
-    let mut cache = fresh_cache(old);
-    let result = cache.edit(Arc::from(new), &[edit]);
+/// Apply `edits` and assert the cache matches a fresh lex of `new` unless the
+/// result is `FallbackFullLex`; returns the result.
+fn apply_edits(language: Language, old: &str, new: &str, edits: &[Edit]) -> EditResult {
+    let mut cache = fresh_cache(language, old);
+    let result = cache.edit(Arc::from(new), edits);
     if result != EditResult::FallbackFullLex {
-        let expected = fresh_cache(new);
-        assert_eq!(cache.source(), new);
-        assert_eq!(cache.tokens(), expected.tokens());
-        assert_eq!(cache.offsets(), expected.offsets());
+        let expected = fresh_cache(language, new);
+        assert_eq!(cache.source(), new, "{language:?} {old:?} -> {new:?}");
+        assert_eq!(
+            cache.tokens(),
+            expected.tokens(),
+            "{language:?} {old:?} -> {new:?}"
+        );
+        assert_eq!(
+            cache.offsets(),
+            expected.offsets(),
+            "{language:?} {old:?} -> {new:?}"
+        );
     }
     result
+}
+
+fn apply_and_compare(old: &str, new: &str, edit: Edit) -> EditResult {
+    apply_edits(Language::Java, old, new, &[edit])
+}
+
+/// Replace `old[range]` with `text` and check both languages.
+fn splice_check(old: &str, range: Range<usize>, text: &str) -> Vec<EditResult> {
+    let mut new = String::from(&old[..range.start]);
+    new.push_str(text);
+    new.push_str(&old[range.end..]);
+    let e = edit(
+        range.start as u32,
+        range.end as u32,
+        range.start as u32,
+        text.len() as u32,
+    );
+    LANGUAGES
+        .iter()
+        .map(|&language| apply_edits(language, old, &new, std::slice::from_ref(&e)))
+        .collect()
+}
+
+#[test]
+fn line_comment_insertion_relexes_rest_of_line() {
+    let old = "class A { int a; int b; }";
+    splice_check(old, 17..17, "//");
+    splice_check("val x = 4 / 2", 10..10, "/");
+}
+
+#[test]
+fn unterminated_and_nested_block_comments_never_stay_trivial() {
+    let old = "class A { /* a */ int x; /* b */ }";
+    for result in splice_check(old, 15..16, "") {
+        assert_ne!(result, EditResult::Trivial);
+    }
+    splice_check(old, 13..13, "/*");
+    splice_check("val c = 'q'", 10..10, ".");
+}
+
+#[test]
+fn lookahead_change_past_window_is_not_stale() {
+    splice_check("x = b.c(a); y = 1;", 4..5, "0");
+}
+
+#[test]
+fn edit_at_checkpoint_boundary_merges_left_neighbor() {
+    let mut source = String::new();
+    for _ in 0..70 {
+        source.push_str("a;");
+    }
+    let tokens = fresh_cache(Language::Java, &source).tokens().len();
+    assert!(tokens > CHECKPOINT_INTERVAL);
+    // The identifier at token index CHECKPOINT_INTERVAL starts at byte 128.
+    let at = fresh_cache(Language::Java, &source).offsets()[CHECKPOINT_INTERVAL] as usize;
+    for result in splice_check(&source, at + 1..at + 1, "b") {
+        assert!(matches!(result, EditResult::Replaced { .. }));
+    }
+    splice_check(&source, at..at, "b");
+}
+
+#[test]
+fn insertion_into_empty_file_falls_back() {
+    for language in LANGUAGES {
+        let mut cache = fresh_cache(language, "");
+        let result = cache.edit(Arc::from("x"), &[edit(0, 0, 0, 1)]);
+        assert_eq!(result, EditResult::FallbackFullLex);
+    }
+}
+
+#[test]
+fn edit_batches_match_a_fresh_lex() {
+    let old = "class A { int a; int b; }";
+    let new = "class A { int xx yy int b; }";
+    for language in LANGUAGES {
+        apply_edits(
+            language,
+            old,
+            new,
+            &[edit(14, 15, 14, 2), edit(15, 16, 16, 2)],
+        );
+    }
+    apply_edits(
+        Language::Java,
+        old,
+        "class A { int a1; int b1; }",
+        &[edit(15, 15, 15, 1), edit(22, 22, 23, 1)],
+    );
+}
+
+#[test]
+fn kotlin_template_entry_is_not_resynchronized_in_isolation() {
+    let mut source = String::from("val s = \"${");
+    for _ in 0..140 {
+        source.push_str("a ");
+    }
+    source.push_str("}\"");
+    let at = source.len() - 2;
+    splice_check(&source, at..at, "}");
+}
+
+#[test]
+fn randomized_edits_match_a_fresh_lex() {
+    const PIECES: [&str; 14] = [
+        "a", "b1", "int ", " ", "  ", "\n", "//", "/*", "*/", "/", ";", "{ ", "} ", "'",
+    ];
+    let mut state = 0x2545_f491_4f6c_dd1du64;
+    let mut next = move |bound: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % bound as u64) as usize
+    };
+    let mut incremental = 0;
+    for _ in 0..600 {
+        let mut old = String::new();
+        for _ in 0..next(60) {
+            old.push_str(PIECES[next(PIECES.len())]);
+        }
+        let start = next(old.len() + 1);
+        let end = (start + next(4)).min(old.len());
+        let text = PIECES[next(PIECES.len())];
+        let text = if next(3) == 0 { "" } else { text };
+        incremental += splice_check(&old, start..end, text)
+            .iter()
+            .filter(|r| **r != EditResult::FallbackFullLex)
+            .count();
+    }
+    assert!(incremental > 100, "only {incremental} incremental results");
 }
 
 #[test]
