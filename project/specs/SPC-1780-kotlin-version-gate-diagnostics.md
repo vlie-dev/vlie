@@ -23,14 +23,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                        |
-| ----------------- | ------------------------------------------------------------ |
-| Theme             | `27` (`version-gates`, compiler rule)                        |
-| Implemented codes | `11` (`K27001`–`K27011`; severity: `11` errors, `0` warnings) |
-| Reserved codes    | `0`                                                          |
-| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`            |
+| Metric            | Value                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| Theme             | `27` (`version-gates`, compiler rule)                                                                         |
+| Implemented codes | `11` (`K27001`–`K27011`; severity: `11` errors, `0` warnings)                                                 |
+| Reserved codes    | `0`                                                                                                           |
+| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                             |
 | Gold fixtures     | `30` (a rejecting and an accepting fixture for every code, opt-in fixtures, and one trailing-comma near miss) |
-| Emitting crate    | `vlie-parser` (`analysis/kotlin/version_gates.rs`)           |
+| Emitting crate    | `vlie-parser` (`analysis/kotlin/version_gates.rs`)                                                            |
 
 ## Scope
 
@@ -52,35 +52,35 @@ Theme `27` covers syntactically valid Kotlin constructs that require a newer tar
 
 Every implemented code in this theme has default severity `Error`, no lint category, and `Counterpart::Kotlinc(&["UNSUPPORTED_FEATURE"])` in `crates/vlie-common/src/diagnostics/kind.rs`.
 
-| Code     | Variant                                 | Level | Lint | Counterpart (`kind.rs`)          | Stage           |
-| -------- | --------------------------------------- | ----- | ---- | -------------------------------- | --------------- |
-| `K27001` | `KSealedInterfaceBelowMinVersion`       | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
-| `K27002` | `KValueClassBelowMinVersion`            | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
-| `K27003` | `KFunInterfaceBelowMinVersion`          | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
-| `K27004` | `KDataObjectBelowMinVersion`            | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
-| `K27005` | `KWhenGuardBelowMinVersion`             | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
-| `K27006` | `KContextReceiverBelowMinVersion`       | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
-| `K27007` | `KDefinitelyNonNullTypeBelowMinVersion` | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
-| `K27008` | `KRangeUntilOperatorBelowMinVersion`    | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
-| `K27009` | `KNestedTypeAliasBelowMinVersion`       | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
-| `K27010` | `KTrailingCommaBelowMinVersion`         | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| Code     | Variant                                    | Level | Lint | Counterpart (`kind.rs`)          | Stage           |
+| -------- | ------------------------------------------ | ----- | ---- | -------------------------------- | --------------- |
+| `K27001` | `KSealedInterfaceBelowMinVersion`          | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| `K27002` | `KValueClassBelowMinVersion`               | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| `K27003` | `KFunInterfaceBelowMinVersion`             | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| `K27004` | `KDataObjectBelowMinVersion`               | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| `K27005` | `KWhenGuardBelowMinVersion`                | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| `K27006` | `KContextReceiverBelowMinVersion`          | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| `K27007` | `KDefinitelyNonNullTypeBelowMinVersion`    | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| `K27008` | `KRangeUntilOperatorBelowMinVersion`       | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| `K27009` | `KNestedTypeAliasBelowMinVersion`          | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
+| `K27010` | `KTrailingCommaBelowMinVersion`            | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
 | `K27011` | `KMultiDollarInterpolationBelowMinVersion` | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]` | syntax analysis |
 
 ### Checks and thresholds
 
-| Code     | Check and trigger                                                                                                                             | Threshold | Kotlin feature                  |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------- |
-| `K27001` | `ClassModifierVersionCheck`: interface `KT_CLASS_DECL` with `sealed` modifier; anchored on `KT_CLASS_DECL` (REQ-6851)                         | `V1_5`    | `SealedInterfaces`              |
-| `K27002` | `ClassModifierVersionCheck`: `KT_CLASS_DECL` with `value` modifier; anchored on `KT_CLASS_DECL` (REQ-6852)                                    | `V1_5`    | `ValueClasses`                  |
-| `K27003` | `ClassModifierVersionCheck`: interface `KT_CLASS_DECL` with `KT_FUN_KW` modifier; anchored on `KT_CLASS_DECL` (REQ-6853)                      | `V1_4`    | `FunctionalInterfaceConversion` |
-| `K27004` | `DataObjectVersionCheck`: `KT_OBJECT_DECL` with `data` modifier; anchored on `KT_OBJECT_DECL` (REQ-6854)                                      | `V1_9`    | `DataObjects`                   |
-| `K27005` | `WhenGuardVersionCheck`: `KT_WHEN_GUARD`; anchored on `KT_WHEN_GUARD` (REQ-6855)                                                              | `V2_2`    | `WhenGuards`                    |
-| `K27006` | `ContextReceiverVersionCheck`: `KT_CONTEXT_RECEIVER_LIST` (covers `context(Type)` and `context(name: Type)`); anchored on the list (REQ-6856) | `V2_4`    | `ContextParameters`             |
-| `K27007` | `DefinitelyNonNullTypeVersionCheck`: `KT_DEFINITELY_NON_NULL_TYPE`; anchored on `KT_DEFINITELY_NON_NULL_TYPE` (REQ-6857)                      | `V1_7`    | `DefinitelyNonNullableTypes`    |
-| `K27008` | `RangeUntilOperatorVersionCheck`: `KT_RANGE_EXPR` with a direct `RANGE_UNTIL` (`..<`) token; anchored on `KT_RANGE_EXPR` (REQ-6858)           | `V1_8`    | `RangeUntilOperator`            |
-| `K27009` | `NestedTypeAliasVersionCheck`: `KT_TYPEALIAS_DECL` whose parent is `KT_CLASS_BODY`; anchored on `KT_TYPEALIAS_DECL` (REQ-6859)                | `V2_3`    | `NestedTypeAliases`             |
-| `K27010` | `TrailingCommaVersionCheck`: a `COMMA` that is the last significant element of a parameter, class-parameter, value-argument, type-argument, type-parameter, lambda-parameter, destructuring, index, context, or collection-literal list, or that precedes the `->` of a `when` entry; anchored on the comma (REQ-6862) | `V1_4` | trailing commas |
-| `K27011` | `MultiDollarInterpolationVersionCheck`: `KT_STRING_TEMPLATE_EXPR` with a direct `INTERPOLATION_PREFIX` token; anchored on the prefix, unless `-Xmulti-dollar-interpolation` is set (REQ-6863) | `V2_2` | multi-dollar interpolation |
+| Code     | Check and trigger                                                                                                                                                                                                                                                                                                      | Threshold | Kotlin feature                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------- |
+| `K27001` | `ClassModifierVersionCheck`: interface `KT_CLASS_DECL` with `sealed` modifier; anchored on `KT_CLASS_DECL` (REQ-6851)                                                                                                                                                                                                  | `V1_5`    | `SealedInterfaces`              |
+| `K27002` | `ClassModifierVersionCheck`: `KT_CLASS_DECL` with `value` modifier; anchored on `KT_CLASS_DECL` (REQ-6852)                                                                                                                                                                                                             | `V1_5`    | `ValueClasses`                  |
+| `K27003` | `ClassModifierVersionCheck`: interface `KT_CLASS_DECL` with `KT_FUN_KW` modifier; anchored on `KT_CLASS_DECL` (REQ-6853)                                                                                                                                                                                               | `V1_4`    | `FunctionalInterfaceConversion` |
+| `K27004` | `DataObjectVersionCheck`: `KT_OBJECT_DECL` with `data` modifier; anchored on `KT_OBJECT_DECL` (REQ-6854)                                                                                                                                                                                                               | `V1_9`    | `DataObjects`                   |
+| `K27005` | `WhenGuardVersionCheck`: `KT_WHEN_GUARD`; anchored on `KT_WHEN_GUARD` (REQ-6855)                                                                                                                                                                                                                                       | `V2_2`    | `WhenGuards`                    |
+| `K27006` | `ContextReceiverVersionCheck`: `KT_CONTEXT_RECEIVER_LIST` (covers `context(Type)` and `context(name: Type)`); anchored on the list (REQ-6856)                                                                                                                                                                          | `V2_4`    | `ContextParameters`             |
+| `K27007` | `DefinitelyNonNullTypeVersionCheck`: `KT_DEFINITELY_NON_NULL_TYPE`; anchored on `KT_DEFINITELY_NON_NULL_TYPE` (REQ-6857)                                                                                                                                                                                               | `V1_7`    | `DefinitelyNonNullableTypes`    |
+| `K27008` | `RangeUntilOperatorVersionCheck`: `KT_RANGE_EXPR` with a direct `RANGE_UNTIL` (`..<`) token; anchored on `KT_RANGE_EXPR` (REQ-6858)                                                                                                                                                                                    | `V1_8`    | `RangeUntilOperator`            |
+| `K27009` | `NestedTypeAliasVersionCheck`: `KT_TYPEALIAS_DECL` whose parent is `KT_CLASS_BODY`; anchored on `KT_TYPEALIAS_DECL` (REQ-6859)                                                                                                                                                                                         | `V2_3`    | `NestedTypeAliases`             |
+| `K27010` | `TrailingCommaVersionCheck`: a `COMMA` that is the last significant element of a parameter, class-parameter, value-argument, type-argument, type-parameter, lambda-parameter, destructuring, index, context, or collection-literal list, or that precedes the `->` of a `when` entry; anchored on the comma (REQ-6862) | `V1_4`    | trailing commas                 |
+| `K27011` | `MultiDollarInterpolationVersionCheck`: `KT_STRING_TEMPLATE_EXPR` with a direct `INTERPOLATION_PREFIX` token; anchored on the prefix, unless `-Xmulti-dollar-interpolation` is set (REQ-6863)                                                                                                                          | `V2_2`    | multi-dollar interpolation      |
 
 ### Message templates
 
