@@ -4,6 +4,7 @@
 use anyhow::{Context, Result};
 use std::fs;
 use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use super::*;
 
@@ -74,46 +75,8 @@ pub(crate) fn download(lang: &str) -> Result<()> {
 
         println!("Downloaded {} MB, extracting...", body.len() / 1_000_000);
 
-        let decoder = flate2::read::GzDecoder::new(body.as_slice());
-        let mut archive = tar::Archive::new(decoder);
-
         fs::create_dir_all(&cache)?;
-
-        let mut extracted = 0u32;
-
-        for entry in archive.entries()? {
-            let mut entry = entry?;
-            let path = entry.path()?.to_path_buf();
-            let path_str = path.to_string_lossy();
-
-            // Tarball paths start with "{repo}-{ref}/" prefix — strip it
-            let stripped = path_str
-                .find('/')
-                .map(|i| &path_str[i + 1..])
-                .unwrap_or(&path_str);
-
-            let in_scope = source.paths.iter().any(|p| stripped.starts_with(p));
-            if !in_scope {
-                continue;
-            }
-
-            let has_ext = stripped.ends_with(&format!(".{}", source.extension));
-            if !has_ext {
-                continue;
-            }
-
-            // Namespace under cache dir: empty name → root, non-empty → prefix directory
-            let dest = if source.name.is_empty() {
-                cache.join(stripped)
-            } else {
-                cache.join(source.name).join(stripped)
-            };
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            entry.unpack(&dest)?;
-            extracted += 1;
-        }
+        let extracted = install(&cache, source, &body)?;
 
         fs::write(&record, format!("{}\n", source.pin.name()))?;
         println!(
@@ -129,4 +92,162 @@ pub(crate) fn download(lang: &str) -> Result<()> {
 /// extracted at.
 pub(crate) fn revision_record(source: &UpstreamSource) -> String {
     format!(".vlie-corpus-ref-{}", source.repo.replace('/', "-"))
+}
+
+/// The directory beside `source`'s files in the cache where its archive is
+/// extracted before it replaces them.
+fn staging_dir(cache: &Path, source: &UpstreamSource) -> PathBuf {
+    cache.join(format!(
+        ".vlie-corpus-staging-{}",
+        source.repo.replace('/', "-")
+    ))
+}
+
+/// The top-level entries of the cache that hold exactly the files of
+/// `source`: its `name` directory, or, for an unnamed source that shares the
+/// cache root, the first component of each of its paths.
+fn owned_roots(source: &UpstreamSource) -> Vec<&'static str> {
+    if !source.name.is_empty() {
+        return vec![source.name];
+    }
+    let mut roots: Vec<&'static str> = Vec::new();
+    for path in source.paths {
+        let root = path.split('/').next().unwrap_or(path);
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    roots
+}
+
+/// Extracts the tarball `body` of `source` into a staging directory, then
+/// replaces everything `source` owns in `cache` with it, so the cache holds
+/// exactly the files of the pinned ref. The previous revision record is
+/// removed before the first replacement, so an interrupted swap is fetched
+/// again. Returns the number of extracted files.
+fn install(cache: &Path, source: &UpstreamSource, body: &[u8]) -> Result<u32> {
+    let staging = staging_dir(cache, source);
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
+    }
+    fs::create_dir_all(&staging)?;
+    let extracted = extract(body, source, &staging)?;
+
+    match fs::remove_file(cache.join(revision_record(source))) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+    for root in owned_roots(source) {
+        let target = cache.join(root);
+        if target.exists() {
+            fs::remove_dir_all(&target)?;
+        }
+        let staged = staging.join(root);
+        if staged.exists() {
+            fs::rename(&staged, &target)?;
+        }
+    }
+    fs::remove_dir_all(&staging)?;
+    Ok(extracted)
+}
+
+/// Unpacks the in-scope files of the tarball `body` under `dest`, namespaced
+/// by `source.name`.
+fn extract(body: &[u8], source: &UpstreamSource, dest: &Path) -> Result<u32> {
+    let decoder = flate2::read::GzDecoder::new(body);
+    let mut archive = tar::Archive::new(decoder);
+    let mut extracted = 0u32;
+
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let path = entry.path()?.to_path_buf();
+        let path_str = path.to_string_lossy();
+
+        // Tarball paths start with "{repo}-{ref}/" prefix — strip it
+        let stripped = path_str
+            .find('/')
+            .map(|i| &path_str[i + 1..])
+            .unwrap_or(&path_str);
+
+        let in_scope = source.paths.iter().any(|p| stripped.starts_with(p));
+        if !in_scope || !stripped.ends_with(&format!(".{}", source.extension)) {
+            continue;
+        }
+
+        // Namespace under cache dir: empty name → root, non-empty → prefix directory
+        let file = if source.name.is_empty() {
+            dest.join(stripped)
+        } else {
+            dest.join(source.name).join(stripped)
+        };
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        entry.unpack(&file)?;
+        extracted += 1;
+    }
+    Ok(extracted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tarball(files: &[(&str, &str)]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (path, text) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(text.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, format!("repo-ref/{path}"), text.as_bytes())
+                .unwrap();
+        }
+        let tar = builder.into_inner().unwrap();
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut encoder, &tar).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    fn source(name: &'static str) -> UpstreamSource {
+        UpstreamSource {
+            repo: "owner/repo",
+            name,
+            pin: Pin::Tag("t"),
+            paths: &["tests/data"],
+            extension: "kt",
+        }
+    }
+
+    #[test]
+    fn new_ref_drops_files_it_no_longer_has() {
+        for name in ["", "named"] {
+            let cache = tempfile::tempdir().unwrap();
+            let source = source(name);
+            let first = tarball(&[("tests/data/a.kt", "a"), ("tests/data/b.kt", "b")]);
+            let second = tarball(&[("tests/data/b.kt", "b2"), ("tests/data/c.kt", "c")]);
+            assert_eq!(install(cache.path(), &source, &first).unwrap(), 2);
+            assert_eq!(install(cache.path(), &source, &second).unwrap(), 2);
+
+            let root = cache.path().join(name).join("tests/data");
+            assert!(!root.join("a.kt").exists(), "source `{name}` kept a.kt");
+            assert_eq!(fs::read_to_string(root.join("b.kt")).unwrap(), "b2");
+            assert!(root.join("c.kt").exists());
+            assert!(!staging_dir(cache.path(), &source).exists());
+        }
+    }
+
+    #[test]
+    fn replacing_one_source_keeps_its_neighbors() {
+        let cache = tempfile::tempdir().unwrap();
+        let neighbor = cache.path().join("other/keep.kt");
+        fs::create_dir_all(neighbor.parent().unwrap()).unwrap();
+        fs::write(&neighbor, "x").unwrap();
+        let body = tarball(&[("tests/data/a.kt", "a")]);
+        install(cache.path(), &source(""), &body).unwrap();
+        install(cache.path(), &source("named"), &body).unwrap();
+        assert!(neighbor.exists());
+        assert!(cache.path().join("tests/data/a.kt").exists());
+    }
 }
