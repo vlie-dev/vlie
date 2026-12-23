@@ -64,12 +64,12 @@ pub struct Edit {
 
 `TokenCache::edit(&mut self, new_source: Arc<str>, edits: &[Edit]) -> EditResult` returns one of four outcomes:
 
-| `EditResult` variant                | Meaning                                                                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Unchanged`                         | No edits were supplied                                                                                                                           |
+| `EditResult` variant                | Meaning                                                                                                                                                        |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Unchanged`                         | No edits were supplied                                                                                                                                         |
 | `Trivial`                           | The re-lexed window has the same non-trivia tokens as before; the cache holds the new source, tokens, and offsets and no parser invalidation runs (`REQ-1653`) |
-| `FallbackFullLex`                   | Incremental re-lex cannot proceed safely (string boundary, large edit, or unsupported language) (`REQ-1650`, `REQ-1651`, `REQ-1652`, `REQ-7602`) |
-| `Replaced { old_range, new_range }` | Incremental re-lex completed and returned the old and new dirty byte ranges                                                                      |
+| `FallbackFullLex`                   | Incremental re-lex cannot proceed safely (string boundary, large edit, or unsupported language) (`REQ-1650`, `REQ-1651`, `REQ-1652`, `REQ-7602`)               |
+| `Replaced { old_range, new_range }` | Incremental re-lex completed and returned the old and new dirty byte ranges                                                                                    |
 
 Additional read accessors on `TokenCache`:
 
