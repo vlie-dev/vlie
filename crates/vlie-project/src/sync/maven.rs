@@ -327,6 +327,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         let extra_root_set: FxHashSet<&str> = project_info
             .extra_executions
             .iter()
+            .filter(|e| e.filter.is_none())
             .flat_map(|e| e.source_roots.iter().map(String::as_str))
             .collect();
         if !extra_root_set.is_empty() {
@@ -336,6 +337,16 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                     .retain(|r| !extra_root_set.contains(r.as_str()));
             }
             compilations.retain(|c| !c.source_roots.is_empty());
+            // A compilation that took a root from every other one leaves its
+            // dependents with no edge to the ones that are gone.
+            let surviving: FxHashSet<String> =
+                compilations.iter().map(|c| c.name.clone()).collect();
+            for compilation in &mut compilations {
+                compilation.depends_on.retain(|d| surviving.contains(d));
+                compilation
+                    .friend_compilations
+                    .retain(|d| surviving.contains(d));
+            }
         }
         let has_main = compilations.iter().any(|c| c.name == "main");
         let main_scopes = compilations
@@ -455,6 +466,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                 kmp_default_source_set: false,
                 name: extra.name.clone(),
                 source_roots: extra.source_roots.clone(),
+                source_filter: extra.filter.clone(),
                 scopes: if extra.is_test {
                     test_scopes.clone()
                 } else {

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use salsa::Setter;
 use smol_str::SmolStr;
 use vlie_common::TargetVersions;
+use vlie_project::sync::SourceFilter;
 use vlie_salsa::{CompilationId, Db, FileId, ModulePlacement};
 use vlie_vfs::{FileLanguage, Vfs};
 
@@ -31,8 +32,8 @@ pub struct SourceLayout {
 struct RootClaim {
     /// The root's canonical path, as the VFS names its files.
     root: PathBuf,
-    /// The patterns of files under the root the build's compiler skips.
-    excludes: Vec<String>,
+    /// The files under the root the build's compiler compiles.
+    filter: SourceFilter,
     /// Whether the root is a module's source path, whose Java files only a
     /// compiled root's leave unclaimed.
     source_path: bool,
@@ -119,7 +120,7 @@ impl SourceLayout {
                     for entry in entries {
                         claims.push(RootClaim {
                             root: Vfs::canonical_path(entry),
-                            excludes: Vec::new(),
+                            filter: SourceFilter::default(),
                             source_path: true,
                             catch_all: false,
                             trusted: true,
@@ -236,7 +237,7 @@ impl RootClaim {
         let versions = root_target_versions(module, root, scan.detected);
         RootClaim {
             root: Vfs::canonical_path(&root.path),
-            excludes: root.excludes.clone(),
+            filter: root.filter.clone(),
             source_path: false,
             catch_all,
             trusted,
@@ -253,7 +254,7 @@ impl RootClaim {
         let Ok(relative) = path.strip_prefix(&self.root) else {
             return false;
         };
-        self.excludes.is_empty() || !vlie_project::sync::excluded_by(&self.excludes, relative)
+        self.filter.is_empty() || self.filter.admits(relative)
     }
 
     fn claimed(&self, path: &Path) -> Claimed {
@@ -469,6 +470,47 @@ mod tests {
             durability: FileDurability::Medium,
             undecodable: None,
         }
+    }
+
+    /// REQ-9903: a compilation whose build selects files with its own
+    /// filter compiles those and no others of a root another compilation
+    /// shares, and the other compilation keeps the rest.
+    #[test]
+    fn a_compilation_filter_selects_its_files_of_a_shared_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join(".vlie")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("src/p")).unwrap();
+        let model = r#"{"version": 2, "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": [
+                {"path": "src", "kind": "source", "language": "java",
+                 "excludes": ["module-info.java"]}
+            ],
+            "compilations": [
+                {"name": "main", "source_roots": ["src"], "scopes": ["compile"]},
+                {"name": "compile-java9", "source_roots": ["src"], "scopes": ["compile"],
+                 "depends_on": ["main"],
+                 "source_filter": {"includes": ["module-info.java"]}}
+            ],
+            "dependencies": []
+        }]}"#;
+        std::fs::write(tmp.path().join(".vlie/project.json"), model).unwrap();
+        std::fs::write(tmp.path().join("src/module-info.java"), "module m {}\n").unwrap();
+        std::fs::write(tmp.path().join("src/p/A.java"), "package p; class A {}\n").unwrap();
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let compiled_by = |path: &str| -> Vec<String> {
+            let file = vfs.lookup(&tmp.path().join(path)).unwrap();
+            let mut names: Vec<String> = records(&db, &vfs.ids_of(file))
+                .into_iter()
+                .filter_map(|(compilation, _)| compilation)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(compiled_by("src/module-info.java"), ["compile-java9"]);
+        assert_eq!(compiled_by("src/p/A.java"), ["main"]);
     }
 
     /// The layout places a scanned file as the scan did.

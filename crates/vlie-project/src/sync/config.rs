@@ -573,6 +573,46 @@ pub struct CompilationConfig {
     /// module edges then give the classpath, in the model's order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub classpath: Vec<ClasspathItem>,
+    /// The files under its source roots its compiler compiles, where the
+    /// build selects them for this compilation alone, as a Maven compiler
+    /// execution's `<includes>` and `<excludes>` do. It replaces the
+    /// [`SourceRootConfig::excludes`] of every root it compiles. `None`
+    /// leaves each root's own excludes in force.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_filter: Option<SourceFilter>,
+}
+
+/// The files under a source root that a compilation compiles, as Ant-style
+/// patterns relative to the root.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceFilter {
+    /// Patterns a file must match to be compiled; empty selects every file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub includes: Vec<String>,
+    /// Patterns of files that are not compiled, whatever `includes` selects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excludes: Vec<String>,
+}
+
+impl SourceFilter {
+    /// A filter that skips the files `excludes` matches.
+    pub fn excluding(excludes: &[String]) -> Self {
+        Self {
+            includes: Vec::new(),
+            excludes: excludes.to_vec(),
+        }
+    }
+
+    /// Whether it selects every file.
+    pub fn is_empty(&self) -> bool {
+        self.includes.is_empty() && self.excludes.is_empty()
+    }
+
+    /// Whether the build compiles `relative`, a path under the root.
+    pub fn admits(&self, relative: &Path) -> bool {
+        (self.includes.is_empty() || excluded_by(&self.includes, relative))
+            && !excluded_by(&self.excludes, relative)
+    }
 }
 
 impl CompilationConfig {
@@ -674,6 +714,7 @@ impl ModuleConfig {
             java_output: None,
             other_outputs: Vec::new(),
             classpath: Vec::new(),
+            source_filter: None,
         };
         let has_main = !main.source_roots.is_empty();
         let test = CompilationConfig {
@@ -703,6 +744,7 @@ impl ModuleConfig {
             java_output: None,
             other_outputs: Vec::new(),
             classpath: Vec::new(),
+            source_filter: None,
         };
         [main, test]
             .into_iter()
@@ -1795,6 +1837,7 @@ mod tests {
             java_output: None,
             other_outputs: Vec::new(),
             classpath: Vec::new(),
+            source_filter: None,
         };
         assert!(compilation("test", &[]).compiles_tests());
         assert!(compilation("jvmTest", &["jvmTest"]).compiles_tests());
@@ -1826,6 +1869,7 @@ mod tests {
             java_output: None,
             other_outputs: Vec::new(),
             classpath: Vec::new(),
+            source_filter: None,
         };
         let module = ModuleConfig {
             id: ":kmp".into(),

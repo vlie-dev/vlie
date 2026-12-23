@@ -16,6 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
+use vlie_project::sync::SourceFilter;
 use vlie_salsa::FileId;
 use vlie_vfs::{DiskReader, ExclusionSet, FileLanguage, Vfs};
 
@@ -38,8 +39,8 @@ struct LayoutRoot {
     trusted: bool,
     /// Whether only Java files on it count, as on a source path.
     java_only: bool,
-    /// The patterns of files under the root the build's compiler skips.
-    excludes: Vec<String>,
+    /// The files under the root the build's compiler compiles.
+    filter: SourceFilter,
 }
 
 /// Where a file stands in the workspace's order: its folder, whether it is
@@ -54,14 +55,14 @@ impl SourceOrder {
         path: PathBuf,
         trusted: bool,
         java_only: bool,
-        excludes: Vec<String>,
+        filter: SourceFilter,
     ) {
         self.roots.push(LayoutRoot {
             folder: 0,
             path,
             trusted,
             java_only,
-            excludes,
+            filter,
         });
         self.folders = 1;
     }
@@ -86,8 +87,7 @@ impl SourceOrder {
             let relative = path.strip_prefix(&root.path).ok()?;
             let walked = (!root.java_only || language == FileLanguage::Java)
                 && walked_below(relative)
-                && (root.excludes.is_empty()
-                    || !vlie_project::sync::excluded_by(&root.excludes, relative));
+                && (root.filter.is_empty() || root.filter.admits(relative));
             walked.then_some((rank, root, relative))
         })
     }

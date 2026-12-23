@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::super::config::SourceFilter;
 use super::compiler::{
     JavaLevel, compiler_plugin_args, has_empty_child, java_level_number, normalize_pom_path,
     read_compiler_args,
@@ -20,6 +21,10 @@ pub(super) struct ExtraCompileExecution {
     pub(super) source_roots: Vec<String>,
     pub(super) level: JavaLevel,
     pub(super) output: Option<PathBuf>,
+    /// The files under its roots it compiles, where its `<includes>` or
+    /// `<excludes>` select them; `None` when it compiles every file, which
+    /// takes the roots from the default compilations.
+    pub(super) filter: Option<SourceFilter>,
 }
 
 pub(super) fn parse_compiler_extras(
@@ -138,6 +143,23 @@ pub(super) fn parse_compiler_extras(
             release.is_some(),
             is_test && !is_compile,
         );
+        let patterns = |list: &str| -> Vec<String> {
+            cfg.children()
+                .filter(|n| n.has_tag_name(list))
+                .flat_map(|n| n.children())
+                .filter(|n| n.is_element())
+                .filter_map(|n| n.text())
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let (includes, excludes) = if is_test && !is_compile {
+            (patterns("testIncludes"), patterns("testExcludes"))
+        } else {
+            (patterns("includes"), patterns("excludes"))
+        };
+        let filter = Some(SourceFilter { includes, excludes }).filter(|f| !f.is_empty());
         let output = child_text(cfg, "outputDirectory").map(|raw| resolve_dir(&raw));
         let name = if id.is_empty() {
             format!("extra-{}", extra_executions.len())
@@ -157,6 +179,7 @@ pub(super) fn parse_compiler_extras(
                 processor_path,
             },
             output,
+            filter,
         });
     }
     (custom_gen, extra_executions)
