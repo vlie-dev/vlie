@@ -30,8 +30,11 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use serde::Deserialize;
 
+use self::changes::changed_files;
 use crate::slots::AgentBudget;
 use crate::workspace::workspace_root;
+
+mod changes;
 
 /// Edit-test scope forwarded to `VLIE_GOLD_EDITS`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, ValueEnum)]
@@ -64,7 +67,8 @@ pub(crate) struct VerifyArgs {
     /// policy, editor/grammar checks when touched, and Markdown).
     #[arg(long, conflicts_with = "fast")]
     push: bool,
-    /// Git reference for committed changes (defaults to `main`).
+    /// Git reference for committed changes (defaults to the newer of
+    /// `main` and `origin/main` that `HEAD` contains).
     #[arg(long)]
     base: Option<String>,
     /// Override `VLIE_GOLD_EDITS` (`full`, `sample`, `stated`, `none`).
@@ -472,70 +476,6 @@ fn diagnostic_theme_filter(path: &str) -> Option<String> {
     let lang = parts.next()?;
     let theme = parts.next()?;
     Some(format!("tests/diagnostics/{lang}/{theme}/"))
-}
-
-/// Combine committed, staged, unstaged, and untracked paths, including both
-/// sides of renames so a move out of a checked directory still triggers it.
-fn changed_files(root: &Path, base: Option<&str>) -> Result<(Vec<String>, bool)> {
-    let mut files = BTreeSet::new();
-    let status = Command::new("git")
-        .args(["status", "--porcelain=v1", "-z", "-uall"])
-        .current_dir(root)
-        .output();
-    match status {
-        Ok(out) if out.status.success() => {
-            let text = String::from_utf8_lossy(&out.stdout);
-            for path in parse_porcelain_paths(&text) {
-                files.insert(path);
-            }
-        }
-        _ => return Ok((Vec::new(), false)),
-    }
-
-    let rev = base.unwrap_or("main");
-    let out = Command::new("git")
-        .args([
-            "diff",
-            "--name-only",
-            "--no-renames",
-            "-z",
-            &format!("{rev}...HEAD"),
-            "--",
-        ])
-        .current_dir(root)
-        .output()
-        .context("reading committed changes")?;
-    if !out.status.success() {
-        if base.is_none() {
-            return Ok((files.into_iter().collect(), false));
-        }
-        bail!(
-            "cannot compare {rev} with HEAD: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    let committed = String::from_utf8_lossy(&out.stdout);
-    files.extend(committed.split_terminator('\0').map(str::to_owned));
-    Ok((files.into_iter().collect(), true))
-}
-
-/// Parse workspace-relative paths from `git status --porcelain=v1 -z`.
-fn parse_porcelain_paths(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut records = text.split_terminator('\0');
-    while let Some(record) = records.next() {
-        if let Some(path) = record.get(3..) {
-            out.push(path.to_owned());
-            if record.as_bytes()[..2]
-                .iter()
-                .any(|status| matches!(status, b'R' | b'C'))
-                && let Some(original) = records.next()
-            {
-                out.push(original.to_owned());
-            }
-        }
-    }
-    out
 }
 
 /// Status of one verification step in the final report.
@@ -1468,19 +1408,5 @@ mod tests {
     fn a_check_that_does_not_apply_needs_no_tool() {
         let scope = ChangeScope::classify(&sample_graph(), Vec::new(), true);
         assert!(missing_tools(Tier::Commit, &scope, |_| false).is_empty());
-    }
-
-    #[test]
-    fn parses_git_porcelain_including_renames() {
-        let sample = " M crates/vlie-parser/src/lib.rs\0R  crates/vlie-xtask/src/new.rs\0old.rs\0?? a -> README.md\0";
-        assert_eq!(
-            parse_porcelain_paths(sample),
-            vec![
-                "crates/vlie-parser/src/lib.rs".to_owned(),
-                "crates/vlie-xtask/src/new.rs".to_owned(),
-                "old.rs".to_owned(),
-                "a -> README.md".to_owned(),
-            ]
-        );
     }
 }

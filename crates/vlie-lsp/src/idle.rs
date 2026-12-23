@@ -22,6 +22,7 @@ use tokio::sync::Notify;
 use vlie_common::MemoBudget;
 use vlie_salsa::VlieDatabase;
 
+use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
 
@@ -213,7 +214,7 @@ pub(crate) fn size_memos(state: &mut ServerState) {
 /// whose write already cancelled every snapshot (REQ-4014).
 pub(crate) fn edited(state: &mut ServerState) {
     if state.idle.edited() {
-        state.before_db_mutation();
+        state.before_db_mutation(Update::Sweep);
         state.db.gc_sweep();
     }
 }

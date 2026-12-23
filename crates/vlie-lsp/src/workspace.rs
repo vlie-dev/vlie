@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 use vlie_common::ContentHash;
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 
+use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
@@ -249,7 +250,7 @@ pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind
         && state.db.lookup_file(change.file).is_none()
     {
         state.internal_change();
-        state.before_db_mutation();
+        state.before_db_mutation(Update::Disk);
         vlie_workspace::apply_validated_changes(
             &mut state.db,
             &mut state.vfs,
@@ -262,7 +263,7 @@ pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind
             return;
         }
         state.internal_change();
-        state.before_db_mutation();
+        state.before_db_mutation(Update::Disk);
         pending.apply(&mut state.db, &state.vfs, &state.layout)
     };
     for file in summary.added {

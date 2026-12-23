@@ -11,10 +11,11 @@
 //! and `unchanged` when the client already has the result (REQ-9855,
 //! REQ-9856).
 
+mod batch;
 mod push;
 
 use std::collections::{BTreeMap, VecDeque};
-use std::ops::{ControlFlow, Range};
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use async_lsp::ResponseError;
@@ -28,23 +29,21 @@ use gen_lsp_types::{
     WorkspaceFullDocumentDiagnosticReport, WorkspaceUnchangedDocumentDiagnosticReport,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_analysis::{Jobs, Schedule, UnitReport};
 use vlie_common::FileId;
-use vlie_salsa::{Db, DiagnosticsConfig, SourceFile, VlieDatabase};
+use vlie_salsa::{Db, DiagnosticsConfig};
 
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
-use crate::diagnostics::{
-    FileReport, Rendering, compilation_reports, file_diagnostics, file_diagnostics_from_reports,
-    resume_cancellation,
-};
+use crate::diagnostics::{FileReport, Rendering, compilation_reports, file_diagnostics};
 use crate::executor::on_snapshot;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
 
-use vlie_service::diagnostics::{Demand, DiagnosticScope};
+use vlie_service::diagnostics::DiagnosticScope;
 
+pub(crate) use self::batch::analysis_jobs;
+use self::batch::{Batch, Target};
 use self::push::{Publish, publish};
 
 /// How long the server waits after the last edit before it pushes.
@@ -90,85 +89,6 @@ pub struct Delivery {
 
 /// The push debounce for `generation` elapsed.
 struct DebounceElapsed(u64);
-
-struct Target {
-    file: FileId,
-    views: Vec<FileId>,
-    uri: Uri,
-    version: Option<i32>,
-    /// Why the file receives full-CST diagnostics (REQ-1837).
-    demand: Demand,
-}
-
-/// Main-loop inputs captured for one snapshot job.
-struct Batch {
-    targets: Vec<Target>,
-    active: Option<FileId>,
-    jobs: Jobs,
-    config: Option<DiagnosticsConfig>,
-    rendering: Rendering,
-}
-
-/// Each target owns one contiguous range of units, in physical-view order.
-struct Plan {
-    units: Vec<SourceFile>,
-    ranges: Vec<Range<usize>>,
-    schedule: Schedule,
-}
-
-pub(crate) fn analysis_jobs(state: &ServerState) -> Jobs {
-    vlie_analysis::resolve_jobs(
-        state.requested_jobs,
-        state.project_config.as_ref().and_then(|c| c.analysis.jobs),
-    )
-    .0
-}
-
-impl Batch {
-    fn new(state: &ServerState, targets: Vec<Target>) -> Self {
-        Self {
-            targets,
-            active: state.delivery.last_active,
-            jobs: analysis_jobs(state),
-            config: state.delivery.config,
-            rendering: state.delivery.rendering,
-        }
-    }
-
-    fn plan(&self, db: &VlieDatabase) -> Plan {
-        let mut units = Vec::new();
-        let mut ranges = Vec::with_capacity(self.targets.len());
-        let mut priority = Vec::new();
-        let mut active = Vec::new();
-        for target in &self.targets {
-            let start = units.len();
-            units.extend(target.views.iter().filter_map(|&id| db.lookup_file(id)));
-            let range = start..units.len();
-            if target.demand == Demand::Open {
-                if Some(target.file) == self.active {
-                    active.extend_from_slice(&units[range.clone()]);
-                } else {
-                    priority.extend_from_slice(&units[range.clone()]);
-                }
-            }
-            ranges.push(range);
-        }
-        active.extend(priority);
-        Plan {
-            units,
-            ranges,
-            schedule: Schedule::PriorityFirst(active),
-        }
-    }
-
-    fn render(&self, db: &VlieDatabase, reports: &[UnitReport]) -> FileReport {
-        let views: Vec<_> = reports
-            .iter()
-            .map(|r| (r.unit, r.diagnostics.as_ref()))
-            .collect();
-        file_diagnostics_from_reports(db, &views, self.config, self.rendering)
-    }
-}
 
 impl Delivery {
     /// The mode and rendering the client's capabilities ask for.
@@ -654,23 +574,15 @@ fn workspace_pull(
             // Priority lists whole files. The driver delivers in schedule order,
             // so only one physical file's views need buffering at a time.
             let mut views = Vec::new();
-            vlie_analysis::diagnostics_for_streaming_at(
-                db,
-                &plan.units,
-                &plan.schedule,
-                batch.jobs,
-                db.availability(),
-                |index, report| {
-                    views.push(report.clone());
-                    let owner = plan.ranges.partition_point(|range| range.end <= index);
-                    if index + 1 == plan.ranges[owner].end {
-                        let target = &batch.targets[owner];
-                        emit(target.uri.clone(), target.version, batch.render(db, &views));
-                        views.clear();
-                    }
-                },
-            )
-            .unwrap_or_else(|_| resume_cancellation(db));
+            batch.diagnostics(db, &plan, |index, report| {
+                views.push(report.clone());
+                let owner = plan.ranges.partition_point(|range| range.end <= index);
+                if index + 1 == plan.ranges[owner].end {
+                    let target = &batch.targets[owner];
+                    emit(target.uri.clone(), target.version, batch.render(db, &views));
+                    views.clear();
+                }
+            });
             for (path, report) in compilation_reports(db, batch.config, batch.rendering) {
                 emit(uri::from_path(&path), None, report);
             }

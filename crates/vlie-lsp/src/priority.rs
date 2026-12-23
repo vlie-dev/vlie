@@ -8,9 +8,12 @@
 //! take a permit from a pool smaller than the worker count before they run.
 //! Every other request runs at once. So however many background requests are
 //! in flight, a worker stays free for completion, hover or go-to-definition,
-//! which the user waits on.
+//! which the user waits on. The pool also bounds the database handles
+//! background work holds (`budget`).
 
-use std::cell::RefCell;
+mod budget;
+mod scope;
+
 use std::future::Future;
 use std::ops::ControlFlow;
 use std::pin::Pin;
@@ -20,6 +23,10 @@ use std::task::{Context, Poll};
 use async_lsp::{AnyEvent, AnyNotification, AnyRequest, LspService, ResponseError};
 use tokio::sync::Semaphore;
 use tower::{Layer, Service};
+
+pub(crate) use self::budget::{Budget, Workers};
+pub(crate) use self::scope::claim_background_pool;
+use self::scope::with_background_pool;
 
 /// Whether a request with `method` runs in the background pool.
 pub fn is_background(method: &str) -> bool {
@@ -44,29 +51,37 @@ pub fn is_background(method: &str) -> bool {
 /// Builds [`Priority`] layers sharing one background pool.
 #[derive(Clone)]
 pub struct PriorityLayer {
-    background: Arc<Semaphore>,
+    budget: Budget,
 }
 
 impl PriorityLayer {
     /// A layer whose background pool holds `slots` permits, at least one.
     pub fn new(slots: usize) -> Self {
         PriorityLayer {
-            background: Arc::new(Semaphore::new(slots.max(1))),
+            budget: Budget::new(slots),
         }
     }
 
-    /// A pool one smaller than the job count, so one worker is always free
-    /// for interactive requests. The job count is `VLIE_JOBS`, as `vlie
-    /// check` reads it, or the machine's parallelism (SPC-0880).
-    pub fn for_this_machine() -> Self {
-        let (jobs, _) = vlie_analysis::resolve_jobs(None, None);
-        PriorityLayer::new(jobs.threads().saturating_sub(1))
+    /// A pool sized for `jobs`: one permit for each worker beside a batch's
+    /// coordinator, `jobs - 1`, at most half the snapshot guard's limit of
+    /// 16 live database snapshots, and at least one.
+    pub fn for_jobs(jobs: vlie_analysis::Jobs) -> Self {
+        PriorityLayer {
+            budget: Budget::for_jobs(jobs),
+        }
     }
 
-    /// The background budget, which the server's snapshot jobs share with
-    /// the background requests this layer admits (REQ-1300).
-    pub(crate) fn budget(&self) -> Arc<Semaphore> {
-        self.background.clone()
+    /// [`PriorityLayer::for_jobs`] at this machine's job count: `VLIE_JOBS`,
+    /// as `vlie check` reads it, or the machine's parallelism (SPC-0880).
+    pub fn for_this_machine() -> Self {
+        let (jobs, _) = vlie_analysis::resolve_jobs(None, None);
+        PriorityLayer::for_jobs(jobs)
+    }
+
+    /// The background budget, which the server's snapshot jobs and their
+    /// batches' workers share with the requests this layer admits.
+    pub(crate) fn budget(&self) -> Budget {
+        self.budget.clone()
     }
 }
 
@@ -76,63 +91,9 @@ impl<S> Layer<S> for PriorityLayer {
     fn layer(&self, inner: S) -> Self::Service {
         Priority {
             inner,
-            background: self.background.clone(),
+            background: self.budget.pool(),
         }
     }
-}
-
-/// Active background semaphore exposed during the synchronous phase of
-/// [`Priority::call`] so [`crate::executor`] acquires the permit before
-/// cloning a database snapshot or spawning work onto `vlie-analysis`.
-struct ActiveBackground {
-    pool: Arc<Semaphore>,
-    claimed: bool,
-}
-
-thread_local! {
-    static BACKGROUND_POOL: RefCell<Option<ActiveBackground>> = const { RefCell::new(None) };
-}
-
-/// Restores [`BACKGROUND_POOL`] when leaving [`with_background_pool`], even
-/// if the inner service unwinds.
-struct BackgroundScope {
-    previous: Option<ActiveBackground>,
-}
-
-impl Drop for BackgroundScope {
-    fn drop(&mut self) {
-        BACKGROUND_POOL.with(|slot| {
-            *slot.borrow_mut() = self.previous.take();
-        });
-    }
-}
-
-/// Expose `pool` to [`claim_background_pool`] for the duration of `dispatch`,
-/// returning both its output and whether the executor claimed permit ownership.
-fn with_background_pool<R>(pool: Arc<Semaphore>, dispatch: impl FnOnce() -> R) -> (R, bool) {
-    let previous = BACKGROUND_POOL.with(|slot| {
-        slot.borrow_mut().replace(ActiveBackground {
-            pool,
-            claimed: false,
-        })
-    });
-    let _scope = BackgroundScope { previous };
-    let output = dispatch();
-    let claimed =
-        BACKGROUND_POOL.with(|slot| slot.borrow().as_ref().is_some_and(|active| active.claimed));
-    (output, claimed)
-}
-
-/// Claim the active [`PriorityLayer`] background pool during synchronous
-/// request dispatch so [`crate::executor`] acquires a permit before cloning a
-/// snapshot or spawning onto `vlie-analysis` (`REQ-1300`).
-pub(crate) fn claim_background_pool() -> Option<Arc<Semaphore>> {
-    BACKGROUND_POOL.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        let active = slot.as_mut()?;
-        active.claimed = true;
-        Some(active.pool.clone())
-    })
 }
 
 /// The priority layer over service `S`.

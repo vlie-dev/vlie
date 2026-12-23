@@ -61,7 +61,7 @@ where
     let generation = state.jobs.start(kind);
     // A job shares the background budget with background requests, so the
     // interactive capacity it leaves free covers jobs too (REQ-1300).
-    let background = state.background.clone();
+    let background = state.background.as_ref().map(crate::priority::Budget::pool);
     let ended = runs(state, reused(work), reruns, background, None);
     let client = state.client.clone();
     tokio::spawn(async move {

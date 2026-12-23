@@ -76,6 +76,46 @@ impl Claim {
     }
 }
 
+/// The main-loop write a guard check comes before, which the breach log
+/// names so a report of one says what the write was (REQ-8796).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Update {
+    /// An open document's text, from `didOpen`, `didChange` or `didClose`,
+    /// or the open documents put back after an index install or a reload.
+    Document,
+    /// A file change from the disk: a watcher report, the scanner, a
+    /// rescan or a membership change.
+    Disk,
+    /// The workspace index a scan built.
+    Index,
+    /// The classpath a build sync resolved.
+    Classpath,
+    /// A `.vlie.toml` change.
+    Configuration,
+    /// A reload, which replaces the database.
+    Reload,
+    /// The completion usage counts a collection gathered.
+    UsageCounts,
+    /// A memo sweep, which cancels every snapshot as a write does.
+    Sweep,
+}
+
+impl Update {
+    /// The write, as the breach log names it.
+    fn describe(self) -> &'static str {
+        match self {
+            Update::Document => "a document change",
+            Update::Disk => "a disk change",
+            Update::Index => "an index install",
+            Update::Classpath => "a classpath install",
+            Update::Configuration => "a configuration change",
+            Update::Reload => "a reload",
+            Update::UsageCounts => "a usage count update",
+            Update::Sweep => "a memo sweep",
+        }
+    }
+}
+
 /// What [`SnapshotGuard::breach`] did for a write that found more than
 /// [`MAX_OUTSTANDING_SNAPSHOTS`] live snapshots.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -148,30 +188,43 @@ impl SnapshotGuard {
 }
 
 impl ServerState {
-    /// Guard the main-loop write about to happen against runaway snapshots
-    /// (REQ-8796). Call it only before a write that changes an input, as a
-    /// write is what waits on the snapshots. It also counts the write in
-    /// `db_mutations`, which tells a deferred request a write landed.
-    pub(crate) fn before_db_mutation(&mut self) {
+    /// Guard `update`, the main-loop write about to happen, against runaway
+    /// snapshots (REQ-8796). Call it only before a write that changes an
+    /// input, as a write is what waits on the snapshots. It also counts the
+    /// write in `db_mutations`, which tells a deferred request a write
+    /// landed.
+    pub(crate) fn before_db_mutation(&mut self, update: Update) {
         self.db_mutations += 1;
-        self.before_db_mutation_at(Instant::now());
+        self.before_db_mutation_at(update, Instant::now());
     }
 
     /// [`Self::before_db_mutation`] at `now`, with the breach it recorded,
     /// if any.
-    fn before_db_mutation_at(&mut self, now: Instant) -> Option<Breach> {
+    fn before_db_mutation_at(&mut self, update: Update, now: Instant) -> Option<Breach> {
         let outstanding = self.db.outstanding_snapshots();
         if outstanding <= MAX_OUTSTANDING_SNAPSHOTS {
             return None;
         }
+        // Read before the breach releases any snapshot: each permit taken
+        // backs one handle background work holds, and the rest are
+        // interactive requests' (REQ-1300).
+        let background = self.background.as_ref().map_or_else(String::new, |budget| {
+            format!(
+                ", {} of {} background permits taken",
+                budget.taken(),
+                budget.slots()
+            )
+        });
         let breach = self.snapshots.breach(now);
         window::log_warning(
             &self.client,
             format!(
-                "{outstanding} database snapshots were live at an update (limit \
-                 {MAX_OUTSTANDING_SNAPSHOTS}): released {} queued for analysis and \
-                 cancelled the rest",
+                "{outstanding} database snapshots were live at {} (limit \
+                 {MAX_OUTSTANDING_SNAPSHOTS}{background}): released {} queued for analysis \
+                 and cancelled the {} claimed",
+                update.describe(),
                 breach.released,
+                outstanding.saturating_sub(breach.released),
             ),
         );
         if breach.warn_user {
@@ -338,16 +391,25 @@ pub(crate) mod tests {
 
         /// Initialize a rootless session and wait until it loads the platform.
         pub(crate) async fn initialize_full(&mut self, capabilities: Value) {
-            self.initialize_with(json!({
+            self.initialize_ready(json!({
                 "processId": null,
                 "capabilities": capabilities,
                 "trace": "messages"
             }))
             .await;
+        }
+
+        /// Initialize a session with `params`, which must trace messages,
+        /// and wait until it indexes its folders, or loads the platform
+        /// when it has none.
+        pub(crate) async fn initialize_ready(&mut self, params: Value) {
+            self.initialize_with(params).await;
             loop {
                 let message = self.next().await;
                 if message["method"] == "$/logTrace"
-                    && message["params"]["message"] == "indexed 0 files"
+                    && message["params"]["message"]
+                        .as_str()
+                        .is_some_and(|text| text.starts_with("indexed "))
                 {
                     return;
                 }
@@ -380,15 +442,22 @@ pub(crate) mod tests {
         /// The response to request `id`, answering every server request on the
         /// way with `null`, as a client does.
         pub(crate) async fn response(&mut self, id: i64) -> Value {
-            let is_response = |message: &Value| {
+            self.until(|message| {
                 message.get("id") == Some(&json!(id)) && message.get("method").is_none()
-            };
-            if let Some(index) = self.seen.iter().position(is_response) {
+            })
+            .await
+        }
+
+        /// The first message `matches` accepts, from those
+        /// [`Wire::response`] passed over or the next to arrive, answering
+        /// every server request on the way with `null`, as a client does.
+        pub(crate) async fn until(&mut self, matches: impl Fn(&Value) -> bool) -> Value {
+            if let Some(index) = self.seen.iter().position(&matches) {
                 return self.seen.remove(index);
             }
             loop {
                 let message = self.next().await;
-                if is_response(&message) {
+                if matches(&message) {
                     return message;
                 }
                 if message.get("id").is_some() && message.get("method").is_some() {
@@ -517,12 +586,47 @@ pub(crate) mod tests {
         let held: Vec<_> = (0..MAX_OUTSTANDING_SNAPSHOTS)
             .map(|_| state.snapshot())
             .collect();
-        assert_eq!(state.before_db_mutation_at(Instant::now()), None);
+        assert_eq!(
+            state.before_db_mutation_at(Update::Document, Instant::now()),
+            None
+        );
         // The pipe keeps the order, so the marker shows nothing came first.
         window::log_warning(&state.client, "end of notifications");
         let marker = wire.next().await;
         assert_eq!(marker["params"]["message"], "end of notifications");
         drop(held);
+    }
+
+    /// REQ-8796: a breach log names the update, the background permits
+    /// taken, read before the breach releases any, the queued snapshots it
+    /// released and the claimed ones the write cancels.
+    #[tokio::test]
+    async fn a_breach_log_counts_the_handles_and_permits() {
+        let (client, mut wire) = Wire::capture();
+        let mut state = ServerState::new(client);
+        let budget = crate::priority::PriorityLayer::new(32).budget();
+        let permits: Vec<_> = (0..5).map(|_| budget.pool().try_acquire_owned()).collect();
+        assert!(permits.iter().all(Result::is_ok));
+        state.background = Some(budget);
+        // Three runs wait for a thread and fourteen hold their snapshots.
+        let queued: Vec<_> = (0..3)
+            .map(|_| {
+                let snapshot = state.snapshot();
+                state.snapshots.hand_off(snapshot)
+            })
+            .collect();
+        let claimed: Vec<_> = (0..14).map(|_| state.snapshot()).collect();
+        let breach = state.before_db_mutation_at(Update::Disk, Instant::now());
+        assert_eq!(breach.map(|b| b.released), Some(3));
+        let logged = wire.next().await;
+        assert_eq!(
+            logged["params"]["message"],
+            "17 database snapshots were live at a disk change (limit 16, 5 of 32 background \
+             permits taken): released 3 queued for analysis and cancelled the 14 claimed",
+            "{logged}"
+        );
+        assert_eq!(state.db.outstanding_snapshots(), 14);
+        drop((queued, claimed, permits));
     }
 
     /// REQ-8796: each write past 16 live snapshots logs a warning, and the
@@ -538,7 +642,8 @@ pub(crate) mod tests {
         let t0 = Instant::now();
         let mut methods = Vec::new();
         for seconds in [0, 10, 20, 30] {
-            let breach = state.before_db_mutation_at(t0 + Duration::from_secs(seconds));
+            let breach =
+                state.before_db_mutation_at(Update::Document, t0 + Duration::from_secs(seconds));
             assert!(breach.is_some(), "a breach at {seconds} s");
         }
         window::log_warning(&state.client, "end of notifications");
@@ -583,7 +688,7 @@ pub(crate) mod tests {
     /// Hold `db` until a write cancels it, telling `started` first. A run
     /// still holding it after 30 s returns, so a broken test fails rather
     /// than hangs.
-    fn hold_until_cancelled(db: &VlieDatabase, started: &mpsc::Sender<()>) {
+    pub(crate) fn hold_until_cancelled(db: &VlieDatabase, started: &mpsc::Sender<()>) {
         let _ = started.send(());
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
@@ -670,14 +775,19 @@ pub(crate) mod tests {
         .await;
         let answered = wire.response(7).await;
         assert_eq!(answered["result"], "class B {}", "{answered}");
+        // The log names the update and the budget's 32 permits; the
+        // numbers it gives are checked where they are known exactly.
+        let logged = |text: &str| {
+            text.contains("database snapshots were live at a document change")
+                && text.contains("of 32 background permits taken")
+        };
         assert!(
             wire.seen()
                 .iter()
                 .any(|m| m["method"] == "window/logMessage"
-                    && m["params"]["message"]
-                        .as_str()
-                        .is_some_and(|text| text.contains("database snapshots were live"))),
-            "the breach is logged"
+                    && m["params"]["message"].as_str().is_some_and(logged)),
+            "the breach is logged with the update that found it: {:?}",
+            wire.seen()
         );
     }
 }

@@ -20,6 +20,7 @@ use vlie_salsa::{CompletionStats, UsageCounts, VlieDatabase};
 use vlie_store::Store;
 use vlie_vfs::{DiskRead, DiskReader, Vfs};
 
+use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
 
@@ -276,7 +277,7 @@ pub fn register(router: &mut Router<ServerState>) {
             // when it ended before the cancellation reached it.
             state.usages.collection = Collection::Idle;
             state.internal_change();
-            state.before_db_mutation();
+            state.before_db_mutation(Update::UsageCounts);
             for Refreshed {
                 store,
                 files,

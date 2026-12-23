@@ -27,6 +27,7 @@ use vlie_service::library::LibraryDocument;
 use vlie_vfs::FileLanguage;
 
 use crate::delivery;
+use crate::guard::Update;
 use crate::position::{Encoding, PositionCodec};
 use crate::server::{OpenDocument, ServerState};
 use crate::structure::Text;
@@ -151,7 +152,7 @@ impl ServerState {
             self.vfs.set_overlay(file, text.to_string());
             let ids = self.vfs.ids_of(file);
             if self.missing_from_db_or_workspace(&ids) {
-                self.before_db_mutation();
+                self.before_db_mutation(Update::Document);
                 let change = vlie_vfs::ValidatedChange {
                     file,
                     new_hash: vlie_common::ContentHash::of(&text),
@@ -210,7 +211,7 @@ impl ServerState {
         if changes.is_empty() {
             return;
         }
-        self.before_db_mutation();
+        self.before_db_mutation(Update::Document);
         apply_vfs_changes(&mut self.db, &changes);
     }
 
@@ -241,7 +242,7 @@ impl ServerState {
         let hash = vlie_common::ContentHash::of(&content);
         let ids = self.vfs.ids_of(file);
         let mutated = if self.missing_from_db_or_workspace(&ids) {
-            self.before_db_mutation();
+            self.before_db_mutation(Update::Document);
             let change = vlie_vfs::ValidatedChange {
                 file,
                 new_content: content,
@@ -348,7 +349,7 @@ impl ServerState {
             rowan::TextRange::new(range.start.into(), range.end.into()),
             inserted,
         );
-        self.before_db_mutation();
+        self.before_db_mutation(Update::Document);
         vlie_parser::queries::edit_open_document(&mut self.db, source, &edit);
         let updated = source.content(&self.db).clone();
         self.vfs.set_overlay(file, updated.to_string());
@@ -400,7 +401,7 @@ impl ServerState {
                     vlie_workspace::PendingChanges::prepare(&self.db, &self.vfs, vec![change]);
                 if pending.writes(&self.db) {
                     self.internal_change();
-                    self.before_db_mutation();
+                    self.before_db_mutation(Update::Document);
                     pending.apply(&mut self.db, &self.vfs, &self.layout);
                     delivery::files_changed(self);
                 }
@@ -462,7 +463,7 @@ impl ServerState {
         // or a request holds a snapshot the idle ticker sweeps instead, once
         // nothing runs (REQ-8797, REQ-9897).
         if self.db.outstanding_snapshots() == 0 {
-            self.before_db_mutation();
+            self.before_db_mutation(Update::Sweep);
             self.db.gc_sweep();
         }
         delivery::document_closed(self, document.file, params.text_document.uri);
