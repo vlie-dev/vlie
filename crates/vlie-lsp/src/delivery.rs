@@ -43,6 +43,8 @@ use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
 
+use vlie_service::diagnostics::{Demand, DiagnosticScope};
+
 use self::push::{Publish, publish};
 
 /// How long the server waits after the last edit before it pushes.
@@ -94,6 +96,8 @@ struct Target {
     views: Vec<FileId>,
     uri: Uri,
     version: Option<i32>,
+    /// Why the file receives full-CST diagnostics (REQ-1837).
+    demand: Demand,
 }
 
 /// Main-loop inputs captured for one snapshot job.
@@ -140,7 +144,7 @@ impl Batch {
             let start = units.len();
             units.extend(target.views.iter().filter_map(|&id| db.lookup_file(id)));
             let range = start..units.len();
-            if target.version.is_some() {
+            if target.demand == Demand::Open {
                 if Some(target.file) == self.active {
                     active.extend_from_slice(&units[range.clone()]);
                 } else {
@@ -601,17 +605,27 @@ fn workspace_pull(
         .collect();
     // A view reports with its file, so only the files themselves are listed.
     let mapper = state.uri_mapper();
-    let targets = state
+    let listed: Vec<FileId> = state
         .db
         .workspace()
         .into_iter()
         .flat_map(|workspace| workspace.files(&state.db).iter().copied())
         .filter(|&file| state.vfs.file_of(file) == file)
-        .map(|file| Target {
-            file,
-            views: state.vfs.ids_of(file),
-            uri: mapper.uri(file, state.vfs.file_path(file)),
-            version: versions.get(&file).copied(),
+        .collect();
+    // The request names every workspace file.
+    let scope = DiagnosticScope::new()
+        .with_open(versions.keys().copied())
+        .with_requested(listed.iter().copied());
+    let targets = listed
+        .into_iter()
+        .filter_map(|file| {
+            Some(Target {
+                file,
+                views: state.vfs.ids_of(file),
+                uri: mapper.uri(file, state.vfs.file_path(file)),
+                version: versions.get(&file).copied(),
+                demand: scope.demand(file)?,
+            })
         })
         .collect();
     let batch = Batch::new(state, targets);

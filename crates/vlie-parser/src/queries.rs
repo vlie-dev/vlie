@@ -862,6 +862,38 @@ mod tests {
         }
     }
 
+    /// Reuse holds for nonempty values too: a trailing edit after findings
+    /// of all three streams leaves each stream's value, and the aggregate,
+    /// as they were.
+    #[test]
+    fn syntax_diagnostics_is_reused_when_nonempty_inputs_are_unchanged() {
+        let source = "class A { void f(int... a, int b) { ( } }\n#\n";
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = VlieDatabase::with_logs(logs.clone());
+        db.set_availability(AvailabilityLevel::FullyParsed);
+        let sf = insert_java(&mut db, 43, source);
+        assert!(!lexer_diagnostics(&db, sf).is_empty(), "a lexer finding");
+        assert!(
+            !full_parser_diagnostics(&db, sf).is_empty(),
+            "a parser finding"
+        );
+        assert!(
+            !syntax_check_diagnostics(&db, sf).is_empty(),
+            "a validator finding"
+        );
+        let before = syntax_diagnostics(&db, sf);
+
+        let edited: Arc<str> = Arc::from(format!("{source}// edited\n"));
+        sf.set_content(&mut db).to(edited.clone());
+        sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
+        *logs.lock() = Some(Vec::new());
+        let after = syntax_diagnostics(&db, sf);
+        assert_eq!(*after, *before);
+        assert_eq!(executed(&logs, "full_parser_diagnostics"), 1);
+        assert_eq!(executed(&logs, "syntax_check_diagnostics"), 1);
+        assert_eq!(executed(&logs, "syntax_diagnostics"), 0);
+    }
+
     /// An edit that changes a finding re-runs the aggregate.
     #[test]
     fn syntax_diagnostics_reruns_when_a_parser_error_changes() {

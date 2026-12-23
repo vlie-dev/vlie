@@ -326,7 +326,12 @@ The `full_cst` query MUST retain at most `max(64, 4 * workers) * max(scale, 1)` 
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests:
+  [
+  crates/vlie-parser/src/queries.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/diagnostics.rs,
+  ]
 
 `syntax_diagnostics` MUST run only for open or explicitly requested files, never for every file during background indexing.
 
@@ -336,7 +341,12 @@ The `full_cst` query MUST retain at most `max(64, 4 * workers) * max(scale, 1)` 
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests:
+  [
+  crates/vlie-parser/src/queries.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/diagnostics.rs,
+  ]
 
 `syntax_check_diagnostics` MUST run only for open or explicitly requested files.
 

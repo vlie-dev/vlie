@@ -16,6 +16,7 @@ pub mod colors;
 pub mod completion;
 mod cursor_scope;
 pub mod declarations;
+pub mod diagnostics;
 pub mod document;
 pub mod file_moves;
 pub mod fixes;
