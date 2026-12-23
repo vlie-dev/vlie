@@ -13,7 +13,7 @@ item-tree exprs_lowered 133
 resolution scope_probes 30
 resolution nonlocal_lookups 13
 resolution import_maps 2
-resolution names_resolved 73
+resolution names_resolved 74
 resolution paths_resolved 0
 resolution scopes_enumerated 0
 inference bodies_inferred 20

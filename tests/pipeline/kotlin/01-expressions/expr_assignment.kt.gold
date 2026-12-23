@@ -97,6 +97,7 @@ Scopes {
 }
 
 ## Inference: f
+  21..23      " x"                  Path                <error>
   25..27      " 5"                  Literal             Int
   21..27      " x = 5"              Assign              Unit
   7..29       " {"                  Block               Unit

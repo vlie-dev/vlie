@@ -162,6 +162,7 @@ Scopes {
   31..32      "x"                   Path                <error>
   34..36      " 0"                  Literal             Int
   31..36      "x > 0"               BinaryOp            Boolean
+  37..39      " x"                  Path                <error>
   41..43      " x"                  Path                <error>
   45..47      " 1"                  Literal             Int
   41..47      " x - 1"              BinaryOp            <error>

@@ -298,6 +298,7 @@ pub fn resolutions<'db>(
     .copied()
     .chain(named)
     .map(|def| crate::symbol::declared_symbol(db, view, &def.kind))
+    .map(|symbol| crate::navigation::class_property(db, symbol))
     .collect()
 }
 

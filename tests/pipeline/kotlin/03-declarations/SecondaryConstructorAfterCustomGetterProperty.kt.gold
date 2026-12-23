@@ -215,6 +215,7 @@ Scopes {
 }
 
 ## Inference: A.<init>
+  89..103     ""                    Path                String
   105..107    " o"                  Path                String
   89..107     ""                    Assign              Unit
   87..113     " {"                  Block               Unit

@@ -234,8 +234,10 @@ Scopes {
   24..31      "IntAnno"             Path                <error>
   23..32      "[IntAnno]"           ArrayInit           Array<<error>>
   21..32      " @[IntAnno]"         Annotated           Array<<error>>
+  49..59      ""                    Call                <error>
   61..66      " this"               This                Object
   49..66      ""                    Assign              Unit
+  104..114    ""                    Call                <error>
   116..121    " this"               This                Object
   104..121    ""                    Assign              Unit
   7..123      " {"                  Block               Unit

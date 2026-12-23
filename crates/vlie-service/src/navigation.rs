@@ -281,9 +281,9 @@ pub(crate) fn identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<Synta
 /// Every inferable body of `file`, which every request that reads what a
 /// name resolves to searches: its functions and constructors at any depth,
 /// a Java method's anonymous and local class members, its Java field
-/// initializers, its Kotlin property initializers and `init` blocks, its Kotlin
-/// parameters' default values and property accessors, and its Java
-/// annotations' element values (ADR-0766).
+/// initializers, its Kotlin property initializers and `init` blocks, which the
+/// classes' initialization bodies hold, its Kotlin parameters' default values and
+/// property accessors, and its Java annotations' element values (ADR-0766).
 pub(crate) fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<FunctionLoc<'db>> {
     let mut seen = rustc_hash::FxHashSet::default();
     vlie_hir::all_file_functions(db, file)
@@ -293,7 +293,7 @@ pub(crate) fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<Functio
         .chain(vlie_hir::file_kotlin_initializers(db, file))
         .chain(vlie_hir::file_kotlin_declaration_values(db, file))
         .chain(vlie_hir::file_annotation_bodies(db, file))
-        .filter(|func| seen.insert(*func))
+        .filter(|func| !vlie_hir::is_kotlin_init_block(db, *func) && seen.insert(*func))
         .collect()
 }
 
@@ -916,6 +916,81 @@ pub(crate) fn header_parameters(class: &SyntaxNode) -> impl Iterator<Item = Synt
         })
 }
 
+/// The property a Kotlin class's initialization body declares as a binding,
+/// when `symbol` is that binding: a property declared in the class body or by
+/// a `val` or `var` parameter of the primary constructor. The body sees such a
+/// property as a local, but every other body names it by the class's member,
+/// so a request that compares symbols reads this one. Any other symbol,
+/// a constructor parameter that declares none or a local of an `init` block,
+/// is its own.
+pub(crate) fn class_property<'db>(db: &'db dyn Db, symbol: DefKind<'db>) -> DefKind<'db> {
+    let DefKind::Local {
+        body_owner,
+        binding,
+    } = symbol
+    else {
+        return symbol;
+    };
+    if body_owner.owner(db) != vlie_hir::BodyOwner::ClassInit || body_owner.inner_path(db).is_some()
+    {
+        return symbol;
+    }
+    declared_property(db, body_owner, binding).unwrap_or(symbol)
+}
+
+fn declared_property<'db>(
+    db: &'db dyn Db,
+    body_owner: FunctionLoc<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> Option<DefKind<'db>> {
+    let body = vlie_hir::function_body(db, body_owner);
+    let ptr = body.source_map.binding_map_back.get(binding)?.clone()?;
+    let source = db.lookup_file(body_owner.file(db))?;
+    let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
+    let node = ptr.to_node(&root)?;
+    let declares = match node.kind() {
+        SyntaxKind::KT_PROPERTY_DECL => node
+            .parent()
+            .is_some_and(|parent| parent.kind() == SyntaxKind::KT_CLASS_BODY),
+        SyntaxKind::KT_CLASS_PARAM => declares_property(&node),
+        _ => false,
+    };
+    if !declares {
+        return None;
+    }
+    let tree = vlie_def::queries::item_tree(db, source);
+    let fqn = vlie_def::compute_fqn(body_owner.file(db), tree, body_owner.item_loc(db)?);
+    vlie_def::class_item_for_fqn(tree, &fqn)?;
+    let owner =
+        vlie_salsa::TypeId::new(db, vlie_salsa::DeclOrigin::Source(body_owner.file(db)), fqn);
+    let name = &body.body.bindings[binding].name;
+    type_decl(db, vlie_def::ClassViewKey::POOL, owner)
+        .members(db)
+        .iter()
+        .find(|member| {
+            member.name.as_str() == name.as_str()
+                && matches!(member.kind, vlie_def::MemberDeclKind::Property { .. })
+                && declared_by(db, member, &node)
+        })
+        .map(|member| crate::symbol::member_symbol(owner, member))
+}
+
+/// Whether the property `member` is the one `node` declares: a property
+/// declaration is its own member's location, and a header parameter shares its
+/// class's, so a member extension property of the same name is not it.
+fn declared_by(db: &dyn Db, member: &vlie_def::MemberDecl, node: &SyntaxNode) -> bool {
+    let Some(location) = member.source_location.as_ref() else {
+        return false;
+    };
+    let Some(declaration) = declaration_node(db, location.file, location.ast_id) else {
+        return false;
+    };
+    match node.kind() {
+        SyntaxKind::KT_PROPERTY_DECL => declaration.text_range() == node.text_range(),
+        _ => declaration.kind() != SyntaxKind::KT_PROPERTY_DECL,
+    }
+}
+
 /// Whether a Kotlin class parameter declares a property, by `val` or `var`.
 fn declares_property(parameter: &SyntaxNode) -> bool {
     parameter
@@ -1341,6 +1416,111 @@ pub(crate) mod tests {
             let used = at(text, "x + y", 0) + TextSize::from(if name == "x" { 0 } else { 4 });
             assert_eq!(focus_start(&definition(db.db(), file, used)), declared);
         }
+    }
+
+    /// Definition, hover and find references on the `use_nth` occurrence of
+    /// `name` all reach the declaration at its first occurrence.
+    fn assert_name_resolves(
+        db: &mut TestDb,
+        file: SourceFile,
+        text: &str,
+        name: &str,
+        hover_text: &str,
+        uses: &[usize],
+    ) {
+        db.seal_workspace();
+        let declared = at(text, name, 0);
+        for &n in uses {
+            let offset = at(text, name, n);
+            let targets = definition(db.db(), file, offset);
+            assert!(!targets.is_empty(), "no definition of `{name}` use {n}");
+            assert_eq!(focus_start(&targets), declared, "definition of use {n}");
+            let hover = crate::hover::hover(db.db(), file, offset)
+                .unwrap_or_else(|| panic!("no hover for use {n}"));
+            assert!(
+                hover.markdown.contains(hover_text),
+                "hover of use {n}: {hover:?}"
+            );
+        }
+        let symbol = symbol_at(db.db(), file, declared).unwrap();
+        let found: Vec<TextSize> = crate::references::find_references(db.db(), &symbol, false)
+            .iter()
+            .map(|r| r.range.start())
+            .collect();
+        for &n in uses {
+            assert!(
+                found.contains(&at(text, name, n)),
+                "reference {n} of `{name}` in {found:?}"
+            );
+        }
+    }
+
+    /// REQ-8606: a field used in an instance initializer block, a static
+    /// initializer and a lambda in a field initializer resolves.
+    #[test]
+    fn java_fields_resolve_inside_initializers() {
+        let cases = [
+            ("class A { int count; { count = 1; } }", "count"),
+            (
+                "class A { static int count; static { count = 1; } }",
+                "count",
+            ),
+            (
+                "class A { int count; Runnable r = () -> { count = 2; }; }",
+                "count",
+            ),
+        ];
+        for (text, name) in cases {
+            let mut db = TestDb::new();
+            let file = db.add_java(text).0;
+            assert_name_resolves(&mut db, file, text, name, "count", &[1]);
+        }
+    }
+
+    /// REQ-8606: a constructor parameter used in a Kotlin property
+    /// initializer and a property used in an `init` block resolve, and so
+    /// does a top-level property used in another's initializer.
+    #[test]
+    fn kotlin_names_resolve_inside_initializers() {
+        let class = "class A(seed: Int) {\n    var count = seed\n    init { count = seed + 1 }\n}";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(class).0;
+        assert_name_resolves(&mut db, file, class, "seed", "val seed: Int", &[1, 2]);
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(class).0;
+        assert_name_resolves(&mut db, file, class, "count", "count", &[1]);
+        let header = "class B(var total: Int) { init { total = 1 } }";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(header).0;
+        assert_name_resolves(&mut db, file, header, "total", "total", &[1]);
+        let top = "val base = 1\nval next = base + 1";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(top).0;
+        assert_name_resolves(&mut db, file, top, "base", "base", &[1]);
+        let sibling = "class P { val first = 1; val second = first + 1 }";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(sibling).0;
+        assert_name_resolves(&mut db, file, sibling, "first", "first", &[1]);
+    }
+
+    /// REQ-8606: a property used in an `init` block is the property, not a
+    /// member extension property of the same name.
+    #[test]
+    fn a_property_in_an_init_block_is_not_a_same_named_extension() {
+        let text = "class Ext {\n    val String.count: Int get() = 1\n    var count = 0\n    \
+                    init { count = 2 }\n}";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let declared = at(text, "count", 1);
+        let targets = definition(db.db(), file, at(text, "count", 2));
+        assert_eq!(focus_start(&targets), declared);
+        let symbol = symbol_at(db.db(), file, declared).unwrap();
+        let found: Vec<TextSize> = crate::references::find_references(db.db(), &symbol, false)
+            .iter()
+            .map(|r| r.range.start())
+            .collect();
+        assert_eq!(found, [at(text, "count", 2)]);
     }
 
     /// JLS 8.10.3: a record's header declares the record's name and, by

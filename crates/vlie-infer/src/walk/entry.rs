@@ -343,6 +343,11 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
         let member = match &inner {
             Some(m) => m,
             None if ctx.func.inner_class(ctx.db).is_some() => return None,
+            // A Kotlin class's initialization body takes the parameters of
+            // its primary constructor, which the item tree lists first.
+            None if ctx.func.owner(ctx.db) == vlie_hir::BodyOwner::ClassInit => {
+                cls.members.first()?
+            }
             None => cls
                 .members
                 .get(ctx.func.signature_member(ctx.db)? as usize)?,

@@ -549,6 +549,7 @@ Scopes {
   99..100     "x"                   Path                Int
   102..104    " 0"                  Literal             Int
   99..104     "x > 0"               BinaryOp            Boolean
+  107..126    ""                    Path                Int
   128..130    " x"                  Path                Int
   107..130    ""                    Assign              Unit
   130..154    ""                    Break               Nothing

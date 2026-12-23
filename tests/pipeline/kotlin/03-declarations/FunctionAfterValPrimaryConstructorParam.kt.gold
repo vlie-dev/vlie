@@ -413,6 +413,7 @@ Scopes {
   177..185    " doubled"            Path                Int
   187..189    "10"                  Literal             Int
   177..189    " doubled..10"        Call                IntRange
+  192..206    ""                    Path                Int
   208..214    " total"              Path                Int
   216..218    " i"                  Path                Int
   208..218    " total + i"          BinaryOp            Int

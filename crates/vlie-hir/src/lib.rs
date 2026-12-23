@@ -760,6 +760,47 @@ pub fn file_kotlin_initializers<'db>(
     out
 }
 
+/// Whether `func` is the member listing of a Kotlin `init` block. The
+/// [`BodyOwner::ClassInit`] body of its class lowers the block in the scope
+/// of the primary constructor's parameters and the class's properties, which
+/// the member's own body doesn't see, so a request that reads what a name
+/// resolves to reads the class's body for it.
+pub fn is_kotlin_init_block(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool {
+    use vlie_def::{Item, MemberItem, queries::item_tree};
+
+    let BodyOwner::Member(index) = func.owner(db) else {
+        return false;
+    };
+    let (Some(loc), None) = (func.item_loc(db), func.inner_path(db)) else {
+        return false;
+    };
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return false;
+    };
+    if !matches!(
+        file.language(db),
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+    ) {
+        return false;
+    }
+    let tree = item_tree(db, file);
+    let class = if loc.nesting.is_empty() {
+        match tree.items.get(loc.top_level as usize) {
+            Some(Item::Class(class)) => class,
+            _ => return false,
+        }
+    } else {
+        match vlie_def::navigate_class_item(tree, loc) {
+            Some(class) => class,
+            None => return false,
+        }
+    };
+    matches!(
+        class.members.get(index as usize),
+        Some(MemberItem::Initializer(_))
+    )
+}
+
 /// The bodies of the default values and accessors a Kotlin `file`'s
 /// declarations write, at any depth: one per function or constructor a
 /// parameter of which writes a default value

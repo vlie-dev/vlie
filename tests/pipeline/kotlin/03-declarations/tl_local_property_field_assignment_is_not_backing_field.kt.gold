@@ -100,6 +100,7 @@ Scopes {
 }
 
 ## Inference: f
+  20..30      ""                    Path                <error>
   32..34      " 1"                  Literal             Int
   20..34      ""                    Assign              Unit
   7..36       " { val a: Int"       Block               Unit
