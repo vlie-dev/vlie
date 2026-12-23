@@ -419,7 +419,9 @@ pub(crate) struct InferenceContext<'db> {
     /// The calls whose chosen callee has an omitted return type, which
     /// [`crate::walk::record_implicit_return_calls`] fills once the call
     /// resolutions are complete.
-    pub(crate) implicit_return_calls: FxHashMap<ExprId<'db>, FunctionLoc<'db>>,
+    pub(crate) implicit_return_calls: FxHashMap<ExprId<'db>, vlie_hir::ImplicitReturnRead<'db>>,
+    /// The reads of a Kotlin local that a smart cast applies to.
+    pub(crate) smart_cast_reads: FxHashSet<ExprId<'db>>,
     /// Each Java lambda passed as an argument to an invocation that has one
     /// candidate member, whose function type the lambda alone must meet:
     /// javac reports a body that doesn't as that candidate's inapplicability,
@@ -841,6 +843,7 @@ impl<'db> InferenceContext<'db> {
             hidden_members: FxHashSet::default(),
             implicit_returns_read: std::cell::RefCell::default(),
             implicit_return_calls: FxHashMap::default(),
+            smart_cast_reads: FxHashSet::default(),
             lone_candidate_lambdas: FxHashSet::default(),
             keep_target_captures: false,
             binding_types: FxHashMap::default(),
@@ -1181,13 +1184,7 @@ impl<'db> InferenceContext<'db> {
     /// Resolve a `PatId` to its source `TextRange` via the body source map.
     /// Returns `TextRange::default()` when no CST pointer exists.
     pub(crate) fn pat_range(&self, pat: vlie_hir::PatId<'db>) -> rowan::TextRange {
-        self.bwsm
-            .source_map
-            .pat_map_back
-            .get(pat)
-            .and_then(|opt| opt.as_ref())
-            .map(|ptr| ptr.range)
-            .unwrap_or_default()
+        self.bwsm.source_map.pat_range(pat)
     }
 
     /// Consume the context, run fixup, and produce the final `InferenceResult`.

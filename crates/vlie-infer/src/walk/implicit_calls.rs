@@ -15,7 +15,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Language;
 use vlie_def::{Item, MemberItem};
-use vlie_hir::{BindingId, Body, Expr, ExprId, FunctionLoc, Pat, Stmt};
+use vlie_hir::{BindingId, Body, Expr, ExprId, FunctionLoc, ImplicitReturnRead, Pat, Stmt};
 use vlie_resolve::{ConventionName, Namespace, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 
@@ -62,11 +62,19 @@ pub(crate) fn record_implicit_return_calls(ctx: &mut InferenceContext<'_>) {
             && let Some(callee) = implicit_return_callee(ctx, owner, member_index)
         {
             let site = safe_calls.get(&call).copied().unwrap_or(call);
-            ctx.implicit_return_calls.insert(site, callee);
+            ctx.implicit_return_calls.insert(site, read_of(callee));
         }
     }
     let references = record_references(ctx);
     record_local_values(ctx, &safe_calls, &compound_targets, references);
+}
+
+/// The record of an expression that `function` types itself.
+fn read_of(function: FunctionLoc<'_>) -> ImplicitReturnRead<'_> {
+    ImplicitReturnRead {
+        function,
+        smart_cast: false,
+    }
 }
 
 /// Record each callable reference to a function with an omitted return type:
@@ -84,7 +92,7 @@ fn record_references<'db>(ctx: &mut InferenceContext<'db>) -> FxHashSet<ExprId<'
     for (reference, (owner, member_index)) in resolved {
         if let Some(callee) = implicit_return_callee(ctx, owner, member_index) {
             ctx.record_implicit_return(callee);
-            ctx.implicit_return_calls.insert(reference, callee);
+            ctx.implicit_return_calls.insert(reference, read_of(callee));
             references.insert(reference);
         }
     }
@@ -151,10 +159,13 @@ fn record_local_values<'db>(
             if !reads && !function {
                 continue;
             }
-            let Some(&callee) = ctx.implicit_return_calls.get(&source) else {
+            let Some(&read) = ctx.implicit_return_calls.get(&source) else {
                 continue;
             };
-            ctx.implicit_return_calls.insert(site, callee);
+            // A local that holds a smart cast's value has its type.
+            let smart_cast = reads && (read.smart_cast || ctx.smart_cast_reads.contains(&site));
+            ctx.implicit_return_calls
+                .insert(site, ImplicitReturnRead { smart_cast, ..read });
             if reads && function {
                 functions.insert(site);
             }

@@ -1,0 +1,19 @@
+## Source
+// `as?` of a type that doesn't resolve has an unknown type, so nothing but the
+// type itself is wrong.
+val top: Any? get() = 1 as? Unknown
+                         // ^^^^^^^ K06001
+fun default(a: Any? = 1 as? Unknown) {}
+                         // ^^^^^^^ K06001
+fun body(x: Any) {
+    val y = x as? Unknown
+               // ^^^^^^^ K06001
+    val z: Int = y
+    println(y?.member)
+}
+
+## Diagnostics
+  (count: 3)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Unknown' in type position. Import the type, add the dependency, or correct the name.  3:29..3:36    "Unknown"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Unknown' in type position. Import the type, add the dependency, or correct the name.  5:29..5:36    "Unknown"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Unknown' in type position. Import the type, add the dependency, or correct the name.  8:19..8:26    "Unknown"

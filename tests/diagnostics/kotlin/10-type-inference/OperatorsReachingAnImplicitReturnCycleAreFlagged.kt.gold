@@ -1,6 +1,8 @@
 ## Source
 // An operator is a call of its function, so kotlinc reports it at the
-// operator, and at the brace of a block whose value the operator is.
+// operator, and at the brace of a block whose value the operator is. An `in`
+// or `!in` condition of a `when` is one too. Kotlinc also rejects `contains`,
+// which has to return `Boolean`.
 class V {
     operator fun plus(o: V) = a()
                            // ^^^ K10001 call-into-cycle
@@ -22,6 +24,8 @@ class V {
                          // ^^^ K10001 call-into-cycle
     operator fun rangeTo(o: V) = a()
                               // ^^^ K10001 call-into-cycle
+    operator fun contains(o: V) = a()
+                               // ^^^ K10001 call-into-cycle
 }
 class S {
     operator fun plus(o: S) = this + o
@@ -31,6 +35,24 @@ class S {
 }
 operator fun V.times(o: V) = a()
                           // ^^^ K10001 call-into-cycle
+class E
+operator fun E.invoke() = a()
+                       // ^^^ K10001 call-into-cycle
+class H(val e: E)
+object Single {
+    operator fun invoke() = a()
+                         // ^^^ K10001 call-into-cycle
+}
+object Extended
+operator fun Extended.invoke() = a()
+                              // ^^^ K10001 call-into-cycle
+class C(val s: String) {
+    companion object {
+        operator fun invoke(i: Int) = a()
+    }
+}
+operator fun Int.times(o: V) = a()
+                            // ^^^ K10001 call-into-cycle
 fun a() = b()
      // ^^^^^ K10001 mutual-recursion
 fun b() = a()
@@ -67,6 +89,39 @@ fun invoked(x: V, s: S) {
     println(s(1))
          // ^^^^ K10001 convention-into-cycle
 }
+fun invokedElsewhere(e: E, h: H) {
+    println(e())
+         // ^^^ K10001 convention-into-cycle
+    println(h.e())
+         // ^^^^^ K10001 convention-into-cycle
+    println(Single())
+         // ^^^^^^^^ K10001 convention-into-cycle
+    println(Extended())
+         // ^^^^^^^^^^ K10001 convention-into-cycle
+    println(C(1))
+         // ^^^^ K10001 convention-into-cycle
+    println(C(""))
+}
+fun contained(x: V) {
+    println(x in x)
+         // ^^^^^^ K10001 convention-into-cycle
+    println(x !in x)
+         // ^^^^^^^ K10001 convention-into-cycle
+    when (x) {
+        in x -> println(1)
+     // ^^^^ K10001 convention-into-cycle
+        !in x -> println(2)
+     // ^^^^^ K10001 convention-into-cycle
+    }
+    when {
+        x in x -> println(3)
+     // ^^^^^^ K10001 convention-into-cycle
+    }
+}
+fun builtInOperand(x: V) {
+    println(2 * x)
+         // ^^^^^ K10001 convention-into-cycle
+}
 fun compound(x: V) {
     println("${x + x}")
             // ^^^^^ K10001 convention-into-cycle
@@ -76,35 +131,51 @@ fun compound(x: V) {
 }
 
 ## Diagnostics
-  (count: 31)
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  4:31..4:34    "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  6:32..6:35    "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  8:30..8:33    "a()"
+  (count: 47)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  6:31..6:34    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  8:32..8:35    "a()"
 K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  10:30..10:33  "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  12:33..12:36  "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  14:32..14:35  "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  16:26..16:29  "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  18:32..18:35  "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  20:29..20:32  "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  22:34..22:37  "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  26:29..26:39  "= this + o"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  28:35..28:38  "b()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  31:30..31:33  "a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  33:9..33:14   "= b()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  35:9..35:14   "= a()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  37:14..37:15  "{"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  37:16..37:21  "x + x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'get' depends on itself. Declare an explicit return type.  40:15..40:16  "{"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'get' depends on itself. Declare an explicit return type.  40:17..40:21  "x[0]"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'minus' depends on itself. Declare an explicit return type.  44:13..44:18  "x - x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'times' depends on itself. Declare an explicit return type.  46:13..46:18  "x * x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'div' depends on itself. Declare an explicit return type.  48:13..48:18  "x / x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'rem' depends on itself. Declare an explicit return type.  50:13..50:18  "x % x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'rangeTo' depends on itself. Declare an explicit return type.  52:13..52:17  "x..x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'unaryMinus' depends on itself. Declare an explicit return type.  56:13..56:15  "-x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'unaryPlus' depends on itself. Declare an explicit return type.  58:13..58:15  "+x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'not' depends on itself. Declare an explicit return type.  60:13..60:15  "!x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'x' depends on itself. Declare an explicit return type.  64:13..64:16  "x()"
-K10001    KRecursionInImplicitTypes            The implicit return type of 's' depends on itself. Declare an explicit return type.  66:13..66:17  "s(1)"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  70:16..70:21  "x + x"
-K10001    KRecursionInImplicitTypes            The implicit return type of 'get' depends on itself. Declare an explicit return type.  72:5..72:9    "x[0]"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  12:30..12:33  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  14:33..14:36  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  16:32..16:35  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  18:26..18:29  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  20:32..20:35  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  22:29..22:32  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  24:34..24:37  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  26:35..26:38  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  30:29..30:39  "= this + o"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  32:35..32:38  "b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  35:30..35:33  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  38:27..38:30  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  42:29..42:32  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  46:34..46:37  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  53:32..53:35  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  55:9..55:14   "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  57:9..57:14   "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  59:14..59:15  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  59:16..59:21  "x + x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'get' depends on itself. Declare an explicit return type.  62:15..62:16  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'get' depends on itself. Declare an explicit return type.  62:17..62:21  "x[0]"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'minus' depends on itself. Declare an explicit return type.  66:13..66:18  "x - x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'times' depends on itself. Declare an explicit return type.  68:13..68:18  "x * x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'div' depends on itself. Declare an explicit return type.  70:13..70:18  "x / x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'rem' depends on itself. Declare an explicit return type.  72:13..72:18  "x % x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'rangeTo' depends on itself. Declare an explicit return type.  74:13..74:17  "x..x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'unaryMinus' depends on itself. Declare an explicit return type.  78:13..78:15  "-x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'unaryPlus' depends on itself. Declare an explicit return type.  80:13..80:15  "+x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'not' depends on itself. Declare an explicit return type.  82:13..82:15  "!x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'x' depends on itself. Declare an explicit return type.  86:13..86:16  "x()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 's' depends on itself. Declare an explicit return type.  88:13..88:17  "s(1)"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'e' depends on itself. Declare an explicit return type.  92:13..92:16  "e()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'e' depends on itself. Declare an explicit return type.  94:13..94:18  "h.e()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'Single' depends on itself. Declare an explicit return type.  96:13..96:21  "Single()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'Extended' depends on itself. Declare an explicit return type.  98:13..98:23  "Extended()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'C' depends on itself. Declare an explicit return type.  100:13..100:17  "C(1)"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'contains' depends on itself. Declare an explicit return type.  105:13..105:19  "x in x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'contains' depends on itself. Declare an explicit return type.  107:13..107:20  "x !in x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'contains' depends on itself. Declare an explicit return type.  110:9..110:13  "in x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'contains' depends on itself. Declare an explicit return type.  112:9..112:14  "!in x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'contains' depends on itself. Declare an explicit return type.  116:9..116:15  "x in x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'times' depends on itself. Declare an explicit return type.  121:13..121:18  "2 * x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  125:16..125:21  "x + x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'get' depends on itself. Declare an explicit return type.  127:5..127:9  "x[0]"

@@ -9,8 +9,9 @@
 //! typed here through the same call resolution a named call takes, so the
 //! selected function's result, an omitted return type included, types the
 //! operator and records its implicit-return edge, and the resolution is
-//! recorded at the operator expression as at a named call. An operator on
-//! numbers takes the result its built-in declaration states without a lookup.
+//! recorded at the operator expression as at a named call. An operator a
+//! built-in class declares for its operands takes the result that
+//! declaration states without a lookup.
 
 use vlie_hir::{BinaryOp, ExprId, UnaryOp};
 use vlie_resolve::ConventionName;
@@ -68,68 +69,119 @@ pub(super) fn unary_convention(op: UnaryOp) -> Option<ConventionName> {
     }
 }
 
-/// Which receivers a convention goes through the call path for.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum Operands {
-    /// Every receiver of a known type.
-    Any,
-    /// A receiver whose type the walk gives no operator typing of its own:
-    /// not a number, `Boolean`, `Char` or `String`, whose arithmetic and
-    /// logic the walk types as the compiler's built-in operators.
-    UserDefined,
-}
-
 /// The type of the Kotlin operator expression `expr_id` as the call
 /// `receiver.convention(args)` it stands for, its resolution recorded at
 /// `expr_id`. `None`, leaving the operator to its own typing, when the
-/// receiver's type is unknown, or built in where `operands` asks so, or
-/// when no function takes the call. The operator keeps its own checks: what
-/// the call path would report for the call it stands for isn't reported,
-/// because the operator's nullable receiver has its own report (K12005) and
-/// a missing convention has kotlinc keys of its own.
+/// receiver's type is unknown, when the walk types the operator itself
+/// ([`is_built_in`]), or when no function takes the call. The operator keeps
+/// its own checks: what the call path would report for the call it stands
+/// for isn't reported, because the operator's nullable receiver has its own
+/// report (K12005) and a missing convention has kotlinc keys of its own.
 pub(super) fn infer_operator_call<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: ExprId<'db>,
     convention: ConventionName,
     args: &[ExprId<'db>],
-    operands: Operands,
 ) -> Option<InferTy<'db>> {
-    let InferTy::Resolved(receiver_ty) = ctx.expr_ty(receiver) else {
-        return None;
-    };
-    if matches!(receiver_ty.kind(ctx.db), TypeKind::Error)
-        || (operands == Operands::UserDefined && is_built_in_operand(ctx, receiver_ty))
+    let receiver_ty = ctx.expr_ty(receiver);
+    let arg_tys: Vec<InferTy<'db>> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
+    if is_unknown(ctx.db, &receiver_ty)
+        || is_built_in(ctx.db, convention, &receiver_ty, arg_tys.first())
     {
         return None;
     }
     let reported = ctx.in_progress.diagnostics.len();
-    let ty = super::call::infer_call_combine(
-        ctx,
-        expr_id,
-        Some(receiver),
-        convention.as_str(),
-        args,
-        &[],
-    );
+    let ty = if is_built_in_operand(ctx.db, &receiver_ty) {
+        // A built-in class declares each operator for a few operand types, so
+        // the call means one of those only when it takes the operand, and an
+        // extension or nothing otherwise.
+        let call = super::call::ReceiverCall {
+            expr_id,
+            method_name: convention.as_str(),
+            args,
+            arg_tys: &arg_tys,
+            type_args: &[],
+        };
+        let receiver = super::call::kotlin_value_type(ctx, &receiver_ty);
+        let known = !arg_tys.iter().any(|arg| is_unknown(ctx.db, arg));
+        known
+            .then(|| super::call::type_applicable_call(ctx, &call, receiver))
+            .flatten()
+            .or_else(|| Some(ctx.error_ty()))
+    } else {
+        let ty = super::call::infer_call_combine(
+            ctx,
+            expr_id,
+            Some(receiver),
+            convention.as_str(),
+            args,
+            &[],
+        );
+        let resolved = ctx
+            .in_progress
+            .call_resolutions
+            .get(expr_id)
+            .copied()
+            .flatten()
+            .is_some();
+        resolved.then_some(ty)
+    };
     ctx.in_progress.diagnostics.truncate(reported);
-    let resolved = ctx
-        .in_progress
-        .call_resolutions
-        .get(expr_id)
-        .copied()
-        .flatten()
-        .is_some();
-    resolved.then_some(ty)
+    ty
 }
 
-/// Whether the walk types an operator on `ty` itself: a number, `Boolean`,
-/// `Char` or `String`, as a Kotlin class or a Java type.
-fn is_built_in_operand<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
-    let operand = InferTy::Resolved(ty);
-    is_string(ctx.db, ty)
-        || number(ctx.db, &operand).is_some()
-        || unsigned_class(ctx.db, &operand).is_some()
+/// Whether nothing is known of the type `ty`.
+fn is_unknown<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
+    match ty {
+        InferTy::Resolved(ty) => matches!(ty.kind(db), TypeKind::Error),
+        InferTy::Var(_) => true,
+        _ => false,
+    }
+}
+
+/// Whether the walk types an operator on `ty` itself for some operands: a
+/// literal, a number, `Boolean`, `Char` or `String`, as a Kotlin class or a
+/// Java type.
+fn is_built_in_operand<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
+    matches!(ty, InferTy::Resolved(ty) if is_string(db, *ty))
+        || number(db, ty).is_some()
+        || unsigned_class(db, ty).is_some()
+}
+
+/// Whether the call of `convention` on `receiver` with the argument `arg` is
+/// one the walk types itself ([`built_in_arithmetic`], [`built_in_sign`]):
+/// a concatenation, arithmetic on two numbers of the same signedness, or on
+/// a `Char`, the sign of a number, and the negation of a `Boolean`. A member
+/// wins over an extension, so no declaration in scope changes its meaning.
+fn is_built_in<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    convention: ConventionName,
+    receiver: &InferTy<'db>,
+    arg: Option<&InferTy<'db>>,
+) -> bool {
+    use ConventionName as C;
+    use PrimitiveType as P;
+    let left = number(db, receiver);
+    let is_arithmetic = |ty: Option<P>| ty.is_some_and(|ty| !matches!(ty, P::Boolean | P::Char));
+    match (convention, arg) {
+        (C::Plus, _) if matches!(receiver, InferTy::Resolved(ty) if is_string(db, *ty)) => true,
+        (C::Plus | C::Minus | C::Times | C::Div | C::Rem, Some(arg)) => {
+            let right = number(db, arg);
+            match left {
+                Some(P::Char) => match convention {
+                    C::Plus => right == Some(P::Int),
+                    C::Minus => matches!(right, Some(P::Int | P::Char)),
+                    _ => false,
+                },
+                left if is_arithmetic(left) => is_arithmetic(right),
+                _ => unsigned_class(db, receiver).is_some() && unsigned_class(db, arg).is_some(),
+            }
+        }
+        (C::UnaryPlus | C::UnaryMinus, _) => is_arithmetic(left),
+        (C::Not, _) => left == Some(P::Boolean),
+        _ => false,
+    }
 }
 
 /// Whether `ty` is `kotlin.String` or `java.lang.String`.

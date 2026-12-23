@@ -15,6 +15,15 @@ fun locals() {
                   // ^^^^^^^ K08001 initializer-type
     }
 }
+// An argument belongs to the parameter it names.
+fun named() {
+    fun f(a: Int, b: String): Int = 1
+    fun f(a: String, b: Int): String = ""
+    val x: Int = f(b = "x", a = 1)
+    val y: String = f(b = 1, a = "")
+    val z: String = f(b = "x", a = 1)
+                 // ^^^^^^^^^^^^^^^^^ K08001 initializer-type
+}
 // On an implicit receiver kotlinc prefers the value to the function.
 fun implicitReceivers() {
     val length: String.() -> Int = { 1 }
@@ -25,6 +34,7 @@ fun implicitReceivers() {
 }
 
 ## Diagnostics
-  (count: 2)
+  (count: 3)
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  8:21..8:28    "over(1)"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  13:22..13:29  "over(1)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  23:21..23:38  "f(b = "x", a = 1)"

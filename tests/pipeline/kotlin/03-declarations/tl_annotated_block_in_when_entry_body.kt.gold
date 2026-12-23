@@ -105,7 +105,7 @@ Body {
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 6..12, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @None
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 26..28, kind: KT_WHEN_CONDITION })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 22..23, kind: KT_NAME_EXPR })

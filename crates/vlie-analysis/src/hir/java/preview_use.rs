@@ -293,7 +293,10 @@ fn record_component_uses<'db>(
                     let Some(component) = inference.record_component_type(field) else {
                         continue;
                     };
-                    let Pat::TypeTest { type_ref, binding } = &bwsm.body.pats[field] else {
+                    let Pat::TypeTest {
+                        type_ref, binding, ..
+                    } = &bwsm.body.pats[field]
+                    else {
                         continue;
                     };
                     if type_ref.is_var() {

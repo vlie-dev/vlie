@@ -1531,6 +1531,9 @@ pub(super) fn local_smartcast<'db>(
     binding: vlie_hir::BindingId<'db>,
     base: Type<'db>,
 ) -> Type<'db> {
+    if ctx.refinements.narrows(binding) && !super::flow::is_java(ctx) {
+        ctx.smart_cast_reads.insert(expr_id);
+    }
     let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
     if narrowed == base {
         return base;
@@ -5082,8 +5085,11 @@ pub(super) fn infer_index<'db>(
     index: ExprId<'db>,
     base_ty: &InferTy<'db>,
 ) -> InferTy<'db> {
-    let &InferTy::Resolved(t) = base_ty else {
-        return InferTy::Resolved(object_type(ctx.db, ctx.view));
+    let t = match base_ty {
+        InferTy::Resolved(t) => *t,
+        // A Kotlin literal has its default class's members and extensions.
+        literal if !super::flow::is_java(ctx) => super::call::kotlin_value_type(ctx, literal),
+        _ => return InferTy::Resolved(object_type(ctx.db, ctx.view)),
     };
     match t.kind(ctx.db) {
         TypeKind::Array(elem) => InferTy::Resolved(*elem),
@@ -5107,7 +5113,6 @@ pub(super) fn infer_index<'db>(
                 base,
                 vlie_resolve::ConventionName::Get,
                 &[index],
-                super::operator_call::Operands::Any,
             )
             .unwrap_or_else(|| ctx.error_ty())
         }

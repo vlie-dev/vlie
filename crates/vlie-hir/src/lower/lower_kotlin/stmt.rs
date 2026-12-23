@@ -470,7 +470,7 @@ pub(super) fn lower_kt_when_expr<'db>(
     let arms: Vec<MatchArm<'db>> = match kt_when.as_ref() {
         Some(w) => w
             .when_entries()
-            .filter_map(|e| lower_kt_when_entry(ctx, e.syntax()))
+            .filter_map(|e| lower_kt_when_entry(ctx, e.syntax(), scrutinee))
             .collect(),
         None => Vec::new(),
     };
@@ -506,12 +506,13 @@ pub(super) fn lower_kt_when_expr<'db>(
 fn lower_kt_when_entry<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
+    subject: ExprId<'db>,
 ) -> Option<MatchArm<'db>> {
     let entry = KtWhenEntry::cast(node.clone());
     let conditions: Vec<_> = entry
         .iter()
         .flat_map(KtWhenEntry::when_conditions)
-        .map(|condition| lower_kt_when_condition(ctx, condition.syntax()))
+        .map(|condition| lower_kt_when_condition(ctx, condition.syntax(), subject))
         .collect();
     let pat = match conditions.as_slice() {
         [] => ctx.alloc_pat(Pat::Wild, None),
@@ -544,95 +545,53 @@ fn lower_kt_when_entry<'db>(
     })
 }
 
-fn lower_kt_when_condition<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> PatId<'db> {
-    // is Type, !is Type, in range, !in range, or expression.
-    // Skip trivia (whitespace/newlines) to find the first meaningful token — without
-    // this, leading whitespace inside the KT_WHEN_CONDITION node would be matched
-    // instead of KT_IS_KW or KT_IN_KW, causing is/in checks to fall through to the
-    // default expression path and producing Expr::Missing.
-    let first_tok = node.children_with_tokens().find_map(|it| match it {
-        rowan::NodeOrToken::Token(t) if !t.kind().is_trivia() => Some(t),
+/// Lower one condition of a `when` entry: `is T` or `!is T`, `in c` or
+/// `!in c`, which tests `subject`, or an expression.
+fn lower_kt_when_condition<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    subject: ExprId<'db>,
+) -> PatId<'db> {
+    // Leading trivia sits inside the condition node, so the first tokens
+    // that aren't trivia say which form it is.
+    let mut tokens = node.children_with_tokens().filter_map(|it| match it {
+        rowan::NodeOrToken::Token(t) if !t.kind().is_trivia() => Some(t.kind()),
         _ => None,
     });
-    match first_tok.map(|t| t.kind()) {
-        Some(SyntaxKind::KT_IS_KW) => {
-            let type_ref = node
-                .children()
-                .find(|c| is_kt_type(c.kind()))
-                .map(|t| kt_type_ref(&t))
-                .unwrap_or(TypeRef::Error);
-            ctx.alloc_pat(
-                Pat::TypeTest {
-                    type_ref,
-                    binding: None,
-                },
-                None,
-            )
-        }
-        Some(SyntaxKind::BANG) => {
-            // `!is Type` or `!in range` — both negate the check.
-            // For HIR we represent `!is T` as a negated type test via Pat::TypeTest
-            // (negation is handled by the enclosing match arm guard or type inference),
-            // and `!in range` as Pat::Literal of a BinaryOp::NotIn expression.
-            let second_tok = node
-                .children_with_tokens()
-                .filter_map(|it| match it {
-                    rowan::NodeOrToken::Token(t) if !t.kind().is_trivia() => Some(t.kind()),
-                    _ => None,
-                })
-                .nth(1);
-            match second_tok {
-                Some(SyntaxKind::KT_IS_KW) => {
-                    let type_ref = node
-                        .children()
-                        .find(|c| is_kt_type(c.kind()))
-                        .map(|t| kt_type_ref(&t))
-                        .unwrap_or(TypeRef::Error);
-                    ctx.alloc_pat(
-                        Pat::TypeTest {
-                            type_ref,
-                            binding: None,
-                        },
-                        None,
-                    )
-                }
-                Some(SyntaxKind::KT_IN_KW) => {
-                    let range_expr = node
-                        .children()
-                        .next()
-                        .map(|c| lower_expr(ctx, &c))
-                        .unwrap_or_else(|| ctx.absent_expr(node));
-                    ctx.alloc_pat(Pat::Literal(range_expr), None)
-                }
-                _ => {
-                    let expr = node
-                        .children()
-                        .next()
-                        .map(|c| lower_expr(ctx, &c))
-                        .unwrap_or_else(|| ctx.absent_expr(node));
-                    ctx.alloc_pat(Pat::Literal(expr), None)
-                }
-            }
-        }
-        Some(SyntaxKind::KT_IN_KW) => {
-            // `in range` — lower range as expression, wrap as Literal pat.
-            let range_expr = node
-                .children()
-                .next()
-                .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.absent_expr(node));
-            ctx.alloc_pat(Pat::Literal(range_expr), None)
-        }
-        _ => {
-            // Default: expression condition (e.g. boolean expression, value equality).
-            let expr = node
-                .children()
-                .next()
-                .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.absent_expr(node));
-            ctx.alloc_pat(Pat::Literal(expr), None)
-        }
+    let first = tokens.next();
+    let negated = first == Some(SyntaxKind::BANG);
+    let keyword = if negated { tokens.next() } else { first };
+    if keyword == Some(SyntaxKind::KT_IS_KW) {
+        let type_ref = node
+            .children()
+            .find(|c| is_kt_type(c.kind()))
+            .map(|t| kt_type_ref(&t))
+            .unwrap_or(TypeRef::Error);
+        return ctx.alloc_pat_with_ptr(
+            Pat::TypeTest {
+                type_ref,
+                binding: None,
+                negated,
+            },
+            node,
+        );
     }
+    let mut operand = node
+        .children()
+        .next()
+        .map(|c| lower_expr(ctx, &c))
+        .unwrap_or_else(|| ctx.absent_expr(node));
+    if keyword == Some(SyntaxKind::KT_IN_KW) {
+        operand = ctx.alloc_expr_with_ptr(
+            Expr::WhenIn {
+                subject,
+                container: operand,
+                negated,
+            },
+            node,
+        );
+    }
+    ctx.alloc_pat_with_ptr(Pat::Literal(operand), node)
 }
 
 pub(super) fn lower_kt_try_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {

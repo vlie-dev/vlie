@@ -618,3 +618,19 @@ fn rename_updates_whole_words_in_doc_comments_and_strings() {
     let tx = rename(db.db(), file, at(text, "Box", 1), "Bag").unwrap();
     assert_eq!(starts(&tx, id), [0, 1, 2].map(|i| at(text, "Box", i)));
 }
+
+/// REQ-9916: renaming a Kotlin operator function edits the calls that spell
+/// its name, and no operand of an operator that spells another declaration
+/// of the name.
+#[test]
+fn an_operator_function_renames_without_the_operands_of_its_operator() {
+    let kt = "class Money { operator fun plus(o: Money): Money = o }\n\
+              class H(val plus: Money)\n\
+              fun f(a: Money, h: H) { a + h.plus\n a.plus(a) }\n\
+              fun g(plus: Money, a: Money) { a + plus }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/Money.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let edit = rename(db.db(), file, at(kt, "plus", 0), "add").unwrap();
+    assert_eq!(starts(&edit, id), [at(kt, "plus", 0), at(kt, "plus(a)", 0)]);
+}

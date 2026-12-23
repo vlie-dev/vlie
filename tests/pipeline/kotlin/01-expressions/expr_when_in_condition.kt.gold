@@ -111,22 +111,23 @@ Body {
     Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 9..47, kind: KT_PROPERTY_DECL })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Literal(Idx::<Expr<'_>>(3)) @None
+    Idx::<Pat<'_>>(0) = Pat::Literal(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 32..40, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..47, kind: KT_PROPERTY_DECL })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 9..47, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(6)), mut: false) @Some(CstPtr { range: 9..47, kind: KT_PROPERTY_DECL })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 28..29, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 35..37, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(5) }) @Some(CstPtr { range: 39..40, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "rangeTo", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 35..40, kind: KT_RANGE_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 43..45, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(0), guard: None, body: Idx::<Expr<'_>>(4), falls_through: false }]) @Some(CstPtr { range: 21..47, kind: KT_WHEN_EXPR })
-    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..49, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::WhenIn(Idx::<Expr<'_>>(0), in, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 32..40, kind: KT_WHEN_CONDITION })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 43..45, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(0), guard: None, body: Idx::<Expr<'_>>(5), falls_through: false }]) @Some(CstPtr { range: 21..47, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..49, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(6))
+  body_expr: Some(Idx::<Expr<'_>>(7))
 }
 
 ## Scopes (f)
@@ -142,6 +143,7 @@ Scopes {
   35..37      " 1"                  Literal             Int
   39..40      "5"                   Literal             Int
   35..40      " 1..5"               Call                IntRange
+  32..40      " in 1..5"            WhenIn              Boolean
   43..45      " a"                  Path                <error>
   21..47      " when (x) { in 1..5 -> a }"  Match               <error>
   7..49       " {"                  Block               Unit

@@ -62,7 +62,13 @@ pub(super) fn infer_unqualified_reference<'db>(
         return match ctx.binding_types.get(binding) {
             Some(InferTy::Resolved(ty)) => match ty.kind(ctx.db) {
                 TypeKind::Function { params, ret, .. } => {
-                    reference_type(ctx, params.to_vec(), *ret, None)
+                    let function = Referenced {
+                        params: params.to_vec(),
+                        ret: *ret,
+                        omissible: None,
+                        suspend: None,
+                    };
+                    reference_type(ctx, function)
                 }
                 _ => unknown,
             },
@@ -148,9 +154,40 @@ fn function_type<'db>(
     if function.is_generic() || function.varargs {
         return InferTy::Resolved(Type::new_error(ctx.db));
     }
-    let params = receiver.iter().chain(&function.params).copied().collect();
-    let ret = function.result.read(ctx);
-    reference_type(ctx, params, ret, omissible(ctx, &function.name))
+    let function = Referenced {
+        params: receiver.iter().chain(&function.params).copied().collect(),
+        ret: function.result.read(ctx),
+        omissible: omissible(ctx, &function.name),
+        suspend: is_suspend(ctx, &function.name),
+    };
+    reference_type(ctx, function)
+}
+
+/// Whether the function `name` is a `suspend` one; `None` when neither its
+/// source nor Kotlin metadata says.
+pub(super) fn is_suspend<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<bool> {
+    if let Some((_, function)) = super::extension::source_function(ctx, name) {
+        return Some(function.modifiers.contains(vlie_def::Modifiers::SUSPEND));
+    }
+    let (owner, index) = member_of(ctx, name)?;
+    let decl = ctx.type_decl(owner);
+    decl.kotlin_member(index)?.function()?;
+    let member = decl.member(ctx.db, index)?;
+    Some(member.modifiers.contains(vlie_def::Modifiers::SUSPEND))
+}
+
+/// The function a reference denotes, as its function type reads it.
+pub(super) struct Referenced<'db> {
+    /// Its parameter types, a receiver the reference leaves unbound first.
+    pub(super) params: Vec<Type<'db>>,
+    pub(super) ret: Type<'db>,
+    /// See [`omissible`].
+    pub(super) omissible: Option<usize>,
+    /// See [`is_suspend`].
+    pub(super) suspend: Option<bool>,
 }
 
 /// How many of the last parameters of the Kotlin source function `name` have
@@ -164,20 +201,30 @@ pub(super) fn omissible<'db>(
     Some(params.iter().rev().take_while(|p| p.has_default).count())
 }
 
-/// The type of a Kotlin reference to a function from `params` to `ret`,
-/// adapted to the function type the context expects: one that takes fewer
-/// parameters leaves out up to `omissible` of the last ones, and one that
-/// returns `Unit` drops the result. The error type when a parameter may have
-/// to be left out and `omissible` is unknown. A function type's parts are
-/// Kotlin classes: a literal's or a Java member's JVM primitive stands for
-/// the class Kotlin reads it as.
+/// The type of a Kotlin reference to `function`, adapted to the function type
+/// the context expects: one that takes fewer parameters leaves out up to
+/// `omissible` of the last ones, one that returns `Unit` drops the result, a
+/// `suspend` one takes a function that isn't, and one with a receiver takes
+/// the first parameter as it. The error type when a parameter may have to be
+/// left out and `omissible` is unknown. A function type's parts are Kotlin
+/// classes: a literal's or a Java member's JVM primitive stands for the class
+/// Kotlin reads it as.
 pub(super) fn reference_type<'db>(
     ctx: &InferenceContext<'db>,
-    mut params: Vec<Type<'db>>,
-    mut ret: Type<'db>,
-    omissible: Option<usize>,
+    function: Referenced<'db>,
 ) -> InferTy<'db> {
-    if let Some((expected, expected_ret)) = expected_function(ctx) {
+    let Referenced {
+        mut params,
+        mut ret,
+        omissible,
+        suspend,
+    } = function;
+    let mut suspend = suspend.unwrap_or(false);
+    let mut takes_receiver = false;
+    if let Some(expected) = expected_function(ctx) {
+        suspend |= expected.suspend;
+        takes_receiver = expected.takes_receiver;
+        let (expected, expected_ret) = (expected.params, expected.ret);
         let extra = params.len().saturating_sub(expected.len());
         match omissible {
             None if extra > 0 => return InferTy::Resolved(Type::new_error(ctx.db)),
@@ -196,13 +243,15 @@ pub(super) fn reference_type<'db>(
         }
     }
     let class = |ty| crate::kotlin_view::kotlin_class_of_primitive(ctx.db, ty).unwrap_or(ty);
+    let mut params = params.into_iter().map(class);
+    let receiver = takes_receiver.then(|| params.next()).flatten();
     InferTy::Resolved(Type::new(
         ctx.db,
         TypeKind::Function {
-            receiver: None,
-            params: params.into_iter().map(class).collect(),
+            receiver,
+            params: params.collect(),
             ret: class(ret),
-            suspend: false,
+            suspend,
         },
         Nullability::NotNull,
     ))
@@ -245,12 +294,20 @@ fn select<'db>(
 /// The parameter types of the function type the context expects, its
 /// receiver first; `None` when it expects no function type.
 fn expected_parameters<'db>(ctx: &InferenceContext<'db>) -> Option<Vec<Type<'db>>> {
-    expected_function(ctx).map(|(params, _)| params)
+    expected_function(ctx).map(|function| function.params)
 }
 
-/// The parameter types, the receiver first, and the return type of the
-/// function type the context expects.
-fn expected_function<'db>(ctx: &InferenceContext<'db>) -> Option<(Vec<Type<'db>>, Type<'db>)> {
+/// A function type the context expects.
+struct ExpectedFunction<'db> {
+    /// Its parameter types, its receiver first.
+    params: Vec<Type<'db>>,
+    ret: Type<'db>,
+    takes_receiver: bool,
+    suspend: bool,
+}
+
+/// The function type the context expects.
+fn expected_function<'db>(ctx: &InferenceContext<'db>) -> Option<ExpectedFunction<'db>> {
     let InferTy::Resolved(expected) = ctx.current_expected()? else {
         return None;
     };
@@ -258,15 +315,17 @@ fn expected_function<'db>(ctx: &InferenceContext<'db>) -> Option<(Vec<Type<'db>>
         receiver,
         params,
         ret,
-        ..
+        suspend,
     } = expected.kind(ctx.db)
     else {
         return None;
     };
-    Some((
-        receiver.iter().chain(params.iter()).copied().collect(),
-        *ret,
-    ))
+    Some(ExpectedFunction {
+        params: receiver.iter().chain(params.iter()).copied().collect(),
+        ret: *ret,
+        takes_receiver: receiver.is_some(),
+        suspend: *suspend,
+    })
 }
 
 /// Whether `function` has exactly as many parameters as `expected` has

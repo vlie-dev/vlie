@@ -107,8 +107,13 @@ impl<'a, 'db> Debug for PatDebug<'a, 'db> {
                 write!(f, ")")
             }
             Pat::Literal(id) => write!(f, "Pat::Literal({:?})", id),
-            Pat::TypeTest { type_ref, binding } => {
-                write!(f, "Pat::TypeTest({:?}", type_ref)?;
+            Pat::TypeTest {
+                type_ref,
+                binding,
+                negated,
+            } => {
+                let not = if *negated { "!" } else { "" };
+                write!(f, "Pat::TypeTest({not}{:?}", type_ref)?;
                 if let Some(b) = binding {
                     write!(f, ", binding: {:?}", b)?;
                 }
@@ -361,12 +366,24 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
                 param_types,
                 return_type,
                 body,
+                param_defaults,
             } => {
                 write!(f, "Expr::Lambda(")?;
                 write!(f, "params: {:?}, ", params)?;
                 write!(f, "param_types: {:?}, ", param_types)?;
                 write!(f, "return_type: {:?}, ", return_type)?;
+                if !param_defaults.is_empty() {
+                    write!(f, "param_defaults: {:?}, ", param_defaults)?;
+                }
                 write!(f, "body: {:?})", body)
+            }
+            Expr::WhenIn {
+                subject,
+                container,
+                negated,
+            } => {
+                let op = if *negated { "!in" } else { "in" };
+                write!(f, "Expr::WhenIn({:?}, {}, {:?})", subject, op, container)
             }
             Expr::SafeCall { receiver, call } => {
                 write!(f, "Expr::SafeCall({:?}, {:?})", receiver, call)

@@ -106,7 +106,7 @@ Body {
     Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 9..49, kind: KT_PROPERTY_DECL })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @None
+    Idx::<Pat<'_>>(0) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 32..42, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..49, kind: KT_PROPERTY_DECL })
   ]
   stmts: [

@@ -14,6 +14,15 @@ fun locals() {
                   // ^^^^^^^ K08001 initializer-type
     }
 }
+// An argument belongs to the parameter it names.
+fun named() {
+    fun f(a: Int, b: String): Int = 1
+    fun f(a: String, b: Int): String = ""
+    val x: Int = f(b = "x", a = 1)
+    val y: String = f(b = 1, a = "")
+    val z: String = f(b = "x", a = 1)
+                 // ^^^^^^^^^^^^^^^^^ K08001 initializer-type
+}
 // On an implicit receiver kotlinc prefers the value to the function.
 fun implicitReceivers() {
     val length: String.() -> Int = { 1 }

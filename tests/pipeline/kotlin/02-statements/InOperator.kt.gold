@@ -464,8 +464,8 @@ Body {
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 161..167, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(4)) @None
-    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(10)) @None
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 200..227, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 238..266, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(3) = Pat::Wild @None
   ]
   exprs: [
@@ -474,21 +474,23 @@ Body {
     Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 221..223, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 224..226, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(3)], type_args: []) @Some(CstPtr { range: 211..227, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: String("small") }) @None
-    Idx::<Expr<'_>>(6) = Expr::StringConcat([Idx::<Expr<'_>>(5)]) @Some(CstPtr { range: 230..238, kind: KT_STRING_TEMPLATE_EXPR })
-    Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: Int(4) }) @Some(CstPtr { range: 258..259, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: Int(5) }) @Some(CstPtr { range: 260..262, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: Int(6) }) @Some(CstPtr { range: 263..265, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(10) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(8), Idx::<Expr<'_>>(9)], type_args: []) @Some(CstPtr { range: 250..266, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(11) = Expr::Literal(Literal { kind: String("other") }) @None
-    Idx::<Expr<'_>>(12) = Expr::StringConcat([Idx::<Expr<'_>>(11)]) @Some(CstPtr { range: 269..277, kind: KT_STRING_TEMPLATE_EXPR })
-    Idx::<Expr<'_>>(13) = Expr::Literal(Literal { kind: String("medium") }) @None
-    Idx::<Expr<'_>>(14) = Expr::StringConcat([Idx::<Expr<'_>>(13)]) @Some(CstPtr { range: 293..302, kind: KT_STRING_TEMPLATE_EXPR })
-    Idx::<Expr<'_>>(15) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(6), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(12), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(14), falls_through: false }]) @Some(CstPtr { range: 189..308, kind: KT_WHEN_EXPR })
-    Idx::<Expr<'_>>(16) = Expr::Return(value: Idx::<Expr<'_>>(15), target: None) @Some(CstPtr { range: 178..308, kind: KT_JUMP_EXPR })
-    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(16)), ) @Some(CstPtr { range: 176..310, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(5) = Expr::WhenIn(Idx::<Expr<'_>>(0), in, Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 200..227, kind: KT_WHEN_CONDITION })
+    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: String("small") }) @None
+    Idx::<Expr<'_>>(7) = Expr::StringConcat([Idx::<Expr<'_>>(6)]) @Some(CstPtr { range: 230..238, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: Int(4) }) @Some(CstPtr { range: 258..259, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: Int(5) }) @Some(CstPtr { range: 260..262, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Literal(Literal { kind: Int(6) }) @Some(CstPtr { range: 263..265, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(8), Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(10)], type_args: []) @Some(CstPtr { range: 250..266, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::WhenIn(Idx::<Expr<'_>>(0), !in, Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 238..266, kind: KT_WHEN_CONDITION })
+    Idx::<Expr<'_>>(13) = Expr::Literal(Literal { kind: String("other") }) @None
+    Idx::<Expr<'_>>(14) = Expr::StringConcat([Idx::<Expr<'_>>(13)]) @Some(CstPtr { range: 269..277, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Literal(Literal { kind: String("medium") }) @None
+    Idx::<Expr<'_>>(16) = Expr::StringConcat([Idx::<Expr<'_>>(15)]) @Some(CstPtr { range: 293..302, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(17) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(7), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(14), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(16), falls_through: false }]) @Some(CstPtr { range: 189..308, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(18) = Expr::Return(value: Idx::<Expr<'_>>(17), target: None) @Some(CstPtr { range: 178..308, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(19) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(18)), ) @Some(CstPtr { range: 176..310, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(17))
+  body_expr: Some(Idx::<Expr<'_>>(19))
 }
 
 ## Scopes (inWhen)
@@ -518,12 +520,14 @@ Scopes {
   221..223    " 2"                  Literal             Int
   224..226    " 3"                  Literal             Int
   211..227    " listOf(1, 2, 3)"    Call                List<Int>
+  200..227    ""                    WhenIn              Boolean
   <no range>  <?>                   Literal             String
   230..238    " \"small\""          StringConcat        String
   258..259    "4"                   Literal             Int
   260..262    " 5"                  Literal             Int
   263..265    " 6"                  Literal             Int
   250..266    " listOf(4, 5, 6)"    Call                List<Int>
+  238..266    ""                    WhenIn              Boolean
   <no range>  <?>                   Literal             String
   269..277    " \"other\""          StringConcat        String
   <no range>  <?>                   Literal             String

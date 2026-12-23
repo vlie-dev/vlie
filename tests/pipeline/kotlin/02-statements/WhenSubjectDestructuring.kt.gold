@@ -279,7 +279,7 @@ Body {
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 46..72, kind: KT_PROPERTY_DECL })
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 88..92, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Pat<'_>>(2) = Pat::TypeTest(Named { qualifier: [], name: Name("Foo"), type_args: [], qualifier_args: [], nullable: NotNull }) @None
+    Idx::<Pat<'_>>(2) = Pat::TypeTest(Named { qualifier: [], name: Name("Foo"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 102..117, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(3) = Pat::Wild @None
   ]
   stmts: [

@@ -45,7 +45,7 @@ fun overridden() {
 
 ## Diagnostics
   (count: 4)
-K16006    KDelegateOperatorContractError       Delegate operator 'setValue' on this property: no applicable 'setValue' function was found on the delegate.  18:14..18:32  "readOnly<String>()"
-K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: no applicable 'getValue' function was found on the delegate.  20:14..20:25  "Unrelated()"
-K16007    KDelegatedPropertyMemberOperatorContract  Delegate operator 'setValue' on this class-level property: no applicable 'setValue' function was found on the delegate.  26:19..26:29  "lazy { 1 }"
-K16007    KDelegatedPropertyMemberOperatorContract  Delegate operator 'getValue' on this class-level property: no applicable 'getValue' function was found on the delegate.  28:14..28:25  "Unrelated()"
+K16006    KDelegateOperatorMissing             The delegate of this local property has no 'setValue' function. Declare 'operator fun setValue' on the delegate, or import one.  18:14..18:32  "readOnly<String>()"
+K16006    KDelegateOperatorMissing             The delegate of this local property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  20:14..20:25  "Unrelated()"
+K16007    KDelegatedPropertyMemberOperatorMissing  The delegate of this class-level property has no 'setValue' function. Declare 'operator fun setValue' on the delegate, or import one.  26:19..26:29  "lazy { 1 }"
+K16007    KDelegatedPropertyMemberOperatorMissing  The delegate of this class-level property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  28:14..28:25  "Unrelated()"

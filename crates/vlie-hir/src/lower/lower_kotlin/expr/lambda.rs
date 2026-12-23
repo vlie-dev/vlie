@@ -65,6 +65,7 @@ pub(super) fn lower_kt_lambda_expr<'db>(
             param_types: param_types.into_boxed_slice(),
             return_type: None,
             body,
+            param_defaults: Box::new([]),
         },
         node,
     );

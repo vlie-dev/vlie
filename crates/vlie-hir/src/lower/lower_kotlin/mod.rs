@@ -344,6 +344,27 @@ fn lower_kt_local_fun<'db>(
     stmts.push(stmt);
 }
 
+/// The default value each parameter of the local `fun` at `func_node`
+/// writes, by parameter, lowered where every parameter is in scope; empty
+/// when none writes one.
+fn lower_param_defaults<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    func_node: &SyntaxNode,
+) -> Box<[Option<ExprId<'db>>]> {
+    let defaults: Vec<Option<ExprId<'db>>> =
+        vlie_def::decl_syntax::parameter_nodes(func_node, vlie_common::Language::Kotlin)
+            .iter()
+            .map(|param| {
+                vlie_def::decl_syntax::default_value_node(param, vlie_common::Language::Kotlin)
+                    .map(|value| expr::lower_expr(ctx, &value))
+            })
+            .collect();
+    if defaults.iter().all(Option::is_none) {
+        return Box::new([]);
+    }
+    defaults.into_boxed_slice()
+}
+
 /// Lower a `fun` written in a body to an `Expr::Lambda`: a local function
 /// declaration (`lower_kt_local_fun`), an anonymous function `fun(x: Int) = x`,
 /// and a named function literal in expression position, e.g.
@@ -361,6 +382,7 @@ pub(super) fn lower_kt_fun_decl_as_lambda<'db>(
     ctx.push_scope(crate::scopes::ScopeKind::Lambda);
     let params = lower_params(ctx, node);
     let param_types = lower_param_types(node);
+    let param_defaults = lower_param_defaults(ctx, node);
     // Detect expression body from the CST directly (no ItemTree for local fns):
     // a `= expr` body has an EQ token as a direct child of the function node.
     let has_expression_body = node
@@ -390,11 +412,19 @@ pub(super) fn lower_kt_fun_decl_as_lambda<'db>(
             param_types,
             return_type,
             body,
+            param_defaults,
         },
         node,
     );
     if has_expression_body && !states_return_type {
         ctx.source_map.implicit_return_funs.insert(result);
+    }
+    if let Some(receiver) = child_node(node, SyntaxKind::KT_RECEIVER_TYPE)
+        .and_then(|receiver| receiver.children().find(|c| kind::is_kt_type(c.kind())))
+    {
+        ctx.source_map
+            .fun_receivers
+            .insert(result, kind::kt_type_ref(&receiver));
     }
     ctx.pop_scope(); // Lambda scope
     result

@@ -810,7 +810,14 @@ pub(super) fn lower_pattern_node<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxN
                     node_ident_range(node),
                 )
             });
-            ctx.alloc_pat_with_ptr(Pat::TypeTest { type_ref, binding }, node)
+            ctx.alloc_pat_with_ptr(
+                Pat::TypeTest {
+                    type_ref,
+                    binding,
+                    negated: false,
+                },
+                node,
+            )
         }
         SyntaxKind::RECORD_PATTERN => {
             let mut children = node.children();

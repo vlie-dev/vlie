@@ -79,6 +79,9 @@ pub struct BodySourceMap<'db> {
     /// Kotlin `Expr::Lambda` nodes of a `fun` written with an expression body
     /// and no return type, whose type the body gives it.
     pub implicit_return_funs: FxHashSet<ExprId<'db>>,
+    /// The receiver type each Kotlin `Expr::Lambda` of a `fun` declares, for
+    /// a local extension function or a `fun` expression with a receiver.
+    pub fun_receivers: FxHashMap<ExprId<'db>, vlie_def::TypeRef>,
     /// Where the `{` of each Kotlin block written with braces stands, keyed by
     /// its `Expr::Block`, whose own range starts at the node's leading trivia.
     /// A lambda literal's body is written without a block of its own.
@@ -436,6 +439,16 @@ impl<'db> BodySourceMap<'db> {
     pub fn expr_range(&self, expr: ExprId<'db>) -> TextRange {
         self.expr_map_back
             .get(expr)
+            .and_then(|ptr| ptr.as_ref())
+            .map(|ptr| ptr.range)
+            .unwrap_or_default()
+    }
+
+    /// The range of the node `pat` was lowered from, or an empty range for a
+    /// synthetic pattern.
+    pub fn pat_range(&self, pat: PatId<'db>) -> TextRange {
+        self.pat_map_back
+            .get(pat)
             .and_then(|ptr| ptr.as_ref())
             .map(|ptr| ptr.range)
             .unwrap_or_default()

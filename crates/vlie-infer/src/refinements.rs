@@ -24,6 +24,8 @@ pub(crate) enum Narrowing<'db> {
     IsNotType(Type<'db>),
     /// Binding was proven non-null.
     NotNull,
+    /// Binding was proven null, which leaves its type as it is.
+    Null,
 }
 
 /// A property name identifies one slot only within a particular receiver.
@@ -141,6 +143,21 @@ impl<'db> TypeRefinementMap<'db> {
         self.narrowed_type_target(&NarrowTarget::Local(binding), base_type, db)
     }
 
+    /// Whether a smart cast applies to `binding`, whatever its type. A type
+    /// test that failed names no type, so it casts nothing.
+    pub(crate) fn narrows(&self, binding: BindingId<'db>) -> bool {
+        self.layers.last().is_some_and(|layer| {
+            layer
+                .narrowings
+                .get(&NarrowTarget::Local(binding))
+                .is_some_and(|narrowings| {
+                    narrowings
+                        .iter()
+                        .any(|narrowing| !matches!(narrowing, Narrowing::IsNotType(_)))
+                })
+        })
+    }
+
     /// [`narrowed_type`](Self::narrowed_type) for an arbitrary [`NarrowTarget`].
     pub(crate) fn narrowed_type_target(
         &self,
@@ -217,6 +234,18 @@ impl<'db> TypeRefinementMap<'db> {
     /// return once the next branch is walked.
     pub(crate) fn push_saved(&mut self, layer: RefinementLayer<'db>) {
         self.saved.push(layer);
+    }
+
+    /// Record a narrowing in the most recent saved layer, the entry of the
+    /// alternative after the one being walked.
+    pub(crate) fn narrow_next_alternative(
+        &mut self,
+        target: NarrowTarget<'db>,
+        narrowing: Narrowing<'db>,
+    ) {
+        if let Some(entry) = self.saved.last_mut() {
+            entry.narrowings.entry(target).or_default().push(narrowing);
+        }
     }
 
     /// Take the most recent saved layer. Every walk step that pops one
@@ -382,7 +411,7 @@ fn apply_narrowing<'db>(
     match narrowing {
         Narrowing::NotNull => strip_nullable(ty, db),
         // Kotlin has no denotable complement type. Keep any positive facts.
-        Narrowing::IsNotType(_) => ty,
+        Narrowing::IsNotType(_) | Narrowing::Null => ty,
         Narrowing::IsType(narrow_ty) => {
             // If narrow_ty is a subtype of the current type, adopt it.
             // Otherwise keep the intersection conceptually but use narrow_ty for display.
@@ -513,15 +542,32 @@ pub(crate) fn extract_narrowings<'db>(
                 rhs,
                 op: op @ (BinaryOp::Eq | BinaryOp::Ne),
             } => {
+                let equal = (*op == BinaryOp::Eq) ^ negated;
                 let subject = if is_null_expr(*lhs, &body.exprs) {
                     *rhs
                 } else if is_null_expr(*rhs, &body.exprs) {
                     *lhs
                 } else {
+                    // A value that equals a literal is no `null`.
+                    let is_value = |operand: ExprId<'db>| {
+                        matches!(
+                            body.exprs[operand],
+                            Expr::Literal(_) | Expr::StringConcat(_)
+                        )
+                    };
+                    let subject = match (is_value(*lhs), is_value(*rhs)) {
+                        (true, false) => *rhs,
+                        (false, true) => *lhs,
+                        _ => continue,
+                    };
+                    if let Some(target) = resolve_narrow_target(ctx, subject) {
+                        record(target, Narrowing::NotNull, equal);
+                    }
                     continue;
                 };
                 if let Some(target) = resolve_narrow_target(ctx, subject) {
-                    record(target, Narrowing::NotNull, (*op == BinaryOp::Ne) ^ negated);
+                    record(target.clone(), Narrowing::NotNull, !equal);
+                    record(target, Narrowing::Null, equal);
                 }
             }
             Expr::NotNullAssert(inner) => {

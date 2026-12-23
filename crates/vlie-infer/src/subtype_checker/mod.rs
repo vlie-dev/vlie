@@ -341,6 +341,13 @@ impl<'db> SubtypeChecker<'db> {
             return sub_null.is_assignable_to(sup_null);
         }
 
+        // Rule 3b: Kotlin bottom — a declared `Nothing` resolves to
+        // `Applied{kotlin.Nothing}`, the same type `Never` is, so
+        // `val i: Int = error("")` type-checks. `Nothing?` holds `null`.
+        if sub.is_bare(self.db, WellKnownType::KotlinNothing) {
+            return sub_null.is_assignable_to(sup_null);
+        }
+
         // Rule 4: Top — T <: Object for all non-primitive reference types.
         // Deliberately not nullability-sensitive (that is Rule 5, below): a
         // `String?` is still an `Object` for the reference/primitive split.

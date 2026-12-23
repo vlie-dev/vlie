@@ -108,7 +108,7 @@ Body {
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 16..29, kind: KT_PROPERTY_DECL })
-    Idx::<Pat<'_>>(1) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @None
+    Idx::<Pat<'_>>(1) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 32..42, kind: KT_WHEN_CONDITION })
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 16..29, kind: KT_PROPERTY_DECL })
@@ -135,10 +135,10 @@ Scopes {
 ## Inference: f
   23..29      " foo()"              Call                <error>
   <no range>  <?>                   Path                <error>
-  45..47      " y"                  Path                <error>
-  9..49       " when (var y = foo()) { is String -> y }"  Match               <error>
-  <no range>  <?>                   Block               <error>
-  7..51       " { when (var y = foo()) { is String -> y } }"  Block               <error>
+  45..47      " y"                  Path                String
+  9..49       " when (var y = foo()) { is String -> y }"  Match               String
+  <no range>  <?>                   Block               String
+  7..51       " { when (var y = foo()) { is String -> y } }"  Block               String
 
 ## FileImportMap
 language: Kotlin

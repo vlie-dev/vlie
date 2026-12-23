@@ -14,9 +14,9 @@ class Holder<T> {
 fun <A> holder() = Holder<A>()
 fun locals() {
     val number: Int by Text()
-                    // ^^^^^^ K16006
+                    // ^^^^^^ K16015
     val text: String by MaybeText()
-                     // ^^^^^^^^^^^ K16006
+                     // ^^^^^^^^^^^ K16015
     val lazily: Int by lazy { 1 }
     val matching: String by Text()
     val nullable: String? by Text()
@@ -33,5 +33,5 @@ class Members {
 
 ## Diagnostics
   (count: 2)
-K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: its return type must be 'Int', not 'String'.  15:24..15:30  "Text()"
-K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: its return type must be 'String', not 'String?'.  17:25..17:36  "MaybeText()"
+K16015    KDelegateOperatorReturnTypeMismatch  The 'getValue' function of the delegate of this local property returns 'String', but it must return 'Int'. Change its return type to 'Int'.  15:24..15:30  "Text()"
+K16015    KDelegateOperatorReturnTypeMismatch  The 'getValue' function of the delegate of this local property returns 'String?', but it must return 'String'. Change its return type to 'String'.  17:25..17:36  "MaybeText()"

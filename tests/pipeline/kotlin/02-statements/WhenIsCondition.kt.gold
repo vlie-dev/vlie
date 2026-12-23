@@ -252,10 +252,10 @@ Body {
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 13..19, kind: KT_PARAM })
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 20..36, kind: KT_PARAM })
-    Idx::<Pat<'_>>(2) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @None
-    Idx::<Pat<'_>>(3) = Pat::TypeTest(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }) @None
-    Idx::<Pat<'_>>(4) = Pat::Literal(Idx::<Expr<'_>>(5)) @None
-    Idx::<Pat<'_>>(5) = Pat::Literal(Idx::<Expr<'_>>(8)) @None
+    Idx::<Pat<'_>>(2) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 69..87, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(3) = Pat::TypeTest(!Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 99..115, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(4) = Pat::Literal(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 128..145, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(5) = Pat::Literal(Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 159..177, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(6) = Pat::Wild @None
   ]
   exprs: [
@@ -265,18 +265,20 @@ Body {
     Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: String("not int") }) @None
     Idx::<Expr<'_>>(4) = Expr::StringConcat([Idx::<Expr<'_>>(3)]) @Some(CstPtr { range: 118..128, kind: KT_STRING_TEMPLATE_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["range"] }) @Some(CstPtr { range: 139..145, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: String("in range") }) @None
-    Idx::<Expr<'_>>(7) = Expr::StringConcat([Idx::<Expr<'_>>(6)]) @Some(CstPtr { range: 148..159, kind: KT_STRING_TEMPLATE_EXPR })
-    Idx::<Expr<'_>>(8) = Expr::Path(Path { segments: ["range"] }) @Some(CstPtr { range: 171..177, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: String("not in range") }) @None
-    Idx::<Expr<'_>>(10) = Expr::StringConcat([Idx::<Expr<'_>>(9)]) @Some(CstPtr { range: 180..195, kind: KT_STRING_TEMPLATE_EXPR })
-    Idx::<Expr<'_>>(11) = Expr::Literal(Literal { kind: String("other") }) @None
-    Idx::<Expr<'_>>(12) = Expr::StringConcat([Idx::<Expr<'_>>(11)]) @Some(CstPtr { range: 211..219, kind: KT_STRING_TEMPLATE_EXPR })
-    Idx::<Expr<'_>>(13) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(4), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(4), guard: None, body: Idx::<Expr<'_>>(7), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(5), guard: None, body: Idx::<Expr<'_>>(10), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(6), guard: None, body: Idx::<Expr<'_>>(12), falls_through: false }]) @Some(CstPtr { range: 58..225, kind: KT_WHEN_EXPR })
-    Idx::<Expr<'_>>(14) = Expr::Return(value: Idx::<Expr<'_>>(13), target: None) @Some(CstPtr { range: 47..225, kind: KT_JUMP_EXPR })
-    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(14)), ) @Some(CstPtr { range: 45..227, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(6) = Expr::WhenIn(Idx::<Expr<'_>>(0), in, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 128..145, kind: KT_WHEN_CONDITION })
+    Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: String("in range") }) @None
+    Idx::<Expr<'_>>(8) = Expr::StringConcat([Idx::<Expr<'_>>(7)]) @Some(CstPtr { range: 148..159, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Path(Path { segments: ["range"] }) @Some(CstPtr { range: 171..177, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::WhenIn(Idx::<Expr<'_>>(0), !in, Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 159..177, kind: KT_WHEN_CONDITION })
+    Idx::<Expr<'_>>(11) = Expr::Literal(Literal { kind: String("not in range") }) @None
+    Idx::<Expr<'_>>(12) = Expr::StringConcat([Idx::<Expr<'_>>(11)]) @Some(CstPtr { range: 180..195, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Literal(Literal { kind: String("other") }) @None
+    Idx::<Expr<'_>>(14) = Expr::StringConcat([Idx::<Expr<'_>>(13)]) @Some(CstPtr { range: 211..219, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(4), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(4), guard: None, body: Idx::<Expr<'_>>(8), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(5), guard: None, body: Idx::<Expr<'_>>(12), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(6), guard: None, body: Idx::<Expr<'_>>(14), falls_through: false }]) @Some(CstPtr { range: 58..225, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Return(value: Idx::<Expr<'_>>(15), target: None) @Some(CstPtr { range: 47..225, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(16)), ) @Some(CstPtr { range: 45..227, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(15))
+  body_expr: Some(Idx::<Expr<'_>>(17))
 }
 
 ## Scopes (classify)
@@ -293,9 +295,11 @@ Scopes {
   <no range>  <?>                   Literal             String
   118..128    " \"not int\""        StringConcat        String
   139..145    " range"              Path                IntRange
+  128..145    ""                    WhenIn              Boolean
   <no range>  <?>                   Literal             String
   148..159    " \"in range\""       StringConcat        String
   171..177    " range"              Path                IntRange
+  159..177    ""                    WhenIn              Boolean
   <no range>  <?>                   Literal             String
   180..195    " \"not in range\""   StringConcat        String
   <no range>  <?>                   Literal             String

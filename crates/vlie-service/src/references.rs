@@ -823,6 +823,62 @@ mod tests {
         }
     }
 
+    /// REQ-9905: a Kotlin operator calls a function without spelling its
+    /// name, so an operand that spells the name of another declaration is no
+    /// reference to that function, and a call that spells it is.
+    #[test]
+    fn an_operator_is_no_reference_to_a_name_its_operands_spell() {
+        let text = "class Money(val n: Int) { operator fun plus(o: Money): Money = o\n\
+                    operator fun get(i: Int): Money = this\n\
+                    operator fun contains(i: Int): Boolean = true\n\
+                    operator fun unaryMinus(): Money = this\n\
+                    operator fun invoke(): Money = this }\n\
+                    class H(val plus: Money, val get: Int, val contains: Money, \
+                    val unaryMinus: Money, val invoke: Money, val v: Money)\n\
+                    fun f(a: Money, h: H) { a + h.plus\n a[h.get]\n h.get in h.contains\n\
+                    -h.unaryMinus\n h.invoke.n\n\
+                    when (1) { in h.contains -> {} }\n\
+                    a.plus(a) }\n\
+                    fun g(plus: Money, a: Money) { a + plus }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(text);
+        db.seal_workspace();
+        assert_eq!(
+            refs(&db, file, text, "plus", 0, false),
+            [(id, at(text, "plus(a)", 0), ReferenceKind::Read)]
+        );
+        for name in ["get(i", "contains(i", "unaryMinus()", "invoke()"] {
+            assert_eq!(refs(&db, file, text, name, 0, false), [], "{name}");
+        }
+        // The operand's name still leads to the property it reads.
+        assert_eq!(
+            refs(&db, file, text, "plus: Money, val", 0, false),
+            [(id, at(text, "plus\n", 0), ReferenceKind::Read)]
+        );
+        assert_eq!(
+            definition_at(&db, file, text, "plus }", 0),
+            Some(at(text, "plus: Money, a", 0))
+        );
+    }
+
+    /// REQ-9905: an infix call spells its function between its operands,
+    /// and a call of a value spells the value and not its `invoke`.
+    #[test]
+    fn an_infix_call_names_its_function_and_a_value_call_its_value() {
+        let text = "class Money { infix fun of(o: Money): Money = o\n\
+                    operator fun invoke(): Money = this }\n\
+                    class H(val of: Money, val v: Money, val invoke: H)\n\
+                    fun f(a: Money, h: H) { a of h.of\n h.invoke.v() }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(text);
+        db.seal_workspace();
+        assert_eq!(
+            refs(&db, file, text, "of(", 0, false),
+            [(id, at(text, "of h", 0), ReferenceKind::Read)]
+        );
+        assert_eq!(refs(&db, file, text, "invoke()", 0, false), []);
+    }
+
     /// REQ-7431: a search reads only the files whose word filter accepts
     /// the name, so a file that never spells it resolves nothing.
     #[test]
@@ -930,6 +986,24 @@ mod tests {
             [crate::Destination::Workspace(t)] => Some(t.focus_range.start()),
             _ => None,
         }
+    }
+
+    /// REQ-9905: a setter's parameter hides a member in the setter alone.
+    #[test]
+    fn definition_in_a_getter_skips_the_setter_parameter() {
+        let text = "class C(val value: String) {\n  var x: String = \"\"\n    \
+                    get() { return value.trim() }\n    set(value) { field = value } }";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_kotlin(text);
+        db.seal_workspace();
+        assert_eq!(
+            definition_at(&db, file, text, "value.trim", 0),
+            Some(at(text, "value: String", 0))
+        );
+        assert_eq!(
+            definition_at(&db, file, text, "value }", 0),
+            Some(at(text, "value) {", 0))
+        );
     }
 
     /// ADR-0679: go to definition on a Java call of a Kotlin property's

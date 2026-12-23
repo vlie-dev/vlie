@@ -29,6 +29,74 @@ fn narrowings_of<'db>(
     extract_narrowings(ctx, condition, &checked)
 }
 
+/// The narrowings a Kotlin `when` entry's condition `pat` makes where it
+/// holds and where it doesn't. Each condition is a test of `scrutinee`, or
+/// stands alone in a `when` with no subject.
+fn arm_narrowings<'db>(
+    ctx: &InferenceContext<'db>,
+    scrutinee: ExprId<'db>,
+    pat: PatId<'db>,
+) -> (Narrowings<'db>, Narrowings<'db>) {
+    let body = &ctx.bwsm.body;
+    let target = super::resolve_narrow_target(ctx, scrutinee);
+    let about = |fact: Option<Narrowing<'db>>| -> Narrowings<'db> {
+        target.clone().zip(fact).into_iter().collect()
+    };
+    let of_condition = |pat: PatId<'db>| match &body.pats[pat] {
+        Pat::TypeTest {
+            type_ref, negated, ..
+        } => {
+            let ty = super::resolve::resolve_type_ref_in_body_scope(
+                ctx,
+                type_ref,
+                ctx.pat_position(pat),
+            );
+            let is = about(Some(Narrowing::IsType(ty)));
+            let is_not = about(Some(Narrowing::IsNotType(ty)));
+            if *negated { (is_not, is) } else { (is, is_not) }
+        }
+        Pat::Literal(condition) if is_synthetic(ctx, scrutinee) && target.is_none() => {
+            narrowings_of(ctx, *condition)
+        }
+        Pat::Literal(value) => match &body.exprs[*value] {
+            Expr::Literal(literal) if matches!(literal.kind, vlie_hir::LiteralKind::Null) => (
+                about(Some(Narrowing::Null)),
+                about(Some(Narrowing::NotNull)),
+            ),
+            Expr::Literal(_) => (about(Some(Narrowing::NotNull)), Vec::new()),
+            Expr::WhenIn { .. } => (Vec::new(), Vec::new()),
+            // A value that equals one of a non-null type is no `null`.
+            _ => {
+                let non_null = matches!(
+                    ctx.expr_ty(*value),
+                    InferTy::Resolved(ty)
+                        if !ty.has_error(ctx.db) && ty.nullability(ctx.db) == Nullability::NotNull
+                );
+                (about(non_null.then_some(Narrowing::NotNull)), Vec::new())
+            }
+        },
+        _ => (Vec::new(), Vec::new()),
+    };
+    let Pat::Or(conditions) = &body.pats[pat] else {
+        return of_condition(pat);
+    };
+    // Any of several conditions can be the one that holds, which proves only
+    // what each does, that the subject is no `null`. Where none holds, each
+    // failed.
+    let mut fails = Vec::new();
+    let mut non_null = true;
+    for &condition in conditions {
+        let (holds, failed) = of_condition(condition);
+        non_null &= holds.iter().any(|(_, fact)| match fact {
+            Narrowing::NotNull => true,
+            Narrowing::IsType(ty) => ty.nullability(ctx.db) == Nullability::NotNull,
+            _ => false,
+        });
+        fails.extend(failed);
+    }
+    (about(non_null.then_some(Narrowing::NotNull)), fails)
+}
+
 // ── Binary operations ────────────────────────────────────────────────────
 
 /// Whether `op` types its right operand under its left operand's narrowings.
@@ -115,20 +183,13 @@ fn kotlin_operator_call<'db>(
     rhs: ExprId<'db>,
     op: BinaryOp,
 ) -> Option<InferTy<'db>> {
-    use super::operator_call::{Operands, Receives};
+    use super::operator_call::Receives;
     let (convention, receives) = super::operator_call::binary_convention(op)?;
-    let (receiver, arg, operands) = match receives {
-        Receives::Left => (lhs, rhs, Operands::UserDefined),
-        Receives::Right => (rhs, lhs, Operands::Any),
+    let (receiver, arg) = match receives {
+        Receives::Left => (lhs, rhs),
+        Receives::Right => (rhs, lhs),
     };
-    let ty = super::operator_call::infer_operator_call(
-        ctx,
-        expr_id,
-        receiver,
-        convention,
-        &[arg],
-        operands,
-    )?;
+    let ty = super::operator_call::infer_operator_call(ctx, expr_id, receiver, convention, &[arg])?;
     Some(match receives {
         Receives::Left => ty,
         Receives::Right => InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean)),
@@ -1004,6 +1065,18 @@ fn schedule_match_arm<'db>(
     ctx.refinements.save_top();
     let scrutinee_ty = ctx.expr_ty(scrutinee);
     infer_pat(ctx, arm.pat, scrutinee_ty);
+    if !is_java(ctx) {
+        let (holds, fails) = arm_narrowings(ctx, scrutinee, arm.pat);
+        for (target, fact) in holds {
+            ctx.refinements.narrow_target(target, fact);
+        }
+        // A guard can turn down a value whose condition holds.
+        if arm.guard.is_none() {
+            for (target, fact) in fails {
+                ctx.refinements.narrow_next_alternative(target, fact);
+            }
+        }
+    }
     let body = arm.body;
     // A standalone Java switch expression whose results are its arms' own
     // expressions has their least upper bound as its type (JLS 15.28.1,
@@ -2394,11 +2467,7 @@ fn nullable_receiver_extension_in_scope<'db>(
             && declared.nullability(ctx.db) != Nullability::NotNull
             && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(*actual, declared)
     };
-    let unbounded_parameter = |receiver: &vlie_def::TypeRef, name: &vlie_def::Name| {
-        matches!(receiver, vlie_def::TypeRef::Named {
-            qualifier, name: receiver_name, ..
-        } if qualifier.is_empty() && receiver_name == name)
-    };
+    let unbounded_parameter = super::extension::is_type_parameter;
     if super::resolve::file_extension_receivers_named(ctx, name)
         .iter()
         .any(|receiver| accepts(ctx.fim(), receiver))
@@ -2548,7 +2617,9 @@ pub(super) fn infer_pat<'db>(
                 super::switch_labels::check_case_label(ctx, e, &ty);
             }
         }
-        Pat::TypeTest { type_ref, binding } => {
+        Pat::TypeTest {
+            type_ref, binding, ..
+        } => {
             // JLS 14.30.1: a `var` component pattern takes the type of the
             // record component it matches, which the enclosing record
             // pattern passes as `ty`.

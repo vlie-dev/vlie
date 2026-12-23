@@ -709,6 +709,82 @@ fn kotlin_default_values_and_accessors_are_bodies() {
     );
 }
 
+/// An accessor's own names are in scope in that accessor alone: the getter
+/// of a property whose setter's parameter is `value` reads another `value`.
+#[test]
+fn a_setter_parameter_is_out_of_scope_in_the_getter() {
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+        "class C { var x: Int\n  get() = value\n  set(value) { value } }",
+    );
+    db.seal_workspace();
+    let owners = file_kotlin_declaration_values(db.db(), sf);
+    let [accessors] = owners[..] else {
+        panic!("one body, got {}", owners.len());
+    };
+    let body = function_body(db.db(), accessors);
+    let bound: Vec<bool> = body
+        .body
+        .exprs
+        .iter()
+        .filter(|(_, expr)| matches!(expr, Expr::Path(_)))
+        .map(|(id, _)| {
+            let scope = body.scopes.expr_scopes[&id];
+            body.scopes.bindings_named(scope, "value").next().is_some()
+        })
+        .collect();
+    assert_eq!(bound, [false, true]);
+}
+
+/// `is T`, `!is T`, `in c` and `!in c` conditions of a `when` keep their
+/// negation, and an `in` condition tests the subject.
+#[test]
+fn when_conditions_keep_their_negation_and_subject() {
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+        "fun f(x: Any, c: List<Any>) = when (x) { is Int -> 1\n !is Long -> 2\n \
+         in c -> 3\n !in c -> 4\n else -> 5 }",
+    );
+    db.seal_workspace();
+    let func = file_functions(db.db(), sf)[0];
+    let result = function_body(db.db(), func);
+    let body = &result.body;
+    let (scrutinee, arms) = body
+        .exprs
+        .iter()
+        .find_map(|(_, expr)| match expr {
+            Expr::Match {
+                scrutinee, arms, ..
+            } => Some((*scrutinee, arms)),
+            _ => None,
+        })
+        .expect("a match");
+    let conditions: Vec<Option<(bool, bool)>> = arms
+        .iter()
+        .map(|arm| match &body.pats[arm.pat] {
+            Pat::TypeTest { negated, .. } => Some((false, *negated)),
+            Pat::Literal(condition) => match &body.exprs[*condition] {
+                Expr::WhenIn {
+                    subject, negated, ..
+                } => {
+                    assert_eq!(*subject, scrutinee);
+                    Some((true, *negated))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        conditions,
+        [
+            Some((false, false)),
+            Some((false, true)),
+            Some((true, false)),
+            Some((true, true)),
+            None
+        ]
+    );
+}
+
 /// `+a` calls `unaryPlus`, so it stays an operator, and a function written
 /// in a body keeps the return type it declares.
 #[test]

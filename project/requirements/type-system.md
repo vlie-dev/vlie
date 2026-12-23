@@ -159,7 +159,7 @@ When either side of a type-mismatch check is already `Error`, the analyzer MUST 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs, tests/diagnostics/kotlin/08-type-compatibility/NothingIsASubtypeOfEveryType.kt]
 
 The subtype checker MUST apply its thirteen subtyping rules in the order identity, error absorption, bottom, top, nullability, nominal, variance, array covariance, type parameter bounds, intersection, function types, flexible types, and alias transparency.
 

@@ -109,6 +109,7 @@ impl<'db> SubtypeChecker<'db> {
 
 - Java `null` (`Never + Unknown`, JLS §4.1/§4.10.2) is a subtype of every non-primitive, non-`Unit` type regardless of target nullability. Together with Assignability Step 5, this uniformly enforces null-to-primitive rejection (`REQ-2460`) across both non-generic overload applicability (`walk/overload.rs`) and `JavaPolicy::reduce_ground` (`infer/java.rs`), relying on `Type::with_nullability_everywhere` preserving `TypeKind::Never`'s nullability when stripping to `Nullability::Unknown` (`SPC-0500`).
 - Kotlin `Nothing` (`Never + NotNull`) and `Nothing?` (`Never + Nullable`) check `sub_null.is_assignable_to(sup_null)`, rejecting `Nothing? <: String` and `Nothing? <: Primitive`.
+- **Rule 3b (`Nothing` bridge)**: `Applied(kotlin.Nothing)`, the type a declaration writes, is a subtype of every type under the same nullability check.
 
 1. **Top (`java.lang.Object` and `kotlin.Any`)**:
 

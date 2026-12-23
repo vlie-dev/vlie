@@ -1,6 +1,7 @@
 // A call outside a function body: a property's initializer or accessor, an
 // `init` block, whose brace reports like any other block's, and the default
-// value of a parameter.
+// value of a parameter, a local function's included. The brace of a `fun`
+// expression reports nothing.
 fun a() = b()
      // ^^^^^ K10001 mutual-recursion
 fun b() = a()
@@ -55,6 +56,21 @@ class Primary(p: Any = a(), val q: Any = poisoned()) {
         val read: Any get() = a()
                            // ^^^ K10001 initializer-into-cycle
     }
+}
+// A setter's parameter is in scope in the setter alone.
+class Shadowed {
+    var both: Any?
+        get() = a()
+             // ^^^ K10001 initializer-into-cycle
+        set(a) { println(a) }
+}
+fun local() {
+    fun defaults(p: Any? = a(), q: Any? = p) {}
+                        // ^^^ K10001 initializer-into-cycle
+    val literal = fun() { a() }
+                       // ^^^ K10001 initializer-into-cycle
+    defaults()
+    println(literal)
 }
 object Single {
     val inObject = a()

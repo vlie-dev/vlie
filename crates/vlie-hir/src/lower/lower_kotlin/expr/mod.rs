@@ -61,7 +61,12 @@ fn lower_expr_at_depth<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
         // A named function literal used directly in expression position
         // (`val x = fun named(): Int { ... }`) parses as a plain KT_FUN_DECL.
         SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_ANONYMOUS_FUN_EXPR => {
-            lower_kt_fun_decl_as_lambda(ctx, node)
+            let function = lower_kt_fun_decl_as_lambda(ctx, node);
+            // Kotlinc reports nothing at the brace of a function literal.
+            if let Expr::Lambda { body, .. } = &ctx.exprs[function] {
+                ctx.source_map.block_braces.remove(body);
+            }
+            function
         }
         SyntaxKind::KT_IF_EXPR => lower_kt_if_expr(ctx, node),
         SyntaxKind::KT_WHEN_EXPR => lower_kt_when_expr(ctx, node),

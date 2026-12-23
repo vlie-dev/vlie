@@ -16,6 +16,7 @@ use vlie_parser::SyntaxNode;
 
 use super::{expr, lower_function_body, lower_param, lower_params};
 use crate::lower::LoweringCtx;
+use crate::scopes::ScopeKind;
 use crate::{Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, PatId, Stmt, StmtId};
 
 /// What a body of [`lower`] holds of its declaration.
@@ -111,7 +112,8 @@ fn parameter_defaults<'db>(
 
 /// The parameter of the setter of the property `node`, and a block of the
 /// body each accessor writes, the getter's and the setter's in source
-/// order; no block when neither writes one.
+/// order, each lowered in a scope of its own; no block when neither writes
+/// one.
 fn accessors<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
@@ -122,6 +124,8 @@ fn accessors<'db>(
         .children()
         .filter(|c| matches!(c.kind(), SyntaxKind::KT_GETTER | SyntaxKind::KT_SETTER))
     {
+        // The setter's parameter is in scope in the setter alone.
+        ctx.push_scope(ScopeKind::Block);
         if accessor.kind() == SyntaxKind::KT_SETTER {
             params = lower_params(ctx, &accessor);
         }
@@ -131,6 +135,7 @@ fn accessors<'db>(
         if let Some(body) = lower_function_body(ctx, &accessor, has_expression_body) {
             stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(body), &accessor));
         }
+        ctx.pop_scope();
     }
     (params, values_block(ctx, stmts))
 }

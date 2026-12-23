@@ -175,7 +175,7 @@ Body {
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 28..34, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @None
+    Idx::<Pat<'_>>(1) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 47..57, kind: KT_WHEN_CONDITION })
     Idx::<Pat<'_>>(2) = Pat::Wild @None
     Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..90, kind: KT_PROPERTY_DECL })
   ]
@@ -208,8 +208,8 @@ Scopes {
 
 ## Inference: f
   43..44      "x"                   Path                Any
-  60..62      " x"                  Path                Any
-  60..69      " x.length"           FieldAccess         Object
+  60..62      " x"                  Path                String
+  60..69      " x.length"           FieldAccess         Int
   71..73      " 0"                  Literal             Int
   60..73      " x.length > 0"       BinaryOp            Boolean
   76..78      " 1"                  Literal             Int

@@ -272,6 +272,15 @@ impl<'db> ExprTypeMap<'db> {
     }
 }
 
+/// The function with an omitted return type that types an expression.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct ImplicitReturnRead<'db> {
+    pub function: FunctionLoc<'db>,
+    /// Whether the expression reads a local a smart cast applies to, which
+    /// gives the read a type of its own.
+    pub smart_cast: bool,
+}
+
 /// Rare side tables boxed behind `Option<Box<InferenceExtras<'db>>>` so bodies
 /// without method references, constructors, type refs, anonymous classes, or
 /// record patterns pay 8 bytes inline and zero heap allocations (ADR-0774).
@@ -320,7 +329,7 @@ pub struct InferenceExtras<'db> {
     /// poisons the body when it depends on a cycle (K10001). Each is a call,
     /// an operator, a callable reference, or a use of a local that holds
     /// one's value.
-    pub implicit_return_calls: SparseMap<ExprId<'db>, FunctionLoc<'db>>,
+    pub implicit_return_calls: SparseMap<ExprId<'db>, ImplicitReturnRead<'db>>,
     /// The operator each Kotlin compound assignment selects, keyed by the
     /// assignment, for one whose selection is decided.
     pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
@@ -542,12 +551,12 @@ impl<'db> InferenceResult<'db> {
             .map_or(&[], |e| &e.implicit_returns_read[..])
     }
 
-    /// The calls of the body whose callee has an omitted return type, with
-    /// that callee, in ascending call order (see
+    /// The expressions of the body typed by a function with an omitted return
+    /// type, with that function, in ascending order (see
     /// [`InferenceExtras::implicit_return_calls`]).
     pub fn implicit_return_calls(
         &self,
-    ) -> impl Iterator<Item = (ExprId<'db>, FunctionLoc<'db>)> + '_ {
+    ) -> impl Iterator<Item = (ExprId<'db>, ImplicitReturnRead<'db>)> + '_ {
         self.extras
             .as_deref()
             .into_iter()

@@ -123,7 +123,7 @@ Body {
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 53..75, kind: KT_PROPERTY_DECL })
-    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(4)) @None
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 78..89, kind: KT_WHEN_CONDITION })
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 53..75, kind: KT_PROPERTY_DECL })

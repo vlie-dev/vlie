@@ -58,8 +58,8 @@ pub use binding::{AnnotationRef, Binding, CatchClause, Label, MatchArm};
 pub use def_id::{DefId, DefKind, MemberId};
 pub use expr::{BinaryOp, Expr, Literal, LiteralKind, MISSING_NAME, Path, UnaryOp};
 pub use inference::{
-    CompoundAssignOperator, ExprTypeMap, InferenceExtras, InferenceResult, SparseKey, SparseMap,
-    SparseSet, TypeName, TypeRefSource,
+    CompoundAssignOperator, ExprTypeMap, ImplicitReturnRead, InferenceExtras, InferenceResult,
+    SparseKey, SparseMap, SparseSet, TypeName, TypeRefSource,
 };
 pub use pat::Pat;
 pub use scopes::{
@@ -1473,11 +1473,23 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
                     check_expr!(a, ctx);
                 }
             }
+            Expr::WhenIn {
+                subject, container, ..
+            } => {
+                check_expr!(*subject, ctx);
+                check_expr!(*container, ctx);
+            }
             Expr::Lambda {
-                params, body: b, ..
+                params,
+                body: b,
+                param_defaults,
+                ..
             } => {
                 for &p in params.iter() {
                     check_pat!(p, ctx);
+                }
+                for &default in param_defaults.iter().flatten() {
+                    check_expr!(default, ctx);
                 }
                 check_expr!(*b, ctx);
             }

@@ -137,6 +137,15 @@ pub enum Expr<'db> {
         /// switch-expression flow diagnostics.
         is_expression: bool,
     },
+    /// The condition `in container` of a Kotlin `when` branch, or
+    /// `!in container` when `negated`: the test `subject in container` of
+    /// the `when`'s subject. The subject is evaluated once, before the
+    /// branches, so it is no child of the condition.
+    WhenIn {
+        subject: ExprId<'db>,
+        container: ExprId<'db>,
+        negated: bool,
+    },
     Cast {
         expr: ExprId<'db>,
         target_type: TypeRef,
@@ -203,6 +212,10 @@ pub enum Expr<'db> {
         param_types: Box<[Option<TypeRef>]>,
         return_type: Option<TypeRef>,
         body: ExprId<'db>,
+        /// The default value each parameter of a Kotlin local `fun` writes,
+        /// by parameter; empty when none writes one. It runs at a call that
+        /// omits the argument, not where the function is declared.
+        param_defaults: Box<[Option<ExprId<'db>>]>,
     },
     SafeCall {
         receiver: ExprId<'db>,

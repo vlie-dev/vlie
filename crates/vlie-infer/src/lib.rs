@@ -828,9 +828,11 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
             continue;
         }
         let bwsm = function_body(db, func);
+        let mut named = rustc_hash::FxHashMap::default();
         let mut poisoned = rustc_hash::FxHashMap::default();
         let mut body_reports = Vec::new();
-        for (call, callee) in calls {
+        for (call, read) in calls {
+            let callee = read.function;
             if !reads_cycle(db, callee) {
                 continue;
             }
@@ -839,6 +841,9 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
                 vlie_hir::Expr::Call { method_name, .. } => Some(method_name.clone()),
                 _ => function_name(db, callee),
             };
+            if let Some(name) = &name {
+                named.insert(call, name.clone());
+            }
             let range = bwsm.source_map.expr_range(call);
             if let Some(name) = name
                 && !range.is_empty()
@@ -848,10 +853,13 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
                     range,
                     [name.clone()],
                 ));
-                poisoned.insert(call, name);
+                if !read.smart_cast {
+                    poisoned.insert(call, name);
+                }
             }
         }
         body_reports.extend(poisoned_block_diagnostics(&bwsm, &poisoned));
+        body_reports.extend(poisoned_condition_diagnostics(&bwsm, &named));
         body_reports.retain(|report| !reported.contains(&report.range));
         reported.extend(body_reports.iter().map(|report| report.range));
         out.append(&mut body_reports);
@@ -859,8 +867,10 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     out
 }
 
-/// K10001 at the `{` of each block whose value is a call in `poisoned`, as
-/// kotlinc reports the block's type. A lambda literal's body records no brace.
+/// K10001 at the `{` of each block whose value is an expression in
+/// `poisoned`, as kotlinc reports the block's type. A smart cast gives the
+/// value a type of its own, so such a read isn't in `poisoned`. A lambda
+/// literal's body records no brace.
 fn poisoned_block_diagnostics<'db>(
     bwsm: &vlie_hir::BodyWithSourceMap<'db>,
     poisoned: &rustc_hash::FxHashMap<vlie_hir::ExprId<'db>, smol_str::SmolStr>,
@@ -883,6 +893,52 @@ fn poisoned_block_diagnostics<'db>(
             rowan::TextRange::at(start, rowan::TextSize::new(1)),
             [name.clone()],
         ));
+    }
+    out
+}
+
+/// K10001 at each condition of a `when` whose subject is in `poisoned`: a
+/// condition tests the subject, so kotlinc reads its type there too. A
+/// condition that is in `poisoned` itself has its report.
+fn poisoned_condition_diagnostics<'db>(
+    bwsm: &vlie_hir::BodyWithSourceMap<'db>,
+    poisoned: &rustc_hash::FxHashMap<vlie_hir::ExprId<'db>, smol_str::SmolStr>,
+) -> Vec<Diagnostic> {
+    use vlie_hir::{Expr, Pat};
+    if poisoned.is_empty() {
+        return Vec::new();
+    }
+    let body = &bwsm.body;
+    let mut out = Vec::new();
+    for (_, expr) in body.exprs.iter() {
+        let Expr::Match {
+            scrutinee, arms, ..
+        } = expr
+        else {
+            continue;
+        };
+        let Some(name) = poisoned.get(scrutinee) else {
+            continue;
+        };
+        for arm in arms {
+            let conditions = match &body.pats[arm.pat] {
+                Pat::Or(conditions) => &conditions[..],
+                _ => std::slice::from_ref(&arm.pat),
+            };
+            for &condition in conditions {
+                if matches!(&body.pats[condition], Pat::Literal(e) if poisoned.contains_key(e)) {
+                    continue;
+                }
+                let range = bwsm.source_map.pat_range(condition);
+                if !range.is_empty() {
+                    out.push(Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KRecursionInImplicitTypes,
+                        range,
+                        [name.clone()],
+                    ));
+                }
+            }
+        }
     }
     out
 }

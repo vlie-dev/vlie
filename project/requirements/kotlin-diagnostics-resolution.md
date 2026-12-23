@@ -69,7 +69,7 @@ When a Kotlin nested class is reached, as a reference or a constructor call, thr
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/QualifiedCallBesideSameNamedValueIsClean.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/QualifiedCallBesideSameNamedValueIsClean.kt, tests/diagnostics/kotlin/06-resolution/LocalExtensionFunctionsTakeTheirReceiver.kt, tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoFunction.kt]
 
 When a Kotlin call's callee is a value whose fully known type is neither a function type nor reachable by any invoke member or extension, the type inference MUST report K06007 FunctionExpected.
 

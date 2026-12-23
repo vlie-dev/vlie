@@ -13,6 +13,7 @@ mod deprecation;
 mod drive;
 mod entry;
 mod expr;
+mod extension;
 mod final_fields;
 mod flow;
 mod func;

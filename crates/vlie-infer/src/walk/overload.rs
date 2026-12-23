@@ -3734,23 +3734,8 @@ fn more_specific<'db>(
 ) -> bool {
     let db = ctx.db;
     if !super::flow::is_java(ctx) {
-        let receiver = |candidate: &Candidate<'db>| {
-            let ResolvedName::Member {
-                owner,
-                member_index,
-            } = candidate.name
-            else {
-                return None;
-            };
-            let ty = ctx.type_decl(owner).kotlin_receiver_type(member_index)?;
-            let id = vlie_resolve::resolve_type_ref_to_id(db, ctx.fim(), &ty)?;
-            Some(crate::supertypes::erased_class_type(
-                db,
-                ctx.view,
-                id,
-                Nullability::Unknown,
-            ))
-        };
+        let receiver =
+            |candidate: &Candidate<'db>| super::extension::receiver_class(ctx, &candidate.name);
         if let Some(other) = receiver(b)
             && !receiver(a)
                 .is_some_and(|ty| SubtypeChecker::new(db, ctx.view).is_subtype(ty, other))

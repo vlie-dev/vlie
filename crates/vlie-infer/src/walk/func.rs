@@ -428,14 +428,20 @@ pub(super) fn infer_method_ref_combine<'db>(
                 params
             };
             if !super::flow::is_java(ctx) {
-                let omissible = member_idx.and_then(|member_index| {
-                    let name = ResolvedName::Member {
-                        owner: owner_tid,
-                        member_index,
-                    };
-                    super::callable_ref::omissible(ctx, &name)
+                let name = member_idx.map(|member_index| ResolvedName::Member {
+                    owner: owner_tid,
+                    member_index,
                 });
-                return super::callable_ref::reference_type(ctx, params, ret, omissible);
+                let name = name.as_ref();
+                return super::callable_ref::reference_type(
+                    ctx,
+                    super::callable_ref::Referenced {
+                        params,
+                        ret,
+                        omissible: name.and_then(|n| super::callable_ref::omissible(ctx, n)),
+                        suspend: name.and_then(|n| super::callable_ref::is_suspend(ctx, n)),
+                    },
+                );
             }
             InferTy::Resolved(Type::new(
                 ctx.db,
@@ -3111,6 +3117,16 @@ fn collect_reachable_return_values<'db>(
     }
 }
 
+/// What an `Expr::Lambda` writes.
+#[derive(Clone, Copy)]
+pub(super) struct LambdaParts<'a, 'db> {
+    pub(super) params: &'a [vlie_hir::PatId<'db>],
+    pub(super) param_types: &'a [Option<vlie_def::TypeRef>],
+    pub(super) return_type: Option<&'a vlie_def::TypeRef>,
+    pub(super) param_defaults: &'a [Option<ExprId<'db>>],
+    pub(super) body: ExprId<'db>,
+}
+
 /// Schedule a lambda in the non-recursive walk.
 ///
 /// Cases A (all param types explicit) and B (param types from the expected
@@ -3124,11 +3140,15 @@ pub(super) fn schedule_lambda<'db>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
     expr_id: ExprId<'db>,
-    params: &[vlie_hir::PatId<'db>],
-    param_types: &[Option<vlie_def::TypeRef>],
-    return_type: Option<&vlie_def::TypeRef>,
-    body: ExprId<'db>,
+    lambda: LambdaParts<'_, 'db>,
 ) {
+    let LambdaParts {
+        params,
+        param_types,
+        return_type,
+        param_defaults,
+        body,
+    } = lambda;
     // `param_types.len() == params.len()` guards against `param_types`
     // having fewer entries than `params` (a lambda with implicit-typed
     // parameters `c -> ...`) — `Iterator::all` is vacuously true on a
@@ -3157,7 +3177,17 @@ pub(super) fn schedule_lambda<'db>(
         .is_some_and(|(_, _, _, suspend)| *suspend)
         && !super::flow::is_java(ctx)
         && !is_kotlin_local_function(ctx, expr_id);
-    let expected_recv = expected_function.and_then(|(recv, _, _, _)| recv);
+    // A `fun` that declares a receiver has that one, whatever is expected.
+    let written_recv = ctx
+        .bwsm
+        .source_map
+        .fun_receivers
+        .get(&expr_id)
+        .map(|written| {
+            let at = ctx.expr_position(expr_id);
+            super::resolve::resolve_type_ref_in_body_scope(ctx, written, at)
+        });
+    let expected_recv = written_recv.or_else(|| expected_function.and_then(|(recv, _, _, _)| recv));
     if let Some(recv) = expected_recv
         && let Some(scope_idx) = ctx.bwsm.scopes.expr_scopes.get(&body).copied()
     {
@@ -3203,6 +3233,11 @@ pub(super) fn schedule_lambda<'db>(
         if let Some(target) = expected_ret_for_postponed {
             ctx.lambda_targets.insert(expr_id, target);
         }
+        let default_targets = if param_defaults.is_empty() {
+            Vec::new()
+        } else {
+            param_tys.clone()
+        };
         // A Kotlin lambda converted to a functional interface has that
         // interface's type, whether its parameters are written or it has none,
         // as Case B gives one whose parameters the interface types: `{ }`
@@ -3231,6 +3266,17 @@ pub(super) fn schedule_lambda<'db>(
             body,
             ret_expected.or(expected_ret_for_postponed.map(InferTy::Resolved)),
         );
+        // A default value's target is its parameter's type, and it is typed
+        // before the body, where every parameter is in scope.
+        for (default, ty) in param_defaults.iter().zip(default_targets).rev() {
+            if let Some(default) = default {
+                super::drive::sched_child_with_expected(
+                    stack,
+                    *default,
+                    Some(InferTy::Resolved(ty)),
+                );
+            }
+        }
         return;
     }
 
@@ -3992,7 +4038,12 @@ pub(super) fn resolve_call_signature<'db>(
             super::call::filter_library_receivers(ctx, &mut names, Some(recv));
             let candidates: Vec<_> = names
                 .iter()
-                .filter_map(|name| Candidate::of(ctx, name, site))
+                .filter_map(|name| {
+                    Some(Candidate {
+                        called_on: Some(recv),
+                        ..Candidate::of(ctx, name, site)?
+                    })
+                })
                 .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
                 .collect();
             return expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates);
