@@ -2,7 +2,7 @@
 id: SPC-0884
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-0902,
@@ -33,12 +33,12 @@ states:
 
 | Field                | Value                                                                                                                                                                                                                                                                                                                                     |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (server release archives, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                             |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                             |
 | Owning paths         | `tools/release-sbom.py`, `tools/verify-release.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
 
 ## Scope
 
-This specification defines how the Visual Studio Code extension in `editors/vscode/` is packaged into platform-specific and fallback `.vsix` archives, built locally for unpublished testing, and checked for forbidden artifacts. Runtime editor behavior belongs to `SPC-0882`, and the server LSP contract belongs to `SPC-0880`. Building and signing the eight Rust `vlie` archives is owned by `.github/workflows/release.yml`.
+This specification defines how the Visual Studio Code extension in `editors/vscode/` is packaged into platform-specific and fallback `.vsix` archives, built locally for unpublished testing, and checked for forbidden artifacts. Runtime editor behavior belongs to `SPC-0882`, and the server LSP contract belongs to `SPC-0880`. Building, signing, and packaging the eight Rust `vlie` archives is owned by `.github/workflows/release.yml`.
 
 ## Boundary
 
@@ -48,17 +48,36 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Packaging surface
 
-| Surface                       | Implementation                                                                                                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server release archives       | `.github/workflows/release.yml` builds and signs (when secrets exist) all 8 `vlie-<version>-<platform>` archives plus `SHA256SUMS` on `v*` tags and `workflow_dispatch` dry runs                  |
-| Multi-platform VSIX packaging | `editors/vscode/scripts/package.ts` and `scripts/release-assets.ts` verify `SHA256SUMS`, extract binaries, and build 8 platform `.vsix` packages (`REQ-0902`, `REQ-0950`, `REQ-0951`, `REQ-0960`) |
-| Local unpublished VSIX build  | `editors/vscode/scripts/package-local.ts` (`npm run package:local`, `mise run //vscode:package:local`) builds a host-platform or fallback `-local.vsix` (`REQ-0962`, `REQ-0963`)                  |
-| Package content check         | `editors/vscode/scripts/check-package.ts` rejects `.jar` files, bundled JDK/JRE binaries, `extensionDependencies`, and `extensionPack` (`REQ-0926`)                                               |
+| Surface                       | Implementation                                                                                                                                                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server release archives       | `.github/workflows/release.yml` builds and signs (when secrets exist) the `vlie` binaries natively, packages all 8 `vlie-<version>-<platform>` archives on Linux, and writes `SHA256SUMS` on `v*` tags and `workflow_dispatch` dry runs |
+| Multi-platform VSIX packaging | `editors/vscode/scripts/package.ts` and `scripts/release-assets.ts` verify `SHA256SUMS`, extract binaries, and build 8 platform `.vsix` packages (`REQ-0902`, `REQ-0950`, `REQ-0951`, `REQ-0960`)                                       |
+| Local unpublished VSIX build  | `editors/vscode/scripts/package-local.ts` (`npm run package:local`, `mise run //vscode:package:local`) builds a host-platform or fallback `-local.vsix` (`REQ-0962`, `REQ-0963`)                                                        |
+| Package content check         | `editors/vscode/scripts/check-package.ts` rejects `.jar` files, bundled JDK/JRE binaries, `extensionDependencies`, and `extensionPack` (`REQ-0926`)                                                                                     |
 
 ### Server release inputs
 
 - **Version convention:** The extension shares the server's plain `major.minor.patch` version (both root `Cargo.toml` and `editors/vscode/package.json`; `REQ-6000, REQ-6018`). During GitHub-only pre-alpha, `0.0.N` denotes a pre-release. Afterwards odd minor numbers designate pre-releases and even minor numbers designate releases.
-- **Archive matrix:** The release workflow produces eight native server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing, a signed `win32` archive is verified with `tools/verify-windows-release.ps1` against its checksum and the expected signer before publication, and both macOS archives are checked again after download on an Intel and an Apple Silicon Mac before publication (`REQ-9961`). Signature and notarization checks apply to signed binaries; an unsigned one gets the checksum and version checks and is recorded as not verified.
+- **Archive matrix:** The release workflow compiles eight server binaries on native hosts and produces eight server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing, a signed `win32` archive is verified with `tools/verify-windows-release.ps1` against its checksum and the expected signer before publication, and both macOS archives are checked again after download on an Intel and an Apple Silicon Mac before publication (`REQ-9961`). Signature and notarization checks apply to signed binaries; an unsigned one gets the checksum and version checks and is recorded as not verified.
+
+### Release job hosts
+
+Each step runs on the host it requires; a step that needs none runs on `ubuntu-24.04`. No target is cross-compiled: the `cc`-built C dependencies read the target's own C toolchain and SDK, and Rust documents MSVC cross-compilation from another operating system as unsupported. Each binary therefore compiles on a runner of its own operating system and architecture.
+
+| Job                                                                        | Host                                                                   | Requirement that fixes the host                                                                                             |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `meta`                                                                     | `ubuntu-24.04`                                                         | None                                                                                                                        |
+| `build` (Linux legs)                                                       | `ubuntu-22.04`, `ubuntu-22.04-arm`, `ubuntu-24.04`, `ubuntu-24.04-arm` | Native compile and `vlie version` check; the musl legs also run the binary in Alpine                                        |
+| `build` (macOS legs)                                                       | `macos-15-intel` (`darwin-x64`), `macos-15` (`darwin-arm64`)           | Native compile with `MACOSX_DEPLOYMENT_TARGET=11.0`, `codesign` and `notarytool`, and the post-signing `vlie version` check |
+| `build` (Windows legs)                                                     | `windows-2025` (`win32-x64`), `windows-11-arm` (`win32-arm64`)         | MSVC compile with the static CRT (`+crt-static`)                                                                            |
+| `sign-windows`                                                             | `windows-2025`                                                         | Azure Artifact Signing action runs on x64 Windows                                                                           |
+| `check-windows`                                                            | `windows-2025`, `windows-11-arm`                                       | Runs `vlie version` and `vlie --version` on the signed binary on its own architecture                                       |
+| `package`                                                                  | `ubuntu-24.04`                                                         | None: builds the archive and the server SBOM from the final binary                                                          |
+| `checksums`, `vscode`, `bundle`, `provenance`, `sbom`, `verify`, `release` | `ubuntu-24.04`                                                         | None                                                                                                                        |
+| `verify-macos`                                                             | `macos-15-intel`, `macos-15`                                           | Gatekeeper, `codesign`, and notarization checks of the assembled archive on each architecture                               |
+| `verify-windows`                                                           | `windows-2025`                                                         | `Get-AuthenticodeSignature` verification of a signed `win32` archive                                                        |
+
+A native `build` leg uploads its final binary and signing status and never creates an archive. A native job does not rebuild another target, so a failed native step is retried by re-running that job alone. `package` waits for every `build`, `sign-windows`, and `check-windows` job, restores the executable bit, and archives the exact bytes the native job checked: `tar` on Linux for `.tar.gz` (root entries `vlie` and `LICENSE`) and `zip` for `.zip` (`vlie.exe` and `LICENSE`). Archive names and layouts are the same on every platform, and `checksums` hashes these final archives.
 
 ### Multi-platform packaging (`npm run package`)
 
@@ -98,7 +117,7 @@ Packaging and publishing constraints for these artifacts:
 
 `tools/release-sbom.py` writes CycloneDX 1.5 JSON (`REQ-0964`). The `server` command inventories the packages `cargo tree --locked -p vlie -e normal --target <target>` resolves, taking each crate's license expression and `pkg:cargo` identifier from `cargo metadata --locked --filter-platform <target>` and its checksum from `Cargo.lock`; it decodes both tools' output as UTF-8. The `vsix` command combines that server inventory with the packages in `editors/vscode/package-lock.json` that are neither dev, `devOptional`, nor optional, each with its `integrity` digest.
 
-Each `build` job writes `vlie-<version>-<archive-platform>.cdx.json` beside its archive (no archive extension); a Windows leg uploads it on its own, because `package-windows` builds that archive. The `vscode` job writes `vlie-<version>-<target>.vsix.cdx.json` beside each package, taking the server inventory of the archive that the package bundles. `archivePlatform` in `editors/vscode/scripts/release-assets.ts` is the one mapping from extension target to archive platform, and `scripts/archive-platforms.ts` prints it for the workflow:
+Each `package` job writes `vlie-<version>-<archive-platform>.cdx.json` beside its archive (no archive extension) from the locked dependency resolution for the target. The `vscode` job writes `vlie-<version>-<target>.vsix.cdx.json` beside each package, taking the server inventory of the archive that the package bundles. `archivePlatform` in `editors/vscode/scripts/release-assets.ts` is the one mapping from extension target to archive platform, and `scripts/archive-platforms.ts` prints it for the workflow:
 
 | VSIX target           | Archive platform    |
 | --------------------- | ------------------- |

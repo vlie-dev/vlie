@@ -22,20 +22,21 @@ A platform-specific package provides a working server on installation and allows
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
 - tests: [editors/vscode/test/release-assets.test.ts]
 
 The `vlie` binary bundled in each platform package MUST be the official server release asset for that platform at the extension's version, verified against the SHA-256 checksum published with that release.
 
-The release pipeline compiles and signs each platform binary and publishes its SHA-256 checksum alongside the archive, so bundling only checksum-verified release assets ensures every package ships an authentic, officially released server binary.
+The release pipeline compiles and signs each platform binary on a host that the step requires, builds the archive from that binary on Linux, and publishes its SHA-256 checksum alongside the archive, so bundling only checksum-verified release assets ensures every package ships an authentic, officially released server binary.
 
 ## REQ-0952
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
+- tests: [editors/vscode/test/release-workflow.test.ts]
 
 The `vlie` binary in each platform package for macOS and Linux MUST retain its executable permission bits once VS Code installs the package.
 
