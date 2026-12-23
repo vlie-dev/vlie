@@ -267,7 +267,7 @@ fn check_type_use(
     };
     let fqn = tid.fqn(cx.db());
     if let DeclOrigin::Source(file) = tid.origin(cx.db())
-        && file == cx.file().file_id(cx.db())
+        && cx.declares(file)
         && fqn.class_path.first().map(|s| s.as_str()) == outermost_class(node).as_deref()
     {
         return;
@@ -324,7 +324,7 @@ impl SemanticVisitor for DeprecatedAnnotationElementVisitor {
         // this file's outermost class is exempt (JLS 9.6.4.6).
         for (owner, member_index, name, at) in super::annotation_values::value_members(cx, node) {
             if let DeclOrigin::Source(file) = owner.origin(db)
-                && file == cx.file().file_id(db)
+                && cx.declares(file)
                 && owner.fqn(db).class_path.first().map(|s| s.as_str())
                     == outermost_class(node).as_deref()
             {
@@ -361,7 +361,7 @@ impl SemanticVisitor for DeprecatedAnnotationElementVisitor {
         // class is exempt (JLS 9.6.4.6).
         let fqn = tid.fqn(db);
         if let DeclOrigin::Source(file) = tid.origin(db)
-            && file == cx.file().file_id(db)
+            && cx.declares(file)
             && fqn.class_path.first().map(|s| s.as_str()) == outermost_class(node).as_deref()
         {
             return;
@@ -460,13 +460,12 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
         if !removal && !ordinary {
             return;
         }
-        let file_id = cx.file().file_id(db);
         let Some(class) = super::checked::class_self_tid(cx, node) else {
             return;
         };
         let lints = (removal, ordinary);
         let declared_here = match class.origin(db) {
-            DeclOrigin::Source(f) => f == file_id,
+            DeclOrigin::Source(f) => cx.declares(f),
             DeclOrigin::Local { .. } => true,
             _ => false,
         };
@@ -481,7 +480,7 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
             );
         }
         match class.origin(db) {
-            DeclOrigin::Source(f) if f == file_id => {
+            DeclOrigin::Source(f) if cx.declares(f) => {
                 let Some(item) = crate::semantic::common::class_item_of(cx, class) else {
                     return;
                 };
@@ -529,7 +528,6 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
         if !removal && !ordinary {
             return;
         }
-        let file_id = cx.file().file_id(db);
         let root = cx.cst_root();
         for anonymous in super::inheritance::anonymous_classes(cx) {
             // An anonymous class's methods override as a named class's do,
@@ -592,7 +590,7 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
                 _ => continue,
             };
             let outermost = |tid: vlie_salsa::TypeId<'_>| tid.fqn(db).class_path.first().cloned();
-            let same_outermost = matches!(owner.origin(db), DeclOrigin::Source(f) if f == file_id)
+            let same_outermost = matches!(owner.origin(db), DeclOrigin::Source(f) if cx.declares(f))
                 && root
                     .covering_element(anonymous.at)
                     .ancestors()
@@ -953,7 +951,7 @@ fn report_deprecated_overrides<'db>(
                 }
                 _ => continue,
             };
-            let same_outermost = matches!(owner.origin(db), DeclOrigin::Source(f) if f == file_id)
+            let same_outermost = matches!(owner.origin(db), DeclOrigin::Source(f) if cx.declares(f))
                 && owner.fqn(db).class_path.first().map(|s| s.as_str()) == outermost.as_deref();
             if same_outermost {
                 continue;

@@ -1081,7 +1081,7 @@ fn resolve_kotlin_named_import<'db>(
     // The same for a top-level declaration in Kotlin source, a member of its
     // file's facade (ADR-0453).
     let source = if path.len() >= 2 {
-        vlie_def::source_package_member(db, &owner_package, last)
+        vlie_def::source_package_member(db, index.from(), &owner_package, last)
     } else {
         Vec::new()
     };
@@ -1090,9 +1090,9 @@ fn resolve_kotlin_named_import<'db>(
         // file (REQ-2527). The import still binds them, so each use reports
         // the same access and navigation keeps the declaration.
         if let Some(hidden) = source.first().filter(|_| {
-            source
-                .iter()
-                .all(|member| member.is_private && member.file != index.from())
+            source.iter().all(|member| {
+                member.is_private && !vlie_salsa::same_declaring_file(db, member.file, index.from())
+            })
         }) {
             diagnostics.push(Diagnostic::with_args(
                 DiagnosticKind::KInvisibleReference,

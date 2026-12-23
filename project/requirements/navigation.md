@@ -220,11 +220,11 @@ When completion fails, it MUST return an empty list without crashing the server.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion.rs]
 
-Completion MUST return at most 100 candidates, chosen by score from at most 1,000 gathered candidates.
+Completion MUST return at most 100 candidates, chosen by score from at most 1,000 gathered candidates. The gathered candidates are the best ranked, whatever order they were found in.
 
 ## REQ-1348
 

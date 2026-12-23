@@ -2348,9 +2348,9 @@ fn resolve_name_via_import_map<'db>(
         let results = keep(shared::filter_ns(
             source_top_level_names(
                 db,
-                vlie_def::source_package_member(db, &from_package, name)
+                vlie_def::source_package_member(db, from_file, &from_package, name)
                     .into_iter()
-                    .filter(|m| m.file != from_file)
+                    .filter(|m| !vlie_salsa::same_declaring_file(db, m.file, from_file))
                     .collect(),
                 from_file,
                 &from_package,
@@ -2445,7 +2445,7 @@ fn resolve_name_on_demand<'db>(
                     let results = shared::filter_ns(
                         source_top_level_names(
                             db,
-                            vlie_def::source_package_member(db, &pkg_str, name),
+                            vlie_def::source_package_member(db, from_file, &pkg_str, name),
                             from_file,
                             from_package,
                             enforce_visibility,
@@ -2642,7 +2642,7 @@ fn is_resolved_name_visible<'db>(
         // Kotlin has no package-private access, and `internal` waits for
         // module identity (#764), so only a private function is hidden.
         ResolvedName::TopLevelFn { file, item_index } => {
-            file == from_file
+            vlie_salsa::same_declaring_file(db, file, from_file)
                 || top_level_fn_visibility(db, file, item_index)
                     != Some(vlie_def::Visibility::Private)
         }

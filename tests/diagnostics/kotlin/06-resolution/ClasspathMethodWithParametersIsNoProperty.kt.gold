@@ -10,4 +10,4 @@ fun f(m: java.util.HashMap<String, Int>) {
 
 ## Diagnostics
   (count: 1)
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Object'. Convert the value, or change the declared type.  6:21..6:32    "m.orDefault"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Any'. Convert the value, or change the declared type.  6:21..6:32    "m.orDefault"

@@ -302,6 +302,7 @@ When any project crashes, the harness MUST exit with code 2, and when no project
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-workspace/src/bootstrap.rs]
 
 The source set a corpus project is checked against MUST include the generated-source roots its build declares, such as `target/generated-sources/annotations`.
 
@@ -311,7 +312,7 @@ The source set a corpus project is checked against MUST include the generated-so
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/changes.rs]
+- tests: [crates/vlie-workspace/tests/changes.rs, crates/vlie-workspace/src/bootstrap.rs]
 
 A source file whose content is identical to a file already analyzed in the same project from another source root SHOULD be analyzed once.
 

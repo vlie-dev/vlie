@@ -45,6 +45,8 @@ pub struct CaptureKit {
     pub wrapper: PathBuf,
     /// Where this sync's compilations write their lines.
     pub dir: PathBuf,
+    /// The JDK the plugin was built with and the wrapper runs.
+    pub jdk: PathBuf,
 }
 
 impl CaptureKit {
@@ -58,6 +60,32 @@ impl CaptureKit {
     /// place whole: another sync sees either no entry or a complete one, and
     /// never rewrites a wrapper a running compile may be executing.
     pub fn prepare(java_home: &Path) -> Option<CaptureKit> {
+        let dir = std::env::temp_dir().join(format!(
+            "vlie-capture-{}-{}",
+            std::process::id(),
+            unique_suffix()
+        ));
+        let kit = Self::cached(java_home, dir)?;
+        std::fs::create_dir_all(&kit.dir).ok()?;
+        Some(kit)
+    }
+
+    /// The kit for `java_home` that writes where this one does, for a build
+    /// that runs on another JDK.
+    pub(super) fn for_jdk(&self, java_home: &Path) -> Option<CaptureKit> {
+        Self::cached(java_home, self.dir.clone())
+    }
+
+    /// Records why some of this sync's compilations run uncaptured.
+    pub(super) fn record_off(&self, reason: &str) {
+        let line = serde_json::json!({ "off": reason }).to_string();
+        let file = self.dir.join(format!("off-{}.jsonl", unique_suffix()));
+        if let Err(error) = std::fs::write(file, line) {
+            tracing::warn!(%error, %reason, "could not record why the capture was off");
+        }
+    }
+
+    fn cached(java_home: &Path, dir: PathBuf) -> Option<CaptureKit> {
         let fingerprint = xxhash_rust::xxh3::xxh3_64(
             format!(
                 "{PLUGIN_SOURCE}\0{SHELL_WRAPPER}\0{BATCH_WRAPPER}\0{}",
@@ -85,13 +113,12 @@ impl CaptureKit {
                 return None;
             }
         }
-        let dir = std::env::temp_dir().join(format!(
-            "vlie-capture-{}-{}",
-            std::process::id(),
-            unique_suffix()
-        ));
-        std::fs::create_dir_all(&dir).ok()?;
-        Some(CaptureKit { home, wrapper, dir })
+        Some(CaptureKit {
+            home,
+            wrapper,
+            dir,
+            jdk: java_home.to_path_buf(),
+        })
     }
 
     /// The arguments that make Maven's compiler plugin run javac forked
@@ -390,6 +417,8 @@ pub fn collect(root: &Path, config: &ProjectConfig, kit: &CaptureKit) -> Option<
                 model.off.push(format!(
                     "the capture plugin turned itself off on this javac ({reason})"
                 ));
+            } else if let Some(reason) = value.get("off").and_then(|v| v.as_str()) {
+                model.off.push(reason.to_string());
             } else if value.get("generated").is_some() {
                 if let Some(class) = checked_class(&value, root)
                     && !compilation.generated.contains(&class)

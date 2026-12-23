@@ -14,7 +14,10 @@
 //! transaction commits atomically, so a killed writer leaves the last
 //! committed state (REQ-9898). Readers never block, and one writer at a time
 //! is serialized across processes, so the server and a `vlie check` run share
-//! one store (REQ-9899).
+//! one store (REQ-9899). An instance waits at most two seconds for the write
+//! lock a peer holds, and runs read-only past that (REQ-8634); the operating
+//! system releases the lock of a process that died, so a dead holder never
+//! leaves it stale (REQ-8635).
 //!
 //! Every value carries an xxHash3 checksum of its payload. LMDB trusts the
 //! bytes it maps, so a value whose checksum fails marks the store corrupt: the
@@ -26,6 +29,7 @@
 //! that version's entries under their own key prefix, so no build clears or
 //! reads another's (REQ-1162).
 
+mod lock;
 pub mod rkyv_with;
 mod sys;
 mod table;
@@ -34,6 +38,9 @@ mod writer;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
+
+use self::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks, WriterLock};
 
 use heed::types::Bytes;
 use heed::{CommitOrAbort, Database, Env, EnvOpenOptions};
@@ -90,6 +97,14 @@ pub enum StoreError {
     /// A value couldn't be encoded or decoded.
     #[error("store encoding error: {0}")]
     Encoding(String),
+    /// Another instance held the write lock past the time a write waits for
+    /// it, so this one runs in cache-read-only mode until a write finds the
+    /// lock free (REQ-8634).
+    #[error("store is read-only: another instance (process {holder}) holds the write lock")]
+    ReadOnly {
+        /// The process that recorded itself in the lock file, or `unknown`.
+        holder: String,
+    },
     /// A mapping or value failed validation. The next open rebuilds the store.
     #[error("store integrity check failed for {table}")]
     Corrupt {
@@ -112,6 +127,15 @@ pub struct Store {
     guard: sys::Guard,
     // Prevent recovery from replacing files underneath a live peer.
     _lease: std::fs::File,
+    /// The write lock file, locked by the one writer of every process at a
+    /// time; the mutex serializes this process's threads, because one file
+    /// handle can't tell them apart.
+    write_lock: WriteLocks,
+    /// Whether the last write waited the full timeout for a peer's write
+    /// lock, so writes fail at once until one finds the lock free.
+    read_only: AtomicBool,
+    /// The reader slots of dead processes this open cleared.
+    stale_readers: usize,
     /// The value format version this process declared for each table; every
     /// key of the table is read and written under it.
     versions: [AtomicU32; 9],
@@ -210,6 +234,21 @@ impl Store {
             }
             Err(error) => return Err(error.into()),
         };
+        // A process killed while it read leaves its slot in the reader table,
+        // which keeps LMDB from reusing the pages that reader saw.
+        let stale_readers = match env.clear_stale_readers() {
+            Ok(cleared) => {
+                if cleared > 0 {
+                    tracing::debug!(cleared, "cleared the readers of dead processes");
+                }
+                cleared
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not clear stale readers");
+                0
+            }
+        };
+        let write_lock = WriteLocks::open(dir)?;
         let guard = sys::Guard::new(dir, &env)?;
         let mapping = guard.mapping(&env);
         if !sys::guarded(mapping, || guard.extent_intact(&env)).unwrap_or(false) {
@@ -219,7 +258,7 @@ impl Store {
         // The tables borrow the environment for the process lifetime. A
         // rejected mapping must drop first so the same path can reopen.
         let env: &'static Env = Box::leak(Box::new(env));
-        let (tables, meta) = match sys::guarded(mapping, || Store::create_tables(env)) {
+        let (tables, meta) = match sys::guarded(mapping, || Store::open_tables(env, &write_lock)) {
             Ok(created) => created?,
             Err(sys::Faulted) => {
                 std::fs::write(marker, b"1")?;
@@ -235,11 +274,82 @@ impl Store {
             corrupt: AtomicBool::new(false),
             guard,
             _lease: lease,
+            write_lock,
+            read_only: AtomicBool::new(false),
+            stale_readers,
             versions: std::array::from_fn(|_| AtomicU32::new(0)),
             path: dir.to_path_buf(),
         };
         store.validate_format()?;
         Ok(store)
+    }
+
+    /// Open the tables and the meta table, creating the missing ones under
+    /// the write lock, which a peer that holds it for the whole wait leaves
+    /// this open to fail on, with [`StoreError::ReadOnly`] (REQ-8634). A store
+    /// whose tables exist opens from a read transaction, so a peer's
+    /// transaction never delays it.
+    fn open_tables(env: &'static Env, locks: &WriteLocks) -> Result<([Db; 9], Db), StoreError> {
+        loop {
+            match Store::existing_tables(env) {
+                Ok(Some(tables)) => return Ok(tables),
+                Ok(None) => break,
+                Err(heed::Error::Mdb(heed::MdbError::MapResized)) => {
+                    // SAFETY: the failed attempt consumed its transaction, the
+                    // store isn't shared yet, and no other code opens one on
+                    // this environment. A size of zero adopts the persisted
+                    // size.
+                    unsafe { env.resize(0)? };
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let _writer = match locks.acquire(WRITE_LOCK_TIMEOUT) {
+            Ok(held) => held,
+            Err(LockError::Contended) => {
+                return Err(StoreError::ReadOnly {
+                    holder: locks.holder(),
+                });
+            }
+            Err(LockError::Io(error)) => return Err(error.into()),
+        };
+        Store::create_tables(env)
+    }
+
+    /// The tables and the meta table when all of them exist.
+    fn existing_tables(env: &'static Env) -> Result<Option<([Db; 9], Db)>, heed::Error> {
+        let opened = env.open_databases_and_commit(
+            env.read_txn()?,
+            |opener, rtxn| -> Result<_, heed::Error> {
+                let open = |name: &str| opener.open_database::<Bytes, Bytes>(rtxn, Some(name));
+                let [a, b, c, d, e, f, g, h, i] = Table::ALL;
+                let tables = [
+                    open(a.name())?,
+                    open(b.name())?,
+                    open(c.name())?,
+                    open(d.name())?,
+                    open(e.name())?,
+                    open(f.name())?,
+                    open(g.name())?,
+                    open(h.name())?,
+                    open(i.name())?,
+                ];
+                let (Some(meta), Some(tables)) = (
+                    open("meta")?,
+                    tables.into_iter().collect::<Option<Vec<_>>>(),
+                ) else {
+                    return Ok(CommitOrAbort::Abort(()));
+                };
+                let Ok(tables) = <[Db; 9]>::try_from(tables) else {
+                    return Ok(CommitOrAbort::Abort(()));
+                };
+                Ok(CommitOrAbort::Commit((tables, meta)))
+            },
+        )?;
+        Ok(match opened {
+            CommitOrAbort::Commit(found) => Some(found),
+            CommitOrAbort::Abort(()) => None,
+        })
     }
 
     /// Create the tables and the meta table, or open them when they exist.
@@ -298,7 +408,7 @@ impl Store {
     fn validate_format(&self) -> Result<(), StoreError> {
         let current = STORE_FORMAT_VERSION.to_le_bytes();
         let writer = env!("CARGO_PKG_VERSION").as_bytes();
-        self.write(|w| {
+        let written = self.write(|w| {
             let format = self.meta.get(w.txn, META_FORMAT)?;
             if format != Some(&current[..]) {
                 for table in Table::ALL {
@@ -309,12 +419,38 @@ impl Store {
             }
             self.meta.put(w.txn, META_WRITER, writer)?;
             Ok(())
-        })
+        });
+        match written {
+            // A peer holds the write lock; a store already in this format
+            // opens read-only, and one that needs the write can't open.
+            Err(StoreError::ReadOnly { .. })
+                if self
+                    .read(|txn| Ok(self.meta.get(txn, META_FORMAT)? == Some(&current[..])))
+                    .unwrap_or(false) =>
+            {
+                Ok(())
+            }
+            other => other,
+        }
     }
 
     /// The directory the environment lives in.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Whether this instance runs in cache-read-only mode, because a peer
+    /// held the write lock past the time a write waits for it (REQ-8634).
+    /// Reads work as usual, writes fail with [`StoreError::ReadOnly`], and a
+    /// write that finds the lock free ends the mode.
+    pub fn is_read_only(&self) -> bool {
+        self.read_only.load(Ordering::Relaxed)
+    }
+
+    /// How many reader slots of dead processes opening this store cleared.
+    #[doc(hidden)]
+    pub fn stale_readers_cleared(&self) -> usize {
+        self.stale_readers
     }
 
     /// Whether a read in this process found a value failing its checksum.
@@ -343,7 +479,7 @@ impl Store {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64);
-        self.write(|w| {
+        let recorded = self.write(|w| {
             self.meta.put(w.txn, &used_key, &now.to_le_bytes())?;
             let mut declared: Vec<(u64, Vec<u8>)> = self
                 .meta
@@ -369,7 +505,13 @@ impl Store {
                 self.meta.delete(w.txn, &key)?;
             }
             Ok(())
-        })
+        });
+        match recorded {
+            // The declaration holds in this process; the record of it and
+            // the removal of old versions wait for a writer.
+            Err(StoreError::ReadOnly { .. }) => Ok(()),
+            other => other,
+        }
     }
 
     /// `key` under the version this process declared for `table`.
@@ -532,6 +674,9 @@ impl Store {
     ) -> Result<R, StoreError> {
         self.guarded(mapping, || {
             self.check_extent()?;
+            // Held until the transaction ends, so the wait for LMDB's own
+            // writer mutex is never the one that stalls.
+            let _writer = self.lock_writer()?;
             let mut txn = self.env.write_txn()?;
             let result = f(&mut Writer {
                 store: self,
@@ -546,6 +691,41 @@ impl Store {
             txn.commit()?;
             Ok(result)
         })
+    }
+
+    /// Take the write lock every writer of the store shares, waiting up to
+    /// [`WRITE_LOCK_TIMEOUT`] for a peer to release it (REQ-8634).
+    ///
+    /// The wait ends at the first writer of a peer's turn, so none starves.
+    /// The operating system releases the lock of a process that died, so a
+    /// dead holder's lock is free at once and never stale (REQ-8635). The
+    /// holder records its process id in the file, for the message of a writer
+    /// that gives up. An instance that gave up tries the lock once per write,
+    /// instead of waiting again, until it finds it free.
+    fn lock_writer(&self) -> Result<WriterLock<'_>, StoreError> {
+        let wait = if self.is_read_only() {
+            Duration::ZERO
+        } else {
+            WRITE_LOCK_TIMEOUT
+        };
+        match self.write_lock.acquire(wait) {
+            Ok(held) => {
+                self.read_only.store(false, Ordering::Relaxed);
+                Ok(held)
+            }
+            Err(LockError::Contended) => {
+                if !self.read_only.swap(true, Ordering::Relaxed) {
+                    tracing::warn!(
+                        path = %self.path.display(),
+                        "another instance holds the store's write lock, so this one runs read-only"
+                    );
+                }
+                Err(StoreError::ReadOnly {
+                    holder: self.write_lock.holder(),
+                })
+            }
+            Err(LockError::Io(error)) => Err(error.into()),
+        }
     }
 
     /// Double the map, with no transaction of this process active.
@@ -710,6 +890,31 @@ mod tests {
             });
             assert_eq!(count, Some(8));
         }
+    }
+
+    /// REQ-8634 limits the wait for a peer instance. A thread of this
+    /// process waits for another without a limit, and never turns the store
+    /// read-only.
+    #[test]
+    fn a_thread_waits_for_another_thread_past_the_peer_bound() {
+        let (_dir, store) = store();
+        let holder = {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                store
+                    .write(|_| {
+                        std::thread::sleep(WRITE_LOCK_TIMEOUT + Duration::from_millis(300));
+                        Ok(())
+                    })
+                    .unwrap();
+            })
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        store
+            .write(|w| w.put(Table::ItemTree, b"k", &1_u32))
+            .unwrap();
+        assert!(!store.is_read_only());
+        holder.join().unwrap();
     }
 
     #[test]

@@ -9,31 +9,84 @@
 //! all delegate to protocol-agnostic `vlie-service` wrappers backed by
 //! `vlie-formatter` and never read or write any CLI format cache (`REQ-1425`).
 
+use std::path::{Path, PathBuf};
+
 use gen_lsp_types::{
     DocumentFormattingRequest, DocumentOnTypeFormattingRequest, DocumentRangeFormattingRequest,
-    DocumentRangesFormattingRequest, FormattingOptions, Range, TextEdit,
+    DocumentRangesFormattingRequest, FormattingOptions, Range, TextEdit, Uri,
     WillSaveTextDocumentWaitUntilRequest,
 };
 use rowan::TextRange;
-use vlie_service::formatting::{FormatOptions, IndentStyle};
+use vlie_common::{IndentStyle, Language};
+use vlie_project::{FormatConfigs, FormatOverrides, FormatSection};
+use vlie_service::formatting::FormatOptions;
 
 use crate::executor::on_document;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::structure::Text;
 
-/// Converts LSP [`FormattingOptions`] into formatter [`FormatOptions`].
-fn options_from_lsp(options: &FormattingOptions) -> FormatOptions {
-    let indent_style = if options.insert_spaces {
-        IndentStyle::Spaces
-    } else {
-        IndentStyle::Tabs
-    };
-    let indent_width = u8::try_from(options.tab_size.clamp(1, 16)).unwrap_or(4);
-    FormatOptions {
-        indent_style,
-        indent_width,
-        ..FormatOptions::default()
+/// What a formatting request needs to resolve its document's settings.
+/// Building it reads nothing; [`FormatRequest::options`] reads the
+/// `.vlie.toml` and `.editorconfig` files and runs on the request's worker,
+/// so the main loop keeps taking notifications (`REQ-1305`).
+///
+/// The nearest `.vlie.toml` and `.editorconfig` of the file decide the
+/// layout, whichever workspace folder the file is in and whether indexing
+/// has finished, as for `vlie fmt`; `editor` (the request's `tabSize` and
+/// `insertSpaces`) fills what neither sets (`REQ-8872`).
+#[derive(Clone)]
+pub(crate) struct FormatRequest {
+    path: Option<PathBuf>,
+    language: Language,
+    editor: FormatOverrides,
+    configs: FormatConfigs,
+}
+
+impl FormatRequest {
+    pub(crate) fn new(state: &ServerState, uri: &Uri, editor: Option<&FormattingOptions>) -> Self {
+        let path = crate::uri::to_path(uri);
+        let language = path
+            .as_deref()
+            .and_then(Path::extension)
+            .and_then(|ext| ext.to_str())
+            .map_or(Language::Unknown, Language::from_extension);
+        let editor = editor.map_or_else(FormatOverrides::default, |options| FormatOverrides {
+            indent_style: Some(if options.insert_spaces {
+                IndentStyle::Spaces
+            } else {
+                IndentStyle::Tabs
+            }),
+            indent_width: u8::try_from(options.tab_size.clamp(1, 16)).ok(),
+            line_width: None,
+        });
+        Self {
+            path,
+            language,
+            editor,
+            configs: state.format_configs.clone(),
+        }
+    }
+
+    /// The formatter options. A malformed `.vlie.toml` is logged and its
+    /// settings are ignored, so the editor keeps formatting until it is
+    /// fixed.
+    pub(crate) fn options(&self) -> FormatOptions {
+        let Some(path) = &self.path else {
+            return FormatOptions::default();
+        };
+        let settings = self
+            .configs
+            .resolve(self.language, path, self.editor)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "formatting without the malformed .vlie.toml");
+                FormatSection::default().resolve(self.language, path, self.editor)
+            });
+        FormatOptions::new(
+            settings.indent_style,
+            settings.indent_width,
+            settings.line_width,
+        )
     }
 }
 
@@ -49,7 +102,7 @@ fn byte_range(text: &Text, range: Range) -> TextRange {
 pub fn register(router: &mut Router<ServerState>) {
     router.request::<DocumentFormattingRequest, _>(|state, params| {
         let uri = params.text_document.uri;
-        let options = options_from_lsp(&params.options);
+        let request = FormatRequest::new(state, &uri, Some(&params.options));
         on_document::<DocumentFormattingRequest, _, _>(
             state,
             &uri,
@@ -57,6 +110,7 @@ pub fn register(router: &mut Router<ServerState>) {
             move |db, document, text| {
                 // Library documents are read-only.
                 document.workspace()?;
+                let options = request.options();
                 let edit = vlie_service::format(db, &document.syntax(), &options);
                 Some(
                     edit.map(|edit| TextEdit {
@@ -73,13 +127,14 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<DocumentRangeFormattingRequest, _>(|state, params| {
         let uri = params.text_document.uri;
         let range = params.range;
-        let options = options_from_lsp(&params.options);
+        let request = FormatRequest::new(state, &uri, Some(&params.options));
         on_document::<DocumentRangeFormattingRequest, _, _>(
             state,
             &uri,
             None,
             move |db, document, text| {
                 document.workspace()?;
+                let options = request.options();
                 let target = byte_range(text, range);
                 let edit = vlie_service::format_range(db, &document.syntax(), target, &options);
                 Some(
@@ -97,13 +152,14 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<DocumentRangesFormattingRequest, _>(|state, params| {
         let uri = params.text_document.uri;
         let ranges = params.ranges;
-        let options = options_from_lsp(&params.options);
+        let request = FormatRequest::new(state, &uri, Some(&params.options));
         on_document::<DocumentRangesFormattingRequest, _, _>(
             state,
             &uri,
             None,
             move |db, document, text| {
                 document.workspace()?;
+                let options = request.options();
                 let targets: Vec<_> = ranges
                     .iter()
                     .map(|&range| byte_range(text, range))
@@ -129,7 +185,7 @@ pub fn register(router: &mut Router<ServerState>) {
         let uri = params.text_document.uri;
         let position = params.position;
         let typed = params.ch;
-        let options = options_from_lsp(&params.options);
+        let request = FormatRequest::new(state, &uri, Some(&params.options));
         on_document::<DocumentOnTypeFormattingRequest, _, _>(
             state,
             &uri,
@@ -138,6 +194,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 // A library document is read-only, so typing in it edits
                 // nothing.
                 document.workspace()?;
+                let options = request.options();
                 let edit = vlie_service::on_type::indent_edit(
                     db,
                     &document.syntax(),
@@ -160,6 +217,7 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<WillSaveTextDocumentWaitUntilRequest, _>(|state, params| {
         let enabled = state.settings.format_on_save;
         let uri = params.text_document.uri;
+        let request = FormatRequest::new(state, &uri, None);
         let pending = enabled.then(|| {
             on_document::<WillSaveTextDocumentWaitUntilRequest, _, _>(
                 state,
@@ -167,8 +225,8 @@ pub fn register(router: &mut Router<ServerState>) {
                 None,
                 move |db, document, text| {
                     document.workspace()?;
-                    let edit =
-                        vlie_service::format(db, &document.syntax(), &FormatOptions::default())?;
+                    let options = request.options();
+                    let edit = vlie_service::format(db, &document.syntax(), &options)?;
                     Some(vec![TextEdit {
                         range: text.range(edit.range),
                         new_text: edit.new_text,

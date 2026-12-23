@@ -2,7 +2,7 @@
 id: SPC-1550
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-22
 states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 ---
 
@@ -49,6 +49,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 - **Semantic analysis (`KotlinInvisibleReferenceCheck`)**: On a `KT_DOT_EXPR` whose receiver is a directly-typed parameter, explicitly-typed local, or `this` resolving to a source owner, `find_member` locates a unique source member and `read_decision` rejects `Private` outside the declaring class (or its nested classes) and `Protected`/`PackagePrivate` when no enclosing class is the owner or a subtype and all enclosing classes declare no supertypes. `Public` always passes. `Internal` checks the requesting compilation, every source set it refines and the direct friends of each, including the source sets those friends refine. Uncertain cases skip.
 - **Type inference (`vlie-infer`)**: `check_member_visible` rejects inaccessible members on resolved field accesses and calls (without flagging `protected`), and the bare-name fallback rejects calls or reads of private top-level declarations from another file (naming the declaring file, such as `'One.kt'`).
 - **Import map (`vlie-resolve`)**: `resolve_kotlin_named_import` rejects a named import when every matched source top-level declaration is `private` in another file.
+- A call `x.p(…)` whose own member `p` is inaccessible takes an extension `p` in scope instead, including a member extension an enclosing class declares or inherits, and reports nothing. A private member is accessible in its declaring class and the classes nested there, and a companion object's in the class around it. `K04002` remains where no extension answers, for a function and for an invoked property alike. (`REQ-5752`)
 - When inference and semantic analysis report the same inaccessible member at the same token end, the combined diagnostics retain one `K04002` at the member name. A setter’s visibility is checked separately by `K04003`.
 - **Message**: `"Cannot access '{0}': it is {1} in '{2}'. Widen its visibility, or move the access into scope."`
 - **Emission**: Semantic analysis (`vlie-analysis`), type inference (`vlie-infer`), and import map (`vlie-resolve`).

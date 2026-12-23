@@ -158,6 +158,10 @@ fn clippy_toml_configures_thresholds_and_disallowed_types() {
         methods.contains("vlie_types::kind::Type::new_raw"),
         "clippy.toml must keep Type::new_raw in disallowed-methods"
     );
+    assert!(
+        methods.contains("vlie_salsa::interned::TypeId::new_raw"),
+        "clippy.toml must keep TypeId::new_raw in disallowed-methods"
+    );
     for &path in REQUIRED_DISALLOWED_METHODS {
         assert!(
             methods.contains(path),

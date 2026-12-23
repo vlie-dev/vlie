@@ -311,6 +311,20 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     fn companion_object_name(&self, _db: &dyn Db) -> Option<Name> {
         None
     }
+    /// What this declaration proves about its companion object.
+    ///
+    /// Only a declaration that carries complete Kotlin class facts answers
+    /// [`CompanionFact::Absent`]; one that cannot say (a class file without
+    /// Kotlin metadata, an unresolved or synthetic type) is
+    /// [`CompanionFact::Unknown`], so a missing companion is never inferred
+    /// from missing information. The default derives the fact from
+    /// [`companion_object_name`](Self::companion_object_name).
+    fn companion_fact(&self, db: &dyn Db) -> CompanionFact {
+        match self.companion_object_name(db) {
+            Some(name) => CompanionFact::Declared(name),
+            None => CompanionFact::Unknown,
+        }
+    }
     /// Whether this declaration is a Kotlin **file facade** — a synthetic
     /// class (`FooKt`) holding a source file's top-level functions and
     /// properties, which Kotlin source never names. Only such a class may
@@ -558,6 +572,17 @@ pub enum SupertypeTypeArg<'db> {
     /// in, or a shape not modeled here. Unlike [`Self::Wildcard`] it stands
     /// for one unknown type, so a consumer reads it as unknown, not as `?`.
     Unresolved,
+}
+
+/// What a declaration proves about its companion object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompanionFact {
+    /// The declaration has a companion object with this simple name.
+    Declared(Name),
+    /// The declaration is fully known and has no companion object.
+    Absent,
+    /// The declaration cannot say, so no absence may be concluded.
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1276,6 +1301,13 @@ impl DeclProvider for SourceTypeDecl {
         })
     }
 
+    fn companion_fact(&self, db: &dyn Db) -> CompanionFact {
+        match self.companion_object_name(db) {
+            Some(name) => CompanionFact::Declared(name),
+            None => CompanionFact::Absent,
+        }
+    }
+
     fn underlying_type(&self, _db: &dyn Db) -> Option<u32> {
         None
     }
@@ -1975,6 +2007,12 @@ const KOTLIN_BUILTINS: &[(&str, BuiltinShape)] = {
     ]
 };
 
+/// The modeled builtins whose standard-library declaration has a `Companion`
+/// object (`Int.Companion`, `String.Companion`, ...).
+const KOTLIN_BUILTINS_WITH_COMPANION: &[&str] = &[
+    "Byte", "Short", "Int", "Long", "Float", "Double", "Char", "Boolean", "String", "Enum",
+];
+
 /// Whether `name` is a Kotlin builtin type modeled without a classpath.
 pub fn is_kotlin_builtin(name: &str) -> bool {
     kotlin_builtin_info(name).is_some()
@@ -2089,6 +2127,7 @@ pub fn kotlin_mapped_name(jvm: &str) -> Option<&'static str> {
         "java.util.List" => "kotlin.collections.List",
         "java.util.Set" => "kotlin.collections.Set",
         "java.util.Map" => "kotlin.collections.Map",
+        "java.util.Map.Entry" => "kotlin.collections.Map.Entry",
         "java.util.Iterator" => "kotlin.collections.Iterator",
         "java.util.ListIterator" => "kotlin.collections.ListIterator",
         _ => return None,
@@ -2663,6 +2702,13 @@ impl DeclProvider for KotlinBuiltinDecl {
     }
     fn nested_types(&self, _db: &dyn Db) -> Arc<[u32]> {
         Arc::from([])
+    }
+    fn companion_fact(&self, _db: &dyn Db) -> CompanionFact {
+        if KOTLIN_BUILTINS_WITH_COMPANION.contains(&self.name.as_str()) {
+            CompanionFact::Declared(Name::new("Companion"))
+        } else {
+            CompanionFact::Absent
+        }
     }
     fn underlying_type(&self, _db: &dyn Db) -> Option<u32> {
         None
@@ -3527,6 +3573,25 @@ impl DeclProvider for BytecodeTypeDecl {
             .companion_object_name
             .as_ref()
             .map(|n| Name::new(n.as_str()))
+    }
+
+    fn companion_fact(&self, db: &dyn Db) -> CompanionFact {
+        // A class file javac cannot read says nothing about its members.
+        if self.stub.unreadable.is_some() {
+            return CompanionFact::Unknown;
+        }
+        match &self.stub.kotlin_info {
+            // A readable class file with no `@Metadata` is a Java class,
+            // which can never have a Kotlin companion object.
+            None => CompanionFact::Absent,
+            // Metadata that failed to decode lost the companion with the
+            // rest of the class-level facts.
+            Some(info) if info.metadata_undecoded => CompanionFact::Unknown,
+            Some(_) => match self.companion_object_name(db) {
+                Some(name) => CompanionFact::Declared(name),
+                None => CompanionFact::Absent,
+            },
+        }
     }
 
     fn is_kotlin_file_facade(&self, _db: &dyn Db) -> bool {
@@ -4465,6 +4530,59 @@ mod tests {
         assert_eq!(constant("instance"), Some(C::Int(5)));
         assert_eq!(constant("NOT_CONSTANT"), None);
         assert_eq!(constant("notFinal"), None);
+    }
+
+    /// A readable class file with no `@Metadata` is a Java class and proves
+    /// it has no companion; Kotlin metadata that is missing from a class, did
+    /// not decode, or sits in an unreadable class file proves nothing.
+    #[test]
+    fn bytecode_companion_fact_separates_absence_from_missing_metadata() {
+        use vlie_stubs::KotlinClassInfo;
+        let fact = |mutate: &dyn Fn(&mut vlie_stubs::ClassStub)| {
+            let mut stub = vlie_stubs::ClassStub::new("pkg.C".into());
+            mutate(&mut stub);
+            let decl = BytecodeTypeDecl {
+                stub: Arc::new(stub),
+                origin: DeclOrigin::Error,
+                copy: vlie_stubs::ClassLocation {
+                    jar_index: 0,
+                    class_path: "pkg/C.class".into(),
+                },
+                compilation: None,
+            };
+            decl.companion_fact(TestDb::new().db())
+        };
+        let kotlin = |info: KotlinClassInfo| {
+            move |stub: &mut vlie_stubs::ClassStub| {
+                stub.kotlin_info = Some(info.clone());
+            }
+        };
+        assert_eq!(fact(&|_| {}), CompanionFact::Absent, "Java class file");
+        assert_eq!(
+            fact(&kotlin(KotlinClassInfo::default())),
+            CompanionFact::Absent,
+            "Kotlin class without a companion"
+        );
+        assert_eq!(
+            fact(&kotlin(KotlinClassInfo {
+                companion_object_name: Some("Named".into()),
+                ..KotlinClassInfo::default()
+            })),
+            CompanionFact::Declared(Name::new("Named")),
+        );
+        assert_eq!(
+            fact(&kotlin(KotlinClassInfo {
+                metadata_undecoded: true,
+                ..KotlinClassInfo::default()
+            })),
+            CompanionFact::Unknown,
+            "undecodable metadata"
+        );
+        assert_eq!(
+            fact(&|stub| stub.unreadable = Some("class file version".into())),
+            CompanionFact::Unknown,
+            "unreadable class file"
+        );
     }
 
     #[test]

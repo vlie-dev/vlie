@@ -1,0 +1,19 @@
+## Source
+package p
+
+class Table {
+    private val alone: () -> Unit = {}
+    private fun gone(): Int = 1
+}
+
+fun c(t: Table) {
+    t.alone()
+    //~^ K04002
+    t.gone()
+    //~^ K04002
+}
+
+## Diagnostics
+  (count: 2)
+K04002    KInvisibleReference                  Cannot access 'alone': it is private in 'Table'. Widen its visibility, or move the access into scope.  9:7..9:12     "alone"
+K04002    KInvisibleReference                  Cannot access 'gone': it is private in 'Table'. Widen its visibility, or move the access into scope.  11:7..11:11   "gone"

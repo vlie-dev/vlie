@@ -457,6 +457,7 @@ When the effective configuration disables every diagnostic kind an analysis prod
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-workspace/src/bootstrap.rs]
 
 Generated source files under a build output directory, such as `target/generated-sources/`, MUST be indexed for completion, navigation, and resolution.
 
@@ -466,6 +467,7 @@ Generated source files under a build output directory, such as `target/generated
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, src/lib.rs, tests/it/smoke.rs, tests/diagnostics/java/50-unused-code/GeneratedSourceKeepsErrorsDropsLints.java, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/GeneratedSourceKeepsErrorsDropsLints.kt]
 
 The analyzer MUST report compilation errors in generated source files regardless of configuration.
 
@@ -475,6 +477,7 @@ The analyzer MUST report compilation errors in generated source files regardless
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-project/src/config.rs, src/lib.rs, crates/vlie-lsp/tests/it/session.rs]
 
 Configurable diagnostics (lints and warnings) on generated source files MUST be controlled by a setting that is off by default.
 
@@ -1326,13 +1329,13 @@ A stack overflow kills the process, so no error handler can contain it, and toda
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-workspace/src/changes.rs, crates/vlie-lsp/tests/it/lifecycle/watched_files.rs, crates/vlie-workspace/tests/kotlin_compilations.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-workspace/src/changes.rs, crates/vlie-lsp/tests/it/lifecycle/watched_files.rs, crates/vlie-workspace/tests/kotlin_compilations.rs, tests/it/multiplatform.rs, crates/vlie-workspace/src/kmp_metadata.rs, crates/vlie-stubs/src/kotlin_project_structure.rs, crates/vlie-stubs/tests/it/jar_integration.rs, tests/it/kmp_metadata.rs]
 
 A source file that belongs to more than one compilation, such as a Kotlin multiplatform common source set compiled for several targets, MUST be analyzed against the dependencies of each compilation it belongs to.
 
-One file compiled twice can be correct for one target and wrong for another. A diagnostic or a definition taken from one compilation alone is then wrong for the other.
+One file compiled twice can be correct for one target and wrong for another. A diagnostic or a definition taken from one compilation alone is then wrong for the other. A common compilation's dependencies on a Kotlin Multiplatform library are the source sets of the library that every platform compilation compiling it sees, as the build resolves them.
 
 ## REQ-9954
 

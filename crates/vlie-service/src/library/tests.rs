@@ -294,8 +294,18 @@ fn a_document_path_round_trips_and_rejects_traversal() {
         parse_document_path("/0a1b/kotlin/collections/CollectionsKt.kt"),
         Some(("0a1b", "kotlin.collections.CollectionsKt".to_owned()))
     );
+    for archive in ["0a1b-17", "0a1b.commonMain", "0a1b-17.web_Main2"] {
+        assert_eq!(
+            parse_document_path(&format!("{archive}/p/A.kt")),
+            Some((archive, "p.A".to_owned())),
+            "{archive}"
+        );
+    }
     for bad in [
         "0a1b/../etc/passwd.java",
+        "0a1b./A.java",
+        "0a1b.common.Main/A.java",
+        "0a1b.web-Main/A.java",
         "0a1b//A.java",
         "zz/A.java",
         "0a1b/A.class",
@@ -491,8 +501,10 @@ fn a_multi_release_definition_opens_its_compilations_view() {
     .jar_releases([(id("old"), 8), (id("new"), 17)].into())
     .new(db.db());
     db.db_mut().set_file_compilations(compilations);
+    // The process shares decoded archives by content hash, so this jar's
+    // hash is one no other test's archive has.
     let jars: Arc<[vlie_salsa::JarEntry]> = [8, 17]
-        .map(|release| vlie_salsa::JarEntry::at_release(jar.clone(), [7u8; 16], release))
+        .map(|release| vlie_salsa::JarEntry::at_release(jar.clone(), [0x6a; 16], release))
         .into();
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
     db.db_mut().set_classpath(classpath);
@@ -504,7 +516,7 @@ fn a_multi_release_definition_opens_its_compilations_view() {
             other => panic!("{needle} has no library destination: {other:?}"),
         }
     };
-    let hash = "07".repeat(16);
+    let hash = "6a".repeat(16);
     for (document, archive) in [
         (open(old, old_text, "Gate"), format!("{hash}-8")),
         (open(new, new_text, "Gate"), format!("{hash}-17")),
@@ -520,4 +532,128 @@ fn a_multi_release_definition_opens_its_compilations_view() {
         library_document_at(db.db(), &format!("{hash}-8/p/Only.java")),
         None
     );
+}
+
+/// SPC-0280: each source set of a Kotlin Multiplatform composite metadata
+/// archive is a classpath entry of its own, with the archive's path and
+/// hash, so a definition opens in the document of the source set that
+/// declares it, whose `vlie-lib` path and symbol name it again.
+#[test]
+fn a_composite_source_set_definition_opens_its_own_document() {
+    let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs/tests/fixtures/kmplib-metadata-1.0.jar");
+    let mut db = vlie_salsa::TestDb::new();
+    let text = "import fixture.lib.CommonApi\nimport fixture.lib.WebApi\n\nfun f(a: CommonApi, b: WebApi) {}\n";
+    let (file, file_id) = db.add_file_at("/w/common/A.kt", text, Language::Kotlin);
+    db.seal_workspace();
+    let id = vlie_salsa::CompilationId {
+        module: ":app".into(),
+        name: "commonMain".into(),
+    };
+    let source_sets: [SmolStr; 3] = ["webMain".into(), "nonJvmMain".into(), "commonMain".into()];
+    let compilation = vlie_salsa::Compilation {
+        target_platform: vlie_common::TargetPlatform::Common,
+        archives: Some(Arc::from([jar.clone()])),
+        kmp_source_sets: Arc::new([(jar.clone(), Arc::from(source_sets.clone()))].into()),
+        ..vlie_salsa::Compilation::default()
+    };
+    let compilations = vlie_salsa::FileCompilations::builder(
+        [(file_id, id.clone())].into(),
+        [(id, compilation)].into(),
+    )
+    .new(db.db());
+    db.db_mut().set_file_compilations(compilations);
+    let jars: Arc<[vlie_salsa::JarEntry]> = source_sets
+        .map(|set| vlie_salsa::JarEntry::source_set_of(jar.clone(), [9u8; 16], set))
+        .into();
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+    db.db_mut().set_classpath(classpath);
+
+    let hash = "09".repeat(16);
+    for (needle, archive) in [
+        ("CommonApi,", format!("{hash}.commonMain")),
+        ("WebApi)", format!("{hash}.webMain")),
+    ] {
+        let at = rowan::TextSize::from(text.find(needle).unwrap() as u32);
+        let location = match crate::definition(db.db(), file, at).into_iter().next() {
+            Some(crate::Destination::Library(location)) => location,
+            other => panic!("{needle} has no library destination: {other:?}"),
+        };
+        assert_eq!(location.document.archive, archive, "{needle}");
+        assert_eq!(
+            library_document_at(db.db(), &location.document.path()),
+            Some(location.document.clone()),
+            "{needle}"
+        );
+        assert_eq!(
+            location.symbol.archive.as_deref(),
+            Some(archive.as_str()),
+            "{needle}"
+        );
+        assert!(location.symbol.resolve(db.db()).is_some(), "{needle}");
+    }
+}
+
+/// The merged classpath index and the class views follow a change to the
+/// source sets of a composite metadata archive: swapping the pool's one
+/// entry from `commonMain` to `webMain` keeps its path, hash and length,
+/// and a compilation that narrows its source sets stops reading the one
+/// it drops.
+#[test]
+fn a_changed_source_set_selection_is_read_again() {
+    let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs/tests/fixtures/kmplib-metadata-1.0.jar");
+    let mut db = vlie_salsa::TestDb::new();
+    let text = "import fixture.lib.CommonApi\nimport fixture.lib.WebApi\n\nfun f(a: CommonApi, b: WebApi) {}\n";
+    let (file, file_id) = db.add_file_at("/w/common/A.kt", text, Language::Kotlin);
+    db.seal_workspace();
+    let id = vlie_salsa::CompilationId {
+        module: ":app".into(),
+        name: "commonMain".into(),
+    };
+    let reads = |db: &mut vlie_salsa::TestDb, sets: &[&str]| {
+        let sets: Arc<[SmolStr]> = sets.iter().map(|s| SmolStr::new(*s)).collect();
+        let compilation = vlie_salsa::Compilation {
+            target_platform: vlie_common::TargetPlatform::Common,
+            archives: Some(Arc::from([jar.clone()])),
+            kmp_source_sets: Arc::new([(jar.clone(), sets)].into()),
+            ..vlie_salsa::Compilation::default()
+        };
+        let compilations = vlie_salsa::FileCompilations::builder(
+            [(file_id, id.clone())].into(),
+            [(id.clone(), compilation)].into(),
+        )
+        .new(db.db());
+        db.db_mut().set_file_compilations(compilations);
+    };
+    let pool = |db: &mut vlie_salsa::TestDb, sets: &[&str]| {
+        let jars: Arc<[vlie_salsa::JarEntry]> = sets
+            .iter()
+            .map(|set| vlie_salsa::JarEntry::source_set_of(jar.clone(), [9u8; 16], (*set).into()))
+            .collect();
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+    };
+    let opens = |db: &vlie_salsa::TestDb, needle: &str| {
+        let at = rowan::TextSize::from(text.find(needle).unwrap() as u32);
+        matches!(
+            crate::definition(db.db(), file, at).into_iter().next(),
+            Some(crate::Destination::Library(_))
+        )
+    };
+
+    reads(&mut db, &["webMain", "commonMain"]);
+    pool(&mut db, &["commonMain"]);
+    assert!(opens(&db, "CommonApi,"));
+    assert!(!opens(&db, "WebApi)"));
+
+    pool(&mut db, &["webMain"]);
+    assert!(opens(&db, "WebApi)"));
+    assert!(!opens(&db, "CommonApi,"));
+
+    pool(&mut db, &["webMain", "commonMain"]);
+    assert!(opens(&db, "WebApi)"));
+    reads(&mut db, &["commonMain"]);
+    assert!(!opens(&db, "WebApi)"));
+    assert!(opens(&db, "CommonApi,"));
 }

@@ -1,0 +1,23 @@
+## Source
+package p
+
+class Holder(val box: Missing)
+//~^ K06001
+
+fun nanos(e: String): Int = 1
+
+class User {
+    fun nanos(e: String, n: Int): Int = 1
+
+    fun read(h: Holder) {
+        h.box.nanos()
+    }
+}
+
+fun read(h: Holder) {
+    h.box.nanos()
+}
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  3:23..3:30    "Missing"

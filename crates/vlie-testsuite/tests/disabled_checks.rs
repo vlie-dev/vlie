@@ -17,6 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use vlie_analysis::external::CAPTURED_KINDS;
 use vlie_common::counters::check_executions;
 use vlie_common::{DiagnosticKind, JavaVersion, Language, Severity, TargetVersions};
 use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
@@ -701,6 +702,35 @@ fn java_release(kind: DiagnosticKind) -> Option<JavaVersion> {
     }
 }
 
+/// Whether `kind`'s check runs once for a compilation's options or class
+/// files, whether or not the compilation holds a file where it reports.
+fn compilation_wide_check(kind: DiagnosticKind) -> bool {
+    matches!(
+        kind,
+        DiagnosticKind::AddOpensIgnored
+            | DiagnosticKind::PathElementNotFound
+            | DiagnosticKind::BadNameForOptionIgnored
+            | DiagnosticKind::ModuleForOptionNotFound
+            | DiagnosticKind::ObsoleteSourceLevel
+            | DiagnosticKind::ObsoleteTargetLevel
+            | DiagnosticKind::SourceLevelWithoutBootClassPath
+            | DiagnosticKind::SourceLevelWithoutSystemModules
+            | DiagnosticKind::ProcOnlyWithoutProcessors
+            | DiagnosticKind::ProcessorIncompatibleSourceVersion
+            | DiagnosticKind::ProcessorRedundantTypesWithWildcard
+            | DiagnosticKind::ProcessorMalformedSupportedString
+            | DiagnosticKind::ProcessorUnmatchedOptions
+            | DiagnosticKind::ProcPackageDoesNotExist
+            | DiagnosticKind::ClassFileBigMajorVersion
+            | DiagnosticKind::ClassFileFutureAttribute
+            | DiagnosticKind::ClassFileInvalidUtf8
+            | DiagnosticKind::PreviewClassFileDisabled
+            | DiagnosticKind::PreviewClassFileUse
+            | DiagnosticKind::UnknownEnumConstantReason
+            | DiagnosticKind::UnknownEnumConstant
+    )
+}
+
 /// How a run configures `kind`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Setting {
@@ -717,13 +747,39 @@ enum Setting {
     Promoted,
 }
 
-/// Analyze `kind`'s fixture under `setting`, returning how many times its
-/// check ran and how many of its diagnostics came out.
+/// Where a run's fixture lies and how `[lint].generated` is set.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Placement {
+    /// Hand-written source.
+    Written,
+    /// Under `target/generated-sources/`, with `[lint].generated` unset.
+    Generated,
+    /// Under `target/generated-sources/`, with `[lint].generated = false`.
+    GeneratedOff,
+    /// Under `target/generated-sources/`, with `[lint].generated = true`.
+    GeneratedOn,
+}
+
+/// Analyze `kind`'s fixture as hand-written source under `setting`, returning
+/// how many times its check ran and how many of its diagnostics came out.
 fn run(kind: DiagnosticKind, setting: Setting) -> (u64, usize) {
+    let (executions, file, compilation) = run_placed(kind, setting, Placement::Written);
+    (executions, file + compilation)
+}
+
+/// [`run`] for a fixture at `placement`, counting a file's diagnostics apart
+/// from the compilation's, which have no source file to be generated.
+fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (u64, usize, usize) {
     let mut db = TestDb::new();
     let files: Vec<_> = fixture(kind)
         .iter()
-        .map(|&(path, language, text)| db.add_file_at(path, text, language).0)
+        .map(|&(path, language, text)| match placement {
+            Placement::Written => db.add_file_at(path, text, language).0,
+            _ => {
+                let path = format!("target/generated-sources/{path}");
+                db.add_file_at(&path, text, language).0
+            }
+        })
         .collect();
     db.seal_workspace();
     // A preview-only warning arises only in a module that enables preview.
@@ -759,8 +815,7 @@ fn run(kind: DiagnosticKind, setting: Setting) -> (u64, usize) {
         }
     }
     let inner = db.db_mut();
-    let config = DiagnosticsConfig::new(
-        inner,
+    let config = DiagnosticsConfig::builder(
         disabled_rules,
         BTreeSet::new(),
         severity_overrides,
@@ -768,7 +823,9 @@ fn run(kind: DiagnosticKind, setting: Setting) -> (u64, usize) {
         true,
         None,
         min_severity,
-    );
+    )
+    .lint_generated(placement == Placement::GeneratedOn)
+    .new(inner);
     inner.set_diagnostics_config(config);
 
     let before = check_executions(kind);
@@ -788,7 +845,60 @@ fn run(kind: DiagnosticKind, setting: Setting) -> (u64, usize) {
         .chain(vlie_analysis::class_file_diagnostics(db.db()).iter())
         .filter(|c| c.diagnostic.kind == kind)
         .count();
-    (check_executions(kind) - before, reported + compilation)
+    (check_executions(kind) - before, reported, compilation)
+}
+
+/// A hard error is reported in generated source however `[lint].generated` is
+/// set, as it is in hand-written source. Called by the file's one test, as its
+/// analysis raises the process-wide counters.
+fn assert_hard_errors_in_every_placement() {
+    let sources = [
+        (
+            "test/A.java",
+            Language::Java,
+            "package test;\n\nclass A {\n    boolean flag = 1;\n}\n",
+        ),
+        (
+            "test/B.kt",
+            Language::Kotlin,
+            "package test\n\nfun f() {\n    break\n}\n",
+        ),
+    ];
+    for (path, language, text) in sources {
+        let errors = |placed: &str, lint_generated: Option<bool>| {
+            let mut db = TestDb::new();
+            let (file, _) = db.add_file_at(&format!("{placed}{path}"), text, language);
+            db.seal_workspace();
+            if let Some(on) = lint_generated {
+                let inner = db.db_mut();
+                let config = DiagnosticsConfig::builder(
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    BTreeMap::new(),
+                    BTreeMap::new(),
+                    true,
+                    None,
+                    None,
+                )
+                .lint_generated(on)
+                .new(inner);
+                inner.set_diagnostics_config(config);
+            }
+            vlie_analysis::all_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind.default_severity() == Severity::Error)
+                .count()
+        };
+        let written = errors("", None);
+        assert!(written > 0, "{path} has no hard error");
+        for setting in [None, Some(false), Some(true)] {
+            assert_eq!(
+                errors("target/generated-sources/", setting),
+                written,
+                "{path} under {setting:?}"
+            );
+        }
+    }
 }
 
 const FLOW_WARNINGS: [DiagnosticKind; 7] = [
@@ -823,6 +933,7 @@ fn assert_flow_override(kind: DiagnosticKind, enabled_executions: u64) {
 
 #[test]
 fn a_configurable_check_that_is_off_runs_zero_times() {
+    assert_hard_errors_in_every_placement();
     let (_, reported) = run(DiagnosticKind::UnreachableStatement, Setting::RuleOff);
     assert_eq!(reported, 1, "J20001 is a fixed Java error");
 
@@ -868,6 +979,53 @@ fn a_configurable_check_that_is_off_runs_zero_times() {
             (executions, reported),
             (0, 0),
             "{} was turned off but its check ran {executions} time(s) and reported {reported}",
+            kind.code()
+        );
+
+        // Generated source: the check doesn't run and reports nothing unless
+        // `[lint].generated` is on, and then it runs as in hand-written source,
+        // even where the setting is explicit.
+        // A diagnostic of the whole compilation, or of a class file, has no
+        // source file to be generated, so its check is the same wherever the
+        // fixture lies.
+        let compilation_wide =
+            run_placed(kind, on, Placement::Written).2 > 0 || compilation_wide_check(kind);
+        for placement in [Placement::Generated, Placement::GeneratedOff] {
+            for setting in [on, Setting::Default, Setting::RuleOn] {
+                if compilation_wide {
+                    let (written, file, compilation) =
+                        run_placed(kind, setting, Placement::Written);
+                    // A code a capture can carry is also checked once in each
+                    // file, for the entries positioned in it, which a
+                    // generated file turns off.
+                    let in_files = if CAPTURED_KINDS.contains(&kind) {
+                        fixture(kind).len() as u64
+                    } else {
+                        0
+                    };
+                    assert_eq!(
+                        run_placed(kind, setting, placement),
+                        (written.saturating_sub(in_files), file, compilation),
+                        "{}: {placement:?} under {setting:?} changes a diagnostic with no file",
+                        kind.code()
+                    );
+                    continue;
+                }
+                let (executions, reported, _) = run_placed(kind, setting, placement);
+                assert_eq!(
+                    (executions, reported),
+                    (0, 0),
+                    "{} in generated source ({placement:?}, {setting:?}) ran {executions} time(s) \
+                     and reported {reported}",
+                    kind.code()
+                );
+            }
+        }
+        let (executions, file, compilation) = run_placed(kind, on, Placement::Written);
+        assert_eq!(
+            run_placed(kind, on, Placement::GeneratedOn),
+            (executions, file, compilation),
+            "{} in generated source with `[lint].generated` on runs as it does in written source",
             kind.code()
         );
 

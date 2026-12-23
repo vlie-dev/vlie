@@ -68,9 +68,30 @@ roots, including generated sources exposed by the build. Vlie then analyzes that
 model natively. Trust grants are per workspace and can be listed or revoked with
 `vlie trust`.
 
+Generated sources, such as `target/generated-sources/` and `build/generated/`, are
+indexed for completion, navigation, and resolution, and their compilation errors are
+always reported. Lints and compiler warnings on them are off unless `.vlie.toml`
+sets `[lint] generated = true`.
+
 Run `vlie fmt --check` to verify formatting or `vlie check --format sarif` to export
 diagnostics. See the [CLI specification](project/specs/SPC-0750-cli-command-surface.md)
 for options and exit codes.
+
+`vlie fmt` and the editor format each file with the same settings. Set them in the
+`[format]` table of `.vlie.toml`, with `[format.java]` and `[format.kotlin]` for one
+language (`.kts` scripts follow Kotlin), or in `.editorconfig`; `.vlie.toml` wins. See
+the [configuration reference](project/specs/SPC-0770-vlie-toml-configuration.md).
+
+```toml
+[format]
+line_width = 100
+
+[format.java]
+indent_width = 2
+
+[format.kotlin]
+indent_width = 4
+```
 
 ## Editor integrations
 

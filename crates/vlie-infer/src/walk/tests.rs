@@ -5160,3 +5160,40 @@ fn java_inherited_abstract_methods_report_a_bad_argument_once() {
         "`build(new Name())` selects `Sdk`'s `build` and reports nothing"
     );
 }
+
+#[test]
+fn kotlin_script_reads_types_in_kotlin_spelling() {
+    use vlie_salsa::{DeclOrigin, FqName, TypeId};
+    use vlie_types::{Nullability, Type, TypeKind};
+
+    // A `.kts` body is Kotlin: a mapped JVM class reads by its Kotlin name and
+    // a platform type keeps its `!` suffix.
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_file_lang("fun f() {}", vlie_common::Language::KotlinScript);
+    db.seal_workspace();
+    let pr = ctx_for_member(db.db(), sf, 0, 0).type_printer();
+    let class = |package: &str, name: &str, nullability| {
+        let base = TypeId::new(
+            db.db(),
+            DeclOrigin::Error,
+            FqName::from_segments(package, &[name]),
+        );
+        Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base,
+                args: Box::new([]),
+                outer: None,
+            },
+            nullability,
+        )
+    };
+    assert_eq!(
+        pr.display_type(class("java.lang", "Object", Nullability::NotNull)),
+        "Any"
+    );
+    assert_eq!(
+        pr.display_type(class("app", "Box", Nullability::Unknown)),
+        "Box!"
+    );
+}

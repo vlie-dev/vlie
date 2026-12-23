@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use vlie_common::{Category, JavaVersion, KotlinVersion, ParseKotlinVersionError, Severity};
 
+use crate::format::{FormatConfigError, FormatSection, parse_section};
+
 /// The config file name searched for upward from a starting directory.
 pub const CONFIG_FILE_NAME: &str = ".vlie.toml";
 
@@ -29,6 +31,7 @@ pub struct Config {
     pub lint: LintSection,
     pub analysis: AnalysisSection,
     pub extensions: ExtensionsSection,
+    pub format: FormatSection,
 }
 
 /// The `[extensions]` table (ADR-0686): the extension ids to run on every
@@ -84,6 +87,9 @@ pub enum RuleSetting {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LintSection {
     pub enabled: Option<bool>,
+    /// `[lint].generated`: whether configurable diagnostics, lints and compiler
+    /// warnings, also run on generated source. `None` leaves them off there.
+    pub generated: Option<bool>,
     pub severity: Option<Severity>,
     pub categories: BTreeMap<Category, RuleSetting>,
     pub rules: BTreeMap<String, RuleSetting>,
@@ -130,6 +136,8 @@ pub enum ConfigError {
         "invalid extension id {id:?} in [extensions]: expected lowercase letters, digits, \"-\" and \"_\""
     )]
     InvalidExtensionId { id: String },
+    #[error(transparent)]
+    Format(#[from] FormatConfigError),
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -142,6 +150,8 @@ struct RawConfig {
     analysis: RawAnalysisSection,
     #[serde(default)]
     extensions: RawExtensionsSection,
+    #[serde(default)]
+    format: Option<toml::Value>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -179,6 +189,7 @@ struct RawProjectSection {
 #[derive(Debug, Deserialize, Default)]
 struct RawLintSection {
     enabled: Option<bool>,
+    generated: Option<bool>,
     severity: Option<String>,
     #[serde(default)]
     categories: BTreeMap<String, String>,
@@ -251,7 +262,10 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
         return Err(ConfigError::InvalidExtensionId { id: id.clone() });
     }
 
+    let format = parse_section(raw.format.as_ref())?;
+
     Ok(Config {
+        format,
         extensions: ExtensionsSection {
             enable: raw.extensions.enable,
             disable: raw.extensions.disable,
@@ -262,6 +276,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
         },
         lint: LintSection {
             enabled: raw.lint.enabled,
+            generated: raw.lint.generated,
             severity,
             categories,
             rules,
@@ -380,6 +395,21 @@ mod tests {
         .unwrap();
         assert_eq!(config.lint.enabled, Some(false));
         assert_eq!(config.lint.severity, Some(Severity::Warning));
+    }
+
+    #[test]
+    fn parses_lint_generated_toggle() {
+        let on = parse_str("[lint]\ngenerated = true\n").unwrap();
+        assert_eq!(on.lint.generated, Some(true));
+        let off = parse_str("[lint]\ngenerated = false\n").unwrap();
+        assert_eq!(off.lint.generated, Some(false));
+        assert_eq!(parse_str("[lint]\n").unwrap().lint.generated, None);
+    }
+
+    #[test]
+    fn rejects_a_non_boolean_lint_generated_toggle() {
+        assert!(parse_str("[lint]\ngenerated = \"yes\"\n").is_err());
+        assert!(parse_str("[lint]\ngenerated = 1\n").is_err());
     }
 
     #[test]

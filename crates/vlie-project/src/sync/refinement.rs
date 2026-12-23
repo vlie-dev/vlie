@@ -133,6 +133,18 @@ pub(super) fn validate(model: &ProjectConfig) -> Result<(), ModelViolation> {
                     &c.name,
                 ));
             }
+            if c.kmp_variants.iter().flatten().any(|(library, variants)| {
+                !library
+                    .split_once(':')
+                    .is_some_and(|(group, name)| !group.is_empty() && !name.is_empty())
+                    || variants.iter().any(String::is_empty)
+            }) {
+                return Err(ModelViolation::in_compilation(
+                    "invalid Kotlin variant record",
+                    &module.id,
+                    &c.name,
+                ));
+            }
         }
         let mut done = FxHashSet::default();
         for c in &module.compilations {

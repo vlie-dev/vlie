@@ -266,4 +266,49 @@ mod tests {
         assert_eq!(edit_range, range);
         assert_eq!(text, "import java.util.Map\nimport java.util.List");
     }
+
+    fn indented(width: u8) -> FormatOptions {
+        FormatOptions::new(vlie_common::IndentStyle::Spaces, width, 100)
+    }
+
+    /// A generated member takes the indentation of the settings it is
+    /// given, in Java and Kotlin.
+    #[test]
+    fn normalizes_generated_edit_with_the_given_indentation() {
+        let java = "class A {\n}\n";
+        let kotlin = "class A {\n}\n";
+        let cases = [
+            (
+                java,
+                Language::Java,
+                "void run() {\nint x = 1;\n}\n",
+                [
+                    (2, "  void run() {\n    int x = 1;\n  }\n"),
+                    (4, "    void run() {\n        int x = 1;\n    }\n"),
+                ],
+            ),
+            (
+                kotlin,
+                Language::Kotlin,
+                "fun run() {\nval x = 1\n}\n",
+                [
+                    (2, "  fun run() {\n    val x = 1\n  }\n"),
+                    (4, "    fun run() {\n        val x = 1\n    }\n"),
+                ],
+            ),
+        ];
+        for (source, language, generated, expected) in cases {
+            let range = TextRange::empty(TextSize::of("class A {\n"));
+            for (width, text) in expected {
+                let (_, got) = normalize_generated_edit(
+                    source,
+                    range,
+                    generated.to_owned(),
+                    language,
+                    &indented(width),
+                );
+                assert_eq!(got, text, "{language:?} at {width}");
+            }
+        }
+    }
 }

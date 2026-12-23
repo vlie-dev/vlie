@@ -8,7 +8,7 @@ use smol_str::SmolStr;
 use vlie_salsa::{CompilationId, Db, DeclOrigin, FileId, FqName, ModulePlacement, TypeId};
 
 use crate::decl_queries::{TypeIndex, binary_name};
-use crate::{ClassViewKey, class_copy_named, workspace_type_index};
+use crate::{ClassViewKey, actuals, class_copy_named, workspace_type_index};
 
 /// The compilation `file`'s reads go through: its own, else its module's
 /// `main`. A workspace that records no compilations compiles each module's
@@ -99,24 +99,25 @@ fn member_class_file(db: &dyn Db, index: &TypeIndex<'_>, name: &str) -> Option<F
     })
 }
 
-/// Whether any source signature in the workspace can need platform substitution.
-pub fn has_platform_shadowed_sources(db: &dyn Db) -> bool {
-    !platform_shadowable_files(db).is_empty()
+/// Whether some compilation can read another class than a source signature
+/// names: a platform class of the same binary name, or the `actual` of an
+/// `expect` class.
+pub fn has_reader_dependent_sources(db: &dyn Db) -> bool {
+    !platform_shadowable_files(db).is_empty() || actuals::has_expect_classes(db)
 }
 
 /// Whether a source hierarchy can vary by reader. Conservatively retain the
 /// view for written edges and bounds, including aliases and nested arguments.
 /// Resolving these edges here would reenter declaration lookup during pooling.
 #[salsa::tracked(returns(copy))]
-pub(crate) fn source_refs_shadowed_by_platform<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
-    let files = platform_shadowable_files(db);
-    if files.is_empty() {
+pub(crate) fn source_refs_depend_on_reader<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
+    if !has_reader_dependent_sources(db) {
         return false;
     }
     let DeclOrigin::Source(file) = tid.origin(db) else {
         return matches!(tid.origin(db), DeclOrigin::MethodTypeParams { .. });
     };
-    if files.contains(&file) {
+    if platform_shadowable_files(db).contains(&file) {
         return true;
     }
     let Some(source) = db.lookup_file(file) else {
@@ -136,13 +137,16 @@ pub(crate) fn source_refs_shadowed_by_platform<'db>(db: &'db dyn Db, tid: TypeId
     })
 }
 
-/// The identity of a source or library class as read by this compilation.
-/// Only potential collisions acquire a per-compilation memo.
+/// The identity of a source or library class as read by this compilation:
+/// the `actual` it sees for an `expect` class, the platform class it reads
+/// in place of another compilation's output, else the class itself. Only
+/// potential collisions acquire a per-compilation memo.
 pub fn canonical_in_view<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     tid: TypeId<'db>,
 ) -> TypeId<'db> {
+    let tid = actuals::actual_in_view(db, view, tid).unwrap_or(tid);
     if let DeclOrigin::Source(file) = tid.origin(db)
         && view.compilation(db).is_some()
         && platform_shadowable_files(db).contains(&file)
@@ -384,7 +388,7 @@ mod tests {
     /// the superclass it declares, and `Box.Lid` looked up through the
     /// `Box` the compilation reads.
     fn readings(db: &dyn Db) -> Vec<String> {
-        let mut out = vec![format!("shadowed {}", has_platform_shadowed_sources(db))];
+        let mut out = vec![format!("shadowed {}", has_reader_dependent_sources(db))];
         for compilation in COMPILATIONS {
             let view = ClassViewKey::of_compilation(db, id(compilation));
             for tid in source_classes(db) {
@@ -430,7 +434,7 @@ mod tests {
              class Holder extends Box.Lid { Holder(Box box) { box.super(); } }",
         ];
         toggle_patch(&sources, &fixture_jar(), |db, patched| {
-            assert_eq!(has_platform_shadowed_sources(db), patched);
+            assert_eq!(has_reader_dependent_sources(db), patched);
             let outer = workspace_type_index(db).lookup("com.example", "Box")[0];
             let holder = workspace_type_index(db).lookup("com.example", "Holder")[0];
             let lid = crate::declared_nested_type_id(db, outer, "Lid").unwrap();
@@ -467,7 +471,7 @@ mod tests {
             "package com.example; class Holder extends Box.Lid {}",
         ];
         toggle_patch(&sources, &jar, |db, patched| {
-            assert_eq!(has_platform_shadowed_sources(db), patched);
+            assert_eq!(has_reader_dependent_sources(db), patched);
             let outer = workspace_type_index(db).lookup("com.example", "Box")[0];
             let lid = crate::declared_nested_type_id(db, outer, "Lid").unwrap();
             let view = ClassViewKey::of_compilation(db, id("test"));

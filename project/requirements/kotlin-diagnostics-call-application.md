@@ -19,10 +19,13 @@ When a call inside a Kotlin inline function resolves to that same enclosing func
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/FactoryFunctionBesideInterfaceArityIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/ConstructorBesideFactoryFunctionIsClean.kt, tests/diagnostics/kotlin/11-call-application/FactoryFunctionTakesTrailingLambdaIsClean.kt, tests/diagnostics/kotlin/11-call-application/FactoryFunctionTakesLeadingVarargIsClean.kt, tests/diagnostics/kotlin/11-call-application/LeadingVarargThenNamedIsClean.kt, tests/diagnostics/kotlin/11-call-application/UnknownReceiverIgnoresPlainFunction.kt, tests/diagnostics/kotlin/11-call-application/PackageQualifiedConstructorBesideFunctionIsClean.kt]
 
 When no candidate of a scope-resolved Kotlin call, none having vararg or defaulted parameters, has a fixed parameter count equal to the argument count, the type inference MUST report K11002 InvalidArgumentCount.
+
+Where a constructible class shares the callee's name, its constructors are candidates too, and the type inference MUST NOT report a call from the functions' parameters alone.
 
 ## REQ-6103
 

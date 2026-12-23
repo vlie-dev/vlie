@@ -100,6 +100,38 @@ impl TestClient {
         unreachable!("the attempts end at the last")
     }
 
+    /// The response to a request that takes its results through `$/progress`
+    /// (REQ-9827), and the value of each partial result received before it.
+    /// A client stops listening to a token once it has the answer, so a
+    /// later one is lost. Each attempt has its own token, because the results
+    /// of an attempt a server change interrupted go with it.
+    pub(crate) async fn streamed(
+        &mut self,
+        id: i64,
+        method: &str,
+        mut params: Value,
+    ) -> (Value, Vec<Value>) {
+        let deadline = deadline();
+        let awaited = format!("the response to {method} {id}");
+        for attempt in 1.. {
+            let token = json!(format!("partial-{id}-{attempt}"));
+            params["partialResultToken"] = token.clone();
+            self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            let response = self.response_by(id, deadline, &awaited).await;
+            if !interrupted(&response) || attempt == RETRIES {
+                let partial = self
+                    .skipped
+                    .extract_if(.., |m| {
+                        m["method"] == "$/progress" && m["params"]["token"] == token
+                    })
+                    .map(|mut progress| progress["params"]["value"].take())
+                    .collect();
+                return (response, partial);
+            }
+        }
+        unreachable!("the attempts end at the last")
+    }
+
     /// The response to request `id`, which the test sent itself, skipping
     /// every other message.
     async fn response(&mut self, id: i64) -> Value {
@@ -608,7 +640,16 @@ pub(crate) async fn session_on(
     files: &[(&str, &str)],
     capabilities: Value,
 ) -> (TestClient, tempfile::TempDir, Vec<String>) {
-    let workspace = tempfile::tempdir().unwrap();
+    session_in(tempfile::tempdir().unwrap(), files, capabilities).await
+}
+
+/// [`session_on`] in `workspace`, which may hold files already, such as a
+/// project model.
+pub(crate) async fn session_in(
+    workspace: tempfile::TempDir,
+    files: &[(&str, &str)],
+    capabilities: Value,
+) -> (TestClient, tempfile::TempDir, Vec<String>) {
     let mut uris = Vec::new();
     for (path, text) in files {
         let path = workspace.path().join(path);
@@ -2294,10 +2335,13 @@ async fn cancelled_indexing_still_reaches_full_semantics() {
     }
 }
 
-/// REQ-8770, REQ-9934: a completion item for a type the file doesn't
-/// import carries its import as an additional edit, computed on resolve for
-/// a client that resolves additional edits and at once for any other, in
-/// Java and Kotlin.
+/// A `.vlie.toml` that sets two-space indentation.
+const TWO_SPACES: &str = "[format]\nindent_width = 2\n";
+
+/// REQ-8770, REQ-9934, REQ-3313: a completion item for a type the file
+/// doesn't import carries its import as an additional edit, computed on
+/// resolve for a client that resolves additional edits and at once for any
+/// other, in Java and Kotlin, with and without `[format]` settings.
 #[tokio::test]
 async fn a_completion_import_comes_on_resolve_when_the_client_resolves_it() {
     let cases = [
@@ -2313,9 +2357,16 @@ async fn a_completion_import_comes_on_resolve_when_the_client_resolves_it() {
         ),
     ];
     for (files, user, import) in cases {
-        for lazy in [true, false] {
+        for (lazy, format) in [
+            (true, None),
+            (false, None),
+            (true, Some(TWO_SPACES)),
+            (false, Some(TWO_SPACES)),
+        ] {
             let mut all: Vec<(&str, &str)> = vec![user];
             all.extend(files);
+            // The import is computed with the file's `[format]` settings.
+            all.extend(format.map(|toml| (".vlie.toml", toml)));
             let capabilities = if lazy {
                 json!({"textDocument": {"completion": {"completionItem": {
                     "resolveSupport": {"properties": ["documentation", "additionalTextEdits"]}
@@ -2485,6 +2536,80 @@ async fn inline_completion_suggests_the_first_candidate() {
             "{name}: {suggested}"
         );
     }
+}
+
+/// REQ-8775: a plain name ranks a keyword, a local, a member and a type of
+/// the file's package before a type that needs an import, and the labels
+/// carry that order as zero-padded sort text. Inline completion suggests the
+/// nearest candidate, not a remote type that would need an import.
+#[tokio::test]
+async fn completion_ranks_nearby_names_before_types_that_need_an_import() {
+    let edit = "package q;\nclass Edit {\n  int thinField;\n  void f(int thickLocal) { thi }\n}\n\
+                class Third {}\n";
+    let files = [
+        ("q/Edit.java", edit),
+        (
+            "p/util/ThisHelper.java",
+            "package p.util;\npublic class ThisHelper {}\n",
+        ),
+        (
+            "p/util/ThreadPool.java",
+            "package p.util;\npublic class ThreadPool {}\n",
+        ),
+    ];
+    let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+    let at = position(edit, "{ thi");
+    let at = json!({"line": at["line"], "character": at["character"].as_u64().unwrap() + 5});
+    let mut items = Vec::new();
+    for id in 2..60 {
+        let found = client
+            .request(
+                id,
+                "textDocument/completion",
+                json!({"textDocument": {"uri": uris[0]}, "position": at}),
+            )
+            .await;
+        items = found["result"]["items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if items.iter().any(|i| i["label"] == "ThisHelper") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+    let rank = |name: &str| {
+        labels
+            .iter()
+            .position(|l| *l == name)
+            .unwrap_or_else(|| panic!("{name} missing from {labels:?}"))
+    };
+    assert!(rank("this") < rank("ThisHelper"), "{labels:?}");
+    assert!(rank("thickLocal") < rank("ThisHelper"), "{labels:?}");
+    assert!(rank("thinField") < rank("ThisHelper"), "{labels:?}");
+    assert!(rank("thickLocal") < rank("thinField"), "{labels:?}");
+    assert!(rank("this") < rank("thinField"), "{labels:?}");
+    assert!(rank("thinField") < rank("Third"), "{labels:?}");
+    assert!(rank("Third") < rank("ThisHelper"), "{labels:?}");
+    let sort: Vec<&str> = items
+        .iter()
+        .filter_map(|i| i["sortText"].as_str())
+        .collect();
+    let expected: Vec<String> = (0..items.len()).map(|n| format!("{n:04}")).collect();
+    assert_eq!(sort, expected);
+    let inline = client
+        .request(
+            100,
+            "textDocument/inlineCompletion",
+            json!({
+                "textDocument": {"uri": uris[0]},
+                "position": at,
+                "context": {"triggerKind": 2}
+            }),
+        )
+        .await;
+    assert_eq!(inline["result"][0]["insertText"], "thickLocal", "{inline}");
 }
 
 /// REQ-9930: completion ranks a Kotlin member by its uses once the
@@ -2807,6 +2932,71 @@ async fn definition_crosses_files() {
         link["targetSelectionRange"]["start"],
         json!({"line": 0, "character": 6})
     );
+}
+
+/// REQ-7421, REQ-7028: definition reaches a class under each conventional
+/// generated-source directory, with no project model.
+#[tokio::test]
+async fn definition_reaches_generated_sources_in_an_unsynced_workspace() {
+    let a_text = "class A { Maven m; Gradle g; }\n";
+    let files = [
+        ("src/A.java", a_text),
+        (
+            "target/generated-sources/annotations/Maven.java",
+            "class Maven {}\n",
+        ),
+        (
+            "build/generated/sources/annotationProcessor/Gradle.java",
+            "class Gradle {}\n",
+        ),
+    ];
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+    for (id, needle, target) in [(2, "Maven", &uris[1]), (3, "Gradle", &uris[2])] {
+        let found = client
+            .request(
+                id,
+                "textDocument/definition",
+                json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, needle)}),
+            )
+            .await;
+        assert_eq!(found["result"][0]["targetUri"], json!(target), "{found}");
+    }
+}
+
+/// REQ-7421, REQ-7028: definition reaches a class under a source root the
+/// project model declares generated, wherever the root lies.
+#[tokio::test]
+async fn definition_reaches_a_declared_generated_root_in_a_synced_workspace() {
+    let workspace = tempfile::tempdir().unwrap();
+    let model = json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [
+            {"path": "java", "kind": "source", "language": "java"},
+            {"path": "emitted", "kind": "source", "language": "java", "generated": true}
+        ]
+    }]});
+    std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+    std::fs::write(
+        workspace.path().join(".vlie/project.json"),
+        model.to_string(),
+    )
+    .unwrap();
+    let a_text = "class A { Emitted e; }\n";
+    let files = [
+        ("java/A.java", a_text),
+        ("emitted/Emitted.java", "class Emitted {}\n"),
+    ];
+    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+    let (mut client, _workspace, uris) = session_in(workspace, &files, capabilities).await;
+    let found = client
+        .request(
+            2,
+            "textDocument/definition",
+            json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, "Emitted")}),
+        )
+        .await;
+    assert_eq!(found["result"][0]["targetUri"], json!(uris[1]), "{found}");
 }
 
 /// REQ-9928, ADR-0462: definition, workspace symbols and document symbols
@@ -3907,6 +4097,45 @@ async fn an_action_without_resolve_runs_as_a_command_that_applies_its_edit() {
     }
 }
 
+/// REQ-3313: an import quick fix resolves in a project whose `[format]`
+/// settings set two-space indentation, in Java and Kotlin. An import has no
+/// indentation, so its text is the same as without settings; the test
+/// drives the resolved settings through the whole resolve path.
+#[tokio::test]
+async fn a_quick_fix_resolves_in_a_two_space_project() {
+    let cases = [
+        (
+            "java",
+            "p/Single.java",
+            "package p;\npublic class Single {}\n",
+            ("A.java", "class A { Single s; }\n"),
+            "import p.Single;\n\n",
+        ),
+        (
+            "kotlin",
+            "p/Single.kt",
+            "package p\n\nclass Single\n",
+            ("A.kt", "class A(val s: Single)\n"),
+            "import p.Single\n\n",
+        ),
+    ];
+    for (language, path, helper, user, import) in cases {
+        let files = [
+            (path, helper),
+            (".vlie.toml", "[format]\nindent_width = 2\n"),
+        ];
+        let caps = serde_json::from_str::<Value>(RESOLVING).unwrap();
+        let mut session = ActionSession::open(language, &files, user, caps).await;
+        let listed = session.list(2, position(user.1, "Single"), None).await;
+        let action = action_titled(&listed, "Import 'p.Single'");
+        let resolved = session
+            .client
+            .request(3, "codeAction/resolve", action.clone())
+            .await;
+        assert_eq!(first_new_text(&resolved), import, "{language}: {resolved}");
+    }
+}
+
 /// REQ-9933: a lone import candidate is `isPreferred` and one of two isn't,
 /// and a client without `isPreferredSupport` gets no flag, in Java and
 /// Kotlin.
@@ -4420,19 +4649,13 @@ async fn references_cross_files() {
     // REQ-9827: a request with a partial result token gets its results
     // through `$/progress`, one batch per file searched, and an empty
     // final result.
-    let mut partial = ask(true);
-    partial["partialResultToken"] = json!("refs");
-    let streamed = client.request(4, "textDocument/references", partial).await;
+    let (streamed, batches) = client
+        .streamed(4, "textDocument/references", ask(true))
+        .await;
     assert_eq!(streamed["result"], json!([]), "{streamed}");
-    let mut batches = Vec::new();
-    while batches.iter().map(Vec::len).sum::<usize>() < 3 {
-        let progress = client.notification("$/progress").await;
-        assert_eq!(progress["params"]["token"], json!("refs"));
-        let batch = progress["params"]["value"].as_array().cloned();
-        batches.push(batch.unwrap_or_else(|| panic!("{progress}")));
-    }
     let mut files: Vec<Vec<&Value>> = batches
         .iter()
+        .filter_map(|batch| batch.as_array())
         .map(|batch| batch.iter().map(|l| &l["uri"]).collect())
         .collect();
     files.sort_by_key(Vec::len);
@@ -4477,6 +4700,25 @@ async fn hierarchy_items_round_trip() {
         incoming["result"][0]["fromRanges"][0]["start"],
         json!({"line": 1, "character": 32})
     );
+    // REQ-9827: with a partial result token the calls stream instead.
+    let (answer, partial) = client
+        .streamed(6, "callHierarchy/incomingCalls", json!({"item": item}))
+        .await;
+    assert_eq!(answer["result"], json!([]), "{answer}");
+    assert_eq!(partial, [incoming["result"].clone()]);
+}
+
+/// REQ-9827: workspace symbols stream before the empty final result.
+#[tokio::test]
+async fn workspace_symbols_stream_before_the_response() {
+    let files = [("A.java", "class Widget {}\n")];
+    let (mut client, _workspace, _uris) = session_on(&files, json!({})).await;
+    let query = json!({"query": "Widget"});
+    let whole = client.request(2, "workspace/symbol", query.clone()).await;
+    assert_eq!(whole["result"][0]["name"], json!("Widget"), "{whole}");
+    let (answer, partial) = client.streamed(3, "workspace/symbol", query).await;
+    assert_eq!(answer["result"], json!([]), "{answer}");
+    assert_eq!(partial, [whole["result"].clone()]);
 }
 
 /// REQ-9878: past the last parameter, `activeParameter` is `null` for a
@@ -6161,4 +6403,396 @@ async fn formatting_range_formatting_and_format_on_save_work_in_java_and_kotlin(
         assert_eq!(save_edits.len(), 1, "{name}: {on_save}");
         assert_eq!(save_edits[0]["newText"], expected_full, "{name}: {on_save}");
     }
+}
+
+/// REQ-7423: a running server follows `[lint].generated` on a generated
+/// document, for a client it publishes to and for one that pulls: the lint
+/// comes and goes with the setting and the compilation error stays.
+#[tokio::test]
+async fn a_changed_generated_lint_setting_reaches_push_and_pull_clients() {
+    let files = [
+        (
+            "target/generated-sources/annotations/A.java",
+            "import p.Helper;\nclass A { void f() { break; } }\n",
+        ),
+        ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+    ];
+    let lint = "J50001".to_owned();
+    fn codes(diagnostics: &Value) -> Vec<String> {
+        diagnostics
+            .as_array()
+            .unwrap_or_else(|| panic!("{diagnostics}"))
+            .iter()
+            .filter_map(|d| d["code"].as_str().map(str::to_owned))
+            .collect()
+    }
+    for pulls in [false, true] {
+        let capabilities = if pulls {
+            json!({
+                "textDocument": {"diagnostic": {}},
+                "workspace": {"diagnostics": {"refreshSupport": true}}
+            })
+        } else {
+            json!({})
+        };
+        let (mut client, workspace, uris) = session_on(&files, capabilities).await;
+        let config = workspace.path().join(".vlie.toml");
+        let config_uri = vlie_lsp::uri::from_path(&config).0;
+        let mut errors = Vec::new();
+        // The setting unset, on, and off again, with the change that says so.
+        for (step, (setting, change)) in [(None, 0), (Some(true), 1), (Some(false), 2)]
+            .into_iter()
+            .enumerate()
+        {
+            let on = setting == Some(true);
+            if let Some(on) = setting {
+                std::fs::write(&config, format!("[lint]\ngenerated = {on}\n")).unwrap();
+                client.skipped.clear();
+                client
+                    .notify(
+                        "workspace/didChangeWatchedFiles",
+                        json!({"changes": [{"uri": config_uri, "type": change}]}),
+                    )
+                    .await;
+            }
+            let shown = if pulls {
+                if setting.is_some() {
+                    client.server_request("workspace/diagnostic/refresh").await;
+                }
+                let pulled = client
+                    .request(
+                        2 + step as i64,
+                        "textDocument/diagnostic",
+                        json!({"textDocument": {"uri": uris[0]}}),
+                    )
+                    .await;
+                codes(&pulled["result"]["items"])
+            } else {
+                let deadline = deadline();
+                loop {
+                    let published = client
+                        .notification_by("textDocument/publishDiagnostics", deadline)
+                        .await;
+                    if published["params"]["uri"] != json!(uris[0]) {
+                        continue;
+                    }
+                    let shown = codes(&published["params"]["diagnostics"]);
+                    if !shown.is_empty() && shown.contains(&lint) == on {
+                        break shown;
+                    }
+                }
+            };
+            assert_eq!(
+                shown.contains(&lint),
+                on,
+                "pulls {pulls}, {setting:?}: {shown:?}"
+            );
+            let kept: Vec<String> = shown.into_iter().filter(|c| *c != lint).collect();
+            assert!(!kept.is_empty(), "pulls {pulls}: the error is reported");
+            if step == 0 {
+                errors = kept;
+            } else {
+                assert_eq!(kept, errors, "pulls {pulls}, {setting:?}");
+            }
+        }
+    }
+}
+
+/// REQ-8872, REQ-3308, REQ-9831: formatting, range formatting, and
+/// format-on-save resolve the same per-file settings as `vlie fmt`. The
+/// language tables of `.vlie.toml` win over `.editorconfig`, which wins over
+/// the request's `tabSize`; `.kts` follows the Kotlin table.
+#[tokio::test]
+async fn editor_formatting_applies_language_tables_and_editorconfig() {
+    let java = "class A{\nvoid f(){int x=1; /* inline */}}\n";
+    let kotlin = "class B{\nfun f(){val x=1 // keep\n}}\n";
+    let script = "fun f(){println(1)}\n";
+    // Wraps at the 60 columns `.editorconfig` sets, which no `.vlie.toml`
+    // key overrides.
+    let wide = "class W{void f(){call(alphaaaaaaaa,betaaaaaaaaa,gammaaaaaaaa,deltaaaaaaaaa);}}\n";
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", java),
+            ("B.kt", kotlin),
+            ("build.kts", script),
+            ("W.java", wide),
+            (
+                ".vlie.toml",
+                "[format.java]\nindent_width = 2\n\n[format.kotlin]\nindent_width = 3\n",
+            ),
+            (
+                ".editorconfig",
+                "root = true\n[*]\nindent_size = 8\nmax_line_length = 60\n[*.kts]\nindent_size = 5\n",
+            ),
+        ],
+        json!({}),
+    )
+    .await;
+    for (uri, language, text) in [
+        (&uris[1], "kotlin", kotlin),
+        (&uris[2], "kotlin", script),
+        (&uris[3], "java", wide),
+    ] {
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+            )
+            .await;
+    }
+    // The request asks for eight spaces; the project's widths decide.
+    let options = json!({"tabSize": 8, "insertSpaces": true});
+    let expectations = [
+        (
+            0,
+            "class A {\n  void f() {\n    int x = 1; /* inline */\n  }\n}\n",
+        ),
+        (
+            1,
+            "class B {\n   fun f() {\n      val x = 1 // keep\n   }\n}\n",
+        ),
+        (2, "fun f() {\n   println(1)\n}\n"),
+        (
+            3,
+            "class W {\n  void f() {\n    call(\n      alphaaaaaaaa,\n      betaaaaaaaaa,\n      gammaaaaaaaa,\n      deltaaaaaaaaa\n    );\n  }\n}\n",
+        ),
+    ];
+    let mut id = 10;
+    for (index, expected) in expectations {
+        id += 1;
+        let response = client
+            .request(
+                id,
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": uris[index]}, "options": options}),
+            )
+            .await;
+        assert_eq!(response["result"][0]["newText"], expected, "{response}");
+    }
+
+    // Format-on-save carries no editor options and gets the same layout.
+    client
+        .notify(
+            "workspace/didChangeConfiguration",
+            json!({"settings": {"vlie": {"formatOnSave": true}}}),
+        )
+        .await;
+    for (index, expected) in expectations {
+        id += 1;
+        let saved = client
+            .request(
+                id,
+                "textDocument/willSaveWaitUntil",
+                json!({"textDocument": {"uri": uris[index]}, "reason": 1}),
+            )
+            .await;
+        assert_eq!(saved["result"][0]["newText"], expected, "{saved}");
+    }
+}
+
+/// REQ-8872: without `.vlie.toml` or `.editorconfig`, the editor's own
+/// `tabSize` and `insertSpaces` decide the layout.
+#[tokio::test]
+async fn editor_options_apply_when_the_project_sets_no_format_settings() {
+    let (mut client, _workspace, uris) =
+        session_on(&[("A.java", "class A{int x;}\n")], json!({})).await;
+    let response = client
+        .request(
+            2,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uris[0]}, "options": {"tabSize": 2, "insertSpaces": true}}),
+        )
+        .await;
+    assert_eq!(response["result"][0]["newText"], "class A {\n  int x;\n}\n");
+}
+
+/// Opens `text` as the document `uri` names.
+async fn open_document(client: &mut TestClient, uri: &str, language: &str, text: &str) {
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+        )
+        .await;
+}
+
+/// REQ-8872: the nearest `.vlie.toml` of each file decides, so a nested
+/// project's file, a file of the workspace root, and a file of a folder
+/// outside the workspace get what `vlie fmt` gives them (see
+/// `fmt_resolves_the_nearest_config_per_file` in `tests/it/smoke.rs`, which
+/// formats the same layout with the same expectations).
+#[tokio::test]
+async fn formatting_resolves_the_nearest_config_per_file() {
+    let source = "class A{void f(){int x=1;}}\n";
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", source),
+            ("pkg/B.java", source),
+            (".vlie.toml", "[format]\nindent_width = 3\n"),
+            ("pkg/.vlie.toml", "[format]\nindent_width = 2\n"),
+        ],
+        json!({}),
+    )
+    .await;
+    open_document(&mut client, &uris[1], "java", source).await;
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(
+        outside.path().join(".vlie.toml"),
+        "[format]\nindent_width = 5\n",
+    )
+    .unwrap();
+    let outside_path = outside.path().join("C.java");
+    std::fs::write(&outside_path, source).unwrap();
+    let outside_uri = vlie_lsp::uri::from_path(&outside_path).0;
+    open_document(&mut client, &outside_uri, "java", source).await;
+
+    let options = json!({"tabSize": 8, "insertSpaces": true});
+    for (id, uri, indent) in [(2, &uris[0], 3), (3, &uris[1], 2), (4, &outside_uri, 5)] {
+        let response = client
+            .request(
+                id,
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": uri}, "options": options}),
+            )
+            .await;
+        let pad = " ".repeat(indent);
+        let expected = format!("class A {{\n{pad}void f() {{\n{pad}{pad}int x = 1;\n{pad}}}\n}}\n");
+        assert_eq!(
+            response["result"][0]["newText"], expected,
+            "{uri}: {response}"
+        );
+    }
+}
+
+/// REQ-8872: a request that arrives before the server initializes (so
+/// before indexing could have finished) already formats with the project's
+/// settings.
+#[tokio::test]
+async fn formatting_uses_project_settings_before_indexing_ends() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("A.java");
+    let source = "class A{int x;}\n";
+    std::fs::write(&path, source).unwrap();
+    std::fs::write(
+        workspace.path().join(".vlie.toml"),
+        "[format]\nindent_width = 2\n",
+    )
+    .unwrap();
+    let uri = vlie_lsp::uri::from_path(&path).0;
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {}}),
+        )
+        .await;
+    open_document(&mut client, &uri, "java", source).await;
+    let response = client
+        .request(
+            2,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uri}, "options": {"tabSize": 8, "insertSpaces": true}}),
+        )
+        .await;
+    assert_eq!(response["result"][0]["newText"], "class A {\n  int x;\n}\n");
+}
+
+/// REQ-8872, REQ-1424, REQ-9859, REQ-9860: range, multi-range and on-type
+/// formatting use the project's settings, and formatted text is a fixed
+/// point of full-document formatting.
+#[tokio::test]
+async fn range_ranges_and_on_type_formatting_use_project_settings() {
+    let source = "class A {\n  void f() {\n    int   a=1;\n    int   b=2;\n\n  }\n}\n";
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", source),
+            (".vlie.toml", "[format.java]\nindent_width = 2\n"),
+            (".editorconfig", "root = true\n[*]\nindent_size = 8\n"),
+        ],
+        json!({}),
+    )
+    .await;
+    let options = json!({"tabSize": 8, "insertSpaces": true});
+    let first = json!({"start": {"line": 2, "character": 4}, "end": {"line": 2, "character": 10}});
+    let second = json!({"start": {"line": 3, "character": 4}, "end": {"line": 3, "character": 10}});
+    let single = client
+        .request(
+            2,
+            "textDocument/rangeFormatting",
+            json!({"textDocument": {"uri": uris[0]}, "range": first, "options": options}),
+        )
+        .await;
+    assert_eq!(single["result"][0]["newText"], "    int a = 1;", "{single}");
+    let multi = client
+        .request(
+            3,
+            "textDocument/rangesFormatting",
+            json!({"textDocument": {"uri": uris[0]}, "ranges": [first, second], "options": options}),
+        )
+        .await;
+    assert_eq!(
+        multi["result"],
+        json!([
+            {"newText": "    int a = 1;", "range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 14}}},
+            {"newText": "    int b = 2;", "range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 14}}},
+        ]),
+        "{multi}"
+    );
+    // A newline typed in the body of `f` indents to two levels of two.
+    let typed = client
+        .request(
+            4,
+            "textDocument/onTypeFormatting",
+            json!({"textDocument": {"uri": uris[0]}, "position": {"line": 4, "character": 0},
+                   "ch": "\n", "options": options}),
+        )
+        .await;
+    assert_eq!(typed["result"][0]["newText"], "    ", "{typed}");
+
+    // The formatted document is a fixed point.
+    let formatted = "class A {\n  void f() {\n    int a = 1;\n    int b = 2;\n  }\n}\n";
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", formatted),
+            (".vlie.toml", "[format.java]\nindent_width = 2\n"),
+        ],
+        json!({}),
+    )
+    .await;
+    let again = client
+        .request(
+            2,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uris[0]}, "options": options}),
+        )
+        .await;
+    assert_eq!(again["result"], json!([]), "{again}");
+}
+
+/// REQ-3314: a malformed `[format]` does not stop formatting; the server
+/// ignores the file's settings and formats as if the project set none, with
+/// the request's own options.
+#[tokio::test]
+async fn an_invalid_format_table_falls_back_to_the_defaults() {
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("A.java", "class A{int x;}\n"),
+            (".vlie.toml", "[format]\nindent_width = 99\n"),
+        ],
+        json!({}),
+    )
+    .await;
+    let response = client
+        .request(
+            2,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uris[0]}, "options": {"tabSize": 3, "insertSpaces": true}}),
+        )
+        .await;
+    assert_eq!(
+        response["result"][0]["newText"],
+        "class A {\n   int x;\n}\n"
+    );
 }

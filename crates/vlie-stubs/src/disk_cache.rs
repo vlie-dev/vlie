@@ -100,14 +100,18 @@ use crate::jdk_modules::ModuleDescriptor;
 // 58: cached ct.sym stubs omit the synthetic host class-file version.
 // 59: Kotlin metadata uses structured declarations, types and contracts.
 // 60: a value class's `f-impl` bridge no longer stands for the member `f`.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 60;
+// 61: `KotlinClassInfo` records that a class's metadata did not decode
+//     (`metadata_undecoded`), so its missing facts are not read as empty.
+// 62: an archive index holds the source sets of a composite metadata archive.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 62;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
 /// this changes only with the table's layout.
 // 56: multi-release indexes ignore versioned entries below Java 9 and
 // consult only the main manifest section for the multi-release flag.
-const DECL_INDEX_FORMAT_VERSION: u32 = 57;
+// 58: an index holds the source sets of a composite metadata archive.
+const DECL_INDEX_FORMAT_VERSION: u32 = 58;
 
 /// Error type for cache operations.
 #[derive(Debug, thiserror::Error)]
@@ -408,8 +412,12 @@ mod tests {
         index.insert(stub.fqn.to_string(), "pkg/LongClassName.class".into());
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&(stub, index)).unwrap();
         assert_eq!(
-            (CACHE_FORMAT_VERSION, xxhash_rust::xxh3::xxh3_64(&bytes)),
-            (60, 15_123_702_487_943_703_076)
+            (
+                CACHE_FORMAT_VERSION,
+                DECL_INDEX_FORMAT_VERSION,
+                xxhash_rust::xxh3::xxh3_64(&bytes)
+            ),
+            (62, 58, 16_231_448_645_261_843_771)
         );
     }
 

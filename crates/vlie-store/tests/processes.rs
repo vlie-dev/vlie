@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The store across processes: a writer killed mid-transaction, two
-//! writers at once, and a process whose peer grows the map (REQ-9898,
-//! REQ-9899, REQ-8250).
+//! writers at once, a process whose peer grows the map, and a peer that holds
+//! the write lock or dies holding it (REQ-9898, REQ-9899, REQ-8250,
+//! REQ-8634, REQ-8635).
 //!
 //! Each test re-executes this test binary as a child running one of the
 //! `child_*` entry points, selected by environment variables. An entry point
@@ -52,6 +53,10 @@ fn child(mode: &str, dir: &Path, first: u32) -> Command {
         "truncate" => "child_truncate",
         "verify" => "child_verify",
         "peer" => "child_peer",
+        "hold" => "child_holder",
+        "open" => "child_open",
+        "reader" => "child_reader",
+        "contend" => "child_contend",
         _ => "child_write",
     };
     command
@@ -556,4 +561,318 @@ fn truncated_mapping_is_quarantined_then_rebuilt() {
         .write(|w| w.put(Table::Stubs, b"key", &43u32))
         .unwrap();
     assert_eq!(store.get::<u32>(Table::Stubs, b"key"), Some(43));
+}
+
+/// How long a write waits for a peer's write lock before it runs read-only.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Holds the write lock, inside one write transaction, until killed, and
+/// tells its parent when it does.
+#[test]
+fn child_holder() {
+    if std::env::var(MODE).as_deref() != Ok("hold") {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    store
+        .write(|w| {
+            w.put(Table::ItemTree, &KEYS.to_be_bytes(), &value_for(KEYS))?;
+            println!("held");
+            std::io::stdout().flush().unwrap();
+            std::thread::sleep(Duration::from_secs(120));
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// Start a process that holds the write lock, once it does.
+fn holder(dir: &Path) -> std::process::Child {
+    let mut command = child("hold", dir, 0);
+    let mut holder = command.stdout(Stdio::piped()).spawn().unwrap();
+    // The test harness prints its own lines before the child's.
+    let held = BufReader::new(holder.stdout.as_mut().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line.contains("held"));
+    assert!(held, "the holder never took the write lock");
+    holder
+}
+
+/// REQ-8634: a write that can't take the write lock a peer holds within two
+/// seconds fails and leaves the instance read-only. Reads go on, later
+/// writes fail at once instead of waiting again, and a write that finds the
+/// lock free ends the mode.
+#[test]
+fn a_writer_that_waits_two_seconds_runs_read_only() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::shared(dir.path()).unwrap();
+    let key = 7_u32;
+    store
+        .write(|w| w.put(Table::ItemTree, &key.to_be_bytes(), &value_for(key)))
+        .unwrap();
+    let mut holder = holder(dir.path());
+
+    let started = std::time::Instant::now();
+    let refused = store
+        .write(|w| w.put(Table::ItemTree, &1_u32.to_be_bytes(), &value_for(1)))
+        .unwrap_err();
+    let waited = started.elapsed();
+    assert!(
+        waited >= LOCK_WAIT && waited < LOCK_WAIT * 4,
+        "the write waited {waited:?}"
+    );
+    let vlie_store::StoreError::ReadOnly { holder: named } = refused else {
+        panic!("expected a read-only refusal, got {refused:?}");
+    };
+    assert_eq!(named, holder.id().to_string());
+    assert!(store.is_read_only());
+
+    // Reads work, and a second write fails at once.
+    assert_eq!(
+        store.get::<(u32, u64)>(Table::ItemTree, &key.to_be_bytes()),
+        Some(value_for(key))
+    );
+    let started = std::time::Instant::now();
+    assert!(
+        store
+            .write(|w| w.put(Table::ItemTree, &2_u32.to_be_bytes(), &value_for(2)))
+            .is_err()
+    );
+    assert!(started.elapsed() < LOCK_WAIT / 2);
+
+    // The holder leaves, and the next write takes the lock.
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    store
+        .write(|w| w.put(Table::ItemTree, &3_u32.to_be_bytes(), &value_for(3)))
+        .unwrap();
+    assert!(!store.is_read_only());
+    assert_eq!(
+        store.get::<(u32, u64)>(Table::ItemTree, &3_u32.to_be_bytes()),
+        Some(value_for(3))
+    );
+}
+
+/// REQ-8635: the process that recorded itself in the lock file died, so its
+/// lock is stale: a write takes it at once, without waiting out the two
+/// seconds and without running read-only, and the killed transaction's
+/// writes never reached the store.
+#[test]
+fn the_lock_of_a_dead_process_is_taken_at_once() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut holder = holder(dir.path());
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+
+    let store = Store::shared(dir.path()).unwrap();
+    let started = std::time::Instant::now();
+    store
+        .write(|w| w.put(Table::ItemTree, &5_u32.to_be_bytes(), &value_for(5)))
+        .unwrap();
+    assert!(started.elapsed() < LOCK_WAIT, "{:?}", started.elapsed());
+    assert!(!store.is_read_only());
+    assert_eq!(
+        store.get::<(u32, u64)>(Table::ItemTree, &KEYS.to_be_bytes()),
+        None
+    );
+    let recorded = std::fs::read_to_string(store.path().join("writer.lock")).unwrap();
+    assert_eq!(recorded, std::process::id().to_string());
+}
+
+/// Print `line` for the parent, behind the marker that tells it from the
+/// test harness's own text, which can precede it on the same line.
+fn report(line: &str) {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "RESULT {line}").unwrap();
+    out.flush().unwrap();
+}
+
+/// The next line a child reported.
+fn reported(lines: &mut impl Iterator<Item = String>) -> String {
+    lines
+        .find_map(|line| {
+            line.split_once("RESULT ")
+                .map(|(_, result)| result.to_owned())
+        })
+        .expect("the child exited without reporting")
+}
+
+/// Opens the store while a peer holds the write lock, reports how long that
+/// took and whether the store is read-only and serves a read, then waits for
+/// its parent and writes.
+#[test]
+fn child_open() {
+    if std::env::var(MODE).as_deref() != Ok("open") {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let started = std::time::Instant::now();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    let opened = started.elapsed();
+    let read = store.get::<(u32, u64)>(Table::ItemTree, &7_u32.to_be_bytes());
+    report(&format!(
+        "opened {} read_only={} read={} stale={}",
+        opened.as_millis(),
+        store.is_read_only(),
+        read == Some(value_for(7)),
+        store.stale_readers_cleared()
+    ));
+    let mut go = String::new();
+    std::io::stdin().read_line(&mut go).unwrap();
+    store
+        .write(|w| w.put(Table::ItemTree, &9_u32.to_be_bytes(), &value_for(9)))
+        .unwrap();
+    report(&format!("wrote read_only={}", store.is_read_only()));
+}
+
+/// REQ-8634: a process that opens a store in the current format while a peer
+/// holds the write lock opens within the bound, read-only, serves reads, and
+/// writes once the holder has died.
+#[test]
+fn a_process_opening_under_contention_opens_read_only() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let store = Store::shared(dir.path()).unwrap();
+        store
+            .write(|w| w.put(Table::ItemTree, &7_u32.to_be_bytes(), &value_for(7)))
+            .unwrap();
+    }
+    let mut holder = holder(dir.path());
+    let mut opener = child("open", dir.path(), 0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(opener.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok);
+    let opened = reported(&mut lines);
+    let fields: Vec<&str> = opened.split_whitespace().collect();
+    let millis: u64 = fields[1].parse().unwrap();
+    assert!(
+        Duration::from_millis(millis) < LOCK_WAIT * 4,
+        "the open took {millis} ms"
+    );
+    assert_eq!(&fields[2..4], ["read_only=true", "read=true"], "{opened}");
+
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    writeln!(opener.stdin.take().unwrap()).unwrap();
+    assert_eq!(reported(&mut lines), "wrote read_only=false");
+    assert!(opener.wait().unwrap().success());
+}
+
+/// Holds a read transaction until killed, and tells its parent when it does.
+#[test]
+fn child_reader() {
+    if std::env::var(MODE).as_deref() != Ok("reader") {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    store
+        .write(|w| w.put(Table::ItemTree, &7_u32.to_be_bytes(), &value_for(7)))
+        .unwrap();
+    store.get_with(Table::ItemTree, &7_u32.to_be_bytes(), |_| {
+        report("reading");
+        std::thread::sleep(Duration::from_secs(120));
+    });
+}
+
+/// Opening a store clears the reader slot of a process killed while it read,
+/// which would otherwise keep LMDB from reusing the pages that reader saw.
+/// LMDB starts the reader table over when the opener is the only process
+/// with the store open, so a peer keeps it open meanwhile.
+#[test]
+fn opening_clears_the_reader_slot_of_a_killed_process() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let peer = Store::shared(dir.path()).unwrap();
+    assert_eq!(peer.stale_readers_cleared(), 0);
+    let mut reader = child("reader", dir.path(), 0)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(reader.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok);
+    assert_eq!(reported(&mut lines), "reading");
+    reader.kill().unwrap();
+    reader.wait().unwrap();
+
+    let mut opener = child("open", dir.path(), 0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(opener.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok);
+    let opened = reported(&mut lines);
+    assert!(opened.ends_with("stale=1"), "{opened}");
+    writeln!(opener.stdin.take().unwrap()).unwrap();
+    assert!(opener.wait().unwrap().success());
+}
+
+/// Writes large transactions back to back for a few seconds and fails on
+/// the first write that errs.
+#[test]
+fn child_contend() {
+    if std::env::var(MODE).as_deref() != Ok("contend") {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let first: u32 = std::env::var(FIRST).unwrap().parse().unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(4);
+    let mut writes = 0_u32;
+    while std::time::Instant::now() < until {
+        store
+            .write(|w| {
+                for i in 0..4 {
+                    w.put(Table::ItemTree, &(first + i).to_be_bytes(), &big_value(i))?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        writes += 1;
+    }
+    report(&format!("writes={writes}"));
+}
+
+/// REQ-8634, REQ-9899: two processes writing back to back for seconds share
+/// the lock fairly, so neither waits out the bound and no write fails.
+#[test]
+fn two_busy_writers_never_starve_each_other() {
+    if std::env::var(MODE).is_ok() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let spawn = |first| {
+        child("contend", dir.path(), first)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let (mut a, mut b) = (spawn(0), spawn(100));
+    for peer in [&mut a, &mut b] {
+        let mut lines = BufReader::new(peer.stdout.take().unwrap())
+            .lines()
+            .map_while(Result::ok);
+        let writes = reported(&mut lines);
+        assert!(writes.starts_with("writes="), "{writes}");
+        assert!(peer.wait().unwrap().success());
+    }
 }

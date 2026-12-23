@@ -224,6 +224,8 @@ pub(crate) struct FileView {
 /// no database and no VFS, so the language server scans on a background
 /// job and applies the scan on its main loop (ADR-0457).
 pub struct WorkspaceScan {
+    /// The canonical workspace root the scan read.
+    workspace_root: PathBuf,
     modules: Vec<ModuleRoots>,
     source_roots: Vec<PathBuf>,
     /// Each admitted source file in discovery order, with what reading it
@@ -719,6 +721,9 @@ pub fn discover_workspace(
         .collect();
     DiscoveredWorkspace {
         scan: WorkspaceScan {
+            workspace_root: workspace_root
+                .canonicalize()
+                .unwrap_or_else(|_| workspace_root.to_path_buf()),
             synced: resolved.synced_root_count > 0,
             modules: resolved.modules,
             source_roots,
@@ -838,6 +843,7 @@ pub fn apply_workspace_scan<D: Db>(
     scan: WorkspaceScan,
 ) -> BootstrapReport {
     let WorkspaceScan {
+        workspace_root,
         modules,
         source_roots,
         discovered,
@@ -1014,7 +1020,15 @@ pub fn apply_workspace_scan<D: Db>(
             .unwrap_or_else(|_| root.path.clone());
         generated.insert(vlie_common::logical_path(&path));
     }
+    let mut workspace_roots = db
+        .module_assignments()
+        .map(|ma| ma.workspace_roots(db).clone())
+        .unwrap_or_default();
+    workspace_roots.insert(vlie_common::logical_path(&workspace_root));
     let module_assignments = vlie_salsa::ModuleAssignments::new(db, assignments, dependencies);
+    module_assignments
+        .set_workspace_roots(db)
+        .to(workspace_roots);
     if !generated.is_empty() {
         module_assignments.set_generated_roots(db).to(generated);
     }
@@ -1432,7 +1446,16 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     // whose class entries depend on the referencing compilation's release.
     let mut listed: FxHashSet<PathBuf> = jars.iter().map(|jar| jar.path.clone()).collect();
     let mut add_archive = |path: PathBuf, hash, sources: Option<PathBuf>| {
-        if vlie_stubs::is_multi_release_jar(&path) {
+        // A composite metadata archive is read one source set at a time,
+        // each its own entry, as the compilations that read it choose.
+        if let Some(composite) = vlie_stubs::CompositeArchive::open(&path) {
+            for source_set in composite.source_sets {
+                jars.push(
+                    JarEntry::source_set_of(path.clone(), hash, source_set)
+                        .with_sources(sources.clone()),
+                );
+            }
+        } else if vlie_stubs::is_multi_release_jar(&path) {
             let views = releases
                 .remove(&path)
                 .unwrap_or_else(|| BTreeSet::from([u16::from(host.0)]));
@@ -2030,6 +2053,7 @@ fn synced_modules(
             })
             .clone()
     };
+    let mut composites = crate::kmp_metadata::CompositeArchives::default();
     let modules: Vec<ModuleRoots> = config
         .modules
         .iter()
@@ -2181,6 +2205,14 @@ fn synced_modules(
                             archives,
                         );
                     }
+                    let kmp_source_sets = Arc::new(crate::kmp_metadata::kmp_source_sets(
+                        config,
+                        m,
+                        &derived,
+                        c,
+                        &archives,
+                        &mut composites,
+                    ));
                     let archives: Arc<[PathBuf]> = archives.into();
                     let local = |name: &String| vlie_salsa::CompilationId {
                         module: smol_str::SmolStr::new(&m.id),
@@ -2223,6 +2255,7 @@ fn synced_modules(
                         smol_str::SmolStr::new(&c.name),
                         vlie_salsa::Compilation {
                             archives: Some(archives),
+                            kmp_source_sets,
                             target_platform: c.target_platform,
                             friend_compilations: c.friend_compilations.iter().map(local).collect(),
                             kmp_depends_on: c.kmp_depends_on.iter().map(local).collect(),
@@ -2992,6 +3025,8 @@ mod tests {
                     depends_on: Vec::new(),
                     target_platform: Default::default(),
                     kmp_depends_on: Vec::new(),
+                    kmp_variants: None,
+                    kmp_default_source_set: false,
                     friend_compilations: Vec::new(),
                     kotlin_compiler_args: None,
                     java_release: None,
@@ -3999,6 +4034,8 @@ mod tests {
                 depends_on: Vec::new(),
                 target_platform: Default::default(),
                 kmp_depends_on: Vec::new(),
+                kmp_variants: None,
+                kmp_default_source_set: false,
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,
@@ -4122,6 +4159,8 @@ mod tests {
                 depends_on: Vec::new(),
                 target_platform: Default::default(),
                 kmp_depends_on: Vec::new(),
+                kmp_variants: None,
+                kmp_default_source_set: false,
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,
@@ -4492,7 +4531,11 @@ mod tests {
             "a synced source root under a target/ directory must still be indexed"
         );
         let source = db.lookup_file(report.files_indexed[0]).unwrap();
-        assert!(db.module_assignments().unwrap().is_generated(&db, source));
+        assert!(
+            db.module_assignments()
+                .unwrap()
+                .is_declared_generated(&db, source)
+        );
     }
 
     /// Regression test: a *partial* sync — a large multi-module reactor
@@ -4849,6 +4892,8 @@ mod tests {
             depends_on: Vec::new(),
             target_platform: Default::default(),
             kmp_depends_on: Vec::new(),
+            kmp_variants: None,
+            kmp_default_source_set: false,
             friend_compilations: Vec::new(),
             kotlin_compiler_args: None,
             java_release: None,
@@ -5270,6 +5315,8 @@ mod tests {
                 depends_on: depends_on.iter().map(|s| (*s).to_string()).collect(),
                 target_platform: Default::default(),
                 kmp_depends_on: Vec::new(),
+                kmp_variants: None,
+                kmp_default_source_set: false,
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,
@@ -5455,5 +5502,242 @@ mod tests {
             })
             .collect();
         assert_eq!(unresolved, vec![first, shared, third]);
+    }
+
+    /// A module of the project model with one Java source root per entry of
+    /// `roots`, as `(path, generated)`, depending on the modules `deps`.
+    fn module_with_roots(
+        name: &str,
+        roots: &[(&str, bool)],
+        deps: &[&str],
+    ) -> vlie_project::ModuleConfig {
+        vlie_project::ModuleConfig {
+            dependency_refs: Vec::new(),
+            id: format!(":{name}"),
+            display_name: None,
+            path: None,
+            source_roots: roots
+                .iter()
+                .map(|&(path, generated)| vlie_project::sync::SourceRootConfig {
+                    path: path.to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated,
+                    package_prefix: None,
+                    excludes: Vec::new(),
+                })
+                .collect(),
+            dependencies: Vec::new(),
+            module_deps: deps
+                .iter()
+                .map(|d| vlie_project::sync::ModuleDepConfig {
+                    id: d.to_string(),
+                    scope: "compile".to_string(),
+                    exported: false,
+                    compilation: None,
+                })
+                .collect(),
+            compiler: None,
+            compilations: Vec::new(),
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            unresolved_dependencies: Vec::new(),
+        }
+    }
+
+    fn write_java(root: &Path, rel: &str, text: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// Which of the indexed files the workspace treats as generated, by the
+    /// file name's stem.
+    fn generated_stems(db: &VlieDatabase, vfs: &Vfs, report: &BootstrapReport) -> Vec<String> {
+        let mut stems: Vec<String> = report
+            .files_indexed
+            .iter()
+            .filter(|&&id| vlie_salsa::is_generated(db, db.lookup_file(id).unwrap()))
+            .map(|&id| {
+                vfs.file_path(id)
+                    .file_stem()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        stems.sort();
+        stems
+    }
+
+    /// A source root the project model declares generated marks its files
+    /// generated wherever it lies, and an ordinary synced root, trusted all
+    /// the same, marks none.
+    #[test]
+    fn a_declared_generated_root_marks_its_files_generated() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_java(tmp.path(), "src/main/java/Written.java", "class Written {}");
+        write_java(tmp.path(), "gen/java/Emitted.java", "class Emitted {}");
+        let config = project(vec![module_with_roots(
+            "m",
+            &[("src/main/java", false), ("gen/java", true)],
+            &[],
+        )]);
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        assert_eq!(report.files_indexed.len(), 2);
+        assert_eq!(generated_stems(&db, &vfs, &report), ["Emitted"]);
+    }
+
+    /// With no project model, a file under any of the four conventional
+    /// generated-source directories is generated, one under compiled output
+    /// is not indexed.
+    #[test]
+    fn unsynced_generated_source_directories_mark_their_files_generated() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for (rel, class) in [
+            ("src/Written.java", "Written"),
+            (
+                "target/generated-sources/annotations/p/MavenAnno.java",
+                "MavenAnno",
+            ),
+            (
+                "target/generated-test-sources/test-annotations/p/MavenTest.java",
+                "MavenTest",
+            ),
+            (
+                "build/generated/sources/annotationProcessor/p/GradleAnno.java",
+                "GradleAnno",
+            ),
+            ("build/generated-src/p/GradleSrc.java", "GradleSrc"),
+            ("target/classes/Stale.java", "Stale"),
+        ] {
+            write_java(tmp.path(), rel, &format!("class {class} {{}}"));
+        }
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let indexed: Vec<String> = {
+            let mut names: Vec<String> = report
+                .files_indexed
+                .iter()
+                .map(|&id| {
+                    vfs.file_path(id)
+                        .file_stem()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(
+            indexed,
+            [
+                "GradleAnno",
+                "GradleSrc",
+                "MavenAnno",
+                "MavenTest",
+                "Written"
+            ]
+        );
+        assert_eq!(
+            generated_stems(&db, &vfs, &report),
+            ["GradleAnno", "GradleSrc", "MavenAnno", "MavenTest"]
+        );
+    }
+
+    /// A workspace checked out under a generated-source directory is
+    /// hand-written, and only the generated directories inside it aren't.
+    #[test]
+    fn a_workspace_under_a_generated_directory_is_hand_written() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("build/generated/proj");
+        write_java(&root, "src/Written.java", "class Written {}");
+        write_java(&root, "build/generated/Emitted.java", "class Emitted {}");
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, &root);
+
+        assert_eq!(report.files_indexed.len(), 2);
+        assert_eq!(generated_stems(&db, &vfs, &report), ["Emitted"]);
+    }
+
+    /// A generated file a module republishes byte for byte is one indexed
+    /// file, owned by the first module in order, which the republishing
+    /// module, depending on it, still sees. A republishing module that
+    /// depends on nothing keeps its copy.
+    #[test]
+    fn a_republished_generated_file_is_indexed_once_for_a_dependent_module() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let text = "package p; public class Parser {}";
+        write_java(tmp.path(), "core/gen/p/Parser.java", text);
+        write_java(tmp.path(), "web/gen/p/Parser.java", text);
+        write_java(tmp.path(), "solo/gen/p/Parser.java", text);
+        write_java(
+            tmp.path(),
+            "web/src/p/Use.java",
+            "package p; class Use { Parser parser; Absent absent; }",
+        );
+        let mut config = project(vec![
+            module_with_roots("core", &[("core/gen", true)], &[]),
+            module_with_roots("web", &[("web/src", false), ("web/gen", true)], &[":core"]),
+            module_with_roots("solo", &[("solo/gen", true)], &[]),
+        ]);
+        config.module_edges_complete = Some(true);
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let mut kept: Vec<String> = report
+            .files_indexed
+            .iter()
+            .map(|&id| vfs.file_path(id).to_string_lossy().into_owned())
+            .filter(|p| p.ends_with("Parser.java"))
+            .collect();
+        kept.sort();
+        assert_eq!(
+            kept.len(),
+            2,
+            "core's copy serves web; solo keeps its own: {kept:?}"
+        );
+        assert!(
+            kept[0].contains("/core/") && kept[1].contains("/solo/"),
+            "{kept:?}"
+        );
+        assert_eq!(
+            generated_stems(&db, &vfs, &report),
+            ["Parser", "Parser"],
+            "each kept copy is generated"
+        );
+        // `web` resolves the type through `core`'s copy: only the name no
+        // file declares is unresolved.
+        db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let user = report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id).ends_with("web/src/p/Use.java"))
+            .unwrap();
+        let unresolved: Vec<String> =
+            vlie_analysis::all_diagnostics(&db, db.lookup_file(user).unwrap())
+                .iter()
+                .filter(|d| d.kind.default_severity() == vlie_common::Severity::Error)
+                .map(|d| d.message().into_owned())
+                .collect();
+        assert_eq!(unresolved.len(), 1, "{unresolved:?}");
+        assert!(unresolved[0].contains("Absent"), "{unresolved:?}");
     }
 }

@@ -32,9 +32,14 @@ pub struct JarId {
     /// says; part of the identity, so each release gets its own index.
     #[returns(clone)]
     pub release: Option<u16>,
+    /// The source set of a Kotlin Multiplatform composite metadata archive
+    /// the entry reads, as [`crate::JarEntry::source_set`] says; part of the
+    /// identity, so each source set gets its own index.
+    #[returns(ref)]
+    pub source_set: Option<SmolStr>,
 }
 
-#[salsa::interned(debug)]
+#[salsa::interned(debug, constructor = new_raw)]
 pub struct TypeId {
     /// Where the type is declared, borrowed from the interned value; see
     /// [`TypeId::origin`] for an owned copy.
@@ -46,6 +51,18 @@ pub struct TypeId {
 }
 
 impl<'db> TypeId<'db> {
+    /// Interns the type `origin` declares under `fqn`. A declaration in a
+    /// refining view of a shared Kotlin multiplatform file is named by its
+    /// declaring file ([`crate::declaring_file`]), so it has one identity in
+    /// every compilation that reads the file and no view mints a second one.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one constructor allowed to intern, because it names the declaring file"
+    )]
+    pub fn new(db: &'db dyn crate::Db, origin: DeclOrigin, fqn: FqName) -> Self {
+        Self::new_raw(db, origin.in_declaring_file(db), fqn)
+    }
+
     /// An owned copy of [`TypeId::origin_ref`], for a caller that keeps or
     /// takes apart the origin. An anonymous or local class's origin holds
     /// boxed paths, so a hot path that only tests the origin, such as

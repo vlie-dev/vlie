@@ -4,23 +4,29 @@
 //! Kotlin library (`.klib`) metadata reading.
 //!
 //! A `commonMain` compilation of a multiplatform project compiles against
-//! metadata `.klib` archives rather than JARs: a ZIP holding a `manifest`
+//! metadata klibs rather than JARs: a klib component holds a `manifest`
 //! properties file and, per package, `linkdata/package_<fq name>/*.knm`
 //! fragments, each a `ProtoBuf.PackageFragment` with the klib extensions
-//! ([`crate::kotlin_builtins::parse_fragment`]). The layout puts every path
-//! under one component directory, `default/` by convention.
+//! ([`crate::kotlin_builtins::parse_fragment`]). A `.klib` archive puts its
+//! one component under a top-level directory, `default/` by convention. A
+//! multiplatform library's composite metadata archive, a `.jar`, holds one
+//! component per source set under `<sourceSet>/default/`, which
+//! [`read_composite`] reads each as its own klib.
 //!
 //! A klib's classes become metadata stubs like `.kotlin_builtins` ones, and
 //! each fragment's package declarations a file facade stub named
 //! `<package>.__<fragment>`, which no source spells.
 
+use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 use std::path::Path;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 
 use crate::class_stub::ClassStub;
-use crate::jar::JarReadError;
+use crate::jar::{JarReadError, MetadataBudget};
+use crate::kotlin_project_structure::ProjectStructure;
 use crate::kotlin_proto::Flavor;
 
 /// What a `.klib` declares.
@@ -30,6 +36,54 @@ pub struct KlibContents {
     pub unique_name: Option<SmolStr>,
     /// The library's classes and package facades.
     pub classes: Vec<ClassStub>,
+}
+
+/// What a composite metadata archive declares: each source set whose klib
+/// it holds, most specific first, with that klib's contents.
+#[derive(Debug, Default)]
+pub(crate) struct CompositeContents {
+    pub(crate) source_sets: Vec<(SmolStr, KlibContents)>,
+}
+
+/// A composite metadata archive's structure metadata and the source sets
+/// whose klib it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompositeArchive {
+    /// What its `META-INF/kotlin-project-structure-metadata.json` declares.
+    pub structure: ProjectStructure,
+    /// The source sets the archive holds a klib component of, most
+    /// specific first.
+    pub source_sets: Vec<SmolStr>,
+}
+
+impl CompositeArchive {
+    /// The composite metadata archive at `path`, or `None` when the path
+    /// names no readable archive with structure metadata.
+    pub fn open(path: &Path) -> Option<Self> {
+        if path.is_dir() || is_klib_path(path) {
+            return None;
+        }
+        let mut archive = crate::jar::open_archive(path).ok()?;
+        let structure = ProjectStructure::read(&mut archive).ok()??;
+        let held: BTreeSet<SmolStr> = archive
+            .file_names()
+            .filter_map(Result::ok)
+            .filter_map(|name| component_source_set(&name).map(SmolStr::new))
+            .collect();
+        let source_sets = structure.most_specific_first(&held);
+        Some(Self {
+            structure,
+            source_sets,
+        })
+    }
+}
+
+/// The source set whose klib component a composite archive's entry `name`
+/// is the manifest of, as in `commonMain/default/manifest`.
+fn component_source_set(name: &str) -> Option<&str> {
+    let mut parts = name.split('/');
+    let (source_set, _component, file) = (parts.next()?, parts.next()?, parts.next()?);
+    (parts.next().is_none() && file == "manifest" && source_set != "META-INF").then_some(source_set)
 }
 
 /// Whether `path` names a Kotlin library archive.
@@ -43,57 +97,165 @@ pub fn is_klib_path(path: &Path) -> bool {
 pub fn read_klib<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
 ) -> Result<KlibContents, JarReadError> {
-    let mut budget = crate::jar::MetadataBudget::default();
-    let mut manifest = None;
+    let mut budget = MetadataBudget::default();
+    read_components(archive, 1, &mut budget)?
+        .into_iter()
+        .next()
+        .map(|(_, contents)| contents)
+        .ok_or_else(|| JarReadError::ParseFailed("klib has no manifest".into()))
+}
+
+/// Read the composite metadata archive `archive`, or `None` when it has no
+/// structure metadata and so is none: each `<sourceSet>/<component>/` klib
+/// component, read as [`read_klib`] reads a `.klib`, under its source set.
+/// A source set holding several components declares what all of them do.
+pub(crate) fn read_composite<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+) -> Result<Option<CompositeContents>, JarReadError> {
+    let Some(structure) = ProjectStructure::read(archive)? else {
+        return Ok(None);
+    };
+    let mut budget = MetadataBudget::default();
+    let mut by_source_set: FxHashMap<SmolStr, KlibContents> = FxHashMap::default();
+    for (prefix, contents) in read_components(archive, 2, &mut budget)? {
+        let Some((source_set, _)) = prefix.split_once('/') else {
+            continue;
+        };
+        if source_set == "META-INF" {
+            continue;
+        }
+        let held = by_source_set.entry(SmolStr::new(source_set)).or_default();
+        held.unique_name = held.unique_name.take().or(contents.unique_name);
+        held.classes.extend(contents.classes);
+    }
+    let held: BTreeSet<SmolStr> = by_source_set.keys().cloned().collect();
+    let source_sets = structure
+        .most_specific_first(&held)
+        .into_iter()
+        .filter_map(|name| {
+            let contents = by_source_set.remove(&name)?;
+            Some((name, contents))
+        })
+        .collect();
+    Ok(Some(CompositeContents { source_sets }))
+}
+
+/// Every klib component of `archive` whose manifest sits `depth`
+/// directories deep, as (directory prefix, contents) in the order the
+/// archive lists the manifests: `default/` for a `.klib`, and
+/// `commonMain/default/` for a source set of a composite archive. A
+/// fragment that fails to decode is skipped; the first declaration of a
+/// name in a component wins.
+fn read_components<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    depth: usize,
+    budget: &mut MetadataBudget,
+) -> Result<Vec<(String, KlibContents)>, JarReadError> {
+    let mut components: Vec<(String, KlibContents)> = Vec::new();
     for i in 0..archive.len() {
         let file = archive.by_index(i)?;
         let name = file.name()?;
-        if name.split('/').count() == 2 && name.ends_with("/manifest") {
-            manifest = Some((
-                name.trim_end_matches("manifest").to_owned(),
-                budget.read(file)?,
-            ));
-            break;
+        if name.split('/').count() != depth + 1 || !name.ends_with("/manifest") {
+            continue;
         }
-    }
-    let (component, manifest) =
-        manifest.ok_or_else(|| JarReadError::ParseFailed("klib has no manifest".into()))?;
-    let mut contents = KlibContents {
-        unique_name: String::from_utf8_lossy(&manifest)
+        let prefix = name.trim_end_matches("manifest").to_owned();
+        if components.iter().any(|(p, _)| *p == prefix) {
+            continue;
+        }
+        let manifest = budget.read(file)?;
+        let unique_name = String::from_utf8_lossy(&manifest)
             .lines()
             .find_map(|line| line.strip_prefix("unique_name="))
-            .map(|n| SmolStr::new(n.trim())),
-        classes: Vec::new(),
-    };
-    let mut seen = rustc_hash::FxHashSet::default();
+            .map(|n| SmolStr::new(n.trim()));
+        components.push((
+            prefix,
+            KlibContents {
+                unique_name,
+                classes: Vec::new(),
+            },
+        ));
+    }
+    let by_prefix: FxHashMap<String, usize> = components
+        .iter()
+        .enumerate()
+        .map(|(i, (prefix, _))| (prefix.clone(), i))
+        .collect();
+    let mut seen: Vec<FxHashSet<SmolStr>> = vec![FxHashSet::default(); components.len()];
     for i in 0..archive.len() {
         let entry = archive.by_index(i)?;
         let name = entry.name()?;
-        let Some((package, stem)) = name.strip_prefix(&component).and_then(fragment_path) else {
+        // The component directory is the entry's first `depth` segments.
+        let Some((cut, _)) = name.match_indices('/').nth(depth - 1) else {
             continue;
         };
-
-        let facade = if package.is_empty() {
-            format!("__{stem}")
-        } else {
-            format!("{package}.__{stem}")
+        let Some(&component) = name.get(..=cut).and_then(|prefix| by_prefix.get(prefix)) else {
+            continue;
         };
+        let Some((package, stem)) = name.get(cut + 1..).and_then(fragment_path) else {
+            continue;
+        };
+        let (prefix, contents) = &components[component];
+        let facade = facade_name(package, &component_identity(prefix, contents), stem);
         let bytes = budget.read(entry)?;
         let Ok(fragment) =
             crate::kotlin_builtins::parse_fragment(&bytes, Flavor::Klib, Some(&facade))
         else {
             continue;
         };
+        let (_, contents) = &mut components[component];
         for mut stub in fragment.classes.into_iter().chain(fragment.facade) {
             if let Some(info) = stub.kotlin_info.as_mut() {
                 info.module_name = contents.unique_name.clone();
             }
-            if seen.insert(stub.fqn.clone()) {
+            if seen[component].insert(stub.fqn.clone()) {
                 contents.classes.push(stub);
             }
         }
     }
-    Ok(contents)
+    Ok(components)
+}
+
+/// What tells the klib component at directory `prefix` apart from the
+/// other components on a classpath: its module name, then, for a component
+/// of a composite metadata archive, its source set, and its directory when
+/// that isn't the usual `default`. The source sets of one composite
+/// archive can share a module name, as the standard library's all name
+/// theirs `kotlin-stdlib-common`.
+fn component_identity<'a>(prefix: &'a str, contents: &'a KlibContents) -> Vec<&'a str> {
+    let mut dirs: Vec<&str> = prefix.split('/').filter(|d| !d.is_empty()).collect();
+    if dirs.last() == Some(&"default") {
+        dirs.pop();
+    }
+    contents
+        .unique_name
+        .as_deref()
+        .into_iter()
+        .chain(dirs)
+        .collect()
+}
+
+/// The name of the file facade that holds the package declarations of
+/// fragment `stem` of `package` in the klib component that `identity`
+/// tells apart ([`component_identity`]): `<package>.__<part>__…__<stem>`,
+/// with each character of a part that can't stand in a class name
+/// replaced by `_`, so that two components with fragments of the same
+/// package and file name keep apart facades.
+fn facade_name(package: &str, identity: &[&str], stem: &str) -> String {
+    let mut name = String::with_capacity(package.len() + stem.len() + 48);
+    if !package.is_empty() {
+        name.push_str(package);
+        name.push('.');
+    }
+    name.push_str("__");
+    for part in identity {
+        name.extend(
+            part.chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }),
+        );
+        name.push_str("__");
+    }
+    name.push_str(stem);
+    name
 }
 
 fn fragment_path(name: &str) -> Option<(&str, &str)> {
@@ -109,6 +271,52 @@ fn fragment_path(name: &str) -> Option<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn facades_of_one_package_stay_apart_across_components() {
+        assert_eq!(
+            facade_name("fixture.lib", &["kmplib_commonMain"], "0_lib"),
+            "fixture.lib.__kmplib_commonMain__0_lib"
+        );
+        assert_eq!(
+            facade_name(
+                "a",
+                &["org.jetbrains.kotlinx:kotlinx-coroutines-core_nativeMain"],
+                "0_a"
+            ),
+            "a.__org_jetbrains_kotlinx_kotlinx_coroutines_core_nativeMain__0_a"
+        );
+        assert_eq!(facade_name("", &[], "0_root"), "__0_root");
+    }
+
+    /// The source sets of one composite archive that share a module name,
+    /// as the standard library's do, keep apart facades.
+    #[test]
+    fn composite_components_with_one_module_name_stay_apart() {
+        let contents = KlibContents {
+            unique_name: Some("kotlin-stdlib-common".into()),
+            classes: Vec::new(),
+        };
+        let facade = |prefix: &str| {
+            facade_name("kotlin", &component_identity(prefix, &contents), "0_kotlin")
+        };
+        assert_eq!(
+            facade("commonMain/default/"),
+            "kotlin.__kotlin_stdlib_common__commonMain__0_kotlin"
+        );
+        assert_eq!(
+            facade("webMain/default/"),
+            "kotlin.__kotlin_stdlib_common__webMain__0_kotlin"
+        );
+        assert_eq!(
+            facade("webMain/extra/"),
+            "kotlin.__kotlin_stdlib_common__webMain__extra__0_kotlin"
+        );
+        assert_eq!(
+            facade("default/"),
+            "kotlin.__kotlin_stdlib_common__0_kotlin"
+        );
+    }
 
     #[test]
     fn root_and_named_fragments_have_distinct_facades() {

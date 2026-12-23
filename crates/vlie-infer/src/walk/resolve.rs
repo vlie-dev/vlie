@@ -80,6 +80,54 @@ pub(super) fn resolve_value_path<'db>(
     value_candidate(ctx, &path_candidates(ctx, path_scope(ctx, expr_id), name))
 }
 
+/// The class or interface bound a type variable `name` selects its member
+/// from, when it is the qualifier of a Java selection `name.member` or call
+/// `name.member(..)` (JLS 4.9, 15.11): javac reads the member through the
+/// variable's bounds, so `T.valueOf(..)` with `T extends Enum` is a call of
+/// `Enum.valueOf`, checked for static-ness, arguments, type and exceptions
+/// as `Enum.valueOf(..)` is. The first bound that declares or inherits the
+/// member, or none when no bound has it, which the type-variable selection
+/// check reports (J09001).
+fn type_var_qualifier_bound<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    if !super::flow::is_java(ctx) {
+        return None;
+    }
+    let sites = ctx.sites();
+    let member = &sites.java.dotted_names.get(&expr_id)?.get(1)?.0;
+    let Some(crate::context::BodyTypeName::TypeVariable { owner, index }) =
+        body_scope_type_name(ctx, name, ctx.expr_position(expr_id))
+    else {
+        return None;
+    };
+    let bounds: Vec<TypeId<'db>> = super::call::type_param_member_bounds(ctx, owner, index)
+        .into_iter()
+        .filter_map(|bound| match bound.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            _ => None,
+        })
+        .collect();
+    let sole_bound = bounds.len() == 1;
+    let member_use = if ctx.call_receivers.contains(&expr_id) {
+        vlie_resolve::MemberUse::Invocation
+    } else {
+        vlie_resolve::MemberUse::Access
+    };
+    bounds.into_iter().find(|bound| {
+        vlie_resolve::bound_offers_member(
+            ctx.db,
+            *bound,
+            member,
+            member_use,
+            ctx.fim().file,
+            sole_bound,
+        )
+    })
+}
+
 pub(super) fn infer_path<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -274,14 +322,24 @@ pub(super) fn infer_path<'db>(
     // instead of poisoning it to `error`. The J06001/J06004 classification above
     // has already run against the empty *value* candidate set, so this does not
     // perturb "cannot find symbol".
-    // A package function sharing a classifier's name supplies no value for
-    // the left side of a qualified access or callable reference.
+    // A bare Kotlin name is never a function value, so a package function
+    // sharing a classifier's name supplies no value for the name, whether it
+    // stands as a qualifier, a callable-reference left side, or a value.
     let function_qualifier = !super::flow::is_java(ctx)
-        && ctx.kotlin_sites().qualifier_names.contains(&expr_id)
-        && matches!(resolved, ResolvedName::Member { owner, member_index }
-            if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
-                && ctx.type_decl(owner).member(ctx.db, member_index)
-                    .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })));
+        && match resolved {
+            ResolvedName::TopLevelFn { .. } => true,
+            ResolvedName::Member {
+                owner,
+                member_index,
+            } => {
+                ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
+                    && ctx
+                        .type_decl(owner)
+                        .member(ctx.db, member_index)
+                        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
+            }
+            _ => false,
+        };
     if (matches!(resolved, ResolvedName::Error) || function_qualifier)
         && segments.len() == 1
         && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
@@ -293,6 +351,12 @@ pub(super) fn infer_path<'db>(
         // needs its own resolve-then-flag check; nothing downstream re-derives it.
         let range = ctx.expr_diagnostic_range(expr_id);
         report_inaccessible_type(ctx, tid, range);
+        resolved = ResolvedName::Type(tid);
+    }
+    if matches!(resolved, ResolvedName::Error)
+        && segments.len() == 1
+        && let Some(tid) = type_var_qualifier_bound(ctx, expr_id, name)
+    {
         resolved = ResolvedName::Type(tid);
     }
     ctx.in_progress
@@ -337,31 +401,42 @@ pub(super) fn infer_path<'db>(
             base
         }
         ResolvedName::Type(tid) => {
-            // K06005: a Kotlin classifier standing in bare value position (not the
-            // receiver of a dot access, the callee of a call, or the left side of a
-            // callable reference) is a wrong-kind reference — a value was required.
-            // Value-namespace resolution already failed above, so an `object` (a
-            // real value) never reaches here; only a plain classifier does.
-            if segments.len() == 1
+            // A Kotlin classifier standing in bare value position (not the
+            // receiver of a dot access, the callee of a call, or the left side of
+            // a callable reference) is used as a value. Value-namespace
+            // resolution already failed above, so an `object` never reaches here
+            // as a plain classifier; a classifier is a value only through its
+            // companion object (K06009 when it has none).
+            let value_use = segments.len() == 1
                 && matches!(
                     ctx.fim().language,
                     vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
                 )
-                && classifier_is_not_a_value(ctx, tid)
-                && kotlin_classifier_in_value_position(ctx, expr_id)
-            {
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::with_args(
-                        vlie_common::DiagnosticKind::KResolutionToClassifier,
-                        ctx.expr_diagnostic_range(expr_id),
-                        [name.clone()],
-                    ));
+                && kotlin_classifier_in_value_position(ctx, expr_id);
+            let mut companion_value = None;
+            if value_use {
+                match classify_classifier_value(ctx, tid) {
+                    ClassifierValue::Object | ClassifierValue::Unknown => {}
+                    ClassifierValue::Companion(companion) => companion_value = Some(companion),
+                    ClassifierValue::NoCompanion => {
+                        ctx.in_progress
+                            .diagnostics
+                            .push(vlie_common::Diagnostic::with_args(
+                                vlie_common::DiagnosticKind::KNoCompanionObject,
+                                ctx.expr_diagnostic_range(expr_id),
+                                [name.clone()],
+                            ));
+                        ctx.in_progress.record_type_name(expr_id, tid);
+                        return ctx.error_ty();
+                    }
+                }
             }
             // A bare name resolving to a type is a static type reference — record
             // it so a following `.Nested` access is seen as static, not instance
-            // (K06006).
-            ctx.in_progress.record_type_name(expr_id, tid);
+            // (K06006). A companion value is a value, not a type reference.
+            if companion_value.is_none() {
+                ctx.in_progress.record_type_name(expr_id, tid);
+            }
             // A class javac can't read from its class file completes as an
             // erroneous symbol, so nothing selected from it reports again;
             // its use is J06009 (`report_unreadable`).
@@ -371,7 +446,7 @@ pub(super) fn infer_path<'db>(
             InferTy::Resolved(Type::new(
                 ctx.db,
                 TypeKind::Applied {
-                    base: tid,
+                    base: companion_value.unwrap_or(tid),
                     args: Box::new([]),
                     outer: None,
                 },
@@ -921,10 +996,10 @@ pub(super) fn check_member_visible<'db>(
     if visibility == vlie_def::Visibility::Internal
         && matches!(owner.origin(ctx.db), DeclOrigin::Source(_))
         && !super::flow::is_java(ctx)
-        && matches!(
+        && (matches!(
             &ctx.bwsm.body.exprs[expr_id],
             vlie_hir::Expr::FieldAccess { .. }
-        )
+        ) || member_is_value(ctx, owner, member_index))
     {
         // The Kotlin visibility visitor places the diagnostic on the member name.
         return;
@@ -956,7 +1031,9 @@ pub(super) fn check_top_level_visible<'db>(
         Some(vlie_def::Item::Property(p)) => (p.visibility, SmolStr::new(p.name.as_str())),
         _ => return,
     };
-    if visibility != vlie_def::Visibility::Private || file == ctx.func.file(ctx.db) {
+    if visibility != vlie_def::Visibility::Private
+        || vlie_salsa::same_declaring_file(ctx.db, file, ctx.func.file(ctx.db))
+    {
         return;
     }
     let (kind, owner) = if super::flow::is_java(ctx) {
@@ -977,6 +1054,30 @@ pub(super) fn check_top_level_visible<'db>(
             ctx.expr_diagnostic_range(expr_id),
             [name, SmolStr::new_static("private"), owner],
         ));
+}
+
+/// Whether the Kotlin body under inference can't access the source member
+/// `member_index` of `owner`. A private one is accessible in the class that
+/// declares it and in the classes nested there, and a companion object's in
+/// the class around it too, wherever in the file the access is.
+pub(super) fn kotlin_member_denied<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    let Some((visibility, _)) = member_visibility_and_name(ctx, owner, member_index) else {
+        return false;
+    };
+    if visibility != vlie_def::Visibility::Private
+        || ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
+    {
+        return access_denied(ctx, owner, visibility, false);
+    }
+    !lexical_enclosing_classes(ctx)
+        .into_iter()
+        .any(|(class, _)| {
+            class == owner || vlie_def::companion_type_id(ctx.db, class) == Some(owner)
+        })
 }
 
 /// Whether code in the function under inference may not use a member of
@@ -3351,6 +3452,63 @@ fn lookup_field_in_type<'db>(
     None
 }
 
+/// The field or property a member access selects.
+pub(super) struct SelectedField<'db> {
+    /// The class that declares it.
+    pub(super) owner: TypeId<'db>,
+    /// Its index among the declaring class's members.
+    pub(super) member_index: u32,
+    /// Its type, as the receiver sees it: a field declared with the class's
+    /// own type parameter (`A first;` in `Pair<A, B>`) has the receiver's
+    /// type argument for it.
+    pub(super) ty: Type<'db>,
+}
+
+/// The field or property `name` that the class of `receiver_t` or a supertype
+/// declares.
+pub(super) fn select_field<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_t: Type<'db>,
+    name: &str,
+) -> Option<SelectedField<'db>> {
+    let TypeKind::Applied { base, .. } = receiver_t.kind(ctx.db) else {
+        return None;
+    };
+    let selected = |owner, owner_ty, ty, member_index| SelectedField {
+        owner,
+        member_index,
+        ty: field_type_through_receiver(ctx, owner, member_index, ty, receiver_t, owner_ty),
+    };
+    // Java reads a field of a Kotlin multi-file facade on whichever part
+    // declares it.
+    for part in vlie_def::source_facade_parts(ctx.db, *base) {
+        if let Some((ty, index)) = lookup_field_in_type(ctx, part, name) {
+            return Some(selected(part, receiver_t, ty, index));
+        }
+    }
+    // Not found among direct members — walk the supertypes. A Java access
+    // selects the field `java_inherited_field_owner` names; Kotlin takes the
+    // first declaring supertype in the walk's order.
+    let is_java = super::flow::is_java(ctx);
+    let java_owner = if is_java {
+        java_inherited_field_owner(ctx, *base, name)
+    } else {
+        None
+    };
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
+        .iter()
+        .find_map(|&super_ty| {
+            let TypeKind::Applied { base: owner, .. } = super_ty.kind(ctx.db) else {
+                return None;
+            };
+            if is_java && java_owner != Some(*owner) {
+                return None;
+            }
+            let (ty, index) = lookup_field_in_type(ctx, *owner, name)?;
+            Some(selected(*owner, super_ty, ty, index))
+        })
+}
+
 /// Infer the type of `receiver.field_name`.
 ///
 /// Looks up the named field/property in the receiver's class by scanning the
@@ -3366,7 +3524,10 @@ fn lookup_field_in_type<'db>(
 /// other real expression in the chain) lowers to. Returns `None` the moment
 /// any link isn't a bare segment (a real receiver value, e.g. `foo().bar`),
 /// since that can never be a package/type qualifier.
-fn qualifier_prefix_package<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<String> {
+pub(super) fn qualifier_prefix_package<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<String> {
     match &ctx.bwsm.body.exprs[expr] {
         Expr::Path(p) => match p.segments.as_ref() {
             [seg] => Some(seg.to_string()),
@@ -3601,113 +3762,29 @@ pub(super) fn infer_field_access<'db>(
         return InferTy::Resolved(object_type(ctx.db, ctx.view));
     };
 
-    // Java reads a field of a Kotlin multi-file facade on whichever part
-    // declares it.
-    let direct = vlie_def::source_facade_parts(ctx.db, *owner_tid)
-        .into_iter()
-        .find_map(|part| {
-            lookup_field_in_type(ctx, part, field_name).map(|(ty, index)| (part, ty, index))
-        });
-    if let Some((declaring, resolved_ty, member_idx)) = direct {
-        let owner_tid = &declaring;
+    if let Some(field) = select_field(ctx, receiver_t, field_name) {
         // Record the field resolution for LSP (owner type, member index).
         ctx.in_progress
             .field_resolutions
-            .insert(expr_id, Some((*owner_tid, member_idx)));
-        check_member_visible(ctx, *owner_tid, member_idx, expr_id);
+            .insert(expr_id, Some((field.owner, field.member_index)));
+        check_member_visible(ctx, field.owner, field.member_index, expr_id);
         report_instance_field_through_type(
             ctx,
             expr_id,
             receiver_expr,
-            *owner_tid,
-            member_idx,
+            field.owner,
+            field.member_index,
             field_name,
         );
-        // A field declared with the class's own bare type parameter (`A first;`
-        // in `Pair<A, B>`) resolves to `TypeParam { owner: owner_tid, .. }` (see
-        // `resolve_type_ref_with_owner`) — substitute it with the receiver's
-        // actual type argument (`Box` in `Pair<Box, Box> p; p.first`).
-        let resolved_ty = field_type_through_receiver(
-            ctx,
-            *owner_tid,
-            member_idx,
-            resolved_ty,
-            receiver_t,
-            receiver_t,
-        );
-        let resolved_ty = explicit_this_smartcast(
+        return InferTy::Resolved(explicit_this_smartcast(
             ctx,
             expr_id,
             receiver_expr,
             field_name,
-            *owner_tid,
-            member_idx,
-            resolved_ty,
-        );
-        return InferTy::Resolved(resolved_ty);
-    }
-
-    // Not found among direct members — walk the supertypes. A Java access
-    // selects the field `java_inherited_field_owner` names; Kotlin takes the
-    // first declaring supertype in the walk's order.
-    let is_java = matches!(ctx.fim().language, vlie_common::Language::Java);
-    let java_owner = if is_java {
-        java_inherited_field_owner(ctx, *owner_tid, field_name)
-    } else {
-        None
-    };
-    let mut selected_super: Option<(Type<'db>, TypeId<'db>, Type<'db>, u32)> = None;
-    for super_ty in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
-        .iter()
-        .copied()
-    {
-        let TypeKind::Applied {
-            base: super_tid, ..
-        } = super_ty.kind(ctx.db)
-        else {
-            continue;
-        };
-        if is_java && java_owner != Some(*super_tid) {
-            continue;
-        }
-        let Some((resolved_ty, member_idx)) = lookup_field_in_type(ctx, *super_tid, field_name)
-        else {
-            continue;
-        };
-        selected_super = Some((super_ty, *super_tid, resolved_ty, member_idx));
-        break;
-    }
-    if let Some((super_ty, super_tid, resolved_ty, member_idx)) = selected_super {
-        ctx.in_progress
-            .field_resolutions
-            .insert(expr_id, Some((super_tid, member_idx)));
-        check_member_visible(ctx, super_tid, member_idx, expr_id);
-        report_instance_field_through_type(
-            ctx,
-            expr_id,
-            receiver_expr,
-            super_tid,
-            member_idx,
-            field_name,
-        );
-        let resolved_ty = field_type_through_receiver(
-            ctx,
-            super_tid,
-            member_idx,
-            resolved_ty,
-            receiver_t,
-            super_ty,
-        );
-        let resolved_ty = explicit_this_smartcast(
-            ctx,
-            expr_id,
-            receiver_expr,
-            field_name,
-            super_tid,
-            member_idx,
-            resolved_ty,
-        );
-        return InferTy::Resolved(resolved_ty);
+            field.owner,
+            field.member_index,
+            field.ty,
+        ));
     }
 
     // A `.Name` selection where `Name` is a *nested type* of the owner is a
@@ -4208,31 +4285,59 @@ pub(super) fn report_diamond_on_non_generic<'db>(
         ));
 }
 
-/// Whether a classifier `tid` referenced in value position is *not* itself a
-/// value — i.e. it is a class, interface, or enum rather than an `object`. Such a
-/// reference is a `ResolutionToClassifier` error; an `object` / `companion object`
-/// is a legitimate value and is excluded.
+/// What a Kotlin classifier `tid` is when it stands in bare value position.
+enum ClassifierValue<'db> {
+    /// An `object`, `companion object`, or `kotlin.Unit`: the name is itself a
+    /// value.
+    Object,
+    /// A class, interface, or enum class whose companion object is the value;
+    /// carries the companion's type, or the classifier itself when the
+    /// companion's own type cannot be named (a builtin's).
+    Companion(TypeId<'db>),
+    /// A class, interface, or enum class proven to declare no companion object.
+    NoCompanion,
+    /// The declaration cannot show the absence of a companion (no Kotlin
+    /// metadata, an unresolved or synthetic type), so nothing is reported.
+    Unknown,
+}
+
+/// Classify the classifier `tid` used as a bare value, read through the
+/// compilation view `ctx.view`.
 ///
-/// Decided precisely per origin:
-/// - **Source**: the item tree gives the exact [`DeclKind`], so an `object` /
-///   `companion object` is excluded and every other classifier flagged.
-/// - **Builtin**: the builtin table models every core type as a `Class` /
-///   `Interface`. Among them exactly one — `kotlin.Unit` — is declared `object` in
-///   the standard library and is a valid value; it is excluded. Every other
-///   builtin (`String`, `Int`, `Nothing`, `List`, …) is a genuine classifier.
-/// - **Other classpath**: the stub reader records real Kotlin metadata, so its
-///   [`DeclKind`] distinguishes objects; non-objects are flagged.
-fn classifier_is_not_a_value<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
-    // `kotlin.Unit` is the sole builtin declared `object`; a bare `Unit` is the
-    // object value, not a classifier. Identify it by fully-qualified name so the
-    // builtin table's coarse `Class` kind does not misclassify it.
+/// - `kotlin.Unit` is the one builtin declared `object`; the builtin table
+///   models it as a `Class`, so it is identified by name.
+/// - An object or companion object is a value by itself.
+/// - A class, interface, enum class, or annotation class is a value only through
+///   its companion object, which the declaration reports uniformly for source
+///   (item tree), bytecode (Kotlin metadata), and builtin types. Absence is
+///   concluded only when the declaration is fully known.
+fn classify_classifier_value<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+) -> ClassifierValue<'db> {
+    use vlie_def::{CompanionFact, DeclKind};
     if tid.is(ctx.db, vlie_salsa::WellKnownType::KotlinUnit) {
-        return false;
+        return ClassifierValue::Object;
     }
-    !matches!(
-        ctx.type_decl(tid).kind(ctx.db),
-        vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject
-    )
+    let decl = ctx.type_decl(tid);
+    match decl.kind(ctx.db) {
+        DeclKind::Object | DeclKind::CompanionObject => ClassifierValue::Object,
+        DeclKind::Class
+        | DeclKind::Interface
+        | DeclKind::FunInterface
+        | DeclKind::Enum
+        | DeclKind::AnnotationDecl
+        | DeclKind::ValueClass
+        | DeclKind::Record => match decl.companion_fact(ctx.db) {
+            CompanionFact::Declared(name) => ClassifierValue::Companion(
+                vlie_def::declared_nested_type_id_in(ctx.db, ctx.view, tid, name.as_str())
+                    .unwrap_or(tid),
+            ),
+            CompanionFact::Absent => ClassifierValue::NoCompanion,
+            CompanionFact::Unknown => ClassifierValue::Unknown,
+        },
+        DeclKind::TypeAlias | DeclKind::Error => ClassifierValue::Unknown,
+    }
 }
 
 /// True when the Kotlin classifier path `expr` stands in **bare value

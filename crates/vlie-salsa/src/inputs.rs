@@ -9,7 +9,9 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 
-use vlie_common::{Category, ContentHash, FileId, Language, Severity, TargetVersions};
+use vlie_common::{
+    Category, ContentHash, FileId, Language, Severity, SourceOrigin, TargetVersions,
+};
 
 #[salsa::input]
 pub struct SourceFile {
@@ -211,6 +213,12 @@ pub struct DiagnosticsConfig {
     /// so its check doesn't run either (REQ-3915).
     #[returns(clone)]
     pub min_severity: Option<Severity>,
+    /// `.vlie.toml`'s `[lint].generated`: whether configurable diagnostics, lints
+    /// and compiler warnings, run on generated source. Off by default; a
+    /// diagnostic that isn't configurable is reported there regardless.
+    #[default]
+    #[returns(clone)]
+    pub lint_generated: bool,
 }
 
 impl DiagnosticsConfig {
@@ -224,9 +232,10 @@ impl DiagnosticsConfig {
         db: &dyn crate::Db,
         kind: vlie_common::DiagnosticKind,
         base: Severity,
+        origin: impl FnOnce() -> SourceOrigin,
         lint_on: impl FnOnce() -> bool,
     ) -> bool {
-        let Some(severity) = self.resolve_severity(db, kind, base) else {
+        let Some(severity) = self.resolve_severity_in(db, kind, base, origin()) else {
             return false;
         };
         self.min_severity(db).is_none_or(|floor| severity <= floor)
@@ -243,6 +252,19 @@ impl DiagnosticsConfig {
         kind: vlie_common::DiagnosticKind,
         base: Severity,
     ) -> Option<Severity> {
+        self.resolve_severity_in(db, kind, base, SourceOrigin::Written)
+    }
+
+    /// [`resolve_severity`](Self::resolve_severity) in a file of `origin`: a
+    /// configurable diagnostic in a generated file is off unless
+    /// `[lint].generated` is on.
+    pub fn resolve_severity_in(
+        self,
+        db: &dyn crate::Db,
+        kind: vlie_common::DiagnosticKind,
+        base: Severity,
+        origin: SourceOrigin,
+    ) -> Option<Severity> {
         vlie_common::SeverityOverrides {
             disabled_rules: self.disabled_rules(db),
             disabled_categories: self.disabled_categories(db),
@@ -250,8 +272,11 @@ impl DiagnosticsConfig {
             category_overrides: self.category_overrides(db),
             lint_enabled: self.lint_enabled(db),
             lint_default_severity: self.lint_default_severity(db),
+            // Read only where it decides, so a written file's queries don't
+            // depend on the setting.
+            lint_generated: origin == SourceOrigin::Generated && self.lint_generated(db),
         }
-        .resolve(kind, base)
+        .resolve_in(kind, base, origin)
     }
 }
 
@@ -312,15 +337,32 @@ pub struct ModuleAssignments {
     #[default]
     #[returns(ref)]
     pub generated_roots: BTreeSet<SmolStr>,
+    /// Canonical logical paths of the workspace roots, below which the
+    /// conventional generated-source directories are matched.
+    #[default]
+    #[returns(ref)]
+    pub workspace_roots: BTreeSet<SmolStr>,
 }
 
 impl ModuleAssignments {
-    /// Whether the build regenerates the source at this path, in any compilation.
-    pub fn is_generated(self, db: &dyn crate::Db, source: SourceFile) -> bool {
+    /// Whether a source root the build model declares generated holds this
+    /// path, in any compilation.
+    pub fn is_declared_generated(self, db: &dyn crate::Db, source: SourceFile) -> bool {
         let path = std::path::Path::new(source.path(db).as_str());
         self.generated_roots(db)
             .iter()
             .any(|root| path.starts_with(root.as_str()))
+    }
+
+    /// `path` relative to the outermost workspace root that holds it, or
+    /// `path` itself where none does.
+    pub fn below_workspace_root<'a>(self, db: &dyn crate::Db, path: &'a str) -> &'a str {
+        self.workspace_roots(db)
+            .iter()
+            .filter_map(|root| std::path::Path::new(path).strip_prefix(root.as_str()).ok())
+            .filter_map(std::path::Path::to_str)
+            .max_by_key(|below| below.len())
+            .unwrap_or(path)
     }
 
     /// Returns the module id assigned to `file`, or `None` if unknown.
@@ -370,6 +412,11 @@ pub struct Compilation {
     /// convention-detected module, so the compilation sees every archive in
     /// the pool.
     pub archives: Option<Arc<[std::path::PathBuf]>>,
+    /// The source sets it reads of each Kotlin Multiplatform composite
+    /// metadata archive in `archives`, most specific first, as the
+    /// [`JarEntry::source_set`] entries of the archive's path. It reads no
+    /// other source set of such an archive.
+    pub kmp_source_sets: Arc<BTreeMap<std::path::PathBuf, Arc<[SmolStr]>>>,
     /// The compilations whose declarations it sees: the same module's, as
     /// `test` sees `main`, then, for a module whose edges the project model
     /// states, every other module's compilation on its classpath, so `main`
@@ -868,6 +915,12 @@ pub struct JarEntry {
     /// once, when the entry is made, so a query reads it from the input and
     /// never from the file system.
     pub jdk_platform: bool,
+    /// The source set of a Kotlin Multiplatform composite metadata archive
+    /// the entry reads: such an archive holds one klib per source set, and
+    /// the pool holds one entry per source set, of which each compilation
+    /// reads those [`Compilation::kmp_source_sets`] names. `None` reads the
+    /// archive whole.
+    pub source_set: Option<SmolStr>,
 }
 
 impl JarEntry {
@@ -880,6 +933,7 @@ impl JarEntry {
             release: None,
             sources: None,
             jdk_platform,
+            source_set: None,
         }
     }
 
@@ -902,6 +956,14 @@ impl JarEntry {
         }
     }
 
+    /// Source set `source_set` of the composite metadata archive at `path`.
+    pub fn source_set_of(path: std::path::PathBuf, hash: [u8; 16], source_set: SmolStr) -> Self {
+        Self {
+            source_set: Some(source_set),
+            ..Self::new(path, hash)
+        }
+    }
+
     /// This archive, with its sources in the archive at `sources`.
     pub fn with_sources(self, sources: Option<std::path::PathBuf>) -> Self {
         Self { sources, ..self }
@@ -914,6 +976,7 @@ impl JarEntry {
             smol_str::SmolStr::new(self.path.to_string_lossy()),
             self.hash,
             self.release,
+            self.source_set.clone(),
         )
     }
 }
@@ -1066,6 +1129,108 @@ mod tests {
         let sev = Severity::Warning;
         let copy = sev;
         assert_eq!(sev, copy);
+    }
+
+    /// The check for a configurable diagnostic runs in a generated file only
+    /// where `[lint].generated` is on, and the answer follows the setting on a
+    /// warm database; a diagnostic that isn't configurable runs in every file.
+    #[test]
+    fn generated_files_run_configurable_checks_only_when_the_setting_is_on() {
+        use salsa::Setter as _;
+        use vlie_common::DiagnosticKind;
+        let mut db = crate::VlieDatabase::new();
+        let mut add = |id: u32, path: &str| {
+            let id = FileId::new(id);
+            let file = SourceFile::new(
+                &db,
+                id,
+                Arc::from("class A {}"),
+                ContentHash::of("class A {}"),
+                Language::Java,
+                path.into(),
+            );
+            db.insert_file(id, file);
+            id
+        };
+        let written = add(0, "src/main/java/A.java");
+        let conventional = add(1, "target/generated-sources/annotations/A.java");
+        let declared = add(2, "gen/java/A.java");
+        db.set_module_assignments(
+            ModuleAssignments::builder(BTreeMap::new(), BTreeMap::new())
+                .generated_roots(BTreeSet::from([SmolStr::new("gen/java")]))
+                .new(&db),
+        );
+        let config = DiagnosticsConfig::builder(
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        )
+        .new(&db);
+        db.set_diagnostics_config(config);
+
+        let lint = DiagnosticKind::UnusedImport;
+        let hard = DiagnosticKind::TypeMismatch;
+        let runs = |db: &crate::VlieDatabase, kind, file| crate::check_enabled(db, file, kind);
+        for file in [conventional, declared] {
+            assert!(!runs(&db, lint, file), "{file:?} is generated");
+            assert!(runs(&db, hard, file), "a hard error is reported there");
+        }
+        assert!(runs(&db, lint, written));
+
+        config.set_lint_generated(&mut db).to(true);
+        for file in [written, conventional, declared] {
+            assert!(runs(&db, lint, file), "{file:?} with the setting on");
+        }
+        config.set_lint_generated(&mut db).to(false);
+        assert!(!runs(&db, lint, conventional));
+
+        // A change to the declared roots changes the memoized answer.
+        let assignments = db.module_assignments().unwrap();
+        assignments
+            .set_generated_roots(&mut db)
+            .to(BTreeSet::from([SmolStr::new("src/main/java")]));
+        assert!(!runs(&db, lint, written));
+        assert!(runs(&db, lint, declared));
+    }
+
+    /// The conventional generated-source directories are matched below the
+    /// workspace root, so a checkout under one of them is hand-written.
+    #[test]
+    fn generated_directories_are_matched_below_the_workspace_root() {
+        use salsa::Setter as _;
+        let mut db = crate::VlieDatabase::new();
+        let mut add = |id: u32, path: &str| {
+            let id = FileId::new(id);
+            let file = SourceFile::new(
+                &db,
+                id,
+                Arc::from("class A {}"),
+                ContentHash::of("class A {}"),
+                Language::Java,
+                path.into(),
+            );
+            db.insert_file(id, file);
+            file
+        };
+        let written = add(0, "/x/build/generated/proj/src/A.java");
+        let generated = add(1, "/x/build/generated/proj/build/generated/A.java");
+        db.set_module_assignments(ModuleAssignments::new(
+            &db,
+            BTreeMap::new(),
+            BTreeMap::new(),
+        ));
+        assert!(crate::is_generated(&db, written), "no root is known yet");
+
+        let assignments = db.module_assignments().unwrap();
+        assignments
+            .set_workspace_roots(&mut db)
+            .to(BTreeSet::from([SmolStr::new("/x/build/generated/proj")]));
+        assert!(!crate::is_generated(&db, written));
+        assert!(crate::is_generated(&db, generated));
     }
 
     #[test]

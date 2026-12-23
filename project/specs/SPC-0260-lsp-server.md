@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1296,
@@ -82,7 +82,7 @@ states:
 | Owning crate       | `crates/vlie-lsp`, served by `vlie lsp` (`src/main.rs`)                                  |
 | Related boundaries | `crates/vlie-service` (IDE services), `crates/vlie-analysis` (diagnostics), `vlie-store` |
 
-`crates/vlie-lsp` implements the LSP 3.18.0 stdio server, its seven-layer Tower middleware stack, typed router, capability filter, position codec, document synchronization, request executor, background job runner, refresh dispatcher, debug requests, and handlers for every incoming LSP 3.18.0 message (`crates/vlie-lsp/tests/it/conformance.rs` has `PENDING = &[]`).
+`crates/vlie-lsp` implements the LSP 3.18.0 stdio server, its eight-layer Tower middleware stack, typed router, capability filter, position codec, document synchronization, request executor, background job runner, refresh dispatcher, debug requests, and handlers for every incoming LSP 3.18.0 message (`crates/vlie-lsp/tests/it/conformance.rs` has `PENDING = &[]`).
 
 ## Scope
 
@@ -100,7 +100,7 @@ Feature-specific protocol rules live in their own specifications: diagnostic del
 
 ### Middleware pipeline
 
-Requests pass seven Tower middleware layers before reaching `Router<ServerState>` (`crates/vlie-lsp/src/lib.rs`):
+Requests pass eight Tower middleware layers before reaching `Router<ServerState>` (`crates/vlie-lsp/src/lib.rs`):
 
 ```mermaid
 flowchart LR
@@ -109,7 +109,8 @@ flowchart LR
  LC --> MON["ClientProcessMonitorLayer (async-lsp)"]
  MON --> CU["CatchUnwindLayer (async-lsp)"]
  CU --> CON["ConcurrencyLayer (vlie-lsp)"]
- CON --> SC["SalsaCancellationLayer (vlie-lsp)"]
+ CON --> PA["PartialResultsLayer (vlie-lsp)"]
+ PA --> SC["SalsaCancellationLayer (vlie-lsp)"]
  SC --> PR["PriorityLayer (vlie-lsp)"]
  PR --> RT["Router (vlie-lsp)"]
 ```
@@ -123,8 +124,9 @@ flowchart LR
    - Interactive requests (`completion`, `hover`, `definition`, and every other method outside the background list) have no count limit. Each one clones a snapshot and queues its work on the analysis runtime's blocking pool (Tokio's default of 512 threads, past which tasks wait in an unbounded queue), so a burst of them can run as many analysis threads as it has requests.
    - Same-document superseding keeps at most one `textDocument/completion` in flight per document.
    - `SnapshotGuard` limits no count. It only drops unclaimed snapshots when a main-loop write finds more than 16 live ones, so the write never waits on queued work.
-6. **Salsa cancellation (`SalsaCancellationLayer`, `cancellation.rs`)**: translates uncaught Salsa cancellations into `-32802 ServerCancelled` or `-32801 ContentModified` and logs handler panics before letting `CatchUnwindLayer` convert them.
-7. **Priority (`PriorityLayer`, `priority.rs`, `REQ-1300`)**. A semaphore with `max(1, jobs - 1)` permits limits diagnostic pulls, workspace symbol requests, references, hierarchy traversals, code lenses, `willRenameFiles`, and `executeCommand`. Snapshot jobs such as diagnostic pushes, warm-up, usage collection, and library refresh share that budget through `ServerState::background`. Completion, hover, and definition bypass it. Disk jobs such as indexing scans and build syncs hold neither a snapshot nor a permit. The executor acquires a permit before cloning a snapshot or dispatching work to `vlie-analysis`. For background methods that skip the executor, the layer acquires the permit before polling the response future.
+6. **Partial results (`PartialResultsLayer`, `partial.rs`, `REQ-9827`)**: holds the response to a request with a `partialResultToken` until the main loop has sent every `$/progress` notification the request queued. `async-lsp`'s main loop sends a finished response before the notifications in its queue, and a client stops listening to the token once it has the response. The layer queues a loopback event behind the results and answers when the main loop reaches it, for a result and an error alike. A request the client cancels answers at once.
+7. **Salsa cancellation (`SalsaCancellationLayer`, `cancellation.rs`)**: translates uncaught Salsa cancellations into `-32802 ServerCancelled` or `-32801 ContentModified` and logs handler panics before letting `CatchUnwindLayer` convert them.
+8. **Priority (`PriorityLayer`, `priority.rs`, `REQ-1300`)**. A semaphore with `max(1, jobs - 1)` permits limits diagnostic pulls, workspace symbol requests, references, hierarchy traversals, code lenses, `willRenameFiles`, and `executeCommand`. Snapshot jobs such as diagnostic pushes, warm-up, usage collection, and library refresh share that budget through `ServerState::background`. Completion, hover, and definition bypass it. Disk jobs such as indexing scans and build syncs hold neither a snapshot nor a permit. The executor acquires a permit before cloning a snapshot or dispatching work to `vlie-analysis`. For background methods that skip the executor, the layer acquires the permit before polling the response future.
 
 ### Server state and protocol caches
 
@@ -195,8 +197,9 @@ Notebook sync (`notebookDocumentSync`) is not advertised; `notebooks.rs` accepts
   - Then runs `db.gc_sweep` only when no snapshot is outstanding, because a sweep cancels every snapshot as a write does; with a job or request running, the idle ticker's sweep reclaims the memos once nothing runs (`REQ-9897`). Push mode immediately publishes an empty set without a version and remembers files with prior diagnostics for the next cross-file check.
   - A close while indexing runs records the file's path in `ServerState::synced_while_indexing` for the reconciliation at index install.
 - **Multi-compilation views**: For a physical file with multiple compilation views, document edits (`didOpen`, `didChange`, `didClose`) propagate to all `vfs.ids_of(file)` views, diagnostic delivery merges across all views (`SPC-0262`), and non-diagnostic document requests (`document::locate` -> `vfs.lookup`) answer from the file's primary (first compilation's) view.
+- **Generated files**: A generated file (`vlie_salsa::is_generated`, `SPC-0150`) is indexed, analyzed and delivered like any open or workspace file: its compilation errors reach the client through push and pull whatever `.vlie.toml` says, and its configurable diagnostics only where `[lint].generated` is on (`SPC-0250`, `SPC-0770`). Delivery resolves each view's level with that view's own `vlie_salsa::source_origin`, with no configuration installed as with the setting off, and a reload that changes `[lint].generated` installs the new `DiagnosticsConfig` on the database and on delivery as it does any other `[lint]` change.
 - `willSave` triggers immediate publish (push mode) or memo warm-up (pull mode) for the saved file; `didSave` triggers immediate publish of other open files and restarts background usage collection (`usages::collect`).
-- `workspace/didChangeWatchedFiles`, the native fallback watcher and the background scanner (`watch.rs`, `disk_sync.rs`, `SPC-0140`) update the VFS (`REQ-8800`), trigger `.vlie.toml` reload or build-file sync prompts, and call `delivery::files_changed` once per report. The watcher's and scanner's events reach the main loop as `DiskChanged` batches from the disk batcher thread, and the scanner's snapshot requests as `ScannerSnapshotRequested` events answered from `Vfs::snapshot_for_scanner`; both carry the watch generation, and the main loop drops any of an earlier generation. Editor overlays take priority: the scanner skips every file with an overlay, and a disk report of an open document leaves its editor text in place. The main loop reads only the files a report names: a directory to rescan is read on a `"rescan"` disk job and a membership change is discovered on a `"membership"` disk job, each applied when the latest job of the current generation ends, and the files, directories and paths that wait on them are held in `ServerState::membership` (`SPC-0140`). `reload` stops the watcher and scanner, starts a new generation and forgets what `membership` held. `register_watchers` stops whatever runs and starts them again in two places: once each indexing finishes, and at once on `workspace/didChangeWorkspaceFolders`, right after the reload that notification causes and before the indexing it starts has finished, so the new set of folders is watched while it is indexed. The registration made when that indexing finishes replaces the one made on the folder change, both under the generation the reload started.
+- `workspace/didChangeWatchedFiles`, the native fallback watcher and the background scanner (`watch.rs`, `disk_sync.rs`, `SPC-0140`) update the VFS (`REQ-8800`), trigger `.vlie.toml` reload or build-file sync prompts, and call `delivery::files_changed` once per report. The watcher's and scanner's events reach the main loop as `DiskChanged` batches from the disk batcher thread, and the scanner's snapshot requests as `ScannerSnapshotRequested` events answered from `Vfs::snapshot_for_scanner`; both carry the watch generation, and the main loop drops any of an earlier generation. Editor overlays take priority: the scanner skips every file with an overlay, and a disk report of an open document leaves its editor text in place. The main loop reads only the files a report names: a directory to rescan is read on a `"rescan"` disk job and a membership change is discovered on a `"membership"` disk job, each applied when the latest job of the current generation ends, and the files, directories and paths that wait on them are held in `ServerState::membership` (`SPC-0140`). `reload` stops the watcher and scanner, starts a new generation and forgets what `membership` held. Each indexing starts the watchers, native or the client's registration, before it walks the folders (`watch::begin`, `REQ-8633`), so a folder change's reload and the indexing it starts watch the new set of folders from the first step. The changes reported while the source scan is in flight, by the native watcher or by `workspace/didChangeWatchedFiles`, wait in a buffer and replay in `install_index` once the scan is applied. A later indexing or a reload drops that buffer. The scanner starts when the indexing ends (`watch::indexed`), and the watchers cover the configuration names and files of the extensions indexing loaded without restarting (`SPC-0266`).
 - Document highlights (`structure.rs`) highlight resolved references plus declaration, falling back to same-text identifiers when unresolved (`REQ-8802`). CST folding ranges (`crates/vlie-service/src/structure.rs`, `crates/vlie-lsp/src/structure.rs`) fold multi-line blocks, class bodies, switches, `when` expressions, and lambdas keeping the closing brace visible via `end_line - 1`, plus multi-import groups and multi-line or consecutive-line comments (`REQ-8802`). `refresh.rs` sends `workspace/foldingRange/refresh` on `Cause::Indexed` (`REQ-9835`).
 
 ### Request execution, cancellation, and background jobs
@@ -224,7 +227,7 @@ Notification and main-loop event handlers alone mutate `ServerState::db` on the 
 
 - **Shared analysis driver**. Push, document pulls, save warm-ups and workspace pulls use `vlie_analysis::driver` (`SPC-0130`). Document pulls and warm-ups analyze one file's views serially. Workspace pulls stream in priority order, starting with the active document and then other open documents. Source reports merge compilation views before computing the hexadecimal xxHash3 `resultId` over the serialized LSP items. Build descriptors receive separate compilation reports (`SPC-0262`).
 - **Push order**. Pull clients never receive `publishDiagnostics`. Push debounces edits for 200 ms (`REQ-8803`, `REQ-8262`). The main loop checks open versions and skips unchanged reports (`REQ-1302`, `REQ-8805`). After publishing open files, cross-file checks process closed files with prior diagnostics in batches of up to 16 per tick (`REQ-8804`). Each tick requires the current generation. The queue drains without an idle timer. The same driver selects the current startup level for editor requests.
-- **Partial result streaming (`REQ-9827`)**: `workspace/diagnostic` streams chunks of 64 reports (`PARTIAL_CHUNK`) via `$/progress` when `partialResultToken` is present. `textDocument/references`, `workspace/symbol`, and `callHierarchy/incomingCalls` deliver their results via `delivery::stream_partial` and return an empty final list when a `partialResultToken` is supplied.
+- **Partial result streaming (`REQ-9827`)**: `workspace/diagnostic` streams chunks of 64 reports (`PARTIAL_CHUNK`) via `$/progress` when `partialResultToken` is present. `textDocument/references`, `workspace/symbol`, and `callHierarchy/incomingCalls` deliver their results via `delivery::stream_partial` and return an empty final list when a `partialResultToken` is supplied. `PartialResultsLayer` sends every partial result before the response. When an internal change interrupts a request that has streamed, the error response ends its token, and the client discards those results and asks again.
 
 ### Shared mechanisms
 

@@ -83,6 +83,7 @@ pub fn register(router: &mut Router<ServerState>) {
         let uri = at.text_document.uri.clone();
         let uris = state.uri_mapper();
         let boosts = state.recency.boosts();
+        let format = crate::formatting::FormatRequest::new(state, &uri, None);
         let ticket = state.completions.begin(&at.text_document.uri);
         #[cfg(test)]
         let hold = parking_lot::Mutex::new(state.completions.hold_next.take());
@@ -109,6 +110,8 @@ pub fn register(router: &mut Router<ServerState>) {
                 }
                 let content = file.content(db);
                 let hash = vlie_common::ContentHash::of(content);
+                // Read only for an import made now.
+                let options = std::cell::LazyCell::new(|| format.options());
                 let replace = text.range(found.replace);
                 let mut convert = Converter::new(db, &uris, text.encoding);
                 let mut items = Vec::with_capacity(found.items.len());
@@ -141,13 +144,17 @@ pub fn register(router: &mut Router<ServerState>) {
                         .filter(|_| lazy_imports)
                         .map(|fqn| fqn.to_string());
                     let import = match item.import.as_ref().filter(|_| !lazy_imports) {
-                        Some(fqn) => match vlie_service::import_transaction(db, file, fqn) {
-                            Ok(transaction) => match transaction.file_edits.first() {
-                                Some(edit) => Some(crate::edits::text_edits(&mut convert, edit)?),
-                                None => None,
-                            },
-                            Err(_) => continue,
-                        },
+                        Some(fqn) => {
+                            match vlie_service::import_transaction(db, file, fqn, &options) {
+                                Ok(transaction) => match transaction.file_edits.first() {
+                                    Some(edit) => {
+                                        Some(crate::edits::text_edits(&mut convert, edit)?)
+                                    }
+                                    None => None,
+                                },
+                                Err(_) => continue,
+                            }
+                        }
                         None => None,
                     };
                     // A local's declaration is in this text; any other
@@ -209,7 +216,10 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<CompletionResolveRequest, _>(|state, mut item| {
         let data = ResolveData::from_value(item.data.as_ref());
         let uris = state.uri_mapper();
-        let resolved = data.map(|data| {
+        let format = data
+            .as_ref()
+            .map(|data| crate::formatting::FormatRequest::new(state, &data.document(), None));
+        let resolved = data.zip(format).map(|(data, format)| {
             on_document::<CompletionResolveRequest, _, _>(
                 state,
                 &data.document(),
@@ -246,7 +256,9 @@ pub fn register(router: &mut Router<ServerState>) {
                     // The import is made on the text as it is now, which the
                     // client applies the edit to.
                     let import = import.as_ref().and_then(|fqn| {
-                        let transaction = vlie_service::import_transaction(db, file, fqn).ok()?;
+                        let transaction =
+                            vlie_service::import_transaction(db, file, fqn, &format.options())
+                                .ok()?;
                         let edit = transaction.file_edits.first()?;
                         let mut convert = Converter::new(db, &uris, text.encoding);
                         crate::edits::text_edits(&mut convert, edit).ok()
@@ -603,9 +615,10 @@ mod tests {
     async fn another_spelling_of_the_uri_supersedes_the_same_document() {
         let (sender, receiver) = oneshot::channel();
         let mut wire = Wire::serve(move |router| register_held(router, sender));
-        wire.initialize().await;
+        wire.initialize_full(json!({})).await;
         let text = "class Alias { int alpha; void f() { int y = al; } }\n";
         open(&mut wire, "file:///comp/Alias.java", "java", text).await;
+        wire.wait_for_usage_collection().await;
 
         wire.send_request(
             1,
@@ -635,10 +648,11 @@ mod tests {
     async fn closing_the_document_ends_its_completion_in_flight() {
         let (sender, receiver) = oneshot::channel();
         let mut wire = Wire::serve(move |router| register_held(router, sender));
-        wire.initialize().await;
+        wire.initialize_full(json!({})).await;
         let uri = "file:///comp/Closed.java";
         let text = "class Closed { int alpha; void f() { int y = al; } }\n";
         open(&mut wire, uri, "java", text).await;
+        wire.wait_for_usage_collection().await;
 
         let params = json!({"textDocument": {"uri": uri}, "position": after(text, "= al")});
         wire.send_request(1, "textDocument/completion", params)

@@ -529,7 +529,7 @@ fn resolved_highlights(db: &dyn Db, file: SourceFile, offset: TextSize) -> Optio
         .map(|&(range, _)| range)
         .collect();
     if let Some(target) = crate::navigation::def_target(db, &symbol)
-        && target.file == file.file_id(db)
+        && vlie_salsa::same_declaring_file(db, target.file, file.file_id(db))
     {
         ranges.push(target.focus_range);
     }

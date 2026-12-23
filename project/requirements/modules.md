@@ -62,6 +62,7 @@ A file interned at workspace bootstrap and a file created later through the chan
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/invalidation.rs]
 
 The module graph MUST be recomputed only when a workspace file is added or removed or a `module-info` or `package` declaration changes.
 

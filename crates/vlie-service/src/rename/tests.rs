@@ -491,6 +491,22 @@ fn generated_declarations_and_locals_are_read_only() {
 }
 
 #[test]
+fn declarations_in_a_conventional_generated_directory_are_read_only() {
+    let text = "class Made { void f() {} }";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_file_at(
+        "target/generated-sources/annotations/Made.java",
+        text,
+        Language::Java,
+    );
+    db.seal_workspace();
+    assert!(matches!(
+        prepare_rename(db.db(), file, at(text, "Made", 0)),
+        Err(RenameError::NotRenamable { .. })
+    ));
+}
+
+#[test]
 fn disjoint_blocks_do_not_conflict_or_hide_references() {
     let text =
         "class A { int field; int f() { { int left = 0; } { int right = 0; } return field; } }";

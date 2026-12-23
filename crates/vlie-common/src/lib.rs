@@ -13,6 +13,8 @@ pub mod depth;
 mod diagnostics;
 mod file_id;
 mod fixture;
+mod generated;
+mod indent;
 mod java_charset;
 mod javac_args;
 pub mod kmp;
@@ -29,8 +31,8 @@ mod version;
 
 pub use diagnostics::{
     Category, Counterpart, Diagnostic, DiagnosticContext, DiagnosticKind, DiagnosticTag,
-    JavacStage, LevelRule, RelatedInformation, Severity, SeverityOverrides, ThemeKind,
-    debug_assert_declared_codes, javac_default_lint,
+    JavacStage, LevelRule, RelatedInformation, Severity, SeverityOverrides, SourceOrigin,
+    ThemeKind, debug_assert_declared_codes, javac_default_lint,
 };
 pub use file_id::{ContentHash, FileId};
 pub use fixture::{
@@ -38,6 +40,8 @@ pub use fixture::{
     class_path_jars, fixture_source_hash, module_path_jars, patch_archives, patch_module_args,
     split_multi_file_fixture,
 };
+pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_generated_source};
+pub use indent::IndentStyle;
 pub use java_charset::java_charset;
 pub use javac_args::javac_option_takes_value;
 pub use kmp::{

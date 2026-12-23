@@ -11,4 +11,4 @@ fun g(al: java.util.ArrayList<String>) {
 
 ## Diagnostics
   (count: 1)
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Object'. Convert the value, or change the declared type.  7:21..7:31    "al.isEmpty"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Any'. Convert the value, or change the declared type.  7:21..7:31    "al.isEmpty"

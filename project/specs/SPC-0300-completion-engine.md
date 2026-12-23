@@ -141,7 +141,7 @@ Each `Context` gathers candidates from the database:
 - **`MethodReference`**: filters `members(owner, statics: None)` down to `CompletionKind::Method`.
 - **`Annotation`**: gathers workspace annotation types and in-scope classpath types up front (`REQ-9332`). To avoid loading every classpath stub eagerly, unimported classpath types from `classpath_types` are checked for annotation kind only during post-sort ranking, stopping after `LIMIT` matches or `2 * LIMIT` (200) non-annotation drops (`REQ-9320`).
 - **`Import`**: offers the next package segment (`CompletionKind::Module`) or type under `qualifier` from workspace types and `classpath_types`.
-- **`Type`**: gathers workspace types (same-file `+40`, imported `+30`, same-package `+20`, other top-level or accessible nested member types as qualified imports `+5` per `REQ-9334`), classpath types from `classpath_types` (excluding JDK internal packages and Kotlin `*Kt` file facades; implicit `java.lang` and Kotlin `kotlin` package types score `+30`, others `+5`), and in both languages the member types declared or inherited by enclosing classes (`enclosing_member_types`, `REQ-9338`, JLS 8.5).
+- **`Type`**: gathers workspace types (same-file `+40`, imported `+30`, same-package `+20`, other top-level or accessible nested member types as qualified imports `+5` per `REQ-9334`), classpath types from `classpath_types` (excluding JDK internal packages and Kotlin `*Kt` file facades; top-level types of the file's own package score `+20` and of an implicit package `+30`, others `+5`; the implicit packages are `java.lang` in Java and `TargetPlatform::kotlin_imports` in Kotlin; a type whose simple name another named import holds scores `+5` and carries its qualified name as the inserted text), and in both languages the member types declared or inherited by enclosing classes (`enclosing_member_types`, `REQ-9338`, JLS 8.5).
 - **`Name`**: combines:
 
 1. Locals and parameters (`+50`) come from the scope in force at the cursor. Within the innermost enclosing expression, `cursor_scope` restricts the search to the current Java `switch` arm or Kotlin `when` entry when present. A Java case pattern is visible in its own guard and body. Locals declared directly in a colon-form group remain in scope in subsequent groups, even an empty final group. Before the next node, completion uses the scope before that node opens its own scopes. After the last node, it exits scopes confined to that construct and includes declarations and pattern introductions that remain in force, including every bound component of a completed Kotlin destructuring declaration. For equal source ranges, both the next node and the last node use the outermost scope, since a statement that closes a block records the scope outside it. The body in force is found without lowering unrelated bodies: `cursor_scope::bodies_at` reads the file's declaration ranges from the tracked `owner_ranges(db, file)` (`lru = 128`, sized by `vlie_service::set_memo_capacity`), whose entries are the top-level functions, members, Kotlin class initialization steps (each initializer and `init` block, addressed by `FunctionLoc::class_init`), and annotation bodies of the file, sorted by start. It takes the innermost syntax ancestor of the cursor whose range is a body's declaration range and, in Java, descends into the member of a local or anonymous class holding the cursor. A Kotlin class initialization body answers only within a property initializer or `init` block, or right after an `=`. `vlie_resolve::visible_names_at` enumerates that scope's value names, memoized per scope, including the locals a local or anonymous class captures. Completion omits synthetic bindings without a source name, declarations at or after the cursor, and locals inside their own initializer (`still_declaring`, `REQ-9328`), except a Kotlin local function, which is visible in its own body. A Kotlin primary-constructor parameter, offered in the class's property initializers and `init` blocks, completes as a parameter. In a Kotlin extension function, the members of the extension receiver that a bare name reaches there are offered as members.
@@ -149,7 +149,20 @@ Each `Context` gathers candidates from the database:
 3. All `Type` candidates (including `enclosing_member_types` in both languages).
 4. `JAVA_KEYWORDS` or `KOTLIN_KEYWORDS` (base score `0`).
 
-At a statement start (`statement_start`), because keywords carry base score `0`, matching `JAVA_STATEMENT_KEYWORDS` or `KOTLIN_STATEMENT_KEYWORDS` are partitioned ahead of the `LIMIT = 100` cap without boosting their score and then re-sorted among the remaining `LIMIT - required.len` items so classpath types cannot push them out (`REQ-9318`).
+Each `Name` candidate belongs to one locality group, which the ranking places before every candidate of a farther group (`REQ-8775`):
+
+| Group    | Members                                                                                                                                                                                                                                                        | Band    |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `Scope`  | Locals and parameters in scope, and keywords the typed prefix starts                                                                                                                                                                                           | `+3000` |
+| `Member` | Members of enclosing classes, the extension receiver's members, the member types that enclosing classes declare or inherit, and every keyword while no prefix is typed                                                                                         | `+2000` |
+| `Near`   | Types the file names without an import: its own, its package's (workspace and classpath), the imported ones, and the implicit ones (`java.lang` in Java; `kotlin`, `kotlin.collections`, `kotlin.text` and the other Kotlin default-import packages in Kotlin) | `+1000` |
+| `Remote` | Types that carry an import, or that carry the qualified name because a named import holds the same simple name (an implicit or same-package type that import shadows included), and keywords that match only by scattered letters of a typed prefix            | `0`     |
+
+The band is added to the candidate's score, so the group decides the order whatever the expected-type, usage, depth, deprecation and name-match points the candidate gains inside it, and the order survives where a caller sorts the list by score again. The other contexts add no band.
+
+A keyword carries base score `0` and gains its group's band, so a keyword the typed prefix starts leads the list, one at an empty prefix ranks with the members (below the locals, ordered with them by the expected type), and one that only matches by scattered letters ranks with the remote types.
+
+At a statement start (`statement_start`), matching `JAVA_STATEMENT_KEYWORDS` or `KOTLIN_STATEMENT_KEYWORDS` are partitioned ahead of the `LIMIT = 100` cap without boosting their score and then re-sorted among the remaining `LIMIT - required.len` items so classpath types cannot push them out (`REQ-9318`).
 
 ### Expected type and scoring
 
@@ -163,9 +176,9 @@ At a statement start (`statement_start`), because keywords carry base score `0`,
 
 The service resolves written types in their declaring scope and reads inferred binding types for locals. `type_match` uses `SubtypeChecker` for Java assignment conversions and Kotlin subtyping. A compatible value gains `+100`. Type positions compare workspace types semantically and classpath types by their archive-qualified identity, keeping broad classpath searches lazy. Unresolved types receive no bonus.
 
-Gathering never excludes candidates by expected type; wrong-type candidates stay in the list ranked below matches, because running full expected-type inference during gathering would add latency to every gather call (distinct from `TypeRef` bounds filtering).
+Gathering never excludes candidates by expected type; within a locality group wrong-type candidates stay in the list ranked below matches, because running full expected-type inference during gathering would add latency to every gather call (distinct from `TypeRef` bounds filtering).
 
-Every gathered candidate is filtered by `name_score` and scored as the sum of:
+Every gathered candidate is filtered by `name_score` and scored as the sum of its locality band (`Name` context only, see above) and:
 
 | Factor                                                 | Points                          |
 | ------------------------------------------------------ | ------------------------------- |
@@ -186,7 +199,7 @@ Every gathered candidate is filtered by `name_score` and scored as the sum of:
 | `java.lang.Object` member                              | `-30`                           |
 | `@Deprecated` / `@kotlin.Deprecated`                   | `-50`                           |
 
-Results sort by score descending with alphabetical tie-breaking on `label`, and truncate to `LIMIT = 100` (`REQ-1347`). `is_incomplete` is `true` whenever truncation occurs or an annotation scan exhausts its drop budget.
+Results sort by score descending with alphabetical tie-breaking on `label`. The list keeps the best `GATHERED = 1,000` distinct candidates by that order, whatever order they were gathered in, and truncates to `LIMIT = 100` (`REQ-1347`). Matching statement keywords stay in both cuts. `is_incomplete` is `true` whenever truncation occurs or an annotation scan exhausts its drop budget.
 
 ### Project usage statistics
 
@@ -209,6 +222,7 @@ Completion boosts symbols frequently used in the workspace without collecting ex
 - Otherwise, `import` holds the FQN and `import_transaction` inserts it through `ImportBlock`: Java places single-type imports in path order after module imports and before static imports (or after the package declaration / file header, `REQ-9934`); Kotlin inserts alphabetically in the import block (`REQ-1351`).
 - **Lazy vs. eager `additionalTextEdits`**:
 - When the client advertises `completionItem.resolveSupport.properties` containing `"additionalTextEdits"`, `textDocument/completion` omits `additionalTextEdits` and attaches `ResolveData.import`, letting `completionItem/resolve` compute the `ImportBlock` edit on demand.
+- `import_transaction` takes the file's resolved `FormatOptions`, which `vlie-lsp` resolves on the request worker for `textDocument/completion` and `completionItem/resolve` (`REQ-3313`).
 - For clients without that capability, `textDocument/completion` computes `import_transaction` eagerly and drops any candidate whose transaction fails.
 - Deferring `additionalTextEdits` to `completionItem/resolve` avoids computing `import_transaction` eagerly for thousands of unimported candidates, which would dominate the 50 ms completion budget.
 - **Snippets and documentation**:
@@ -227,7 +241,7 @@ Each `textDocument/completion` request copies the list's boosts before it runs. 
 `textDocument/inlineCompletion` registers at `AvailabilityLevel::FullSemantic`. The handler re-ranks `vlie_service::completion` with the session recency boosts and picks its suggestion through `vlie_service::inline_suggestion`, which `vlie_service::inline_completion` also uses on the unboosted list, so after an accept it suggests the candidate `textDocument/completion` ranks first (`REQ-9836`). Inline completion reuses completion's top-ranked candidate rather than a statistical multi-token model because guessed suggestions would violate Vlie's zero-false-positive guarantee. It returns the first-ranked candidate from `completion` as inline text over `replace`, and returns `None` when:
 
 - no prefix has been typed (`replace` is empty),
-- the top two candidates tie in score, or
+- the top two candidates tie in score, where a candidate's locality band is part of its score, or
 - the top candidate requires an import (`item.import.is_some`).
 
 ## Failure paths

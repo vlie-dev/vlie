@@ -19,9 +19,9 @@ comment (`undocumented_unsafe_blocks`), a `pub unsafe fn` without `# Safety`
 leftover `dbg!`, `todo!`, or `unimplemented!`, `std::mem::forget`
 (`mem_forget`), `std::process::exit` outside `fn main` (`exit`), stdout/stderr
 printing in library crates (`print_stdout`, `print_stderr`), banned standard
-maps and poisoning locks (`disallowed_types`), `Type::new_raw` and the
-unchecked slice and string accessors (`disallowed_methods`), an enum whose
-largest variant is more than 128 bytes bigger than its second largest
+maps and poisoning locks (`disallowed_types`), `Type::new_raw`,
+`TypeId::new_raw` and the unchecked slice and string accessors
+(`disallowed_methods`), an enum whose largest variant is more than 128 bytes bigger than its second largest
 (`large_enum_variant`, `enum-variant-size-threshold`, so the cold oversized
 variant is boxed), an error type of 128 bytes or more (`result_large_err`), a
 parameter taken by value that the function never consumes
@@ -394,8 +394,8 @@ builds keep `panic = "unwind"` for this reason.
   `exit`, paired with root `clippy.toml` (`allow-unwrap-in-tests = true`,
   `allow-print-in-tests = true`, `enum-variant-size-threshold = 128`, which
   measures how many bytes an enum's largest variant exceeds its second largest
-  by, `disallowed-methods` for `Type::new_raw` and the unchecked slice and
-  string accessors `get_unchecked`, `get_unchecked_mut`,
+  by, `disallowed-methods` for `Type::new_raw`, `TypeId::new_raw` and the
+  unchecked slice and string accessors `get_unchecked`, `get_unchecked_mut`,
   `from_utf8_unchecked` and `from_utf8_unchecked_mut`, and `disallowed-types`
   banning
   `std::collections::{HashMap, HashSet}` and `std::sync::{Mutex, RwLock}`).

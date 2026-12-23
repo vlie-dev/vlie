@@ -1092,13 +1092,16 @@ fn relativize(path: &Path, project_root: &Path) -> PathBuf {
 ///
 /// A stage skips a check that is off before it runs, so this drops nothing a
 /// stage gated; it keeps the report's contract whatever a stage emitted.
+/// `origin` is the file's: a configurable diagnostic in a generated file is
+/// off unless `[lint].generated` is on, and a compilation error never is.
 fn reported_severity(
     db: &VlieDatabase,
     config: DiagnosticsConfig,
     kind: vlie_common::DiagnosticKind,
     base: Severity,
+    origin: vlie_common::SourceOrigin,
 ) -> Option<Severity> {
-    let severity = config.resolve_severity(db, kind, base)?;
+    let severity = config.resolve_severity_in(db, kind, base, origin)?;
     config
         .min_severity(db)
         .is_none_or(|floor| severity <= floor)
@@ -1115,6 +1118,8 @@ struct Reporter<'a> {
     vfs: &'a Vfs,
     project_root: &'a Path,
     config: DiagnosticsConfig,
+    /// Resolves the format settings that lay out a quick fix's text.
+    formats: &'a vlie_project::FormatConfigs,
 }
 
 impl Reporter<'_> {
@@ -1135,8 +1140,13 @@ impl Reporter<'_> {
         let language = sf.language(self.db);
         for diagnostic in file_diagnostics.iter().cloned() {
             let base = vlie_salsa::diagnostic_level(self.db, file_id, diagnostic.kind);
-            let Some(severity) = reported_severity(self.db, self.config, diagnostic.kind, base)
-            else {
+            let Some(severity) = reported_severity(
+                self.db,
+                self.config,
+                diagnostic.kind,
+                base,
+                vlie_salsa::source_origin(self.db, file_id),
+            ) else {
                 continue;
             };
             let reported = FileDiagnostic {
@@ -1145,7 +1155,12 @@ impl Reporter<'_> {
                 language,
                 related: resolve_related(self.db, self.vfs, self.project_root, &diagnostic),
                 fixes: if self.fixes {
-                    output::quick_fixes(self.db, sf, &diagnostic)
+                    let options = fmt::options_or_default(
+                        self.formats,
+                        self.vfs.file_path(file_id),
+                        language,
+                    );
+                    output::quick_fixes(self.db, sf, &diagnostic, &options)
                 } else {
                     Vec::new()
                 },
@@ -1176,6 +1191,7 @@ fn collect_with(
         vfs,
         project_root,
         config,
+        formats: &vlie_project::FormatConfigs::default(),
     };
     let mut diagnostics = Vec::new();
     for &file_id in file_ids {
@@ -1320,6 +1336,7 @@ fn collect_with_timings_sweeping(
     let mut completed = vlie_analysis::CompletedClassFiles::new();
     let mut baseline = None;
     let wave_count = file_ids.len().div_ceil(waves.size);
+    let formats = vlie_project::FormatConfigs::default();
 
     for (number, wave) in file_ids.chunks(waves.size).enumerate() {
         let units: Vec<vlie_salsa::SourceFile> =
@@ -1343,6 +1360,7 @@ fn collect_with_timings_sweeping(
             vfs,
             project_root,
             config,
+            formats: &formats,
         };
         for (report, file_id) in reports.iter().zip(paths) {
             let sf = report.unit;
@@ -1431,6 +1449,7 @@ fn collect_with_timings(
         vfs,
         project_root,
         config,
+        formats: &vlie_project::FormatConfigs::default(),
     };
     let mut diagnostics = Vec::new();
     let mut timings = Vec::with_capacity(reports.len());
@@ -1527,7 +1546,13 @@ fn compilation_reports_with_class_files<'a>(
         .into_iter()
         .filter_map(|c| {
             let kind = c.diagnostic.kind;
-            let severity = reported_severity(db, config, kind, kind.default_severity())?;
+            let severity = reported_severity(
+                db,
+                config,
+                kind,
+                kind.default_severity(),
+                vlie_common::SourceOrigin::Written,
+            )?;
             let descriptor = c
                 .module
                 .as_ref()
@@ -2461,6 +2486,86 @@ public class MyBundle {
 
         let outcome = run_check(tmp.path(), None, Some(1)).unwrap();
         assert_eq!(outcome.files_indexed, 1);
+    }
+
+    /// A generated file reports its compilation errors always and its
+    /// configurable diagnostics only where `[lint].generated` is on, as a
+    /// hand-written file reports them, in the same run.
+    #[test]
+    fn run_check_reports_generated_files_errors_and_lints_only_on_request() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let write = |rel: &str, text: &str| {
+            let path = tmp.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "src/p/Helper.java",
+            "package p;\n\npublic class Helper {}\n",
+        );
+        // The two differ, as byte-identical files are one indexed file.
+        let unused =
+            |class: &str| format!("package q;\n\nimport p.Helper;\n\nclass {class} {{}}\n");
+        write("src/q/Written.java", &unused("Written"));
+        write(
+            "target/generated-sources/annotations/q/Emitted.java",
+            &unused("Emitted"),
+        );
+        write(
+            "target/generated-sources/annotations/q/Broken.java",
+            "package q;\n\nclass Broken {\n    int field = ;\n}\n",
+        );
+        let reported = |toml: &str| {
+            std::fs::write(tmp.path().join(".vlie.toml"), toml).unwrap();
+            let outcome = run_check(tmp.path(), None, Some(1)).unwrap();
+            let mut found: Vec<(String, Severity)> = outcome
+                .diagnostics
+                .iter()
+                .map(|d| {
+                    let file = d.path.file_stem().unwrap().to_string_lossy().into_owned();
+                    (format!("{file}:{}", d.diagnostic.code()), d.severity)
+                })
+                .collect();
+            found.sort();
+            found
+        };
+        let unused_import = DiagnosticKind::UnusedImport.code();
+        let default = reported("");
+        assert!(
+            default.contains(&(format!("Written:{unused_import}"), Severity::Information)),
+            "{default:?}"
+        );
+        assert!(
+            default
+                .iter()
+                .any(|(name, severity)| name.starts_with("Broken:") && *severity == Severity::Error),
+            "a generated file's compilation error is reported: {default:?}"
+        );
+        assert!(
+            !default.iter().any(|(name, _)| name.starts_with("Emitted:")),
+            "a generated file's lint is off by default: {default:?}"
+        );
+
+        for toml in [
+            "[lint]\ngenerated = false\n",
+            &format!("[lint.rules]\n\"{unused_import}\" = \"warning\"\n"),
+        ] {
+            let found = reported(toml);
+            assert!(
+                !found.iter().any(|(name, _)| name.starts_with("Emitted:")),
+                "{toml}"
+            );
+            assert!(
+                found.iter().any(|(name, _)| name.starts_with("Broken:")),
+                "{toml}: {found:?}"
+            );
+        }
+        let opted_in = reported("[lint]\ngenerated = true\n");
+        assert!(
+            opted_in.contains(&(format!("Emitted:{unused_import}"), Severity::Information)),
+            "{opted_in:?}"
+        );
+        assert!(opted_in.iter().any(|(name, _)| name.starts_with("Broken:")));
     }
 
     #[test]

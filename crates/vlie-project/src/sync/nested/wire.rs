@@ -541,6 +541,8 @@ mod tests {
             target_platform: Default::default(),
             friend_compilations: Default::default(),
             kmp_depends_on: Default::default(),
+            kmp_variants: None,
+            kmp_default_source_set: false,
             kotlin_compiler_args: Default::default(),
             name: name.to_string(),
             source_roots: roots.iter().map(|r| (*r).to_string()).collect(),

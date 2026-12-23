@@ -325,6 +325,10 @@ pub struct KotlinClassInfo {
     /// is emitted `private`, and nothing in the outer class's own member table
     /// mentions it at all.
     pub companion_object_name: Option<SmolStr>,
+    /// Whether the class's `@Metadata` failed to decode, or carried no class
+    /// payload, so every class-level fact above (including
+    /// `companion_object_name`) is missing rather than known to be empty.
+    pub metadata_undecoded: bool,
     /// Whether the `@Metadata` container kind (`k`) marks this class as a
     /// **file facade** rather than a real Kotlin class: `k = 2` (single-file
     /// facade), `k = 4` (multi-file facade) or `k = 5` (multi-file part).

@@ -226,6 +226,11 @@ pub fn workspace_type_index(db: &dyn Db) -> Arc<TypeIndex<'_>> {
             if is_catch_all_only(file_id) != pass_catch_all_only {
                 continue;
             }
+            // A refining view of a shared multiplatform file declares
+            // nothing of its own.
+            if vlie_salsa::declaring_file(db, file_id) != file_id {
+                continue;
+            }
             let Some(source_file) = db.lookup_file(file_id) else {
                 continue;
             };
@@ -334,7 +339,28 @@ pub fn module_visibility(
 /// edges sees every candidate in index order, because nothing says what it
 /// is compiled against. A Kotlin file sees no Kotlin source facade class,
 /// which only Java names.
+///
+/// Where the file's compilation sees an `expect` class and its `actual`, the
+/// `actual` alone is a candidate, as both declare one class.
 pub fn visible_types<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    candidates: &[TypeId<'db>],
+) -> SmallVec<[TypeId<'db>; 1]> {
+    let mut visible = visible_declarations(db, from, candidates);
+    if visible.len() > 1 {
+        let view = ClassViewKey::of_file(db, from);
+        let all = visible.clone();
+        visible.retain(|tid| {
+            crate::actuals::actual_in_view(db, view, *tid)
+                .is_none_or(|actual| !all.contains(&actual))
+        });
+    }
+    visible
+}
+
+/// [`visible_types`] with an `expect` class beside its `actual`.
+fn visible_declarations<'db>(
     db: &'db dyn Db,
     from: FileId,
     candidates: &[TypeId<'db>],
@@ -379,7 +405,7 @@ pub fn visible_types<'db>(
                 .filter_map(|tid| match tid.origin(db) {
                     DeclOrigin::Source(file) => {
                         let dist = compilation_id_distance(db, compilations, &from_comp, file)?;
-                        let file_rank = u32::from(file != from);
+                        let file_rank = u32::from(!vlie_salsa::same_declaring_file(db, file, from));
                         Some(((dist, file_rank), tid))
                     }
                     _ => Some(((u32::MAX, 1), tid)),
@@ -471,6 +497,16 @@ pub fn compilation_sees(db: &dyn Db, from: FileId, declaring: FileId) -> bool {
     compilation_id_distance(db, table, &id, declaring).is_some()
 }
 
+/// The compilation distance from `from` to the declaring compilation of
+/// `declaring`, or `None` when `from` doesn't see it.
+pub(crate) fn compilation_distance(
+    db: &dyn Db,
+    from: &vlie_salsa::CompilationId,
+    declaring: FileId,
+) -> Option<u32> {
+    compilation_id_distance(db, db.file_compilations()?, from, declaring)
+}
+
 /// Compilation distance from `from` to `declaring`'s compilation (ADR-0437):
 /// `Some(0)` within the same compilation, `Some(depth)` along `depends_on`
 /// edges in BFS order within the same module, `Some(u32::MAX)` across modules
@@ -539,10 +575,18 @@ fn own_module_closure<'t>(
 /// edge to a test compilation, as a test jar is, every test compilation,
 /// because the compilations of one kind share an output, as an extra
 /// `compile` execution writes into `target/classes`. An edge to a
-/// compilation the table doesn't hold reads the whole module. A module whose edges are unknown, which a
-/// convention-detected or unsynced module is, sees and is seen by every
-/// module, as [`filter_module_visible`] ranks it. Only direct edges count,
-/// as that ranking reads only a module's own dependencies.
+/// compilation the table doesn't hold reads the whole module.
+///
+/// A multiplatform module's source sets share no output, so an edge to one
+/// reads that set and the sets it refines, and no other target's. An edge to
+/// a shared source set is to the module's metadata, which holds each of its
+/// shared sets, and reads the ones compiled for every target of the reading
+/// source set ([`vlie_salsa::Refinement::covers`]).
+///
+/// A module whose edges are unknown, which a convention-detected or unsynced
+/// module is, sees and is seen by every module, as [`filter_module_visible`]
+/// ranks it. Only direct edges count, as that ranking reads only a module's
+/// own dependencies.
 fn sees_other_module(
     db: &dyn Db,
     compilations: vlie_salsa::FileCompilations,
@@ -558,15 +602,32 @@ fn sees_other_module(
         return true;
     }
     let tests = compilations.tests(db);
+    let refinement = compilations.refinement(db);
+    let reads = |reader: &vlie_salsa::CompilationId,
+                 platform: vlie_common::TargetPlatform,
+                 edge: &vlie_salsa::CompilationId| {
+        if edge == declaring || !table.contains_key(edge) || refinement.refines(edge, declaring) {
+            return true;
+        }
+        if tests.contains(edge) != tests.contains(declaring) {
+            return false;
+        }
+        if !refinement.contains(edge) || !refinement.contains(declaring) {
+            return true;
+        }
+        refinement.is_shared(edge)
+            && refinement.is_shared(declaring)
+            && refinement.covers((reader, platform), declaring)
+    };
     own_module_closure(table, from)
         .into_iter()
-        .filter_map(|(id, _)| table.get(id))
-        .flat_map(|compilation| &compilation.depends_on)
-        .filter(|edge| edge.module == declaring.module)
-        .any(|edge| {
-            edge == declaring
-                || !table.contains_key(edge)
-                || tests.contains(edge) == tests.contains(declaring)
+        .filter_map(|(id, _)| Some((id, table.get(id)?)))
+        .any(|(id, compilation)| {
+            compilation
+                .depends_on
+                .iter()
+                .filter(|edge| edge.module == declaring.module)
+                .any(|edge| reads(id, compilation.target_platform, edge))
         })
 }
 
@@ -959,32 +1020,54 @@ pub fn class_views(
     compilations: vlie_salsa::FileCompilations,
     classpath: vlie_salsa::ClasspathInput,
 ) -> Arc<ClassViews> {
-    // ct.sym and multi-release dependencies can share a path across views.
-    let index: FxHashMap<(&std::path::Path, Option<u16>), u32> = classpath
+    // ct.sym and multi-release dependencies can share a path across views,
+    // and a composite metadata archive's source sets share one path.
+    type PoolKey<'a> = (&'a std::path::Path, Option<u16>, Option<&'a str>);
+    let index: FxHashMap<PoolKey<'_>, u32> = classpath
         .jars(db)
         .iter()
         .enumerate()
-        .map(|(i, jar)| ((jar.path.as_path(), jar.release), i as u32))
+        .map(|(i, jar)| {
+            (
+                (jar.path.as_path(), jar.release, jar.source_set.as_deref()),
+                i as u32,
+            )
+        })
         .collect();
     let platform_of = |compilation: &vlie_salsa::Compilation| {
         let platform = compilation.platform.as_ref()?;
         index
-            .get(&(platform.path.as_path(), platform.release))
+            .get(&(platform.path.as_path(), platform.release, None))
             .copied()
     };
     let table = compilations.compilations(db);
     let releases = compilations.jar_releases(db);
-    let positions = |id: &vlie_salsa::CompilationId, archives: &[std::path::PathBuf]| -> Vec<u32> {
+    let lookup = |path: &std::path::Path, release: Option<u16>| {
+        index
+            .get(&(path, release, None))
+            .or_else(|| index.get(&(path, None, None)))
+            .copied()
+    };
+    // A composite metadata archive contributes the source sets the
+    // compilation sees, most specific first, so an `actual` it sees ranks
+    // before its `expect`.
+    let positions = |id: &vlie_salsa::CompilationId,
+                     compilation: &vlie_salsa::Compilation,
+                     archives: &[std::path::PathBuf]|
+     -> Vec<u32> {
         let release = releases.get(id).copied();
-        archives
-            .iter()
-            .filter_map(|path| {
-                index
-                    .get(&(path.as_path(), release))
-                    .or_else(|| index.get(&(path.as_path(), None)))
-                    .copied()
-            })
-            .collect()
+        let mut positions = Vec::with_capacity(archives.len());
+        for path in archives {
+            match compilation.kmp_source_sets.get(path) {
+                Some(source_sets) => positions.extend(source_sets.iter().filter_map(|set| {
+                    index
+                        .get(&(path.as_path(), None, Some(set.as_str())))
+                        .copied()
+                })),
+                None => positions.extend(lookup(path, release)),
+            }
+        }
+        positions
     };
     let pool_len = classpath.jars(db).len();
     // Every platform some compilation compiles against: a compilation reads
@@ -997,13 +1080,7 @@ pub fn class_views(
         compilation
             .patches
             .iter()
-            .filter_map(|patch| {
-                let release = releases.get(id).copied();
-                index
-                    .get(&(patch.path.as_path(), release))
-                    .or_else(|| index.get(&(patch.path.as_path(), None)))
-                    .copied()
-            })
+            .filter_map(|patch| lookup(patch.path.as_path(), releases.get(id).copied()))
             .collect::<Vec<_>>()
     };
     let patches: FxHashSet<u32> = table
@@ -1039,7 +1116,7 @@ pub fn class_views(
                 }
             }
             if let Some(archives) = compilation.archives.as_deref() {
-                for archive in positions(id, archives) {
+                for archive in positions(id, compilation, archives) {
                     let slot = &mut ranks[archive as usize];
                     if *slot == ClassView::UNRANKED {
                         *slot = next;
@@ -1200,7 +1277,7 @@ impl<'db> ClassViewKey<'db> {
     pub fn for_walk(self, db: &'db dyn Db, dependence: ViewDependence<'db>) -> Self {
         // A projected archive key has no compilation for resolving source
         // supertypes through a platform that shadows their declarations.
-        if self.compilation(db).is_some() && crate::has_platform_shadowed_sources(db) {
+        if self.compilation(db).is_some() && crate::has_reader_dependent_sources(db) {
             return self;
         }
         match (dependence, self.library) {
@@ -1410,8 +1487,7 @@ pub fn class_view(db: &dyn Db, key: ClassViewKey<'_>) -> Option<Arc<ClassView>> 
 pub fn copies_differ(db: &dyn Db, tid: TypeId<'_>) -> bool {
     class_copies(db, tid).len() > 1
         || bytecode_refs_shadowed_by_workspace(db, tid)
-        || (crate::has_platform_shadowed_sources(db)
-            && crate::source_refs_shadowed_by_platform(db, tid))
+        || (crate::has_reader_dependent_sources(db) && crate::source_refs_depend_on_reader(db, tid))
 }
 
 /// Whether `tid` is a bytecode class in a multi-compilation workspace whose
@@ -1673,7 +1749,7 @@ pub fn type_decl_in<'db>(
             if matches!(
                 tid.origin(db),
                 DeclOrigin::Source(_) | DeclOrigin::MethodTypeParams { .. }
-            ) && !crate::has_platform_shadowed_sources(db) =>
+            ) && !crate::has_reader_dependent_sources(db) =>
         {
             base
         }
@@ -2274,6 +2350,7 @@ fn source_facade_classes(db: &dyn Db) -> Arc<[SourceFacadeClass]> {
     let mut parts: Vec<_> = workspace
         .files(db)
         .iter()
+        .filter(|&&file| vlie_salsa::declaring_file(db, file) == file)
         .filter_map(|&file| {
             let source = db.lookup_file(file)?;
             let fqn = source_facade(db, source)?.fqn(db);
@@ -2360,16 +2437,32 @@ pub fn source_facade_parts<'db>(db: &'db dyn Db, facade: TypeId<'db>) -> Vec<Typ
 /// declares in `package`, each a member of its file's facade (ADR-0453).
 /// Extension functions and properties keep their own resolution step, so
 /// they're left out.
+///
+/// Where the compilation of `from` sees some of them, only those are given,
+/// so another target's `actual` never competes with the reader's own. Where
+/// it sees none, all are, because a model can lack the edge that shows one.
 pub fn source_package_member<'db>(
     db: &'db dyn Db,
+    from: FileId,
     package: &str,
     name: &str,
 ) -> Vec<SourceTopLevel<'db>> {
-    source_top_level_index(db)
+    let mut members = source_top_level_index(db)
         .by_package_name
         .get(&(SmolStr::new(package), SmolStr::new(name), false))
         .cloned()
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if members.len() > 1 {
+        let seen: Vec<_> = members
+            .iter()
+            .copied()
+            .filter(|member| compilation_sees(db, from, member.file))
+            .collect();
+        if !seen.is_empty() {
+            members = seen;
+        }
+    }
+    members
 }
 
 /// Top-level Kotlin extension functions by source package and name.

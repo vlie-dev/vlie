@@ -249,6 +249,27 @@ mod working_set_tests {
         assert_eq!(leftovers, ["project.json"]);
     }
 
+    /// A Kotlin variant record that names no `group:name` library is refused
+    /// with the module and compilation that hold it.
+    #[test]
+    fn writing_a_malformed_kotlin_variant_record_names_its_compilation() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let model: ProjectConfig = serde_json::from_str(
+            r#"{"version": 3, "modules": [{"id": ":kmp", "source_roots": [],
+                "compilations": [{"name": "commonMain", "source_roots": [], "scopes": [],
+                    "kmp_variants": {"nogroup": ["commonMain"]}}]}]}"#,
+        )
+        .unwrap();
+        let result = write_project_config(dir.path(), &model);
+        let Err(SyncError::InvalidModel(violation)) = result else {
+            panic!("a malformed variant record was written: {result:?}");
+        };
+        assert_eq!(violation.rule, "invalid Kotlin variant record");
+        assert_eq!(violation.module.as_deref(), Some(":kmp"));
+        assert_eq!(violation.compilation.as_deref(), Some("commonMain"));
+        assert!(!dir.path().join(PROJECT_CONFIG_PATH).exists());
+    }
+
     /// The write refuses the schema version the loader refuses.
     #[test]
     fn writing_a_version_0_model_fails() {
@@ -491,6 +512,23 @@ pub struct CompilationConfig {
     /// Direct source sets refined by this compilation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kmp_depends_on: Vec<String>,
+    /// The variants the build resolved each Kotlin Multiplatform library to
+    /// for this platform compilation, keyed by the library's
+    /// `group:module`, as Gradle names them, such as
+    /// `jvmApiElements-published`. A metadata compilation this one compiles
+    /// reads, of the library's composite metadata archive, the source sets
+    /// those variants include. `None` when the sync records none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kmp_variants: Option<BTreeMap<String, Vec<String>>>,
+    /// Whether this source set is the default source set of a Kotlin
+    /// target's compilation, the one the compilation is named after, as
+    /// `jvmMain` is of the jvm target's `main` compilation. A shared source
+    /// set reads, of a library's composite metadata, what the compilations
+    /// whose default source sets refine it see; a source set a compilation
+    /// only includes, such as `androidMain` beside `androidDebug`, is no
+    /// compilation of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kmp_default_source_set: bool,
     /// Complete task arguments, including plugin options. Absent inherits the module's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kotlin_compiler_args: Option<Vec<String>>,
@@ -625,6 +663,8 @@ impl ModuleConfig {
             target_platform: Default::default(),
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
+            kmp_variants: None,
+            kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,
@@ -637,6 +677,8 @@ impl ModuleConfig {
         };
         let has_main = !main.source_roots.is_empty();
         let test = CompilationConfig {
+            kmp_variants: None,
+            kmp_default_source_set: false,
             name: "test".into(),
             source_roots: roots(true),
             scopes,
@@ -1742,6 +1784,8 @@ mod tests {
             target_platform: Default::default(),
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
+            kmp_variants: None,
+            kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,
@@ -1771,6 +1815,8 @@ mod tests {
             target_platform: Default::default(),
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
+            kmp_variants: None,
+            kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,
             java_source: None,

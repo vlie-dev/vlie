@@ -556,11 +556,11 @@ When the client cancels a server-initiated work-done progress through `window/wo
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-service/src/references/tests.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/partial.rs, crates/vlie-service/src/references.rs]
 
-When a references, workspace symbol, call hierarchy or workspace diagnostic request carries a `partialResultToken`, the LSP server MUST report its results through `$/progress` as they are found and return an empty final result.
+When a references, workspace symbol, call hierarchy or workspace diagnostic request carries a `partialResultToken`, the LSP server MUST report its results through `$/progress` as they are found, all of them before the response, and return an empty final result.
 
 These four requests search the whole workspace, so the first results can reach the user long before the last. The 3.18 specification requires the final response to be empty when partial results were sent.
 
@@ -723,7 +723,7 @@ Every command the LSP server returns in a code lens MUST carry a `tooltip` sayin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure/links.rs, crates/vlie-service/src/hover.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/structure/links.rs, crates/vlie-service/src/hover.rs, crates/vlie-service/src/multiplatform_tests.rs, crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/documentLink` MUST return a link to the target declaration for every resolved `{@link}`, `{@linkplain}` and `@see` reference in a Javadoc comment, and every resolved `[name]` reference in a KDoc comment.
 
@@ -1046,11 +1046,11 @@ When the client supports snippet edits, a code action that inserts generated cod
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-lsp/tests/it/conformance.rs, crates/vlie-service/src/library.rs, crates/vlie-lsp/src/uri.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-lsp/tests/it/conformance.rs, crates/vlie-service/src/library.rs, crates/vlie-service/src/library/tests.rs, crates/vlie-lsp/src/uri.rs, crates/vlie-lsp/tests/it/session.rs]
 
-When the client supports `workspace/textDocumentContent`, a location the LSP server returns inside a library or JDK class MUST open as read-only content: the class's source where a source archive exists, and a stub rendered from its bytecode otherwise. The location MUST name the archive view the requesting compilation reads, so a class read at a release opens that release's copy again. The server MUST accept a library address with its empty authority written (`vlie-lib:///<archive>/<path>`) or omitted (`vlie-lib:/<archive>/<path>`) as the same document, emit the written form, and refuse a nonempty authority, a relative path, or a malformed escape as invalid params.
+When the client supports `workspace/textDocumentContent`, a location the LSP server returns inside a library or JDK class MUST open as read-only content: the class's source where a source archive exists, and a stub rendered from its bytecode otherwise. The location MUST name the archive view the requesting compilation reads, so a class read at a release, or in one source set of a Kotlin Multiplatform composite metadata archive, opens that view's copy again. The server MUST accept a library address with its empty authority written (`vlie-lib:///<archive>/<path>`) or omitted (`vlie-lib:/<archive>/<path>`) as the same document, emit the written form, and refuse a nonempty authority, a relative path, or a malformed escape as invalid params.
 
 A user who navigates to `String.format` expects to read its declaration, and a path inside a jar file opens nothing in most editors.
 

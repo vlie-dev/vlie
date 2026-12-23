@@ -8,27 +8,6 @@ use std::path::{Path, PathBuf};
 use ignore::gitignore::Gitignore;
 use rustc_hash::FxHashMap;
 
-/// Directories under a build-output root that hold *generated source*, not
-/// build artifacts.
-///
-/// `target/` and `build/` are excluded wholesale as build output, but that
-/// conflates two different things. `target/classes` is compiled output and has
-/// no business being indexed; `target/generated-sources/` is **source** — a
-/// user editing a project with JavaCC, ANTLR, protobuf, JOOQ, or an annotation
-/// processor needs those files indexed for completion, go-to-definition, and
-/// resolution, and needs diagnostics reported on them. Excluding them means
-/// those features are silently broken across a large fraction of real Java
-/// projects.
-///
-/// A path matching one of these wins over the build-output patterns below.
-/// Generated sources currently get the full diagnostic catalog.
-const GENERATED_SOURCE_DIRS: &[&str] = &[
-    "target/generated-sources/",
-    "target/generated-test-sources/",
-    "build/generated/",
-    "build/generated-src/",
-];
-
 const BUILTIN_PATTERNS: &[&str] = &[
     "build/",
     "target/",
@@ -44,29 +23,10 @@ const BUILTIN_PATTERNS: &[&str] = &[
     "*.war",
 ];
 
-/// Whether `path` lies under a generated-source directory.
-///
-/// Compared with `/` separators so the same rule holds on Windows.
+/// Whether `path` lies under a generated-source directory, which wins over
+/// the build-output patterns: generated source is indexed and analyzed.
 fn is_generated_source(path: &Path) -> bool {
-    let text = path.to_string_lossy().replace('\\', "/");
-    GENERATED_SOURCE_DIRS
-        .iter()
-        .any(|dir| text.contains(dir) || text.contains(&format!("/{dir}")))
-}
-
-/// Whether a generated-source directory can lie at or under the directory
-/// `dir`, written with a trailing separator: `dir` is inside one, or ends
-/// in a leading part of one, as `…/target/` and
-/// `…/target/generated-sources/` do.
-fn may_hold_generated_source(dir: &Path) -> bool {
-    let text = dir.to_string_lossy().replace('\\', "/");
-    is_generated_source(dir)
-        || GENERATED_SOURCE_DIRS.iter().any(|generated| {
-            generated
-                .match_indices('/')
-                .map(|(end, _)| &generated[..=end])
-                .any(|lead| text == lead || text.ends_with(&format!("/{lead}")))
-        })
+    vlie_common::is_generated_source_path(&path.to_string_lossy())
 }
 
 #[derive(Clone)]
@@ -208,7 +168,7 @@ impl ExclusionSet {
         // `build/` and the other directory patterns match a path below the
         // directory, so the directory is judged as such a path.
         let inside = dir.join("");
-        if may_hold_generated_source(&inside) {
+        if vlie_common::may_hold_generated_source(&inside.to_string_lossy()) {
             return false;
         }
         self.is_excluded_with_type(&inside, true)

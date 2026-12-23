@@ -40,9 +40,9 @@ Kotlin metadata enrichment MUST override the visibility, modality, Kotlin name, 
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs, crates/vlie-stubs/src/kotlin_proto.rs, crates/vlie-stubs/src/kotlin_metadata.rs, crates/vlie-stubs/src/klib.rs, crates/vlie-stubs/src/jar.rs]
+- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs, crates/vlie-stubs/tests/it/jimage.rs, crates/vlie-stubs/src/kotlin_proto.rs, crates/vlie-stubs/src/kotlin_metadata.rs, crates/vlie-stubs/src/klib.rs, crates/vlie-stubs/src/kotlin_project_structure.rs, crates/vlie-stubs/src/jar.rs]
 
 When a Kotlin metadata tag has the wrong wire type, the payload is truncated or overlong, or decoding exceeds the nesting or total type expansion limit, the decoder MUST return a `ProtoError` and preserve the structural JVM members. The 65,536-type expansion budget MUST cover all declarations of each class, package or package fragment. Archive metadata reads MUST be bounded by entry count and total bytes.
 

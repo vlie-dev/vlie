@@ -12,6 +12,7 @@ use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{Db, SourceFile, WellKnownAnnotation};
 
 use crate::fixes::{ActionKind, FixData, FixProvider};
+use crate::formatting::FormatOptions;
 use crate::navigation;
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
@@ -47,6 +48,7 @@ impl FixProvider for AddOverride {
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
+        _options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let FixData::AddOverride { method } = data else {
             return None;
@@ -151,7 +153,7 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
 fn current_method(db: &dyn Db, file: SourceFile, method: &SymbolId) -> Option<SyntaxNode> {
     let symbol = method.resolve(db)?;
     let location = navigation::def_location(db, &symbol)?;
-    if location.file != file.file_id(db) {
+    if !vlie_salsa::same_declaring_file(db, location.file, file.file_id(db)) {
         return None;
     }
     let node = navigation::declaration_node(db, location.file, location.ast_id)?;
@@ -197,6 +199,7 @@ mod tests {
     use vlie_salsa::TestDb;
 
     use crate::fixes::{ActionKind, code_actions, compute_fix};
+    use crate::formatting::FormatOptions;
 
     fn rewrite(text: &str, at: &str) -> Option<String> {
         let mut db = TestDb::new();
@@ -218,7 +221,7 @@ mod tests {
         assert_eq!(actions.len(), 1);
         assert_eq!(action.title, "Add '@Override'");
         assert_eq!(action.diagnostic, None);
-        let tx = compute_fix(db.db(), file, &action.data).unwrap();
+        let tx = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
         Some(crate::transaction::apply(text, &tx.file_edits[0].edits))
     }
 
