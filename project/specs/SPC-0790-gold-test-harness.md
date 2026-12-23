@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-0518,
@@ -59,6 +59,7 @@ states:
     REQ-9443,
     REQ-9444,
     REQ-9445,
+    REQ-9464,
     REQ-9706,
     REQ-6783,
     REQ-6784,
@@ -244,6 +245,7 @@ The edit sequence covers:
 ### Coverage, counterpart, and reader-invariant suites
 
 - **Condition coverage (`crates/vlie-testsuite/tests/it/coverage.rs`):** Parses `### Conditions` tables in `project/specs/SPC-1*.md` and matches them against fixture annotation conditions and `//! tests:` headers. Fails CI naming each listed condition with no targeting fixture and each fixture naming a condition missing from its code's list (`REQ-9411`, `REQ-9412`, `REQ-9415`, `REQ-9433`–`REQ-9436`, `REQ-9440`). No fixed fixture count per code applies.
+- **Crate testing inventory (`crates/vlie-testsuite/tests/it/crate_testing_docs.rs`):** Parses the `# Testing` table (`| Invariant | Category (REQ-9420) | Requirement | Test |`) in each crate's root module doc (`src/lib.rs`, or `src/main.rs` for a binary-only crate). Fails CI, naming the crate and the row, when a test cell names no existing test function (`module::tests::name` or `tests/it/file.rs::name`, found as a `fn` after a `#[test]` or `#[tokio::test]` attribute, with the module path resolved through `a/b.rs`, `a/b/mod.rs` and inline `mod` blocks) or a gold directory below `tests/layers/`, `tests/diagnostics/`, `tests/pipeline/` or `tests/projects/`, when a table is malformed or has no rows, and when a crate in the test's `REQUIRED` list has no section (`REQ-9464`). The parser has tests of its own.
 - **Javac counterpart and position alignment (`crates/vlie-testsuite/tests/it/counterparts.rs`):** Verifies against committed Java verdicts that every targeted Java code's descriptor names the javac key javac reports on that line, reports on the same line, contains javac's reported position inside its range (or `reported` line), and matches the theme specification's `javac ref:` entries.
 - **Requirement coverage (`crates/vlie-testsuite/tests/it/requirements.rs`):** Verifies every emitted Java error code is named by a requirement in force.
 - **Work-count regression (`crates/vlie-testsuite/tests/counts.rs`):** Pins per-phase work counts and per-code check executions on `tests/counting/` against `counts.txt`.
