@@ -105,9 +105,9 @@ Because `TreeSink` constructs `GreenNode` and `GreenToken` values directly witho
 
 ## Failure paths
 
-- **Unexpected tokens**: Grammar recovery skips unexpected tokens to a safe local boundary (statement, member, or top-level declaration) and wraps them in `ERROR` nodes that retain their original text.
+- **Unexpected tokens**: Grammar recovery skips unexpected tokens to a safe local boundary (statement, member, or top-level declaration) and wraps them in `ERROR` nodes that retain their original text. One recovery skip passes at most `MAX_RECOVERY_TOKENS = 50` tokens.
 - **Kotlin package directives in statement position**: The parser reports the unexpected `package` and puts the directive text in one `ERROR` node, ending it at a newline, semicolon, closing brace, or end of file. Later stages see the directive's name as text inside that node.
 - **Java fault frontier**: `parse_java` and `parse_java_module` enable `ErrorFrontier` (`report_one_error_per_fault`), suppressing cascading parser diagnostics at or before the furthest fault offset (including faults reported by the Java lexer).
 - **Kotlin deduplication**: `parse_kotlin` uses `context_error_code` and `last_error_offset` to emit at most one parser error per byte offset when multiple expectations fail on the same token.
-- **Fuel and depth exhaustion**: When fuel hits zero, `Parser::current` returns `SyntaxKind::EOF` to unwind stuck loops; `parse_java` and `parse_java_module` then call `refuel` and drain any remaining tokens into `ERROR` nodes. When recursion depth hits `MAX_DEPTH`, `Parser::depth_exceeded` emits one internal-limit diagnostic and wraps the remaining balanced construct in an `ERROR` node.
+- **Fuel and depth exhaustion**: When fuel hits zero, `Parser::current` returns `SyntaxKind::EOF` to unwind stuck loops; `parse_java`, `parse_java_module`, and `parse_kotlin` then call `refuel` and drain any remaining tokens into `ERROR` nodes. When recursion depth hits `MAX_DEPTH`, `Parser::depth_exceeded` emits one internal-limit diagnostic and wraps the remaining balanced construct in an `ERROR` node.
 - **Error cap**: Once `error_count` reaches `MAX_ERRORS_PER_FILE` (`100`), further parser `Event::Error` emissions are suppressed while tree construction continues to completion.

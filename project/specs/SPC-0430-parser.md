@@ -158,6 +158,7 @@ Core operations:
 | `eat(kind)`                                                     | Consume and return `true` if `at(kind)`                                                                                      |
 | `checkpoint` / `rollback(cp)`                                   | Snapshot and restore `pos`, `events.len`, `pending_split`, error counters/offsets, and `ErrorFrontier` state for speculation |
 | `refuel`                                                        | Reset fuel to 256 after detecting exhaustion                                                                                 |
+| `skip_to_recovery_point(pred)`                                  | Skip at most `MAX_RECOVERY_TOKENS` tokens up to a token where `pred` holds, wrapping them in one `ERROR` node, reporting none |
 | `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`               |
 
 Java and Kotlin share one parser infrastructure (`Parser`, `Marker`, `Event`, `TokenSource`, `TreeSink`) rather than per-language machinery because both require identical lossless green-tree construction; sharing avoids duplicating structural machinery and keeps invariant fixes (fuel, error budget, checkpoint rollback, trivia attachment, losslessness) in one place. As an accepted trade-off, `Parser` carries language-specific hooks used by only one language (`bump_split` for Java `>>`/`>>>`, `newline_depth`/`context_error_code`/`no_trailing_lambda` for Kotlin, `ErrorFrontier`/`no_inferred_lambda` for Java), and any change to shared invariants (`Parser` fuel, error budget, rollback, or `TreeSink`) must pass both Java and Kotlin parser suites. Splitting the shared infrastructure is warranted only if Kotlin's newline significance or another language's grammar forces changes to `Parser` or `TreeSink` that break or measurably slow the Java parser, or if the two parsers diverge until most of the shared API becomes language-specific.
@@ -184,7 +185,7 @@ Java and Kotlin share one parser infrastructure (`Parser`, `Marker`, `Event`, `T
 
 ### Token sets
 
-`TokenSet` (`crates/vlie-parser/src/parser/token_set.rs` including `token_set_impl.rs`) is a 640-bit bitset (`[u64; 10]`) covering `SyntaxKind` values `0x0000..0x0280`, constructed with `TokenSet::new` or `token_set![...]` and combined via `union`. Operators (`0x0300+`) and keywords (`0x0400+`) fall outside its range (`contains` returns `false`), so grammar rules test them with `p.at(kind)` or `p.at_ident(text)`. Keywords spelled the same in both languages (such as `class` and `if`) have distinct `SyntaxKind` variants (`CLASS_KW` vs. `KT_CLASS_KW`) outside `TokenSet`, so shared code matches both variants or calls `is_keyword`.
+Operators (`0x0300+`) and keywords (`0x0400+`) are tested with `p.at(kind)` or `p.at_ident(text)`. Keywords spelled the same in both languages (such as `class` and `if`) have distinct `SyntaxKind` variants (`CLASS_KW` vs. `KT_CLASS_KW`), so shared code matches both variants or calls `is_keyword`.
 
 ### Diagnostics
 

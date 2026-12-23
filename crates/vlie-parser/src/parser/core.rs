@@ -11,21 +11,13 @@ use vlie_common::SyntaxKind;
 use super::ParseMode;
 use super::event::{ErrorSpan, Event};
 use super::marker::Marker;
-use super::token_set::TokenSet;
 use super::token_source::TokenSource;
 
 /// Maximum errors before suppression.
 const MAX_ERRORS_PER_FILE: u32 = 100;
 
-/// Maximum tokens to skip during recovery.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "REQ-1743 sets this budget for `recover`, which no grammar rule calls yet"
-    )
-)]
-const MAX_RECOVERY_TOKENS: u32 = 50;
+/// Maximum tokens one recovery step skips.
+pub(crate) const MAX_RECOVERY_TOKENS: u32 = 50;
 
 /// Default fuel budget — prevents infinite loops.
 const DEFAULT_FUEL: u32 = 256;
@@ -356,29 +348,6 @@ impl<'t> Parser<'t> {
     #[inline]
     pub fn at(&self, kind: SyntaxKind) -> bool {
         self.current() == kind
-    }
-
-    /// Is current token in `set`?
-    #[inline]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "SPC-0430 lists this predicate; only `recover` uses it, and no grammar rule calls that yet"
-        )
-    )]
-    pub fn at_set(&self, set: &TokenSet) -> bool {
-        set.contains(self.current())
-    }
-
-    /// Is current token `kind` and nth(1) is `kind2`?
-    #[inline]
-    #[expect(
-        dead_code,
-        reason = "SPC-0430 lists this predicate, but every grammar rule tests `nth(1)` directly"
-    )]
-    pub fn at2(&self, kind: SyntaxKind, kind2: SyntaxKind) -> bool {
-        self.current() == kind && self.nth(1) == kind2
     }
 
     /// Text of current meaningful token.
@@ -970,38 +939,25 @@ impl<'t> Parser<'t> {
         }
     }
 
-    /// Whether error budget is exhausted.
-    #[inline]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "SPC-0440 specifies this budget check, but no grammar rule asks it yet"
-        )
-    )]
-    pub fn should_stop_recovery(&self) -> bool {
-        self.error_count >= MAX_ERRORS_PER_FILE
-    }
-
-    /// Skip tokens until we find one in `recovery_set`, with a maximum skip distance.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "SPC-0440 and REQ-1742 specify recovery through this, but no grammar rule calls it yet"
-        )
-    )]
-    pub fn recover(&mut self, recovery_set: &TokenSet) {
-        if self.at_set(recovery_set) || self.at_end() {
-            return;
-        }
-        let m = self.start();
+    /// Skip tokens, wrapping them in one `ERROR` node and reporting nothing,
+    /// until `at_recovery_point` holds, the file ends, or
+    /// [`MAX_RECOVERY_TOKENS`] tokens are skipped, so one fault cannot swallow
+    /// the rest of the file. `at_recovery_point` runs once for each token
+    /// before it is skipped, and not for a token the budget leaves behind.
+    pub(crate) fn skip_to_recovery_point(
+        &mut self,
+        mut at_recovery_point: impl FnMut(&Parser<'t>) -> bool,
+    ) {
+        let mut node = None;
         let mut skipped = 0u32;
-        while !self.at_set(recovery_set) && !self.at_end() && skipped < MAX_RECOVERY_TOKENS {
+        while skipped < MAX_RECOVERY_TOKENS && !self.at_end() && !at_recovery_point(self) {
+            node.get_or_insert_with(|| self.start());
             self.bump_any();
             skipped += 1;
         }
-        m.complete(self, SyntaxKind::ERROR);
+        if let Some(node) = node {
+            node.complete(self, SyntaxKind::ERROR);
+        }
     }
 
     // === Diet Mode (Body Skipping) ===

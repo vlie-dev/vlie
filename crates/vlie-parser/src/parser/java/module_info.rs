@@ -73,21 +73,20 @@ pub(crate) fn parse_module_file(p: &mut Parser) {
 }
 
 /// Parse a module body's directives, up to its `}`. A token that starts no
-/// directive ends them, as javac reads a module: it's reported, and the rest
-/// of the body, up to the `}` that closes it, is skipped with no report.
+/// directive is reported, and the rest of the body, up to the `}` that closes
+/// it, is skipped with no report, as javac reads a module. A skip passes at
+/// most `MAX_RECOVERY_TOKENS` tokens; the directives resume after it.
 pub(crate) fn parse_module_directives(p: &mut Parser) {
     while !p.at(SyntaxKind::R_BRACE) && !p.at_end() {
         if !parse_module_directive(p) {
             skip_rest_of_module_body(p);
-            return;
         }
     }
 }
 
-/// Report the token that starts no directive, and wrap it and the rest of
-/// the body in one `ERROR` node, stopping before the body's closing `}`.
+/// Report the token that starts no directive, and wrap it and the tokens after
+/// it in one `ERROR` node, stopping before the body's closing `}`.
 fn skip_rest_of_module_body(p: &mut Parser) {
-    let m = p.start();
     if p.at(SyntaxKind::IDENT) {
         p.error_diagnostic(DiagnosticKind::JExpectedModuleDirective);
     } else {
@@ -95,16 +94,15 @@ fn skip_rest_of_module_body(p: &mut Parser) {
         p.error_after_previous(DiagnosticKind::JUnexpectedInModule);
     }
     let mut depth = 0u32;
-    while !p.at_end() {
+    p.skip_to_recovery_point(|p| {
         match p.current() {
             SyntaxKind::L_BRACE => depth += 1,
-            SyntaxKind::R_BRACE if depth == 0 => break,
+            SyntaxKind::R_BRACE if depth == 0 => return true,
             SyntaxKind::R_BRACE => depth -= 1,
             _ => {}
         }
-        p.bump_any();
-    }
-    m.complete(p, SyntaxKind::ERROR);
+        false
+    });
 }
 
 /// Parse a single module directive, or return `false`, consuming nothing,

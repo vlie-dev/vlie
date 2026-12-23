@@ -92,21 +92,16 @@ pub(crate) fn parse_function_type_param_list(p: &mut Parser) {
 
 /// Skip stuck tokens in a function type parameter list up to `,` or `)`.
 fn skip_to_fn_type_param_recovery(p: &mut Parser) {
-    if p.at(SyntaxKind::R_PAREN) || p.at(SyntaxKind::COMMA) || p.at_end() {
-        return;
-    }
-    let rec = p.start();
-    while !p.at(SyntaxKind::R_PAREN)
-        && !p.at(SyntaxKind::COMMA)
-        && !p.at_end()
-        && !matches!(
+    p.skip_to_recovery_point(|p| {
+        matches!(
             p.current(),
-            SyntaxKind::L_BRACE | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON
+            SyntaxKind::R_PAREN
+                | SyntaxKind::COMMA
+                | SyntaxKind::L_BRACE
+                | SyntaxKind::R_BRACE
+                | SyntaxKind::SEMICOLON
         )
-    {
-        p.bump_any();
-    }
-    rec.complete(p, SyntaxKind::ERROR);
+    });
 }
 
 /// Parse a function type parameter: optionally `[annotations] [modifier] name: Type [= default]`

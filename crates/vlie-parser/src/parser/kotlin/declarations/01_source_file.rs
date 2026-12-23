@@ -119,6 +119,13 @@ pub(crate) fn parse_package_directive(p: &mut Parser) {
             p.error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
         }
     }
+    // Annotations before `package` may consume the keyword itself, as when an
+    // unclosed argument list swallows it.
+    if p.at_end() {
+        p.error_diagnostic(DiagnosticKind::KExpectedPackageName);
+        m.complete(p, SyntaxKind::KT_PACKAGE_DIRECTIVE);
+        return;
+    }
     p.bump();
     // Qualified name — each segment wrapped in KT_NAME_REF
     if p.at(SyntaxKind::IDENT) {

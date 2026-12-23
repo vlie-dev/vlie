@@ -223,7 +223,7 @@ When expected syntax is missing, the parser MUST emit an `Event::Error` for it.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/pipeline/kotlin/01-expressions/expr_keyword_as_dot_member.kt]
+- tests: [tests/pipeline/kotlin/01-expressions/expr_keyword_as_dot_member.kt, crates/vlie-parser/src/parser/mod.rs]
 
 When recovery skips tokens, the parser MUST wrap every skipped token in an `ERROR` node.
 
@@ -233,8 +233,9 @@ When recovery skips tokens, the parser MUST wrap every skipped token in an `ERRO
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/mod.rs]
 
-One `recover()` call MUST skip at most 50 tokens (`MAX_RECOVERY_TOKENS`) before it stops, so recovery never swallows the rest of a file.
+One recovery skip MUST skip at most 50 tokens (`MAX_RECOVERY_TOKENS`) before it stops, so recovery never swallows the rest of a file.
 
 ## REQ-1744
 
@@ -251,6 +252,7 @@ When the parser calls `current()` 256 times without consuming a token, `current(
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 After the parser has emitted 100 errors in one file, the parser MUST suppress every further error in the same file.
 
@@ -260,6 +262,7 @@ After the parser has emitted 100 errors in one file, the parser MUST suppress ev
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/mod.rs]
 
 The parser MUST emit at most one error at a given byte offset, keeping the first.
 
@@ -269,6 +272,7 @@ The parser MUST emit at most one error at a given byte offset, keeping the first
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 When an expression operand is missing, the parser MUST stop the Pratt loop and report exactly one error for the missing operand.
 
@@ -1038,6 +1042,7 @@ Backtracking over a Kotlin soft keyword MUST NOT produce a recovery diagnostic.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 Kotlin parser recovery MUST NOT swallow valid code across a line break.
 
