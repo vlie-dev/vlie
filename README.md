@@ -62,6 +62,9 @@ vlie sync --trust --project-dir /path/to/project
 vlie check --no-sync /path/to/project
 ```
 
+`vlie check --dump-cst --file A.java` prints the file's syntax tree as JSON
+(node kinds and byte ranges) without running analysis.
+
 Maven and Gradle still perform the build and code generation. `vlie sync` runs the
 trusted build tool to capture modules, compiler options, classpaths, and source
 roots, including generated sources exposed by the build. Vlie then analyzes that

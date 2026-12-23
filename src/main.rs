@@ -143,6 +143,14 @@ enum Commands {
         /// Not valid with `--watch`, which never exits on a threshold.
         #[arg(long, value_enum, default_value = "error", conflicts_with = "watch")]
         fail_on: SeverityFloor,
+
+        /// Print the CST of `--file` as JSON and exit, running no analysis.
+        #[arg(
+            long,
+            requires = "file",
+            conflicts_with_all = ["watch", "min_severity", "fail_on", "output"]
+        )]
+        dump_cst: bool,
     },
     /// Format Java and Kotlin source files.
     Fmt {
@@ -763,7 +771,32 @@ fn run() -> i32 {
             file,
             min_severity,
             fail_on,
+            dump_cst,
         }) => {
+            if dump_cst {
+                let Some(file) = file.as_deref() else {
+                    return 2;
+                };
+                let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+                let result = vlie::cst_dump::dump_cst(file, &mut out);
+                // A flush failure (a closed pipe) is as fatal as a write one.
+                let result = result.and_then(|()| {
+                    std::io::Write::flush(&mut out).map_err(vlie::cst_dump::DumpCstError::Write)
+                });
+                return match result {
+                    Ok(()) => 0,
+                    Err(e) => {
+                        let mut message = format!("Error: {e}");
+                        let mut cause = std::error::Error::source(&e);
+                        while let Some(c) = cause {
+                            message.push_str(&format!(": {c}"));
+                            cause = c.source();
+                        }
+                        eprintln_lossy(format_args!("{message}"));
+                        2
+                    }
+                };
+            }
             let project_dir = if project_dir.as_os_str() == "." {
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
             } else {
