@@ -37,7 +37,6 @@ fn a_sync_with_capture_off_replaces_the_old_capture_with_a_disabled_record() {
     let config = sync(root, &options).expect("the model is published");
 
     assert_eq!(line_count(&runs), 1, "the model run still happens");
-    assert!(options.capture.is_none(), "no capture kit is made");
     let captured = load_captured(root).expect("a capture record is written");
     assert!(captured.disabled);
     assert!(captured.compilations.is_empty(), "{captured:?}");

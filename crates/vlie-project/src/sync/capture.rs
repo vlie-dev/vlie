@@ -459,7 +459,20 @@ pub fn collect(root: &Path, config: &ProjectConfig, kit: &CaptureKit) -> Option<
     }
     let _ = std::fs::remove_dir_all(&kit.dir);
     if !compiled {
-        return None;
+        // No javac ran, as when Maven finds every class up to date. A record
+        // of an earlier sync with capture off can't stand for this one, which
+        // was asked to capture: it is replaced by one that says nothing was
+        // compiled and how to capture.
+        if !load_captured(root).is_some_and(|earlier| earlier.disabled) {
+            return None;
+        }
+        model.off.push(
+            "capture was turned back on, but the build compiled nothing, so nothing was \
+             captured; change a source file or run a clean build, then sync again"
+                .to_string(),
+        );
+        write_captured(root, &model)?;
+        return Some(model);
     }
     write_captured(root, &model)?;
     Some(model)
@@ -867,24 +880,5 @@ mod tests {
             "key": "compiler.warn.proc.unclosed.type.files", "kind": "WARNING", "message": "[A]"
         });
         assert!(checked(&compilation_level, root).unwrap().file.is_none());
-    }
-
-    /// REQ-6951: a record of a sync with capture off says so and reports no
-    /// failure; one whose plugin didn't build reports why, and neither
-    /// records a diagnostic.
-    #[test]
-    fn a_disabled_capture_is_not_a_failed_one() {
-        let disabled = CapturedModel::disabled(Some("t".into()));
-        assert!(disabled.disabled && disabled.off.is_empty());
-        assert_eq!(disabled.report(), None);
-        let text = serde_json::to_string(&disabled).unwrap();
-        assert_eq!(
-            serde_json::from_str::<CapturedModel>(&text).unwrap(),
-            disabled
-        );
-        let failed = CapturedModel::without_plugin(None, "no JDK".into());
-        assert!(!failed.disabled);
-        assert!(failed.report().is_some_and(|r| r.contains("no JDK")));
-        assert!(!serde_json::to_string(&failed).unwrap().contains("disabled"));
     }
 }

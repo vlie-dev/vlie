@@ -2512,18 +2512,9 @@ mod tests {
         assert_eq!(main.excludes, ["**/Gen*.java", "module-info.java"]);
     }
 
-    /// ADR-0592: the sync's compile runs with the capture plugin, and a
-    /// processor's `Messager` error reaches `.vlie/captured.json` with its
-    /// file, position and processor.
-    #[test]
-    fn a_processors_messager_error_is_captured_with_its_position() {
-        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
-            return;
-        }
-        let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
-            lacks("a JDK (JAVA_HOME)", false);
-            return;
-        };
+    /// Writes a Gradle build whose `app` module compiles with a processor that
+    /// reports an error on each root element, into a new temporary directory.
+    fn processor_project() -> (tempfile::TempDir, PathBuf) {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let write = |p: &str, text: &str| {
@@ -2567,12 +2558,41 @@ mod tests {
             "package app;\n\nclass Target {}\n",
         );
 
-        let mut options = SyncOptions::new(root.clone());
+        (tmp, root)
+    }
+
+    /// Syncs [`processor_project`] with `mode`, with the capture plugin the
+    /// JDK at `java_home` builds when capturing.
+    fn sync_processor_project(
+        java_home: &Path,
+        mode: crate::sync::CaptureMode,
+    ) -> (tempfile::TempDir, PathBuf, ProjectConfig) {
+        let (tmp, root) = processor_project();
+        let mut options = SyncOptions::new(root.clone()).capture_mode(mode);
         options.offline = true;
-        options.capture = crate::sync::capture::CaptureKit::prepare(&java_home);
+        if mode == crate::sync::CaptureMode::Enabled {
+            options.capture = crate::sync::capture::CaptureKit::prepare(java_home);
+            assert!(options.capture.is_some(), "the capture plugin didn't build");
+        }
         options = options.with_trust_policy(crate::TrustPolicy::ClientTrusted);
-        assert!(options.capture.is_some(), "the capture plugin didn't build");
         let config = crate::sync::sync(&root, &options).unwrap();
+        (tmp, root, config)
+    }
+
+    /// ADR-0592: the sync's compile runs with the capture plugin, and a
+    /// processor's `Messager` error reaches `.vlie/captured.json` with its
+    /// file, position and processor.
+    #[test]
+    fn a_processors_messager_error_is_captured_with_its_position() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
+            lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let (_tmp, root, config) =
+            sync_processor_project(&java_home, crate::sync::CaptureMode::Enabled);
 
         let captured = crate::sync::capture::load_captured(&root).expect("no captured.json");
         let app = config
@@ -2600,6 +2620,32 @@ mod tests {
                 .ends_with("app/src/main/java/app/Target.java")
         );
         assert_eq!((error.line, error.column), (3, 1));
+    }
+
+    /// REQ-6951: a sync with capture off imports the model a capturing sync
+    /// imports, from the same compile, and records that capture is off.
+    #[test]
+    fn a_gradle_sync_with_capture_off_imports_the_same_model() {
+        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+            return;
+        }
+        let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
+            lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let (_on_tmp, on_root, on) =
+            sync_processor_project(&java_home, crate::sync::CaptureMode::Enabled);
+        let (_off_tmp, off_root, off) =
+            sync_processor_project(&java_home, crate::sync::CaptureMode::Disabled);
+
+        let model = |config: &ProjectConfig, root: &Path| {
+            serde_json::to_string(&config.modules)
+                .unwrap()
+                .replace(&root.display().to_string(), "<root>")
+        };
+        assert_eq!(model(&on, &on_root), model(&off, &off_root));
+        let captured = crate::sync::capture::load_captured(&off_root).unwrap();
+        assert!(captured.disabled && captured.compilations.is_empty());
     }
 
     fn empty_project_config() -> ProjectConfig {

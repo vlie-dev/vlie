@@ -458,3 +458,34 @@ fn capture_takes_on_or_off() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("possible values: on, off"), "{stderr}");
 }
+
+/// REQ-6951: the sync `vlie check` starts when a build file changed keeps
+/// the capture choice of the last sync: after `--capture off` it runs with
+/// capture off, and the record still says so.
+#[cfg(unix)]
+#[test]
+fn a_checks_automatic_sync_keeps_capture_off() {
+    let tmp = gradle_build(0);
+    let root = tmp.path();
+    let config = tempfile::TempDir::new().unwrap();
+    let vlie = |args: &[&str]| {
+        Command::new(crate::vlie_bin())
+            .env("XDG_CONFIG_HOME", config.path())
+            .args(args)
+            .output()
+            .expect("failed to run vlie binary")
+    };
+    let dir = root.to_str().unwrap();
+    let synced = vlie(&["sync", "--trust", "--project-dir", dir, "--capture", "off"]);
+    assert!(synced.status.success());
+    std::fs::write(root.join("settings.gradle"), "// changed\n").unwrap();
+
+    let checked = vlie(&["check", dir]);
+    let stderr = String::from_utf8_lossy(&checked.stderr);
+    assert!(stderr.contains("synced 1 module(s)"), "{stderr}");
+    assert_eq!(model_runs(root), 2, "{stderr}");
+    let run = std::fs::read_to_string(root.join(".vlie/sync-run.json")).unwrap();
+    assert!(run.contains(r#""capture": "disabled""#), "{run}");
+    let captured = std::fs::read_to_string(root.join(".vlie/captured.json")).unwrap();
+    assert!(captured.contains(r#""disabled": true"#), "{captured}");
+}

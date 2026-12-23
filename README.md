@@ -73,7 +73,9 @@ annotation processor's messages, into `.vlie/captured.json`. Pass
 `vlie sync --capture off` (or set `vlie.captureBuildDiagnostics` to `false` in VS Code)
 to import the same model with no capture: the sync builds no capture plugin, replaces an
 earlier capture with a record that says capture is off, and shows no build compiler
-diagnostics until a capturing sync runs.
+diagnostics until a capturing sync compiles. A Maven project built since its last change
+compiles nothing, so after turning capture back on, change a source file or run a clean
+build to capture. `vlie check`'s automatic sync keeps the last sync's choice.
 
 Generated sources, such as `target/generated-sources/` and `build/generated/`, are
 indexed for completion, navigation, and resolution, and their compilation errors are
