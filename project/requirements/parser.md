@@ -12,7 +12,7 @@ revised: 2026-12-23
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs, crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests: [crates/vlie-parser/src/queries.rs, crates/vlie-parser/tests/it/parser_recovery_budgets.rs, crates/vlie-parser/tests/it/parser_properties.rs]
 
 For every input and in both `Full` and `Diet` mode, the text of the parsed tree MUST equal the source text.
 
