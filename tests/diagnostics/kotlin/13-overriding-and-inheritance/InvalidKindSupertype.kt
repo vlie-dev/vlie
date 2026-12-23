@@ -5,10 +5,10 @@ enum class Color { RED }
 annotation class Marker
 
 class A : Singleton
-       // ^^^^^^^^^ K13002
+       // ^^^^^^^^^ K13014
 
 class B : Color
-       // ^^^^^ K13002
+       // ^^^^^ K13015
 
 class C : Marker
-       // ^^^^^^ K13002
+       // ^^^^^^ K13015

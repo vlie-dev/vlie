@@ -8,4 +8,4 @@ class Log extends java.io.PrintWriter {
 
 ## Diagnostics
   (count: 1)
-J13017    OverrideVarargsMismatch              'printf' overrides a method but lacks its '...', so the two take arguments differently. Declare the parameter the same way.  5:16..5:22    "printf"
+J13017    OverrideDropsVarargs                 'printf' overrides a method that takes a variable number of arguments, but its parameter lacks the '...'. Declare the parameter with '...' as the overridden method does.  5:16..5:22    "printf"

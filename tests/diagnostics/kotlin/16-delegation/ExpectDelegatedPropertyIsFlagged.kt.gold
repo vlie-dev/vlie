@@ -2,8 +2,8 @@
 class Cell
 
 expect val value: Int by Cell()
-                   // ^^^^^^^^^ K16003
+                   // ^^^^^^^^^ K16009
 
 ## Diagnostics
   (count: 1)
-K16003    KDelegatedPropertyDeclarationError   Delegated property 'value': an expected property cannot be delegated.  3:23..3:32    "by Cell()"
+K16009    KExpectedDelegatedProperty           Property 'value' is expected, so it cannot be delegated. Remove 'expect' or the 'by' clause.  3:23..3:32    "by Cell()"

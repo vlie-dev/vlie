@@ -6,4 +6,4 @@ final class Circle extends Shape {}
 
 ## Diagnostics
   (count: 1)
-J14015    InvalidPermitsClause                 Invalid permits entry 'Shape': only a sealed type has a 'permits' clause. Remove or fix the entry.  2:13..2:27    "permits Circle"
+J14015    PermitsClauseOnUnsealedType          'Shape' is not sealed, so it cannot have a 'permits' clause. Remove the clause, or declare 'Shape' 'sealed'.  2:13..2:27    "permits Circle"

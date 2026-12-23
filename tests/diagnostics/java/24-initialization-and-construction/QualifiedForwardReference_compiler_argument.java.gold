@@ -10,4 +10,4 @@ class Settings {
 
 ## Diagnostics
   (count: 1)
-J24012    QualifiedForwardReference            'second' is read in an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  5:32..5:39    ".second"
+J24012    QualifiedForwardReference            'second' is read through a qualified name by an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  5:32..5:39    ".second"

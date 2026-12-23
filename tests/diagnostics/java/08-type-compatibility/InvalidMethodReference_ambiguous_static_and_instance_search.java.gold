@@ -1,6 +1,6 @@
 ## Source
-//! tests: J08010 ambiguous-static-and-instance-search
-//! verdict: javac 25.0.5 reject h=27ead96229379318 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@13:43 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:39
+//! tests: J08045 ambiguous-static-and-instance-search
+//! verdict: javac 25.0.5 reject h=9f72f5f4b27bc65f compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@13:43 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:39
 import java.util.function.Function;
 
 class AmbiguousSearches {
@@ -12,13 +12,13 @@ class AmbiguousSearches {
 
     void use() {
         Function<Integer, String> boxed = Integer::toString;
-//~^ J08010 ambiguous-static-and-instance-search
+//~^ J08045 ambiguous-static-and-instance-search
         Function<Both, String> both = Both::name;
-//~^ J08010 ambiguous-static-and-instance-search
+//~^ J08045 ambiguous-static-and-instance-search
     }
 }
 
 ## Diagnostics
   (count: 2)
-J08010    InvalidMethodReference               Invalid method reference to 'toString' of 'Integer': the reference is ambiguous: two methods of the name take the target's parameters, and neither is more specific. Reference a method the target's function type can call.  13:43..13:60  "Integer::toString"
-J08010    InvalidMethodReference               Invalid method reference to 'name' of 'Both': the reference is ambiguous: two methods of the name take the target's parameters, and neither is more specific. Reference a method the target's function type can call.  15:39..15:49  "Both::name"
+J08045    MethodReferenceAmbiguous             Invalid method reference to 'toString' of 'Integer': two methods of the name take the target's parameters, and neither is more specific. Reference one method unambiguously.  13:43..13:60  "Integer::toString"
+J08045    MethodReferenceAmbiguous             Invalid method reference to 'name' of 'Both': two methods of the name take the target's parameters, and neither is more specific. Reference one method unambiguously.  15:39..15:49  "Both::name"

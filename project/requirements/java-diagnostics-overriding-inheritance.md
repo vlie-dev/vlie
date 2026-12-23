@@ -95,7 +95,7 @@ When two methods in one class have the same erased signature but different sourc
 - verification: behavioural
 - tests: [tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors.java, tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict.java, tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict_002.java]
 
-When a class or interface whose whole supertype closure resolves inherits one instance method signature only from interfaces, through two or more none of which overrides another's, does not override it, and inherits it as defaults from two of them, or, being an interface or an abstract class, as a default and an abstract method, or as abstract methods whose return types neither of which can stand for the other, the semantic analysis MUST report J13010 ConcreteInheritanceConflict at its name, because javac 25 reports `compiler.err.types.incompatible` there (JLS 8.4.8.4, 9.4.1.3). A superclass's method of the signature is inherited instead and settles it.
+When a class or interface whose whole supertype closure resolves inherits one instance method signature only from interfaces, through two or more none of which overrides another's, does not override it, and inherits it as defaults from two of them, or, being an interface or an abstract class, as a default and an abstract method, or as abstract methods whose return types neither of which can stand for the other, the semantic analysis MUST report J13010 InheritsUnrelatedDefaults, J13026 InheritsDefaultAndAbstract or J13027 InheritsIncompatibleReturns at its name, because javac 25 reports `compiler.err.types.incompatible` there (JLS 8.4.8.4, 9.4.1.3). A superclass's method of the signature is inherited instead and settles it.
 
 ## REQ-4760
 
@@ -105,7 +105,7 @@ When a class or interface whose whole supertype closure resolves inherits one in
 - verification: behavioural
 - tests: [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java, tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_002.java, tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_003.java]
 
-When a class's `extends` clause resolves to a class declared `final` or to an implicitly final enum (an enum none of whose constants has a class body), the semantic analysis MUST report J13011 CannotInheritFromFinalOrAnonymous at the superclass reference, because such types cannot be subclassed (JLS 8.1.1.2, 8.9) and javac 25 reports `compiler.err.cant.inherit.from.final` there; an enum with a constant class body is not implicitly final, and javac reports `compiler.err.non.sealed.sealed.or.final.expected` for the subclass instead.
+When a class's `extends` clause resolves to a class declared `final` or to an implicitly final enum (an enum none of whose constants has a class body), the semantic analysis MUST report J13011 CannotInheritFromFinal at the superclass reference, because such types cannot be subclassed (JLS 8.1.1.2, 8.9) and javac 25 reports `compiler.err.cant.inherit.from.final` there; an enum with a constant class body is not implicitly final, and javac reports `compiler.err.non.sealed.sealed.or.final.expected` for the subclass instead.
 
 ## REQ-4761
 
@@ -136,7 +136,7 @@ When a non-generic method overrides a generic method and its `throws` clause dec
 - tests: [tests/diagnostics/java/13-overriding-and-inheritance/OverrideVarargsMismatch_library.java]
 - elaborates: [REQ-9720]
 
-When a method declared in source overrides a method of a source or class-file supertype and exactly one of the two declares its last parameter as varargs, the semantic analysis MUST report the warning J13017 OverrideVarargsMismatch at the overriding method's name, in javac's lint category `overrides`, off by default, because javac 25 reports `compiler.warn.override.varargs.missing` or `compiler.warn.override.varargs.extra` there under `-Xlint:overrides` (JLS 8.4.8.3).
+When a method declared in source overrides a method of a source or class-file supertype and exactly one of the two declares its last parameter as varargs, the semantic analysis MUST report the warning J13017 OverrideDropsVarargs or J13025 OverrideAddsVarargs at the overriding method's name, in javac's lint category `overrides`, off by default, because javac 25 reports `compiler.warn.override.varargs.missing` or `compiler.warn.override.varargs.extra` there under `-Xlint:overrides` (JLS 8.4.8.3).
 
 ## REQ-4767
 
@@ -193,7 +193,7 @@ When a Java class's or interface's direct supertype, as the type parameterizes i
 - verification: behavioural
 - tests: [tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java, tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java]
 
-When a Java method and an inherited method of the same name and kind (instance or static) have equal declared parameter erasures, the semantic analysis MUST report J13023 InheritedNameClash if the declared signature is not a subsignature of the inherited member after type substitution (JLS 8.4.2, 8.4.8.3). Generic methods compare bounds and parameters after renaming method variables. A non-generic method may match the inherited signature's erasure. An unresolved argument alone cannot establish a clash.
+When a Java method and an inherited method of the same name and kind (instance or static) have equal declared parameter erasures, the semantic analysis MUST report J13023 InheritedNameClash for instance methods, and J13030 InheritedStaticNameClash for static methods, if the declared signature is not a subsignature of the inherited member after type substitution (JLS 8.4.2, 8.4.8.3). Generic methods compare bounds and parameters after renaming method variables. A non-generic method may match the inherited signature's erasure. An unresolved argument alone cannot establish a clash.
 
 ## REQ-5462
 
@@ -216,7 +216,7 @@ When an instance method a Java class declares overrides an inherited method, rea
 - elaborates: [REQ-9720]
 - tests: [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java, tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_002.java, tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_003.java]
 
-When a Java class's or interface's `extends` or `implements` clause names an anonymous class a class file declares, which the stub reader marks from that class's own `InnerClasses` entry with no simple name, the semantic analysis MUST report the error J13011 CannotInheritFromFinalOrAnonymous at the named type, so `class X extends Outer$1 {}` in `Outer`'s package is rejected, because javac 25's `Attr.checkBase` tests `Symbol.isAnonymous` on each base before any other check and reports `compiler.err.cant.inherit.from.anon` there (JLS 15.9.5).
+When a Java class's or interface's `extends` or `implements` clause names an anonymous class a class file declares, which the stub reader marks from that class's own `InnerClasses` entry with no simple name, the semantic analysis MUST report the error J13028 CannotInheritFromAnonymous at the named type, so `class X extends Outer$1 {}` in `Outer`'s package is rejected, because javac 25's `Attr.checkBase` tests `Symbol.isAnonymous` on each base before any other check and reports `compiler.err.cant.inherit.from.anon` there (JLS 15.9.5).
 
 ## REQ-5689
 
@@ -237,7 +237,7 @@ When a class that is not abstract, an enum, a record or an interface, named, loc
 - elaborates: REQ-7200
 - tests: [tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch.java, tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch_interface_static.java, tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch_package_private_in_another_package.java]
 
-An instance method that overrides a static method of a supertype, or a static method that hides an instance method of one, MUST fire J13013 OverrideStaticMismatch at the subclass's method, after which nothing checks the pair further, because javac 25's `Check.checkOverride` reports `compiler.err.override.static` or `compiler.err.override.meth` for the pair and returns (JLS 8.4.8.1, 8.4.8.2).
+An instance method that overrides a static method of a supertype, or a static method that hides an instance method of one, MUST fire J13013 InstanceMethodOverridesStatic or J13029 StaticMethodHidesInstance at the subclass's method, after which nothing checks the pair further, because javac 25's `Check.checkOverride` reports `compiler.err.override.static` or `compiler.err.override.meth` for the pair and returns (JLS 8.4.8.1, 8.4.8.2).
 
 ## REQ-6829
 

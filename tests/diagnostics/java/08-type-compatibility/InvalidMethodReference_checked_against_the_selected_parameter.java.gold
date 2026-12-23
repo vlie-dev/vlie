@@ -20,4 +20,4 @@ class Probe {
 
 ## Diagnostics
   (count: 1)
-J08010    InvalidMethodReference               Invalid method reference to 'over' of 'Probe': it doesn't take the target's parameter types. Reference a method the target's function type can call.  15:15..15:26  "Probe::over"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'over' of 'Probe': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  15:15..15:26  "Probe::over"

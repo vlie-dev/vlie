@@ -166,7 +166,7 @@ Conflict diagnostics carry secondary locations in `DiagnosticContext::related` (
 
 `DiagnosticTag` (`Unnecessary` and `Deprecated`) is a descriptor field in `kind.rs` (REQ-3421, REQ-3432):
 
-- `tag = Unnecessary` is set on redundant/unreachable/unused codes including `J20001`, `J15017`, `J15018`, `J29002`, `J29003`, `J29004`, `J29006`, `J31008`, `J31012`, `J50001`, `K12012`, `K09018`, and `K20003`.
+- `tag = Unnecessary` is set on redundant/unreachable/unused codes including `J20001`, `J15017`, `J15018`, `J29002`, `J29003`, `J29004`, `J29006`, `J31008`, `J31012`, `J31017`, `J31018`, `J31019`, `J50001`, `K12012`, `K09018`, and `K20003`.
 - `tag = Deprecated` is set on `J25040`, `J25041`, `J30001`, and `J30002`.
 - CLI `json` and `sarif` formatters (`src/output.rs`) emit `tags` and `relatedInformation` (and `json` also emits `reportedAt` when `reported_at != range.start`).
 - `vlie-lsp/src/diagnostics.rs` emits the descriptor's optional `Unnecessary` or `Deprecated` tag, a `codeDescription` link to the diagnostic page and `relatedInformation` for resolvable related source ranges in the negotiated encoding.

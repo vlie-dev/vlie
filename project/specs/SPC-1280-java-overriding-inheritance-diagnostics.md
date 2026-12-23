@@ -46,7 +46,7 @@ states:
 
 ## Status
 
-Theme `13` implements **24** diagnostic codes (`J13001`–`J13024`) and has **0** reserved codes: **20** errors and **4** warnings (`J13015` and `J13018` in `unchecked`; `J13016` and `J13017` in `overrides`, all off by default), backed by **155** gold fixtures grouped below by the primary diagnostic each fixture tests.
+Theme `13` implements **30** diagnostic codes (`J13001`–`J13030`) and has **0** reserved codes: **25** errors and **5** warnings (`J13015` and `J13018` in `unchecked`; `J13016`, `J13017` and `J13025` in `overrides`, all off by default), backed by **156** gold fixtures grouped below by the primary diagnostic each fixture tests.
 
 - **Emitting crate:** `vlie-analysis` (`semantic/java/inheritance.rs`, `semantic/java/checked.rs`, `semantic/java/name_clash.rs`, `semantic/java/redeclaration.rs`).
 
@@ -61,25 +61,31 @@ Theme `13` implements **24** diagnostic codes (`J13001`–`J13024`) and has **0*
 | `J13007` | `OverridesFinalStaticOrPrivate`     | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
 | `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 28       |
 | `J13009` | `NameClashSameErasure`              | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
-| `J13010` | `ConcreteInheritanceConflict`       | Error   | —           | `Semantic` | `vlie-analysis` | 11       |
-| `J13011` | `CannotInheritFromFinalOrAnonymous` | Error   | —           | `Semantic` | `vlie-analysis` | 6        |
+| `J13010` | `InheritsUnrelatedDefaults`         | Error   | —           | `Semantic` | `vlie-analysis` | 10       |
+| `J13026` | `InheritsDefaultAndAbstract`        | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
+| `J13027` | `InheritsIncompatibleReturns`       | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
+| `J13011` | `CannotInheritFromFinal`            | Error   | —           | `Semantic` | `vlie-analysis` | 9        |
+| `J13028` | `CannotInheritFromAnonymous`        | Error   | —           | `Semantic` | `vlie-analysis` | 0        |
 | `J13012` | `NotAnOverride`                     | Error   | —           | `Semantic` | `vlie-analysis` | 12       |
-| `J13013` | `OverrideStaticMismatch`            | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
+| `J13013` | `InstanceMethodOverridesStatic`     | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
+| `J13029` | `StaticMethodHidesInstance`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13014` | `StaticMethodAnnotatedOverride`     | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13015` | `UncheckedOverrideThrows`           | Warning | `unchecked` | `Semantic` | `vlie-analysis` | 2        |
 | `J13016` | `EqualsWithoutHashCode`             | Warning | `overrides` | `Semantic` | `vlie-analysis` | 6        |
-| `J13017` | `OverrideVarargsMismatch`           | Warning | `overrides` | `Semantic` | `vlie-analysis` | 3        |
+| `J13017` | `OverrideDropsVarargs`              | Warning | `overrides` | `Semantic` | `vlie-analysis` | 3        |
+| `J13025` | `OverrideAddsVarargs`               | Warning | `overrides` | `Semantic` | `vlie-analysis` | 1        |
 | `J13018` | `UncheckedOverrideReturn`           | Warning | `unchecked` | `Semantic` | `vlie-analysis` | 6        |
 | `J13019` | `DefaultOverridesObjectMember`      | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13020` | `AnonymousDiamondMethodNotOverride` | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
 | `J13021` | `ConcreteMethodsCollide`            | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13022` | `InheritedReturnTypesCollide`       | Error   | —           | `Semantic` | `vlie-analysis` | 1        |
-| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 9        |
+| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 8        |
 | `J13024` | `InheritedMethodsNameClash`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
+| `J13030` | `InheritedStaticNameClash`          | Error   | —           | `Semantic` | `vlie-analysis` | 1        |
 
 ## Scope
 
-Theme `13` covers Java inheritance- and override-legality diagnostics (`J13001`–`J13024`): cyclic inheritance, conflicting generic supertype parameterizations, repeated interfaces, incompatible return types, weaker access privileges, broadened checked exceptions, overriding `final` methods, unimplemented abstract methods, same-erasure name clashes (same-class and inherited), concrete and return-type inheritance conflicts, inheriting from `final` or anonymous classes, invalid `@Override` annotations, static/instance override mismatches, default methods overriding `Object` members, non-overriding methods in diamond anonymous classes, `equals` without `hashCode`, varargs override mismatches, and unchecked override `throws` and return conversions.
+Theme `13` covers Java inheritance- and override-legality diagnostics (`J13001`–`J13030`): cyclic inheritance, conflicting generic supertype parameterizations, repeated interfaces, incompatible return types, weaker access privileges, broadened checked exceptions, overriding `final` methods, unimplemented abstract methods, same-erasure name clashes (same-class and inherited), concrete and return-type inheritance conflicts, inheriting from `final` or anonymous classes, invalid `@Override` annotations, static/instance override mismatches, default methods overriding `Object` members, non-overriding methods in diamond anonymous classes, `equals` without `hashCode`, varargs override mismatches, and unchecked override `throws` and return conversions.
 
 ## Boundary
 
@@ -88,7 +94,7 @@ Theme `13` covers Java inheritance- and override-legality diagnostics (`J13001`�
 - Every code except `J13006` is Java-only.
 - Override pairing compares names and parameter erasures as members of the subclass. Generic subsignatures use the method variables in declaration order. Each rule reports at most once per declared method. A static mismatch ends comparison of that pair.
 - Exact duplicate methods are redeclarations handled outside `J13009` (theme `05`).
-- Every code except `J13015`–`J13018` has `Error` severity. `J13015` and `J13018` are warnings in `unchecked`, and `J13016` and `J13017` are warnings in `overrides`—all off by default without `-Xlint`.
+- Every code except `J13015`–`J13018` and `J13025` has `Error` severity. `J13015` and `J13018` are warnings in `unchecked`, and `J13016`, `J13017` and `J13025` are warnings in `overrides`—all off by default without `-Xlint`.
 
 ## Behaviour
 
@@ -198,23 +204,50 @@ Two methods declared in the same class share an erased signature (type arguments
 - **javac ref:** `compiler.err.name.clash.same.erasure`
 - **Message:** `"Name clash: both '{0}' methods have the same erasure. Rename one, or change the parameter types."`
 
-### J13010 ConcreteInheritanceConflict
+### J13010 InheritsUnrelatedDefaults
 
-A class or interface inherits an instance method signature solely from two or more interfaces—none overriding another—without overriding it (`REQ-4759`, JLS 8.4.8.4, 9.4.1.3): as `default` methods from two interfaces; as a `default` and an `abstract` method in an interface or abstract class; or as `abstract` methods whose return types are mutually non-substitutable (`void`, incompatible primitives, primitive versus reference, or unrelated classes). A superclass method of the same signature (abstract or concrete) is inherited instead and resolves the conflict. Closures are read from source and class files with member-instantiated parameter erasures and return types; any unresolved supertype leaves the type unchecked.
+Two unrelated interfaces contribute `default` methods of one signature that nothing overrides (`REQ-4759`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.err.types.incompatible`
-- **Message:** `"Method '{0}' is inherited with one signature {1}, and nothing overrides it. Override it here to resolve the conflict."`
+- **javac ref:** `compiler.err.types.incompatible(incompatible.unrelated.defaults)`
+- **Message:** `"Method '{0}' is inherited as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict."`
 
-### J13011 CannotInheritFromFinalOrAnonymous
+### J13026 InheritsDefaultAndAbstract
 
-A `SUPER_CLASS` clause resolves to a `final` class or an implicitly `final` enum (one with no constant class bodies; `REQ-4760`, `REQ-4760`), or any `extends`/`implements` clause names an anonymous class declared in a class file (marked by the stub reader from an `InnerClasses` entry with no simple name; `REQ-5623`).
+Two unrelated supertypes contribute a `default` method and an abstract method of one signature that nothing overrides (`REQ-4759`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **javac ref:** `compiler.err.types.incompatible(incompatible.abstract.default)`
+- **Message:** `"Method '{0}' is inherited as a default from one interface and abstract from another, and nothing overrides it. Override it here to resolve the conflict."`
+
+### J13027 InheritsIncompatibleReturns
+
+Two unrelated supertypes contribute methods of one signature whose return types neither can stand for the other (`REQ-4759`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **javac ref:** `compiler.err.types.incompatible(incompatible.diff.ret)`
+- **Message:** `"Method '{0}' is inherited with return types neither of which can stand for the other. Override it here, or inherit from one of the interfaces only."`
+
+### J13011 CannotInheritFromFinal
+
+A class extends a `final` class (`REQ-4760`, `REQ-5623`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`, `lib.rs`)
-- **javac ref:** `compiler.err.cant.inherit.from.final`, `compiler.err.cant.inherit.from.anon`
-- **Message:** `"Cannot inherit from {1} class '{0}'. {2}, or use composition."`
+- **javac ref:** `compiler.err.cant.inherit.from.final`
+- **Message:** `"Cannot inherit from final class '{0}'. Remove 'final' on '{0}', or use composition."`
+
+### J13028 CannotInheritFromAnonymous
+
+A supertype clause names an anonymous class (`REQ-4760`, `REQ-5623`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`, `lib.rs`)
+- **javac ref:** `compiler.err.cant.inherit.from.anon`
+- **Message:** `"Cannot inherit from anonymous class '{0}'. Give the class a name, or use composition."`
 
 ### J13012 NotAnOverride
 
@@ -225,14 +258,23 @@ A method annotated `@Override` overrides no method in its type's supertype closu
 - **javac ref:** `compiler.err.method.does.not.override.superclass`
 - **Message:** `"Method '{0}' does not override or implement a method from a supertype. Remove '@Override', or fix the signature."`
 
-### J13013 OverrideStaticMismatch
+### J13013 InstanceMethodOverridesStatic
 
-An instance method attempts to override a `static` supertype method, or a `static` method attempts to hide an instance supertype method (`REQ-9739`, JLS 8.4.8.1, 8.4.8.2). The pair is checked no further. Applies to both classes and interfaces.
+An instance method overrides a static one (JLS 8.4.8.1) (`REQ-9739`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.err.override.static`, `compiler.err.override.meth`
-- **Message:** `"'{0}' cannot {1} the {2} method of the supertype. Make both methods static or both instance methods."`
+- **javac ref:** `compiler.err.override.meth`
+- **Message:** `"'{0}' cannot override the static method of the supertype. Make both methods static or both instance methods."`
+
+### J13029 StaticMethodHidesInstance
+
+A static method hides an instance one (JLS 8.4.8.2) (`REQ-9739`).
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **javac ref:** `compiler.err.override.static`
+- **Message:** `"'{0}' cannot hide the instance method of the supertype. Make both methods static or both instance methods."`
 
 ### J13014 StaticMethodAnnotatedOverride
 
@@ -261,14 +303,23 @@ A non-abstract class (named, local, or anonymous; excluding enums and records) d
 - **javac ref:** `compiler.warn.override.equals.but.not.hashcode`
 - **Message:** `"This class overrides 'equals' but not 'hashCode', so equal instances can hash differently. Override 'hashCode' too."`
 
-### J13017 OverrideVarargsMismatch
+### J13017 OverrideDropsVarargs
 
-A source method overrides a source or class-file supertype method and exactly one of the two declares its final parameter as variable-arity `...` (`REQ-4766`, JLS 8.4.8.3). Reported at the overriding method's name by the override-pairing pass.
+An overriding method declares an array parameter where the overridden method declares varargs, dropping the `...` (`REQ-4766`).
 
 - **Level:** Warning (`lint = "overrides"`, off by default)
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.warn.override.varargs.missing`, `compiler.warn.override.varargs.extra`
-- **Message:** `"'{0}' overrides a method but {1} its '...', so the two take arguments differently. Declare the parameter the same way."`
+- **javac ref:** `compiler.warn.override.varargs.extra`
+- **Message:** `"'{0}' overrides a method that takes a variable number of arguments, but its parameter lacks the '...'. Declare the parameter with '...' as the overridden method does."`
+
+### J13025 OverrideAddsVarargs
+
+An overriding method declares varargs where the overridden method declares an array parameter, adding a `...` (`REQ-4766`).
+
+- **Level:** Warning (`lint = "overrides"`, off by default)
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **javac ref:** `compiler.warn.override.varargs.missing`
+- **Message:** `"'{0}' overrides a method that takes an array, but its parameter adds a '...'. Declare the parameter as an array as the overridden method does."`
 
 ### J13018 UncheckedOverrideReturn
 
@@ -319,12 +370,21 @@ A direct supertype, as parameterized by the subtype, declares two instance metho
 
 ### J13023 InheritedNameClash
 
-A declared method has the same erasure as an inherited method of the same name and kind (instance or static) from a source or class-file supertype, but its signature—read as a member of the class with supertype type arguments substituted—is not a subsignature of that inherited member (`REQ-5450`, JLS 8.4.2, 8.4.8.3). Generic declarations must agree in parameter count, bounds and parameter types after renaming. A non-generic method can also match the erased signature. An unresolved overload leaves the remaining candidates checkable. Under identical declared erasures, a resolved difference suffices even if another argument is unknown.
+A declared instance method has the same erasure as an inherited instance method of the same name from a source or class-file supertype, but its signature—read as a member of the class with supertype type arguments substituted—is not a subsignature of that inherited member (`REQ-5450`, JLS 8.4.2, 8.4.8.3). Generic declarations must agree in parameter count, bounds and parameter types after renaming. A non-generic method can also match the erased signature. An unresolved overload leaves the remaining candidates checkable. Under identical declared erasures, a resolved difference suffices even if another argument is unknown.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/name_clash.rs`)
-- **javac ref:** `compiler.err.name.clash.same.erasure.no.override`, `compiler.err.name.clash.same.erasure.no.hide`
-- **Message:** `"'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't {2} it, and the two clash. Rename one, or give both the same parameter types."`
+- **javac ref:** `compiler.err.name.clash.same.erasure.no.override`
+- **Message:** `"'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types."`
+
+### J13030 InheritedStaticNameClash
+
+A declared static method has the same erasure as an inherited static method of the same name, but its signature is not a subsignature of that inherited member, so it does not hide it (`REQ-5450`, JLS 8.4.2, 8.4.8.3). The signature comparison is the one of `J13023`.
+
+- **Level:** Error
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/name_clash.rs`)
+- **javac ref:** `compiler.err.name.clash.same.erasure.no.hide`
+- **Message:** `"Static '{0}' has the same erasure as the static '{0}' it inherits from '{1}' but not the same signature, so it doesn't hide it, and the two clash. Rename one, or give both the same parameter types."`
 
 ### J13024 InheritedMethodsNameClash
 
@@ -346,7 +406,7 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 | `J13004` | `rigid-method-variable`                          | `Object` cannot replace the renamed return variable                                                                                                                                                                                                                       |
 | `J13005` | `class-file-weaker-access`                       | `size` narrows public access                                                                                                                                                                                                                                              |
 | `J13006` | `indirect-class-variable`                        | a type argument narrows an indirect throws clause                                                                                                                                                                                                                         |
-| `J13013` | `class-file-instance-method`                     | a static declaration hides an instance method of a library                                                                                                                                                                                                                |
+| `J13029` | `class-file-instance-method`                     | a static declaration hides an instance method of a library                                                                                                                                                                                                                |
 | `J13017` | `class-file-varargs`                             | an override of `printf` drops varargs                                                                                                                                                                                                                                     |
 | `J13020` | `same-name-different-parameters`                 | the name matches and the parameter erasures differ                                                                                                                                                                                                                        |
 | `J13023` | `generic-over-non-generic`                       | a generic method has the same erasure as a non-generic method                                                                                                                                                                                                             |
@@ -373,7 +433,7 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 | `J13005` | `object-method-narrowed`                         | package-private `toString` and private `hashCode` of a class                                                                                                                                                                                                              |
 | `J13005` | `protected-object-method-narrowed`               | a package-private `finalize`, which `Object` declares `protected`                                                                                                                                                                                                         |
 | `J13005` | `class-file-method-kept-or-widened`              | near miss: interface redeclarations of `compareTo` and `toString`, public `clone`, protected `finalize`, an overload of `hashCode`, a static method and a public override of a generic class-file method                                                                  |
-| `J13013` | `interface-static-method-clashes`                | a static interface method with the signature of a superinterface's abstract method                                                                                                                                                                                        |
+| `J13029` | `interface-static-method-clashes`                | a static interface method with the signature of a superinterface's abstract method                                                                                                                                                                                        |
 | `J13005` | `same-name-other-signature`                      | near miss: a `public` override beside an enclosing class's same-named method with another parameter list                                                                                                                                                                  |
 | `J13006` | `throws-added`                                   | an override declares a checked exception the overridden method, with no `throws`, doesn't declare                                                                                                                                                                         |
 | `J13006` | `source-checked-exception`                       | the added exception is a checked exception class declared in source                                                                                                                                                                                                       |
@@ -394,7 +454,8 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 | `J13016` | `after-failed-parse`                             | an `equals` override without `hashCode` in a file whose parse failed, which javac reports past the parse error                                                                                                                                                            |
 | `J13016` | `superclass-native-or-unnamed-class`             | with `-Xlint:overrides`, `equals(Object)` under a source superclass and under `Thread`, a `native` `equals`, an anonymous class at its body's `{` and a local class (REQ-5689)                                                                                            |
 | `J13016` | `superclass-hash-code-or-comparator`             | near miss: `hashCode` from a source superclass, an abstract one overridden and `AbstractList`'s, an anonymous `Comparator`, and an anonymous class's `equals(String)`                                                                                                     |
-| `J13017` | `varargs-dropped-or-added`                       | with `-Xlint:overrides`, `v(String[])` overriding `v(String...)` and `w(String...)` overriding `w(String[])`                                                                                                                                                              |
+| `J13017` | `varargs-dropped`                                | with `-Xlint:overrides`, `v(String[])` overriding `v(String...)`                                                                                                                                                                                                          |
+| `J13025` | `varargs-added`                                  | with `-Xlint:overrides`, `w(String...)` overriding `w(String[])`                                                                                                                                                                                                          |
 | `J13017` | `same-parameter-form`                            | near miss: overrides declaring the parameter as the overridden method does                                                                                                                                                                                                |
 | `J13018` | `raw-return-for-parameterized`                   | with `-Xlint:unchecked`, a raw `Box box` implements `Box<String> box`                                                                                                                                                                                                     |
 | `J13018` | `raw-subclass-return`                            | a raw `SubBox sub` implements `Box<Integer> sub`                                                                                                                                                                                                                          |
@@ -442,9 +503,9 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 | `J13008` | `anonymous-and-constant-bodies-implemented`      | near miss: anonymous classes, a diamond one included, constant bodies, a record's accessor, a local class and an inherited superclass method implement every abstract method                                                                                              |
 | `J13008` | `concrete-superclass-not-searched`               | a class leaves an interface method unimplemented; near miss: its subclass, whose concrete superclass javac takes as complete                                                                                                                                              |
 | `J13010` | `interface-inherits-unrelated-defaults`          | an interface extends two interfaces that give one method as a default                                                                                                                                                                                                     |
-| `J13010` | `interface-inherits-default-and-abstract`        | an interface extends an interface with a default and one with an abstract method of one signature                                                                                                                                                                         |
-| `J13010` | `abstract-class-inherits-default-and-abstract`   | an abstract class implements the same two interfaces                                                                                                                                                                                                                      |
-| `J13010` | `interface-inherits-incompatible-returns`        | an interface extends interfaces whose abstract methods return `int` and `long`                                                                                                                                                                                            |
+| `J13026` | `interface-inherits-default-and-abstract`        | an interface extends an interface with a default and one with an abstract method of one signature                                                                                                                                                                         |
+| `J13026` | `abstract-class-inherits-default-and-abstract`   | an abstract class implements the same two interfaces                                                                                                                                                                                                                      |
+| `J13027` | `interface-inherits-incompatible-returns`        | an interface extends interfaces whose abstract methods return `int` and `long`                                                                                                                                                                                            |
 | `J13010` | `substitutable-return-types`                     | near miss: abstract methods returning `Object` and `String`, and ones that differ only in `throws`                                                                                                                                                                        |
 | `J13010` | `one-interface-overrides-the-other`              | near miss: an interface extends an interface and the subinterface that redeclares its default abstract                                                                                                                                                                    |
 | `J13010` | `superclass-method-wins-over-interfaces`         | near miss: an abstract class whose superclass declares the method abstract implements an interface giving it as a default                                                                                                                                                 |
@@ -461,7 +522,7 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 | `J13022` | `supertype-parameterized-into-equal-signatures`  | an interface extends `Source<String>`, whose `byte read(String)` and `char read(T)` then coincide                                                                                                                                                                         |
 | `J13022` | `type-argument-keeps-signatures-apart`           | near miss: the same interface parameterized with `Integer`                                                                                                                                                                                                                |
 | `J13023` | `instance-method-same-erasure-no-override`       | `put(Box<Integer>)` in a subclass of a class with `put(Box<String>)`                                                                                                                                                                                                      |
-| `J13023` | `static-method-same-erasure-no-hide`             | the same with static methods                                                                                                                                                                                                                                              |
+| `J13030` | `static-method-same-erasure-no-hide`             | the same with static methods                                                                                                                                                                                                                                              |
 | `J13023` | `same-signature-or-erased-signature`             | near miss: the same signature, and a raw parameter type, which is the erasure and overrides                                                                                                                                                                               |
 | `J13023` | `type-variable-parameter`                        | `compareTo(Object)` under a class implementing `Comparable<Ordered>`, and `put(Object)` in a class extending `Box<String>` with `put(T)`                                                                                                                                  |
 | `J13023` | `erased-type-variable-override`                  | near miss: `getIfPresent(Object, boolean)` for `getIfPresent(K, boolean)`, `weigh(Object, Object)` for `weigh(K, V)`, `deserialize(String, Object)` for `deserialize(String, T)`, and `Iterable<?>` for `Iterable<? extends Object>`                                      |
@@ -490,7 +551,7 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 | `J13012` | `supertype-named-through-another-file`           | near miss: `@Override getAuthMethod` in a class whose superclass, in another file, implements the `Authenticator` its own file imports, while the class's file imports another `Authenticator`                                                                            |
 | `J13012` | `overrides-platform-class-over-foreign-stub`     | an `@Override` method no method of the platform `com.sun.nio.sctp.MessageInfo` declares, beside overrides of its `address`, `association` and `streamNumber(int)`, in a class extending it from a module that depends on another module's methodless source `MessageInfo` |
 | `J13013` | `instance-overrides-static`                      | an instance method has the signature of a superclass's static method                                                                                                                                                                                                      |
-| `J13013` | `static-hides-instance`                          | a static method has the signature of a superclass's instance method                                                                                                                                                                                                       |
+| `J13029` | `static-hides-instance`                          | a static method has the signature of a superclass's instance method                                                                                                                                                                                                       |
 | `J13013` | `static-hides-static`                            | near miss: a static method hides a superclass's static method                                                                                                                                                                                                             |
 | `J13013` | `package-private-in-another-package`             | an instance `before` of a subclass in the superclass's package beside its `static void before`, and as a near miss one in another package, which overrides nothing (JLS 8.4.8.1, REQ-6894)                                                                                |
 | `J13014` | `override-annotation-on-static`                  | a static method that hides a superclass's static method carries `@Override`                                                                                                                                                                                               |
@@ -515,7 +576,7 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 | `J13010` | `closure-with-library-interface`                 | two source interfaces' defaults conflict, one interface extending `Runnable`                                                                                                                                                                                              |
 | `J13010` | `superclass-method-wins`                         | near miss: a superclass's concrete method settles two interfaces' defaults, and a subinterface's default overrides its superinterface's (JLS 8.4.8)                                                                                                                       |
 | `J13010` | `inherited-member-type-parameter`                | two interfaces' defaults take one member type, one naming it simply as a member its superinterface inherits and the other qualified                                                                                                                                       |
-| `J13010` | `library-type-argument`                          | an abstract class implements `Consumer<String>` and an interface with a default `accept(String)`, which `Consumer`'s type variable reaches through its class file                                                                                                         |
+| `J13026` | `library-type-argument`                          | an abstract class implements `Consumer<String>` and an interface with a default `accept(String)`, which `Consumer`'s type variable reaches through its class file                                                                                                         |
 | `J13010` | `library-type-argument-differs`                  | near miss: the same with a default `accept(Integer)`, an overload of `accept(String)`                                                                                                                                                                                     |
 | `J13007` | `lombok-accessors-make-final`                    | a subclass overrides the getter and setter `@Accessors(makeFinal = true)` makes final, and the getter `lombok.accessors.makeFinal = true` makes final (REQ-1492)                                                                                                          |
 | `J13007` | `private-final-method-not-inherited`             | near miss: a subclass declares a final method beside a superclass's `private final` one                                                                                                                                                                                   |
@@ -536,19 +597,25 @@ Each failure enters or retains the member best-effort so downstream references a
 | `J13008` | Synthesize a stub member so the class's API resolves; quick-fix implements missing methods. |
 | `J13009` | Enter one member and keep typing other declarations.                                        |
 | `J13010` | Enter one method; quick-fix inserts an explicit overriding method.                          |
+| `J13026` | Enter one method; quick-fix inserts an explicit overriding method.                          |
+| `J13027` | Enter one method; quick-fix inserts an explicit overriding method.                          |
 | `J13011` | Inheritance still resolves and inherited members stay visible.                              |
+| `J13028` | Inheritance still resolves and inherited members stay visible.                              |
 | `J13012` | Ignore the `@Override` assertion and keep the method declaration.                           |
 | `J13013` | Stop further override checks on the mismatched pair and retain both declarations.           |
+| `J13029` | Stop further override checks on the mismatched pair and retain both declarations.           |
 | `J13014` | Ignore `@Override` and keep the static method hiding declaration intact.                    |
 | `J13015` | Warning only; keep the method's `throws` clause intact.                                     |
 | `J13016` | Warning only; keep `equals(Object)` and inherited `Object.hashCode` intact.                 |
 | `J13017` | Warning only; keep the overriding method's declared parameter form intact.                  |
+| `J13025` | Warning only; keep the overriding method's declared parameter form intact.                  |
 | `J13018` | Warning only; keep the overriding or inherited method's return type intact.                 |
 | `J13019` | Retain the interface's default method declaration without further cascade.                  |
 | `J13020` | Keep the declared method on the anonymous class body for internal calls.                    |
 | `J13021` | Keep the superclass parameterization and members visible for body analysis.                 |
 | `J13022` | Keep the direct supertype parameterization and members visible for body analysis.           |
-| `J13023` | Keep the declared method without treating it as overriding or hiding the clashing member.   |
+| `J13023` | Keep the declared method without treating it as overriding the clashing member.             |
+| `J13030` | Keep the declared method without treating it as hiding the clashing member.                 |
 | `J13024` | Keep the declared override and inherited methods intact without further cascade.            |
 
 ## javac 25 reachability notes

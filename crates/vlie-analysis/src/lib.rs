@@ -882,7 +882,7 @@ mod tests {
 
         let at = all_diagnostics(db.db(), sf)
             .iter()
-            .filter(|d| d.kind == vlie_common::DiagnosticKind::CannotInheritFromFinalOrAnonymous)
+            .filter(|d| d.kind == vlie_common::DiagnosticKind::CannotInheritFromAnonymous)
             .map(|d| src[d.range.start().into()..d.range.end().into()].to_string())
             .collect();
         std::fs::remove_dir_all(&root).ok();
@@ -890,11 +890,14 @@ mod tests {
     }
 
     /// A supertype clause naming an anonymous class of a class file is
-    /// J13011, javac's `cant.inherit.from.anon`, in `extends` and
+    /// J13028, javac's `cant.inherit.from.anon`, in `extends` and
     /// `implements` alike, and a named member class of the same file isn't
-    /// (REQ-5623).
+    /// (REQ-5623). No gold fixture can hold this condition: a fixture is
+    /// source only, and an anonymous class of the JDK is package-private, so
+    /// javac rejects a reference to it from any other package as an access
+    /// error before it reaches the supertype check.
     #[test]
-    fn an_anonymous_class_file_supertype_is_j13011() {
+    fn an_anonymous_class_file_supertype_is_j13028() {
         assert_eq!(
             anonymous_supertype_reports("package p; class X extends Outer$1 {}", "extends"),
             ["Outer$1"]
@@ -2128,11 +2131,63 @@ mod bug_1027_conformance_tests {
         db.db_mut().set_module_placements(mp);
         let diags = all_diagnostics(db.db(), sf_base);
         assert!(
-            !diags
-                .iter()
-                .any(|d| d.kind == DiagnosticKind::PermittedSubtypeElsewhere),
-            "sealed type and permitted subtype patched into same module must not emit J14027: {diags:?}"
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                DiagnosticKind::PermittedSubtypeInOtherPackage
+                    | DiagnosticKind::PermittedSubtypeInOtherModule
+            )),
+            "sealed type and permitted subtype patched into same module must not emit J14027 or J14041: {diags:?}"
         );
+    }
+
+    /// A sealed type that permits a subtype patched into another named module
+    /// is J14041, javac's `class.in.module.cant.extend.sealed.in.diff.module`.
+    /// No gold fixture can hold this condition: a sealed type names a permitted
+    /// subtype in another module only when its module reads that module, and
+    /// the subtype extends the sealed type, so the module graph of the two
+    /// source modules is cyclic and javac rejects it as such; only a patched
+    /// module placement reaches the check.
+    #[test]
+    fn a_permitted_subtype_patched_into_another_module_is_j14041() {
+        let mut db = TestDb::new();
+        let (sf_base, base_fid) = db.add_file_at(
+            "patch/p/Base.java",
+            "package p;\npublic sealed interface Base permits q.Sub {}\n",
+            Language::Java,
+        );
+        let (_, sub_fid) = db.add_file_at(
+            "patch/q/Sub.java",
+            "package q;\npublic final class Sub implements p.Base {}\n",
+            Language::Java,
+        );
+        db.seal_workspace();
+        let mut placements = std::collections::BTreeMap::new();
+        placements.insert(
+            base_fid,
+            vlie_salsa::ModulePlacement::Patch {
+                name: "java.base".into(),
+            },
+        );
+        placements.insert(
+            sub_fid,
+            vlie_salsa::ModulePlacement::Patch {
+                name: "java.sql".into(),
+            },
+        );
+        let mp = vlie_salsa::ModulePlacements::new(db.db_mut(), placements);
+        db.db_mut().set_module_placements(mp);
+        let kinds: Vec<_> = all_diagnostics(db.db(), sf_base)
+            .iter()
+            .map(|d| d.kind)
+            .filter(|k| {
+                matches!(
+                    k,
+                    DiagnosticKind::PermittedSubtypeInOtherPackage
+                        | DiagnosticKind::PermittedSubtypeInOtherModule
+                )
+            })
+            .collect();
+        assert_eq!(kinds, [DiagnosticKind::PermittedSubtypeInOtherModule]);
     }
 
     #[test]

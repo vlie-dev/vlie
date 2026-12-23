@@ -1,8 +1,8 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=72218d62f0e1c7f7 compiler.err.varargs.invalid.trustme.anno(compiler.misc.varargs.trustme.on.non.varargs.accessor,-)@2:14
+//! verdict: javac 25.0.5 reject h=b95ccb57e5171097 compiler.err.varargs.invalid.trustme.anno(compiler.misc.varargs.trustme.on.non.varargs.accessor,-)@2:14
 record Names(@SafeVarargs String... names) {}
-//~^ J15039 record-component
+//~^ J15044 record-component
 
 ## Diagnostics
   (count: 1)
-J15039    SafeVarargsOnInvalidMethod           '@SafeVarargs' is not allowed on a record component, whose accessor takes no varargs. Use it only on a varargs constructor or a static, final or private varargs method.  2:14..2:26    "@SafeVarargs"
+J15044    SafeVarargsOnRecordComponent         '@SafeVarargs' is not allowed on a record component, whose accessor takes no varargs. Remove it.  2:14..2:26    "@SafeVarargs"

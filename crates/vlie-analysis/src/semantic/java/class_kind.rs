@@ -148,7 +148,13 @@ impl SemanticCheck for RecordMemberCheck {
 
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
-            DiagnosticKind::InvalidCanonicalConstructor,
+            DiagnosticKind::CanonicalConstructorParameterTypes,
+            DiagnosticKind::CanonicalConstructorLessAccess,
+            DiagnosticKind::CanonicalConstructorTypeParameters,
+            DiagnosticKind::CanonicalConstructorThrows,
+            DiagnosticKind::CanonicalConstructorInvokesConstructor,
+            DiagnosticKind::CanonicalConstructorParameterNames,
+            DiagnosticKind::CompactConstructorReturns,
             DiagnosticKind::InvalidRecordAccessor,
             DiagnosticKind::NonCanonicalConstructorWithoutDelegation,
         ]
@@ -535,43 +541,39 @@ fn canonical_constructor_rules(
             })
             .map(|((_, node), _)| node.text_range());
     }
-    let reason = if mistyped.is_some() {
-        Some("its parameter types must be exactly the components' types")
+    let kind = if mistyped.is_some() {
+        Some(DiagnosticKind::CanonicalConstructorParameterTypes)
     } else if access_rank(ctor) < access_rank(record) {
-        Some("it gives less access than its record")
+        Some(DiagnosticKind::CanonicalConstructorLessAccess)
     } else if ctor
         .children()
         .any(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
     {
-        Some("it declares type parameters")
+        Some(DiagnosticKind::CanonicalConstructorTypeParameters)
     } else if has_throws(ctor) {
-        Some("it declares 'throws'")
+        Some(DiagnosticKind::CanonicalConstructorThrows)
     } else if body.as_ref().is_some_and(|b| {
         vlie_parser::ast::java::Block::cast(b.clone())
             .and_then(|b| b.explicit_constructor_invocation())
             .is_some()
     }) {
-        Some("it invokes another constructor")
+        Some(DiagnosticKind::CanonicalConstructorInvokesConstructor)
     } else if params.as_ref().is_some_and(|params| {
         params
             .iter()
             .zip(components)
             .any(|((name, _), component)| name.as_ref() != Some(&component.name))
     }) {
-        Some("its parameters are not named as the components are")
+        Some(DiagnosticKind::CanonicalConstructorParameterNames)
     } else if compact && body.as_ref().is_some_and(returns_from) {
-        Some("a compact constructor cannot return")
+        Some(DiagnosticKind::CompactConstructorReturns)
     } else {
         None
     };
-    let Some(reason) = reason else {
+    let Some(kind) = kind else {
         return;
     };
-    out.push(Diagnostic::with_args(
-        DiagnosticKind::InvalidCanonicalConstructor,
-        mistyped.unwrap_or(range),
-        [SmolStr::new_static(reason)],
-    ));
+    out.push(Diagnostic::new(kind, mistyped.unwrap_or(range)));
 }
 
 /// A type as written, with its type arguments taken off: the text of its
@@ -775,7 +777,7 @@ impl SemanticVisitor for ImplicitClassMainVisitor {
     }
 }
 
-// ── J14015 InvalidPermitsClause ──────────────────────────────────────────
+// ── J14015, J14037–J14040 permits clause ──────────────────────────────────────────
 
 /// J14015 — a `permits` entry that is the sealed type itself, or a type that
 /// does not directly extend/implement it.
@@ -788,8 +790,13 @@ impl SemanticCheck for InvalidPermitsClauseCheck {
 
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
-            DiagnosticKind::InvalidPermitsClause,
-            DiagnosticKind::PermittedSubtypeElsewhere,
+            DiagnosticKind::PermitsClauseOnUnsealedType,
+            DiagnosticKind::PermitsTypeVariable,
+            DiagnosticKind::PermitsEntryDuplicated,
+            DiagnosticKind::PermitsSelf,
+            DiagnosticKind::PermitsNonSubtype,
+            DiagnosticKind::PermittedSubtypeInOtherPackage,
+            DiagnosticKind::PermittedSubtypeInOtherModule,
         ]
     }
 
@@ -825,12 +832,9 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
         if !sealed {
             if node.children().any(|c| c.kind() == SyntaxKind::CLASS_TYPE) {
                 out.push(Diagnostic::with_args(
-                    DiagnosticKind::InvalidPermitsClause,
+                    DiagnosticKind::PermitsClauseOnUnsealedType,
                     clause_range(node),
-                    [
-                        owner_name,
-                        SmolStr::new_static("only a sealed type has a 'permits' clause"),
-                    ],
+                    [owner_name],
                 ));
             }
             return;
@@ -864,9 +868,9 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
             let pname = SmolStr::new(name.as_str());
             if qualifier.is_empty() && type_variables.contains(&pname) {
                 out.push(Diagnostic::with_args(
-                    DiagnosticKind::InvalidPermitsClause,
+                    DiagnosticKind::PermitsTypeVariable,
                     ty.text_range(),
-                    [pname, SmolStr::new_static("it is a type variable")],
+                    [pname],
                 ));
                 continue;
             }
@@ -875,37 +879,27 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
             };
             // A type permitted twice (javac's `is.duplicated`).
             let duplicated = !seen.insert(ptid);
-            let invalid = if duplicated || ptid == owner_tid {
-                true // permits itself
+            let invalid = if duplicated {
+                Some(DiagnosticKind::PermitsEntryDuplicated)
+            } else if ptid == owner_tid {
+                Some(DiagnosticKind::PermitsSelf)
             } else if let Some(pitem) = class_item_of(cx, ptid) {
                 // Must directly extend/implement the sealed owner.
-                !pitem
+                let direct = pitem
                     .superclass
                     .iter()
                     .chain(pitem.interfaces.iter())
                     .any(|sref| {
                         vlie_resolve::resolve_supertype_ref(cx.db(), ptid, sref) == Some(owner_tid)
-                    })
+                    });
+                (!direct).then_some(DiagnosticKind::PermitsNonSubtype)
             } else {
-                false // unresolved permitted type — stay silent.
+                None // unresolved permitted type — stay silent.
             };
-            if invalid {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::InvalidPermitsClause,
-                    ty.text_range(),
-                    [
-                        pname,
-                        SmolStr::new_static(
-                            "it must be a distinct direct subtype that extends or implements the sealed type",
-                        ),
-                    ],
-                ));
-            } else if let Some(place) = permitted_elsewhere(cx, owner_tid, ptid) {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::PermittedSubtypeElsewhere,
-                    ty.text_range(),
-                    [pname, SmolStr::new_static(place)],
-                ));
+            if let Some(kind) = invalid {
+                out.push(Diagnostic::with_args(kind, ty.text_range(), [pname]));
+            } else if let Some(kind) = permitted_elsewhere(cx, owner_tid, ptid) {
+                out.push(Diagnostic::with_args(kind, ty.text_range(), [pname]));
             }
         }
     }
@@ -919,7 +913,7 @@ fn permitted_elsewhere(
     cx: &SemanticContext<'_>,
     sealed: vlie_salsa::TypeId<'_>,
     permitted: vlie_salsa::TypeId<'_>,
-) -> Option<&'static str> {
+) -> Option<DiagnosticKind> {
     let db = cx.db();
     let file_of = |tid: vlie_salsa::TypeId<'_>| match tid.origin(db) {
         vlie_salsa::DeclOrigin::Source(file) => db.lookup_file(file),
@@ -939,9 +933,9 @@ fn permitted_elsewhere(
             .map(|idx| graph.modules[idx].name.clone())
     };
     match (named_module(sealed_file), named_module(permitted_file)) {
-        (Some(a), Some(b)) if a != b => Some("another module"),
+        (Some(a), Some(b)) if a != b => Some(DiagnosticKind::PermittedSubtypeInOtherModule),
         (None, None) if sealed.fqn(db).package != permitted.fqn(db).package => {
-            Some("another package of the unnamed module")
+            Some(DiagnosticKind::PermittedSubtypeInOtherPackage)
         }
         _ => None,
     }

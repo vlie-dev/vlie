@@ -1,8 +1,8 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=5617e9b3495a1c40 compiler.err.invalid.permits.clause(compiler.misc.doesnt.extend.sealed,-)@2:27
+//! verdict: javac 25.0.5 reject h=dbdd42c3242eb86c compiler.err.invalid.permits.clause(compiler.misc.doesnt.extend.sealed,-)@2:27
 sealed class Base permits Unrelated {} final class Unrelated {}
-                       // ^^^^^^^^^ J14015 permits-non-subclass
+                       // ^^^^^^^^^ J14040 permits-non-subclass
 
 ## Diagnostics
   (count: 1)
-J14015    InvalidPermitsClause                 Invalid permits entry 'Unrelated': it must be a distinct direct subtype that extends or implements the sealed type. Remove or fix the entry.  2:27..2:36    "Unrelated"
+J14040    PermitsNonSubtype                    Permits entry 'Unrelated' does not directly extend or implement the sealed type. Make it a direct subtype, or remove the entry.  2:27..2:36    "Unrelated"

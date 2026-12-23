@@ -66,9 +66,9 @@ class Searches<S> {
 
 ## Diagnostics
   (count: 6)
-J08010    InvalidMethodReference               Invalid method reference to 'name' of 'Eq': it doesn't take the target's parameter types. Reference a method the target's function type can call.  31:16..31:24  "Eq::name"
-J08010    InvalidMethodReference               Invalid method reference to 'name' of 'Eq': it doesn't take the target's parameter types. Reference a method the target's function type can call.  36:16..36:24  "Eq::name"
-J08010    InvalidMethodReference               Invalid method reference to 'name' of 'Eq': it doesn't take the target's parameter types. Reference a method the target's function type can call.  41:16..41:24  "Eq::name"
-J08010    InvalidMethodReference               Invalid method reference to 'name' of 'Eq': it doesn't take the target's parameter types. Reference a method the target's function type can call.  46:16..46:24  "Eq::name"
-J08010    InvalidMethodReference               Invalid method reference to 'name' of 'Eq': it doesn't take the target's parameter types. Reference a method the target's function type can call.  51:16..51:24  "Eq::name"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'name' of 'Eq': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  31:16..31:24  "Eq::name"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'name' of 'Eq': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  36:16..36:24  "Eq::name"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'name' of 'Eq': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  41:16..41:24  "Eq::name"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'name' of 'Eq': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  46:16..46:24  "Eq::name"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'name' of 'Eq': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  51:16..51:24  "Eq::name"
 J11003    ArgumentTypeMismatch                 Argument 1 of 'gen' requires 'Function<S, String>' but 'a reference to 'name', which takes none of its parameter types' was passed. Convert the argument, or pick a matching overload.  56:17..56:31  ".gen(Eq::name)"

@@ -25,5 +25,5 @@ class Bounds {
 
 ## Diagnostics
   (count: 2)
-J14009    InterfaceExpectedOrNotExpected       Interface expected here: 'B' is a class, and only the first bound of a type variable may be one. Put the class first, or bound by an interface.  12:20..12:21  "B"
+J14009    InterfaceExpected                    Interface expected here: 'B' is a class. Name an interface, or move the class to the first bound or to 'extends'.  12:20..12:21  "B"
 J08001    TypeMismatch                         Incompatible types: 'I1 & I2' cannot be converted to 'T'. Convert the value, or change the declared type.  20:16..20:35  "m(new A(), new B())"

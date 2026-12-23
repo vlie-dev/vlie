@@ -4,5 +4,5 @@ object Wrong {
 
 fun f() {
     val x by Wrong
-          // ^^^^^ K16006
+          // ^^^^^ K16014
 }

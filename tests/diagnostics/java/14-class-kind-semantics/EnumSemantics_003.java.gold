@@ -6,6 +6,6 @@ enum Status { OPEN, CLOSED } abstract class Base {} class Ok extends Base {} cla
 
 ## Diagnostics
   (count: 2)
-J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'Status'. Remove 'final' on 'Status', or use composition.  2:98..2:104   "Status"
+J13011    CannotInheritFromFinal               Cannot inherit from final class 'Status'. Remove 'final' on 'Status', or use composition.  2:98..2:104   "Status"
 J14010    EnumSemantics                        'Wrong' cannot subclass the enum 'Status'. Enum types are implicitly final and cannot be extended.  2:98..2:104   "Status"
           reported  2:78

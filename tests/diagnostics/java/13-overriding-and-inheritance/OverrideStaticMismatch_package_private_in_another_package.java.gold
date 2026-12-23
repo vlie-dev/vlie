@@ -21,5 +21,5 @@ public class Same extends Base {
 
 ## Diagnostics
   (count: 1)
-J13013    OverrideStaticMismatch               'before' cannot override the static method of the supertype. Make both methods static or both instance methods.  17:10..17:16  "before"
+J13013    InstanceMethodOverridesStatic        'before' cannot override the static method of the supertype. Make both methods static or both instance methods.  17:10..17:16  "before"
           related  11:17..11:23  "overridden method"

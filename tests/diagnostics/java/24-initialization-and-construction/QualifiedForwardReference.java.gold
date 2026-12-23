@@ -1,11 +1,11 @@
 ## Source
 //! xlint: -XDuseBeforeDeclarationWarning
-//! verdict: javac 25.0.5 accept h=b9e1176b6535bc2a compiler.warn.forward.ref@4:32 compiler.warn.self.ref@6:30 compiler.warn.forward.ref@8:21 compiler.warn.forward.ref@10:33 compiler.warn.forward.ref@12:55
+//! verdict: javac 25.0.5 accept h=da27baf6a60b4b50 compiler.warn.forward.ref@4:32 compiler.warn.self.ref@6:30 compiler.warn.forward.ref@8:21 compiler.warn.forward.ref@10:33 compiler.warn.forward.ref@12:55
 class Settings {
     static int first = Settings.second;
 //~^ J24012 static-field-read-before-its-declaration
     static int own = Settings.own + 1;
-//~^ J24012 static-field-read-in-its-own-initializer
+//~^ J24015 static-field-read-in-its-own-initializer
     int width = this.height;
 //~^ J24012 instance-field-read-through-this
     static { int copy = Settings.later; }
@@ -19,8 +19,8 @@ class Settings {
 
 ## Diagnostics
   (count: 5)
-J24012    QualifiedForwardReference            'second' is read in an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  4:32..4:39    ".second"
-J24012    QualifiedForwardReference            'own' is read in its own initializer, so it still has its default value here. Reorder the declarations, or read it later.  6:30..6:34    ".own"
-J24012    QualifiedForwardReference            'height' is read in an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  8:21..8:28    ".height"
-J24012    QualifiedForwardReference            'later' is read in an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  10:33..10:39  ".later"
-J24012    QualifiedForwardReference            'later' is read in an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  12:55..12:61  ".later"
+J24012    QualifiedForwardReference            'second' is read through a qualified name by an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  4:32..4:39    ".second"
+J24015    QualifiedSelfReference               'own' is read through a qualified name by its own initializer, so it still has its default value here. Remove the read.  6:30..6:34    ".own"
+J24012    QualifiedForwardReference            'height' is read through a qualified name by an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  8:21..8:28    ".height"
+J24012    QualifiedForwardReference            'later' is read through a qualified name by an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  10:33..10:39  ".later"
+J24012    QualifiedForwardReference            'later' is read through a qualified name by an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.  12:55..12:61  ".later"

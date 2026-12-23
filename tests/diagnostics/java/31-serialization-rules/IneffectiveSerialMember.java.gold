@@ -1,7 +1,9 @@
 ## Source
 //! tests: J31008 member-ignored-by-enum-record-or-externalizable
+//! tests: J31017 member-ignored-by-enum-record-or-externalizable
+//! tests: J31018 member-ignored-by-enum-record-or-externalizable
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=4f0603212de784c4 compiler.warn.ineffectual.serial.field.enum@8:31 compiler.warn.ineffectual.serial.method.enum@10:18 compiler.warn.ineffectual.serial.method.enum@12:20 compiler.warn.ineffectual.serial.field.enum@14:46 compiler.warn.ineffectual.serial.method.record@18:18 compiler.warn.ineffectual.serial.field.record@20:46 compiler.warn.ineffectual.serial.method.externalizable@28:18 compiler.warn.ineffectual.serial.field.externalizable@30:46
+//! verdict: javac 25.0.5 accept h=a6316fdb168db3d9 compiler.warn.ineffectual.serial.field.enum@10:31 compiler.warn.ineffectual.serial.method.enum@12:18 compiler.warn.ineffectual.serial.method.enum@14:20 compiler.warn.ineffectual.serial.field.enum@16:46 compiler.warn.ineffectual.serial.method.record@20:18 compiler.warn.ineffectual.serial.field.record@22:46 compiler.warn.ineffectual.serial.method.externalizable@30:18 compiler.warn.ineffectual.serial.field.externalizable@32:46
 import java.io.*;
 
 enum Kind {
@@ -17,9 +19,9 @@ enum Kind {
 }
 record Pair(int a) implements Serializable {
     private void writeObject(ObjectOutputStream s) {}
-    //~^ J31008 member-ignored-by-enum-record-or-externalizable
+    //~^ J31017 member-ignored-by-enum-record-or-externalizable
     private static final ObjectStreamField[] serialPersistentFields = {};
-    //~^ J31008 member-ignored-by-enum-record-or-externalizable
+    //~^ J31017 member-ignored-by-enum-record-or-externalizable
 }
 class Ext implements Externalizable {
     private static final long serialVersionUID = 1L;
@@ -27,18 +29,18 @@ class Ext implements Externalizable {
     public void writeExternal(ObjectOutput o) {}
     public void readExternal(ObjectInput i) {}
     private void writeObject(ObjectOutputStream s) {}
-    //~^ J31008 member-ignored-by-enum-record-or-externalizable
+    //~^ J31018 member-ignored-by-enum-record-or-externalizable
     private static final ObjectStreamField[] serialPersistentFields = {};
-    //~^ J31008 member-ignored-by-enum-record-or-externalizable
+    //~^ J31018 member-ignored-by-enum-record-or-externalizable
 }
 
 ## Diagnostics
   (count: 8)
-J31008    IneffectiveSerialMember              Serialization ignores 'serialVersionUID' in an enum class. Remove it.  8:31..8:47    "serialVersionUID"
-J31008    IneffectiveSerialMember              Serialization ignores 'readObject' in an enum class. Remove it.  10:18..10:28  "readObject"
-J31008    IneffectiveSerialMember              Serialization ignores 'writeReplace' in an enum class. Remove it.  12:20..12:32  "writeReplace"
-J31008    IneffectiveSerialMember              Serialization ignores 'serialPersistentFields' in an enum class. Remove it.  14:46..14:68  "serialPersistentFields"
-J31008    IneffectiveSerialMember              Serialization ignores 'writeObject' in a record class. Remove it.  18:18..18:29  "writeObject"
-J31008    IneffectiveSerialMember              Serialization ignores 'serialPersistentFields' in a record class. Remove it.  20:46..20:68  "serialPersistentFields"
-J31008    IneffectiveSerialMember              Serialization ignores 'writeObject' in an Externalizable class. Remove it.  28:18..28:29  "writeObject"
-J31008    IneffectiveSerialMember              Serialization ignores 'serialPersistentFields' in an Externalizable class. Remove it.  30:46..30:68  "serialPersistentFields"
+J31008    IneffectiveSerialMemberInEnum        Serialization ignores 'serialVersionUID' in an enum class. Remove it.  10:31..10:47  "serialVersionUID"
+J31008    IneffectiveSerialMemberInEnum        Serialization ignores 'readObject' in an enum class. Remove it.  12:18..12:28  "readObject"
+J31008    IneffectiveSerialMemberInEnum        Serialization ignores 'writeReplace' in an enum class. Remove it.  14:20..14:32  "writeReplace"
+J31008    IneffectiveSerialMemberInEnum        Serialization ignores 'serialPersistentFields' in an enum class. Remove it.  16:46..16:68  "serialPersistentFields"
+J31017    IneffectiveSerialMemberInRecord      Serialization ignores 'writeObject' in a record class. Remove it.  20:18..20:29  "writeObject"
+J31017    IneffectiveSerialMemberInRecord      Serialization ignores 'serialPersistentFields' in a record class. Remove it.  22:46..22:68  "serialPersistentFields"
+J31018    IneffectiveSerialMemberInExternalizable  Serialization ignores 'writeObject' in an Externalizable class. Remove it.  30:18..30:29  "writeObject"
+J31018    IneffectiveSerialMemberInExternalizable  Serialization ignores 'serialPersistentFields' in an Externalizable class. Remove it.  32:46..32:68  "serialPersistentFields"

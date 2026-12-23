@@ -29,25 +29,25 @@ states:
 
 ## Status
 
-- **Implemented codes**: 14 (`J24001`–`J24014`) — 11 `Error` diagnostics (`J24001`–`J24009`, `J24013`, `J24014`) and 3 `Warning` diagnostics (`J24010` lint `missing-explicit-ctor`, `J24011` lint `this-escape`, `J24012` lint `-XDuseBeforeDeclarationWarning`).
+- **Implemented codes**: 15 (`J24001`–`J24015`) — 11 `Error` diagnostics (`J24001`–`J24009`, `J24013`, `J24014`) and 4 `Warning` diagnostics (`J24010` lint `missing-explicit-ctor`, `J24011` lint `this-escape`, `J24012` and `J24015` lint `-XDuseBeforeDeclarationWarning`).
 - **Emitting crates**:
-- `vlie-analysis` (`semantic/java/construction.rs`): `J24001`–`J24009`, `J24012`, `J24013`, `J24014`.
+- `vlie-analysis` (`semantic/java/construction.rs`): `J24001`–`J24009`, `J24012`–`J24015`.
 - `vlie-analysis` (`module_graph.rs`): `J24010`.
 - `vlie-analysis` (`semantic/java/this_escape.rs`): `J24011`.
 
 ## Scope
 
-Theme `24` covers Java field-initializer ordering, enum initialization, and constructor-prologue rules under JDK 25 flexible constructor bodies (JEP 513) across 14 implemented codes (`J24001` through `J24014`): illegal forward/self field references (`J24001`, `J24012`), early construction-context reads, assignments, and returns (`J24002`, `J24003`, `J24006`), recursive `this(...)` chains (`J24004`), misplaced, nested, redundant, or illegal `super(...)`/`this(...)` calls (`J24005`, `J24007`–`J24009`, `J24014`), default constructors exported as module API (`J24010`), possible `this` escape (`J24011`), and enum instance-initialization reads of static fields (`J24013`).
+Theme `24` covers Java field-initializer ordering, enum initialization, and constructor-prologue rules under JDK 25 flexible constructor bodies (JEP 513) across 15 implemented codes (`J24001` through `J24015`): illegal forward/self field references (`J24001`, `J24012`, `J24015`), early construction-context reads, assignments, and returns (`J24002`, `J24003`, `J24006`), recursive `this(...)` chains (`J24004`), misplaced, nested, redundant, or illegal `super(...)`/`this(...)` calls (`J24005`, `J24007`–`J24009`, `J24014`), default constructors exported as module API (`J24010`), possible `this` escape (`J24011`), and enum instance-initialization reads of static fields (`J24013`).
 
 ## Boundary
 
 - **Stage split (all in `vlie-analysis`)**: Theme `24`'s initialization and construction checks run as semantic visitors in `vlie-analysis` rather than in `vlie-cfg` because they inspect class-wide facts (field declaration order, constructor prologue structure, constructor `this(...)` delegation graphs, and enum constructor rules) that span a class body rather than a single function's control-flow graph.
-- `semantic/java/construction.rs`: emits `J24001`–`J24009`, `J24012`, `J24013`, and `J24014` (`SuperCallInObjectCheck`); no flow-stage or resolution-stage detection emits these codes.
+- `semantic/java/construction.rs`: emits `J24001`–`J24009`, `J24012`, `J24013`, `J24014` (`SuperCallInObjectCheck`), and `J24015`; no flow-stage or resolution-stage detection emits these codes.
 - `module_graph.rs` (`module_diagnostics`): emits `J24010`, which reads the file's module descriptor and its `exports`.
 - `semantic/java/this_escape.rs` (`ThisEscapeCheck`): emits `J24011`, following calls across the bodies of a top-level class using resolved callees from inference.
 - **Severities and lint categories**:
 - `Error`: `J24001`–`J24009`, `J24013`, `J24014`.
-- `Warning` (all off by default): `J24010` (`missing-explicit-ctor`), `J24011` (`this-escape`), and `J24012` (`-XDuseBeforeDeclarationWarning`, javac's hidden option).
+- `Warning` (all off by default): `J24010` (`missing-explicit-ctor`), `J24011` (`this-escape`), and `J24012` and `J24015` (`-XDuseBeforeDeclarationWarning`, javac's hidden option).
 - **Constructor prologue** comprises the statements before an explicit `this(...)` or `super(...)` invocation. The early construction context includes both the prologue and the invocation's arguments (JLS 8.8.7.1). The same instance-use checks apply to both.
 
 ## Behaviour
@@ -65,7 +65,8 @@ Theme `24` covers Java field-initializer ordering, enum initialization, and cons
 | `J24009` | `RedundantConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`   | `compiler.err.redundant.superclass.init`                                            |
 | `J24010` | `MissingExplicitConstructor`              | `Warning` | `module_graph.rs`                 | `compiler.warn.missing-explicit-ctor`                                               |
 | `J24011` | `PossibleThisEscape`                      | `Warning` | `semantic/java/this_escape.rs`    | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
-| `J24012` | `QualifiedForwardReference`               | `Warning` | `semantic/java/construction.rs`   | `compiler.warn.forward.ref`, `compiler.warn.self.ref`                               |
+| `J24012` | `QualifiedForwardReference`               | `Warning` | `semantic/java/construction.rs`   | `compiler.warn.forward.ref`                                                         |
+| `J24015` | `QualifiedSelfReference`                  | `Warning` | `semantic/java/construction.rs`   | `compiler.warn.self.ref`                                                            |
 | `J24013` | `IllegalEnumStaticReference`              | `Error`   | `semantic/java/construction.rs`   | `compiler.err.illegal.enum.static.ref`                                              |
 | `J24014` | `SuperCallInObject`                       | `Error`   | `semantic/java/construction.rs`   | `compiler.err.no.superclass`                                                        |
 
@@ -165,11 +166,19 @@ Within the top-level class scope, Vlie follows `private`, `static`, and `final` 
 
 ### J24012 QualifiedForwardReference
 
-An initializer of class `C` (field initializer or initializer block) reading a field of `C` of the same kind through a qualified name (`C.f` for `static`, `this.f` or `C.this.f` for instance, parenthesized or not) before the field's declaration or in its own initializer fires `J24012` (REQ-5456, JLS 8.3.3). Lambda bodies in the initializer count; nested and anonymous class bodies do not; simple assignment targets are not reads. Emitted only when javac's hidden option `-XDuseBeforeDeclarationWarning` is active (REQ-6809).
+A field is read through a qualified name (`C.f`, `this.f` or `C.this.f`) by an initializer that runs before its declaration, which javac reports only under a hidden option (`REQ-5456`, `REQ-6809`).
 
 - Level: `Warning` | Lint: `-XDuseBeforeDeclarationWarning` (default off) | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.warn.forward.ref`, `compiler.warn.self.ref`
-- Message: `"'{0}' is read in {1}, so it still has its default value here. Reorder the declarations, or read it later."`
+- javac ref: `compiler.warn.forward.ref`
+- Message: `"'{0}' is read through a qualified name by an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later."`
+
+### J24015 QualifiedSelfReference
+
+A field is read through a qualified name by its own initializer, which javac reports only under a hidden option (`REQ-5456`, `REQ-6809`).
+
+- Level: `Warning` | Lint: `-XDuseBeforeDeclarationWarning` (default off) | Stage: semantic analysis (`vlie-analysis`)
+- javac ref: `compiler.warn.self.ref`
+- Message: `"'{0}' is read through a qualified name by its own initializer, so it still has its default value here. Remove the read."`
 
 ### J24013 IllegalEnumStaticReference
 
@@ -248,7 +257,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J24011` | `this-passed-out`                                       | `this`, a local holding it, a cast and a conditional of it, `this::run` and a lambda calling an overridable method are passed to methods and a constructor declared outside the top-level class, a sibling top-level class included                                                                                          |
 | `J24011` | `leak-through-followed-call`                            | the leak is reached through a private method, a final method, a static method taking `this` and `this(...)` into a private constructor, with a related location per followed call                                                                                                                                            |
 | `J24012` | `static-field-read-before-its-declaration`              | with `-XDuseBeforeDeclarationWarning`, `C.second` in the initializer of a static field declared before `second`                                                                                                                                                                                                              |
-| `J24012` | `static-field-read-in-its-own-initializer`              | `C.own` in `own`'s own initializer                                                                                                                                                                                                                                                                                           |
+| `J24015` | `static-field-read-in-its-own-initializer`              | `C.own` in `own`'s own initializer                                                                                                                                                                                                                                                                                           |
 | `J24012` | `instance-field-read-through-this`                      | `this.height` in an instance field's initializer before `height`                                                                                                                                                                                                                                                             |
 | `J24012` | `static-initializer-reads-a-later-field`                | a static initializer block reads `C.later`, declared after it                                                                                                                                                                                                                                                                |
 | `J24012` | `lambda-in-an-initializer`                              | a lambda in a static field's initializer reads `C.later`                                                                                                                                                                                                                                                                     |
@@ -278,13 +287,13 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ## Failure paths
 
-| Code               | Recovery                                                                                     | Quick-fix                       |
-| ------------------ | -------------------------------------------------------------------------------------------- | ------------------------------- |
-| `J24001`           | resolve the field and continue with the rest of the initializer                              | reorder the declarations        |
-| `J24002`           | resolve the member and flag the early read                                                   | reorder after the chaining call |
-| `J24003`           | keep the binding and flag the early assignment                                               | move it after `super`/`this`    |
-| `J24004`           | cap the walk, report once on the revisit, break the cycle, keep each constructor's signature | not recorded                    |
-| `J24005`           | drop the `super(...)` for analysis and continue with the constructor                         | not recorded                    |
-| `J24006`–`J24009`  | report at the offending statement or invocation and continue analyzing the body              | not recorded                    |
-| `J24010`–`J24012`  | report the warning and keep the declaration or initializer                                   | not recorded                    |
-| `J24013`, `J24014` | report at the reference or `super` keyword and continue analyzing the class                  | not recorded                    |
+| Code                        | Recovery                                                                                     | Quick-fix                       |
+| --------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------- |
+| `J24001`                    | resolve the field and continue with the rest of the initializer                              | reorder the declarations        |
+| `J24002`                    | resolve the member and flag the early read                                                   | reorder after the chaining call |
+| `J24003`                    | keep the binding and flag the early assignment                                               | move it after `super`/`this`    |
+| `J24004`                    | cap the walk, report once on the revisit, break the cycle, keep each constructor's signature | not recorded                    |
+| `J24005`                    | drop the `super(...)` for analysis and continue with the constructor                         | not recorded                    |
+| `J24006`–`J24009`           | report at the offending statement or invocation and continue analyzing the body              | not recorded                    |
+| `J24010`–`J24012`, `J24015` | report the warning and keep the declaration or initializer                                   | not recorded                    |
+| `J24013`, `J24014`          | report at the reference or `super` keyword and continue analyzing the class                  | not recorded                    |

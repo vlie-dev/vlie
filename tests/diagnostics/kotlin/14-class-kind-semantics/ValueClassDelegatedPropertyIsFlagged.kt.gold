@@ -1,0 +1,14 @@
+## Source
+class Cell {
+    operator fun getValue(thisRef: Any?, property: Any?): Int = 0
+}
+
+@JvmInline
+value class Id(val v: Int) {
+    val y: Int by Cell()
+     // ^ K14037
+}
+
+## Diagnostics
+  (count: 1)
+K14037    KValueClassDelegatedProperty         A 'value' class cannot declare the delegated property 'y'; it may only have its single primary-constructor property and computed members. Remove the 'by' clause.  7:9..7:10     "y"

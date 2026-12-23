@@ -34,7 +34,7 @@ When a Kotlin interface's supertype list contains a by delegation specifier, the
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedPropertyIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/AccessorOnDelegatedPropertyIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/ConstDelegatedPropertyIsFlagged.kt]
 
-When a Kotlin delegated property is in an interface, abstract, expect, const, annotated Volatile, named with an underscore, or has an accessor with a body, the semantic analysis MUST report K16003 DelegatedPropertyDeclarationError once for each facet that applies.
+When a Kotlin delegated property is in an interface, the semantic analysis MUST report K16003 KDelegatedPropertyInInterface; when it is abstract, K16008 KAbstractDelegatedProperty; expect, K16009 KExpectedDelegatedProperty; when it has an accessor with a body, K16010 KAccessorForDelegatedProperty; const, K16011 KConstDelegatedProperty; annotated Volatile, K16012 KVolatileDelegatedProperty; and when it is named with an underscore, K16013 KUnnamedDelegatedProperty, once for each facet that applies.
 
 ## REQ-6354
 
@@ -64,7 +64,7 @@ When a Kotlin expect class's supertype list contains a by delegation specifier, 
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/16-delegation/LocalAndMemberDelegatesBothFireIndependently.kt, tests/diagnostics/kotlin/16-delegation/MissingGetValueIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/NoneApplicableGetValueIsFlagged.kt]
 
-When a local Kotlin delegated property's resolved delegate type lacks an arity-applicable getValue, or for a var an arity-applicable setValue returning Unit, the type inference MUST report K16006 DelegateOperatorContractError.
+When a local Kotlin delegated property's resolved delegate type has no getValue, or for a var no setValue, the type inference MUST report K16006 KDelegateOperatorMissing; when it has one that no call fits by arity, K16014 KDelegateOperatorNoneApplicable; and when a setValue returns other than Unit, K16015 KDelegateOperatorReturnTypeMismatch.
 
 ## REQ-6357
 
@@ -73,4 +73,4 @@ When a local Kotlin delegated property's resolved delegate type lacks an arity-a
 - revised: 2026-12-19
 - verification: behavioural
 
-When a member delegated property of a top-level Kotlin class has a resolved delegate type lacking an arity-applicable getValue, or for a var an arity-applicable setValue returning Unit, the type inference MUST report K16007 DelegatedPropertyMemberOperatorContract.
+When a member delegated property of a top-level Kotlin class has a resolved delegate type with no getValue, or for a var no setValue, the type inference MUST report K16007 KDelegatedPropertyMemberOperatorMissing; when it has one that no call fits by arity, K16016 KDelegatedPropertyMemberOperatorNoneApplicable; and when a setValue returns other than Unit, K16017 KDelegatedPropertyMemberOperatorReturnTypeMismatch.

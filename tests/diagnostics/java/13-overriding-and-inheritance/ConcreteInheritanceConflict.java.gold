@@ -5,4 +5,4 @@ interface A { default void m() {} } interface B { default void m() {} } class C 
 
 ## Diagnostics
   (count: 1)
-J13010    ConcreteInheritanceConflict          Method 'm' is inherited with one signature as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  2:73..2:80    "class C"
+J13010    InheritsUnrelatedDefaults            Method 'm' is inherited as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.  2:73..2:80    "class C"

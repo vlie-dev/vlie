@@ -17,7 +17,7 @@ import j.Sealed
 // A `final` Java class can't be extended, nor a `final` Java method
 // overridden.
 class FromFinal : Sealed()
-               // ^^^^^^ K13002
+               // ^^^^^^ K13016
 class FromBase : Base() {
     override fun fixed(): String = "k"
               // ^^^^^ K13004
@@ -25,5 +25,5 @@ class FromBase : Base() {
 
 ## Diagnostics
   (count: 2)
-K13002    KSupertypeListError                  Invalid supertype 'Sealed': a final class cannot be a supertype.  18:19..18:25  "Sealed"
+K13016    KFinalSupertype                      'Sealed' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  18:19..18:25  "Sealed"
 K13004    KOverridingFinalMember               'fixed' in 'Base' is final and cannot be overridden. Mark the super member 'open', or remove 'override'.  21:18..21:23  "fixed"

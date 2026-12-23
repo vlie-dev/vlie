@@ -83,7 +83,7 @@ flowchart TD
 - Wrapped by `inferred_member_return_type`, which converts Kotlin inferred return types to JVM types via `java_view::kotlin_type_for_java` when read from a `SourceView::Jvm` view.
 - **`type_diagnostics(db, file: SourceFile) -> Arc<[Diagnostic]>`**:
 - Tracked with `lru = 128` and `returns(clone)`.
-- Runs `implicit_return_type_diagnostics`, then `type_parameter_misuse_diagnostics` (`K09016`), then `inference` for every `file_functions` and `file_field_initializers` body, and finally `member_delegate_diagnostics` (`K16007`).
+- Runs `implicit_return_type_diagnostics`, then `type_parameter_misuse_diagnostics` (`K09016`), then `inference` for every `file_functions` and `file_field_initializers` body, and finally `member_delegate_diagnostics` (`K16007`, `K16016`, `K16017`).
 
 Bodies participating in a cycle run at least twice (seed plus recovered pass) and cycle-dependent types collapse to `Error`. Cross-thread cycle recovery is monitored through `vlie_infer::cycle_initials` (`counters::CYCLE_SEEDS`, baseline 3 on `pmd` across all job counts) and `crates/vlie-analysis/tests/jobs_invariance.rs`. Revisit this cycle-recovery strategy if `cycle_initials` or `jobs_invariance` reveals worker-count-dependent results or if a corpus project shows non-converging or expensive cycle iteration.
 

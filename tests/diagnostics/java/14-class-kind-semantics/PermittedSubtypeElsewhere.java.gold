@@ -12,4 +12,4 @@ public sealed class Shape permits circles.Circle { }
 
 ## Diagnostics
   (count: 1)
-J14027    PermittedSubtypeElsewhere            The sealed type permits 'Circle', which is in another package of the unnamed module. Move 'Circle' next to the sealed type.  9:35..9:49    "circles.Circle"
+J14027    PermittedSubtypeInOtherPackage       The sealed type permits 'Circle', which is in another package of the unnamed module. Move 'Circle' next to the sealed type.  9:35..9:49    "circles.Circle"

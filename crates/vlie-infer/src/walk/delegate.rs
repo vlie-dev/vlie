@@ -6,12 +6,12 @@
 //! Resolves `getValue`/`setValue`/`provideDelegate` — the delegate accessor
 //! contract — over the delegate expression's inferred type, including
 //! extension functions in scope. Shared by both the local (function-body)
-//! case (K16006, driven by the ordinary body walk in `walk::flow`) and the
-//! class-level (member) case (K16007, `super::member_delegate`, which types
+//! case (`K16006`, `K16014`, `K16015`, driven by the ordinary body walk in `walk::flow`) and the
+//! class-level (member) case (`K16007`, `K16016`, `K16017`, `super::member_delegate`, which types
 //! just the delegate subexpression out of the class's constructor-init body
 //! instead of running the full body walk over every member initializer).
-//! The caller passes the `DiagnosticKind` so the two cases report under their
-//! own card.
+//! The caller passes a `DelegateContractKinds` so the two cases report under
+//! their own cards.
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind};
@@ -87,6 +87,42 @@ fn toplevel_fn_arity<'db>(
     Some((f.params.len(), is_vararg))
 }
 
+/// Whether a scope-resolved candidate can be called on a delegate of type
+/// `receiver`. A compiled top-level extension (a member of a Kotlin file
+/// facade, the receiver being its first parameter) applies only when the
+/// delegate conforms to that receiver, so the standard library's
+/// `Lazy<T>.getValue` or `Map<K, V>.getValue` don't count as a `getValue` of an
+/// unrelated delegate. Every other candidate shape counts on sight.
+fn fallback_receiver_accepts<'db>(
+    ctx: &InferenceContext<'db>,
+    cand: &ResolvedName<'db>,
+    receiver: TypeId<'db>,
+) -> bool {
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = cand
+    else {
+        return true;
+    };
+    let decl = ctx.type_decl(*owner);
+    if !decl.is_kotlin_file_facade(ctx.db) {
+        return true;
+    }
+    let params = decl.member_param_type_refs(ctx.db, *member_index);
+    let Some(first) = params.first() else {
+        return true;
+    };
+    let declared = crate::context::resolve_type_ref_impl(ctx.db, ctx.fim(), first);
+    let delegate = crate::supertypes::erased_class_type(
+        ctx.db,
+        ctx.view,
+        receiver,
+        vlie_types::Nullability::Unknown,
+    );
+    super::call::extension_receiver_matches(ctx, delegate, declared)
+}
+
 /// Resolve `name` (a delegate-operator convention) over `receiver`: direct and
 /// inherited members of the receiver's class first, falling back to scope-based
 /// resolution at `scope` (the same fallback order `infer_call_combine` uses for
@@ -144,7 +180,7 @@ pub(super) fn lookup_operator<'db>(
                 ResolvedName::Member { .. }
                     | ResolvedName::Extension { .. }
                     | ResolvedName::TopLevelFn { .. }
-            )
+            ) && fallback_receiver_accepts(ctx, cand, receiver)
         })
         .collect()
     };
@@ -193,20 +229,47 @@ pub(super) fn lookup_operator<'db>(
     }
 }
 
-/// Push a delegate-operator-contract diagnostic (`kind` is K16006 for a local
-/// delegate, K16007 for a member one) for `operator_name` with a free-text
-/// `reason`.
+/// The three delegate-operator-contract codes of one delegated-property
+/// scope: a local (function-body) property reports under
+/// [`DelegateContractKinds::LOCAL`] (`K16006`, `K16014`, `K16015`), a class-level
+/// (member) one under [`DelegateContractKinds::MEMBER`] (`K16007`, `K16016`,
+/// `K16017`).
+#[derive(Clone, Copy)]
+pub(super) struct DelegateContractKinds {
+    /// The delegate has no such convention function.
+    missing: DiagnosticKind,
+    /// The delegate has the convention function, but no call fits.
+    none_applicable: DiagnosticKind,
+    /// `setValue` returns something other than `Unit`.
+    return_type_mismatch: DiagnosticKind,
+}
+
+impl DelegateContractKinds {
+    /// The codes of a function-body (local) delegated property.
+    pub(super) const LOCAL: Self = Self {
+        missing: DiagnosticKind::KDelegateOperatorMissing,
+        none_applicable: DiagnosticKind::KDelegateOperatorNoneApplicable,
+        return_type_mismatch: DiagnosticKind::KDelegateOperatorReturnTypeMismatch,
+    };
+    /// The codes of a class-level (member) delegated property.
+    pub(super) const MEMBER: Self = Self {
+        missing: DiagnosticKind::KDelegatedPropertyMemberOperatorMissing,
+        none_applicable: DiagnosticKind::KDelegatedPropertyMemberOperatorNoneApplicable,
+        return_type_mismatch: DiagnosticKind::KDelegatedPropertyMemberOperatorReturnTypeMismatch,
+    };
+}
+
+/// Push a delegate-operator-contract diagnostic of `kind` for `operator_name`.
 fn push_contract_error<'db>(
     ctx: &mut InferenceContext<'db>,
     kind: DiagnosticKind,
     range: rowan::TextRange,
     operator_name: &str,
-    reason: &str,
 ) {
     ctx.in_progress.diagnostics.push(Diagnostic::with_args(
         kind,
         range,
-        [SmolStr::new(operator_name), SmolStr::new(reason)],
+        [SmolStr::new(operator_name)],
     ));
 }
 
@@ -228,9 +291,9 @@ pub(super) fn push_ambiguity_error<'db>(
 }
 
 /// Validate a delegated property's `by <expr>` against the delegate operator
-/// contract and return the type to bind the property to. `kind` selects which
-/// card the contract violation is reported under — K16006 for a local
-/// (function-body) delegate, K16007 for a class-level (member) one.
+/// contract and return the type to bind the property to. `kinds` selects which
+/// cards the contract violations are reported under — the local
+/// (function-body) or the class-level (member) delegate codes.
 ///
 /// `delegate_expr` must already be typed (`ctx.expr_ty` resolvable). Returns
 /// `None` when the delegate's own type does not resolve (soundness bottom — the
@@ -242,7 +305,7 @@ pub(super) fn check_delegate_contract<'db>(
     ctx: &mut InferenceContext<'db>,
     delegate_expr: ExprId<'db>,
     is_mutable: bool,
-    kind: DiagnosticKind,
+    kinds: DelegateContractKinds,
 ) -> Option<InferTy<'db>> {
     let delegate_ty = ctx.expr_ty(delegate_expr);
     let InferTy::Resolved(delegate_type) = delegate_ty else {
@@ -280,23 +343,11 @@ pub(super) fn check_delegate_contract<'db>(
 
     let get_ty = match lookup_operator(ctx, scope, *effective_tid, "getValue", 2) {
         OperatorLookup::Missing => {
-            push_contract_error(
-                ctx,
-                kind,
-                range,
-                "getValue",
-                "the delegate must have a 'getValue' function",
-            );
+            push_contract_error(ctx, kinds.missing, range, "getValue");
             None
         }
         OperatorLookup::NoneApplicable => {
-            push_contract_error(
-                ctx,
-                kind,
-                range,
-                "getValue",
-                "no applicable 'getValue' function was found on the delegate",
-            );
+            push_contract_error(ctx, kinds.none_applicable, range, "getValue");
             None
         }
         OperatorLookup::Ambiguous => {
@@ -309,22 +360,10 @@ pub(super) fn check_delegate_contract<'db>(
     if is_mutable {
         match lookup_operator(ctx, scope, *effective_tid, "setValue", 3) {
             OperatorLookup::Missing => {
-                push_contract_error(
-                    ctx,
-                    kind,
-                    range,
-                    "setValue",
-                    "the delegate must have a 'setValue' function",
-                );
+                push_contract_error(ctx, kinds.missing, range, "setValue");
             }
             OperatorLookup::NoneApplicable => {
-                push_contract_error(
-                    ctx,
-                    kind,
-                    range,
-                    "setValue",
-                    "no applicable 'setValue' function was found on the delegate",
-                );
+                push_contract_error(ctx, kinds.none_applicable, range, "setValue");
             }
             OperatorLookup::Ambiguous => {
                 push_ambiguity_error(ctx, range, "setValue");
@@ -337,13 +376,7 @@ pub(super) fn check_delegate_contract<'db>(
                 };
                 if !is_unit {
                     let shown = ctx.type_printer().display_type(ret);
-                    push_contract_error(
-                        ctx,
-                        kind,
-                        range,
-                        "setValue",
-                        &format!("its return type must be 'Unit', not '{shown}'"),
-                    );
+                    push_contract_error(ctx, kinds.return_type_mismatch, range, &shown);
                 }
             }
             OperatorLookup::Found(_) => {}

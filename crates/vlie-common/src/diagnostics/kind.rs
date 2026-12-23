@@ -641,7 +641,22 @@ diagnostics! {
 
     // Kotlin Overriding & inheritance — semantic-analysis structural subset
     KCyclicInheritance = "K13001" => kotlinc["CYCLIC_INHERITANCE_HIERARCHY"], "Cyclic inheritance: '{0}' is a supertype of itself. Break the cycle by removing one of the supertype relationships.";
-    KSupertypeListError = "K13002" => kotlinc["FINAL_SUPERTYPE", "NULLABLE_SUPERTYPE", "SINGLETON_IN_SUPERTYPE", "SUPERTYPE_NOT_A_CLASS_OR_INTERFACE", "MANY_CLASSES_IN_SUPERTYPE_LIST", "SUPERTYPE_APPEARS_TWICE", "SUPERTYPE_INITIALIZED_IN_INTERFACE"], "Invalid supertype '{0}': {1}.";
+    /// An interface's supertype entry carries a constructor call, which an
+    /// interface cannot make (`SUPERTYPE_INITIALIZED_IN_INTERFACE`).
+    KSupertypeInitializedInInterface = "K13002" => kotlinc["SUPERTYPE_INITIALIZED_IN_INTERFACE"], "'{0}' is initialized with a constructor call in an interface's supertype list, but an interface has no constructor to call. Remove the '()'.";
+    /// A nullable type is named as a supertype (`NULLABLE_SUPERTYPE`).
+    KNullableSupertype = "K13013" => kotlinc["NULLABLE_SUPERTYPE"], "'{0}' is a nullable type, so it cannot be a supertype. Remove the '?'.";
+    /// An object is named as a supertype (`SINGLETON_IN_SUPERTYPE`).
+    KSingletonInSupertype = "K13014" => kotlinc["SINGLETON_IN_SUPERTYPE"], "'{0}' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.";
+    /// An enum class or annotation class is named as a supertype
+    /// (`SUPERTYPE_NOT_A_CLASS_OR_INTERFACE`).
+    KSupertypeNotAClassOrInterface = "K13015" => kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"], "'{0}' is an enum class or an annotation class, so it cannot be a supertype. Extend or implement a class or interface instead.";
+    /// A `final` class is named as a superclass (`FINAL_SUPERTYPE`).
+    KFinalSupertype = "K13016" => kotlinc["FINAL_SUPERTYPE"], "'{0}' is final, so it cannot be a supertype. Mark it 'open', or extend another class.";
+    /// A supertype list names a second class (`MANY_CLASSES_IN_SUPERTYPE_LIST`).
+    KManyClassesInSupertypeList = "K13017" => kotlinc["MANY_CLASSES_IN_SUPERTYPE_LIST"], "'{0}' is a second class in the supertype list, which allows only one class. Keep one class and make the others interfaces.";
+    /// A supertype is listed twice (`SUPERTYPE_APPEARS_TWICE`).
+    KSupertypeAppearsTwice = "K13018" => kotlinc["SUPERTYPE_APPEARS_TWICE"], "'{0}' is listed more than once as a supertype. Remove the duplicate.";
     /// A member marked `override` matches no member in any supertype.
     KNothingToOverride = "K13003" => kotlinc["NOTHING_TO_OVERRIDE"], "'{0}' overrides nothing: no supertype declares a member with this name. Remove 'override', or correct the name to match a super member.";
     /// A member marked `override` targets a supertype member that is `final`.
@@ -660,8 +675,12 @@ diagnostics! {
     KSuspendOverrideMismatch = "K13010" => kotlinc["NON_SUSPEND_OVERRIDDEN_BY_SUSPEND", "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND"], "'suspend' modifier of override '{0}' does not match the overridden member. Match the overridden member's 'suspend' modifier.";
     /// An `override` function restates a default value on a parameter.
     KDefaultValueInOverride = "K13011" => kotlinc["DEFAULT_VALUE_NOT_ALLOWED_IN_OVERRIDE"], "An overriding function cannot specify default values for its parameters. Remove the default; the overridden declaration's defaults are inherited.";
-    /// A `super` call or constructor-delegation call is invalid.
-    KSuperCallError = "K13012" => kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS", "PRIMARY_CONSTRUCTOR_DELEGATION_CALL_EXPECTED"], "Invalid {0}: {1}.";
+    /// A `super.member(...)` call omits arguments that only have a value through
+    /// a default parameter (`SUPER_CALL_WITH_DEFAULT_PARAMETERS`).
+    KSuperCallWithDefaultParameters = "K13012" => kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"], "The 'super' call to '{0}' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly.";
+    /// A secondary constructor of a class with a primary constructor does not
+    /// delegate to it with `this(...)` (`PRIMARY_CONSTRUCTOR_DELEGATION_CALL_EXPECTED`).
+    KPrimaryConstructorDelegationCallExpected = "K13019" => kotlinc["PRIMARY_CONSTRUCTOR_DELEGATION_CALL_EXPECTED"], "A secondary constructor of '{0}' must delegate to the primary constructor with 'this(...)'. Add the call.";
 
     // Kotlin Delegation — semantic-analysis structural subset
     /// A `by` interface delegation whose target resolves to a class rather than
@@ -670,14 +689,22 @@ diagnostics! {
     /// A `by` delegation appears in an interface, which cannot delegate
     /// (`DELEGATION_IN_INTERFACE`).
     KDelegationInInterface = "K16002" => kotlinc["DELEGATION_IN_INTERFACE"], "An interface cannot use 'by' delegation. Remove the 'by' clause delegating to '{0}'.";
-    /// A delegated property's own declaration shape violates the delegate
-    /// contract — declared in an interface, `abstract`, `expect`, carrying a
-    /// custom accessor, `@Volatile`, `const`, or unnamed (`_`). Umbrella for the
-    /// purely CST/modifier-decidable `DELEGATED_PROPERTY_IN_INTERFACE` /
-    /// `ABSTRACT_DELEGATED_PROPERTY` / `EXPECTED_DELEGATED_PROPERTY` /
-    /// `ACCESSOR_FOR_DELEGATED_PROPERTY` / `VOLATILE_ON_DELEGATE` /
-    /// `CONST_VAL_WITH_DELEGATE` / `UNNAMED_DELEGATED_PROPERTY` facets.
-    KDelegatedPropertyDeclarationError = "K16003" => kotlinc["DELEGATED_PROPERTY_IN_INTERFACE", "ABSTRACT_DELEGATED_PROPERTY", "EXPECTED_DELEGATED_PROPERTY", "ACCESSOR_FOR_DELEGATED_PROPERTY", "CONST_VAL_WITH_DELEGATE", "VOLATILE_ON_DELEGATE", "UNNAMED_DELEGATED_PROPERTY"], "Delegated property '{0}': {1}.";
+    /// A delegated property is declared in an interface
+    /// (`DELEGATED_PROPERTY_IN_INTERFACE`).
+    KDelegatedPropertyInInterface = "K16003" => kotlinc["DELEGATED_PROPERTY_IN_INTERFACE"], "Property '{0}' is declared in an interface, which cannot hold a delegated property. Remove the 'by' clause, or declare the property in a class.";
+    /// An `abstract` property has a delegate (`ABSTRACT_DELEGATED_PROPERTY`).
+    KAbstractDelegatedProperty = "K16008" => kotlinc["ABSTRACT_DELEGATED_PROPERTY"], "Property '{0}' is abstract, so it cannot be delegated. Remove 'abstract' or the 'by' clause.";
+    /// An `expect` property has a delegate (`EXPECTED_DELEGATED_PROPERTY`).
+    KExpectedDelegatedProperty = "K16009" => kotlinc["EXPECTED_DELEGATED_PROPERTY"], "Property '{0}' is expected, so it cannot be delegated. Remove 'expect' or the 'by' clause.";
+    /// A delegated property declares an accessor with a body
+    /// (`ACCESSOR_FOR_DELEGATED_PROPERTY`).
+    KAccessorForDelegatedProperty = "K16010" => kotlinc["ACCESSOR_FOR_DELEGATED_PROPERTY"], "Delegated property '{0}' cannot declare an accessor with a body, because the delegate supplies it. Remove the accessor body.";
+    /// A `const` property has a delegate (`CONST_VAL_WITH_DELEGATE`).
+    KConstDelegatedProperty = "K16011" => kotlinc["CONST_VAL_WITH_DELEGATE"], "Property '{0}' is 'const', so it cannot be delegated. Remove 'const' or the 'by' clause.";
+    /// A delegated property is marked `@Volatile` (`VOLATILE_ON_DELEGATE`).
+    KVolatileDelegatedProperty = "K16012" => kotlinc["VOLATILE_ON_DELEGATE"], "Delegated property '{0}' cannot be marked '@Volatile', because it has no backing field. Remove '@Volatile'.";
+    /// A delegated property is unnamed (`UNNAMED_DELEGATED_PROPERTY`).
+    KUnnamedDelegatedProperty = "K16013" => kotlinc["UNNAMED_DELEGATED_PROPERTY"], "A delegated property cannot be named '_'. Give it a name.";
     /// A property annotation carries the `@delegate:` use-site target but the
     /// property has no delegate to attach it to
     /// (`INAPPLICABLE_TARGET_PROPERTY_HAS_NO_DELEGATE`).
@@ -685,23 +712,30 @@ diagnostics! {
     /// A class delegation specifier (`by`) appears in an `expect class`
     /// (`IMPLEMENTATION_BY_DELEGATION_IN_EXPECT_CLASS`).
     KDelegationInExpectClass = "K16005" => kotlinc["IMPLEMENTATION_BY_DELEGATION_IN_EXPECT_CLASS"], "An 'expect class' cannot implement a supertype by delegation. Remove the 'by' clause delegating to '{0}'.";
-    /// A local delegated property's delegate expression fails the
-    /// `getValue`/`setValue`/`provideDelegate` operator contract — the
-    /// convention function is missing, has no applicable overload, or (for
-    /// `setValue`) does not return `Unit`. Model by-product of inference,
-    /// scoped to function-body (local) delegated properties;
-    /// [`Self::KDelegatedPropertyMemberOperatorContract`] is the class-level
-    /// counterpart. Umbrella for `DELEGATE_SPECIAL_FUNCTION_MISSING` /
-    /// `_NONE_APPLICABLE` / `_RETURN_TYPE_MISMATCH`.
-    KDelegateOperatorContractError = "K16006" => kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING", "DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE", "DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "Delegate operator '{0}' on this property: {1}.";
-    /// A class-level (member) delegated property's delegate expression fails
-    /// the `getValue`/`setValue`/`provideDelegate` operator contract — the
-    /// member-property generalization of [`Self::KDelegateOperatorContractError`].
-    /// Model by-product of inference: resolves the same contract over the
-    /// delegate expression scoped from the class's constructor-init body
-    /// (Cap 5). Umbrella for `DELEGATE_SPECIAL_FUNCTION_MISSING` /
-    /// `_NONE_APPLICABLE` / `_RETURN_TYPE_MISMATCH` (member-property case).
-    KDelegatedPropertyMemberOperatorContract = "K16007" => kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING", "DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE", "DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "Delegate operator '{0}' on this class-level property: {1}.";
+    /// A local delegated property's delegate lacks a `getValue` or `setValue`
+    /// convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`). Model
+    /// by-product of inference, scoped to function-body delegated properties;
+    /// [`Self::KDelegatedPropertyMemberOperatorMissing`] is the class-level
+    /// counterpart.
+    KDelegateOperatorMissing = "K16006" => kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"], "The delegate of this local property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one.";
+    /// A local delegated property's delegate has a `getValue` or `setValue`
+    /// that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`).
+    KDelegateOperatorNoneApplicable = "K16014" => kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"], "No '{0}' function of the delegate of this local property applies to the property access. Change its parameters to accept the receiver and the property.";
+    /// A local delegated property's `setValue` returns a type other than
+    /// `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`).
+    KDelegateOperatorReturnTypeMismatch = "K16015" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The 'setValue' function of the delegate of this local property returns '{0}', but it must return 'Unit'. Change its return type to 'Unit'.";
+    /// A class-level delegated property's delegate lacks a `getValue` or
+    /// `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`):
+    /// the member-property generalization of
+    /// [`Self::KDelegateOperatorMissing`]. Model by-product of inference over
+    /// the delegate expression scoped from the class's constructor-init body.
+    KDelegatedPropertyMemberOperatorMissing = "K16007" => kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"], "The delegate of this class-level property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one.";
+    /// A class-level delegated property's delegate has a `getValue` or
+    /// `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`).
+    KDelegatedPropertyMemberOperatorNoneApplicable = "K16016" => kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"], "No '{0}' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property.";
+    /// A class-level delegated property's `setValue` returns a type other than
+    /// `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`).
+    KDelegatedPropertyMemberOperatorReturnTypeMismatch = "K16017" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The 'setValue' function of the delegate of this class-level property returns '{0}', but it must return 'Unit'. Change its return type to 'Unit'.";
 
     // Kotlin Operators & conventions — semantic-analysis subset
     /// A compound-assignment convention operator (`plusAssign`, …) declares a
@@ -839,9 +873,11 @@ diagnostics! {
     ImplicitClassWithoutMain = "J14025" => javac["implicit.class.does.not.have.main.method"], "A compact source file needs a main method, 'void main()' or 'void main(String[] args)', to start from. Declare one.";
     /// A record's non-canonical constructor doesn't begin with `this(...)`.
     NonCanonicalConstructorWithoutDelegation = "J14026" => javac["non.canonical.constructor.invoke.another.constructor"], "A constructor of the record '{0}' that isn't its canonical one must begin by invoking another constructor with 'this(...)'. Add the call.";
-    /// A sealed type permits a subtype in another module, or, in the unnamed
-    /// module, in another package.
-    PermittedSubtypeElsewhere = "J14027" => javac["class.in.unnamed.module.cant.extend.sealed.in.diff.package", "class.in.module.cant.extend.sealed.in.diff.module"], "The sealed type permits '{0}', which is in {1}. Move '{0}' next to the sealed type.";
+    /// A sealed type of the unnamed module permits a subtype in another
+    /// package.
+    PermittedSubtypeInOtherPackage = "J14027" => javac["class.in.unnamed.module.cant.extend.sealed.in.diff.package"], "The sealed type permits '{0}', which is in another package of the unnamed module. Move '{0}' next to the sealed type.";
+    /// A sealed type permits a subtype in another named module.
+    PermittedSubtypeInOtherModule = "J14041" => javac["class.in.module.cant.extend.sealed.in.diff.module"], "The sealed type permits '{0}', which is in another module. Move '{0}' next to the sealed type.";
     /// An enum declares type parameters.
     GenericEnum = "J14028" => javac["enum.cant.be.generic"], "An enum cannot be generic. Remove the type parameters.", stage = Parser;
     /// A local class is declared `sealed` or `non-sealed`.
@@ -988,9 +1024,12 @@ diagnostics! {
     /// valid — value classes have no run-time identity to tie to an outer
     /// instance.
     KInnerValueClass = "K14023" => kotlinc["VALUE_CLASS_NOT_TOP_LEVEL"], "A 'value' class cannot be an 'inner' class. Remove the 'inner' modifier, or use a top-level or nested non-inner class.";
-    /// A `value`/inline class declares an `init` block, or a property with a
-    /// backing-field initializer, in its body.
-    KValueClassInvalidMember = "K14024" => kotlinc["PROPERTY_WITH_BACKING_FIELD_INSIDE_VALUE_CLASS", "DELEGATED_PROPERTY_INSIDE_VALUE_CLASS"], "A 'value' class cannot declare {0} in its body; it may only have its single primary-constructor property and computed members. Remove it.";
+    /// A `value`/inline class declares a property with a backing-field
+    /// initializer in its body (`PROPERTY_WITH_BACKING_FIELD_INSIDE_VALUE_CLASS`).
+    KValueClassBackingField = "K14024" => kotlinc["PROPERTY_WITH_BACKING_FIELD_INSIDE_VALUE_CLASS"], "A 'value' class cannot declare the property {0} with a backing field; it may only have its single primary-constructor property and computed members. Remove the initializer.";
+    /// A `value`/inline class declares a delegated property in its body
+    /// (`DELEGATED_PROPERTY_INSIDE_VALUE_CLASS`).
+    KValueClassDelegatedProperty = "K14037" => kotlinc["DELEGATED_PROPERTY_INSIDE_VALUE_CLASS"], "A 'value' class cannot declare the delegated property {0}; it may only have its single primary-constructor property and computed members. Remove the 'by' clause.";
     /// A `value`/inline class's primary-constructor parameter type is itself,
     /// directly or through a chain of other value classes.
     KValueClassRecursiveContainment = "K14025" => kotlinc["VALUE_CLASS_CANNOT_BE_RECURSIVE"], "A 'value' class cannot contain itself as its constructor-parameter type, directly or through another 'value' class. Break the cycle.";
@@ -1356,15 +1395,29 @@ diagnostics! {
     /// A unary, binary, compound assignment or increment operator is applied
     /// to operand types its section of JLS 15 doesn't allow.
     OperatorNotApplicable = "J08008" => javac["operator.cant.be.applied", "operator.cant.be.applied.1"], "Operator '{0}' cannot be applied to {1}. Convert the operand, or use an operator its type has.";
-    /// A lambda's body doesn't give the result its target function type
-    /// expects: a value where `void` is, none where a value is, or a body
-    /// expression of the wrong kind (JLS 15.27.3).
-    LambdaBodyIncompatible = "J08009" => javac["prob.found.req(incompatible.ret.type.in.lambda)", "prob.found.req(unexpected.ret.val)"], "Bad return type in lambda expression: {0}. Return what the target's function type expects.";
+    /// A lambda body's value doesn't convert to the function type's result
+    /// (JLS 15.27.3).
+    LambdaReturnNotConvertible = "J08009" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: '{0}' cannot be converted to '{1}'. Return what the target's function type expects.";
+    /// A lambda body's value converts to the function type's result only by a
+    /// narrowing that loses information.
+    LambdaReturnLossyConversion = "J08042" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: possible lossy conversion from '{0}' to '{1}'. Cast the value, or return what the target's function type expects.";
+    /// A lambda body returns a value where its function type returns `void`.
+    LambdaReturnsValueForVoid = "J08043" => javac["prob.found.req(unexpected.ret.val)"], "Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.";
+    /// A lambda body is a conditional or `switch` expression where its
+    /// function type returns `void`, which such a poly expression can't be.
+    LambdaConditionalBodyForVoid = "J08048" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: a conditional or switch expression can't be 'void'. Use a statement expression or a block body.";
+    /// A lambda body gives no value where its function type returns one.
+    LambdaMissingReturnValue = "J08044" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: missing return value. Return a value of the type the target's function type expects.";
     /// A method reference whose qualifier has methods of its name, none of
-    /// which is a compile-time declaration its target function type can use:
-    /// none applies to its parameters, a bound reference finds a static one,
-    /// or the one it finds isn't accessible (JLS 15.13.1).
-    InvalidMethodReference = "J08010" => javac["prob.found.req(invalid.mref)"], "Invalid method reference to '{0}' of '{1}': {2}. Reference a method the target's function type can call.";
+    /// which accepts the parameters of the target's function type.
+    MethodReferenceNotApplicable = "J08010" => javac["prob.found.req(invalid.mref)"], "Invalid method reference to '{0}' of '{1}': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.";
+    /// A method reference where two methods of the name accept the target's
+    /// parameters and neither is more specific.
+    MethodReferenceAmbiguous = "J08045" => javac["prob.found.req(invalid.mref)"], "Invalid method reference to '{0}' of '{1}': two methods of the name take the target's parameters, and neither is more specific. Reference one method unambiguously.";
+    /// A bound method reference that finds a static method.
+    BoundMethodReferenceToStatic = "J08046" => javac["prob.found.req(invalid.mref)"], "Invalid method reference to '{0}' of '{1}': the method is static, but the reference is bound to an instance. Qualify it with the type.";
+    /// A method reference to a method that is not accessible.
+    MethodReferenceInaccessible = "J08047" => javac["prob.found.req(invalid.mref)"], "Invalid method reference to '{0}' of '{1}': the method isn't accessible here. Reference an accessible method.";
     /// A primitive value or type stands where only a reference type is
     /// allowed, such as a `synchronized` lock (JLS 14.19).
     /// A bare array initializer `{...}` whose target type isn't an array
@@ -1541,11 +1594,12 @@ diagnostics! {
     /// A call's explicit type arguments outside the bounds of the method's
     /// type parameters, which makes the method inapplicable (JLS 15.12.2.1).
     ExplicitTypeArgumentsOutsideBounds = "J11011" => javac["cant.apply.symbol.noargs(explicit.param.do.not.conform.to.bounds)", "cant.apply.symbol(explicit.param.do.not.conform.to.bounds)"], "The explicit type arguments of this call are outside the bounds of the method's type parameters. Use type arguments within the bounds.";
-    /// A method reference that resolves to no method at all: its qualifier
-    /// has no member of its name, it names a static method through a
-    /// parameterized type, or it gives a raw constructor reference explicit
-    /// type arguments (JLS 15.13.1).
-    MethodReferenceNotResolved = "J11012" => javac["invalid.mref"], "Invalid method reference: {0}. Reference a method the qualifier has, in a form it allows.";
+    /// A method reference whose qualifier has no method of its name.
+    MethodReferenceNoSuchMethod = "J11012" => javac["invalid.mref"], "Invalid method reference: '{0}' has no method '{1}'. Reference a method the qualifier has.";
+    /// A raw constructor reference with explicit type arguments.
+    RawConstructorReferenceWithTypeArguments = "J11016" => javac["invalid.mref"], "Invalid method reference: the raw constructor reference of '{0}' can't take explicit type arguments. Give the class its type arguments, or drop the explicit ones.";
+    /// A static method named through a parameterized type.
+    StaticMethodReferenceThroughParameterizedType = "J11017" => javac["invalid.mref"], "Invalid method reference: the static method '{0}' can't be referenced through the parameterized type '{1}<...>'. Drop the type arguments from the qualifier.";
     /// A method or constructor whose parameters take more than the 255 slots
     /// a class file allows, a `long` or `double` taking two and an instance
     /// one (JVMS 4.3.3).
@@ -1568,14 +1622,16 @@ diagnostics! {
     /// The same interface appears more than once in an `implements`/`extends`
     /// list.
     RepeatedInterface = "J13003" => javac["repeated.interface"], "Interface '{0}' is listed more than once. Remove the duplicate.";
-    /// A class extends a `final` class, or a supertype clause names an
-    /// anonymous class.
-    CannotInheritFromFinalOrAnonymous = "J13011" => javac["cant.inherit.from.final", "cant.inherit.from.anon"], "Cannot inherit from {1} class '{0}'. {2}, or use composition.";
+    /// A class extends a `final` class.
+    CannotInheritFromFinal = "J13011" => javac["cant.inherit.from.final"], "Cannot inherit from final class '{0}'. Remove 'final' on '{0}', or use composition.";
+    /// A supertype clause names an anonymous class.
+    CannotInheritFromAnonymous = "J13028" => javac["cant.inherit.from.anon"], "Cannot inherit from anonymous class '{0}'. Give the class a name, or use composition.";
     /// A method carries `@Override` but overrides no supertype method.
     NotAnOverride = "J13012" => javac["method.does.not.override.superclass"], "Method '{0}' does not override or implement a method from a supertype. Remove '@Override', or fix the signature.";
-    /// An instance method overrides a static one, or a static method hides an
-    /// instance one (JLS 8.4.8.1, 8.4.8.2).
-    OverrideStaticMismatch = "J13013" => javac["override.static", "override.meth"],"'{0}' cannot {1} the {2} method of the supertype. Make both methods static or both instance methods.";
+    /// An instance method overrides a static one (JLS 8.4.8.1).
+    InstanceMethodOverridesStatic = "J13013" => javac["override.meth"], "'{0}' cannot override the static method of the supertype. Make both methods static or both instance methods.";
+    /// A static method hides an instance one (JLS 8.4.8.2).
+    StaticMethodHidesInstance = "J13029" => javac["override.static"], "'{0}' cannot hide the instance method of the supertype. Make both methods static or both instance methods.";
     /// `@Override` on a static method, which hides and never overrides (JLS
     /// 9.6.4.4).
     StaticMethodAnnotatedOverride = "J13014" => javac["static.methods.cannot.be.annotated.with.override"], "Static method '{0}' cannot be annotated '@Override': a static method hides and doesn't override. Remove '@Override'.";
@@ -1597,10 +1653,15 @@ diagnostics! {
     /// A type inherits two incompatible parameterizations of one generic
     /// supertype.
     InheritsGenericWithDifferentArgs = "J13002" => javac["cant.inherit.diff.arg"], "'{0}' cannot be inherited with different arguments '{1}' and '{2}'. A type may implement a generic interface with only one parameterization.";
-    /// Two unrelated supertypes contribute methods of one signature that
-    /// conflict: both concrete, a default beside an abstract one, or
-    /// return types neither of which can stand for the other.
-    ConcreteInheritanceConflict = "J13010" => javac["types.incompatible"], "Method '{0}' is inherited with one signature {1}, and nothing overrides it. Override it here to resolve the conflict.";
+    /// Two unrelated interfaces contribute `default` methods of one signature
+    /// that nothing overrides.
+    InheritsUnrelatedDefaults = "J13010" => javac["types.incompatible(incompatible.unrelated.defaults)"], "Method '{0}' is inherited as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict.";
+    /// Two unrelated supertypes contribute a `default` method and an abstract
+    /// method of one signature that nothing overrides.
+    InheritsDefaultAndAbstract = "J13026" => javac["types.incompatible(incompatible.abstract.default)"], "Method '{0}' is inherited as a default from one interface and abstract from another, and nothing overrides it. Override it here to resolve the conflict.";
+    /// Two unrelated supertypes contribute methods of one signature whose
+    /// return types neither can stand for the other.
+    InheritsIncompatibleReturns = "J13027" => javac["types.incompatible(incompatible.diff.ret)"], "Method '{0}' is inherited with return types neither of which can stand for the other. Override it here, or inherit from one of the interfaces only.";
     /// A superclass declares two concrete methods that have one signature
     /// once the class's type arguments substitute into it.
     ConcreteMethodsCollide = "J13021" => javac["concrete.inheritance.conflict"], "'{1}' declares two concrete methods '{0}' that have the same signature as this class parameterizes '{1}', so the class inherits both. Give the type arguments that keep them apart, or override '{0}'.";
@@ -1609,7 +1670,8 @@ diagnostics! {
     InheritedReturnTypesCollide = "J13022" => javac["incompatible.diff.ret.same.type"], "'{1}' declares two methods '{0}' that have the same signature as this type parameterizes '{1}' but different return types. Give type arguments that keep them apart.";
     /// A method has the erasure of an inherited method but not its
     /// signature, so it neither overrides nor hides it.
-    InheritedNameClash = "J13023" => javac["name.clash.same.erasure.no.override", "name.clash.same.erasure.no.hide"], "'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't {2} it, and the two clash. Rename one, or give both the same parameter types.";
+    InheritedNameClash = "J13023" => javac["name.clash.same.erasure.no.override"], "'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types.";
+    InheritedStaticNameClash = "J13030" => javac["name.clash.same.erasure.no.hide"], "Static '{0}' has the same erasure as the static '{0}' it inherits from '{1}' but not the same signature, so it doesn't hide it, and the two clash. Rename one, or give both the same parameter types.";
     /// A method overrides an inherited method whose erasure is that of
     /// another inherited method it doesn't override, so the two inherited
     /// methods clash in the class.
@@ -1624,22 +1686,46 @@ diagnostics! {
     // ════════════════════════════════════════════════════════════
     /// A `new` expression instantiates an interface, enum, or abstract class.
     AbstractTypeInstantiation = "J14008" => javac["abstract.cant.be.instantiated", "enum.cant.be.instantiated"], "'{0}' is abstract and cannot be instantiated. Provide a concrete implementation, e.g. an anonymous class or a lambda.";
-    /// A non-interface appears in `implements`, or an interface appears in a
-    /// class's `extends`.
-    InterfaceExpectedOrNotExpected = "J14009" => javac["intf.expected.here", "no.intf.expected.here"], "{0} {1}";
+    /// A non-interface appears in `implements` or as an additional bound of a
+    /// type variable.
+    InterfaceExpected = "J14009" => javac["intf.expected.here"], "Interface expected here: '{0}' is a class. Name an interface, or move the class to the first bound or to 'extends'.";
+    /// An interface appears in a class's `extends`.
+    NoInterfaceExpected = "J14030" => javac["no.intf.expected.here"], "'{0}' is an interface, not a class. Use 'implements {0}' instead of 'extends'.";
     /// An enum declaration violates an enum-specific rule (e.g. it is generic).
     EnumSemantics = "J14010" => javac["enum.types.not.extensible"], "'{0}' cannot subclass the enum '{1}'. Enum types are implicitly final and cannot be extended.";
     /// A record component has an illegal name or modifiers.
     InvalidRecordComponent = "J14011" => javac["illegal.record.component.name"], "Illegal record component name '{0}': it collides with an 'Object' method. Rename the component.";
-    /// A canonical/compact record constructor breaks the constructor rules.
-    InvalidCanonicalConstructor = "J14012" => javac["invalid.canonical.constructor.in.record"], "Invalid canonical constructor: {0}. Fix the constructor, or give it other parameter types to make it non-canonical.";
+    /// A canonical record constructor's parameter types differ from the
+    /// components' types.
+    CanonicalConstructorParameterTypes = "J14012" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor's parameter types must be exactly the record components' types. Declare each parameter with its component's type.";
+    /// A canonical record constructor gives less access than its record.
+    CanonicalConstructorLessAccess = "J14031" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor gives less access than its record. Declare it at least as accessible as the record.";
+    /// A canonical record constructor declares type parameters.
+    CanonicalConstructorTypeParameters = "J14032" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor declares type parameters. Remove them.";
+    /// A canonical record constructor declares `throws`.
+    CanonicalConstructorThrows = "J14033" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor declares 'throws'. Remove the 'throws' clause.";
+    /// A canonical record constructor invokes another constructor.
+    CanonicalConstructorInvokesConstructor = "J14034" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor invokes another constructor. Remove the explicit constructor call.";
+    /// A canonical record constructor names its parameters differently from
+    /// the components.
+    CanonicalConstructorParameterNames = "J14035" => javac["invalid.canonical.constructor.in.record"], "The canonical constructor's parameters are not named as the record components are. Rename each parameter to its component's name.";
+    /// A compact record constructor returns.
+    CompactConstructorReturns = "J14036" => javac["invalid.canonical.constructor.in.record"], "A compact constructor cannot return. Remove the 'return' statement.";
     /// An explicit record accessor breaks the accessor rules.
     InvalidRecordAccessor = "J14013" => javac["invalid.accessor.method.in.record"], "Invalid accessor '{0}': its return type must match the component type, and it must be public, neither static nor generic, and declare no 'throws'.";
     /// A subtype of a sealed type is not permitted or lacks the required
     /// modifier.
     IllegalSealedSubtype = "J14016" => javac["cant.inherit.from.sealed"], "'{0}' is not allowed to extend sealed type '{1}': it is not listed in the 'permits' clause. Add it to 'permits', and mark '{0}' 'final', 'sealed', or 'non-sealed'.";
-    /// A `permits` entry is not a valid permitted subtype.
-    InvalidPermitsClause = "J14015" => javac["invalid.permits.clause"], "Invalid permits entry '{0}': {1}. Remove or fix the entry.";
+    /// A type that is not sealed has a `permits` clause.
+    PermitsClauseOnUnsealedType = "J14015" => javac["invalid.permits.clause"], "'{0}' is not sealed, so it cannot have a 'permits' clause. Remove the clause, or declare '{0}' 'sealed'.";
+    /// A `permits` entry is a type variable.
+    PermitsTypeVariable = "J14037" => javac["invalid.permits.clause"], "Permits entry '{0}' is a type variable, which cannot be permitted. Name a class or interface.";
+    /// A `permits` entry is listed more than once.
+    PermitsEntryDuplicated = "J14038" => javac["invalid.permits.clause"], "Permits entry '{0}' is listed more than once. Remove the duplicate.";
+    /// A `permits` entry is the sealed type itself.
+    PermitsSelf = "J14039" => javac["invalid.permits.clause"], "Permits entry '{0}' is the sealed type itself. Remove it.";
+    /// A `permits` entry doesn't directly extend or implement the sealed type.
+    PermitsNonSubtype = "J14040" => javac["invalid.permits.clause"], "Permits entry '{0}' does not directly extend or implement the sealed type. Make it a direct subtype, or remove the entry.";
     /// A sealed class or interface permits no subclass.
     SealedTypeWithoutSubtypes = "J14017" => javac["sealed.class.must.have.subclasses"], "Sealed type '{0}' permits no subtype. Declare a subtype that extends it, or remove 'sealed'.";
     /// A permitted subtype of a sealed type is neither `final`, `sealed` nor
@@ -1737,9 +1823,12 @@ diagnostics! {
     DefaultValueOutsideAnnotationInterface = "J15037" => javac["default.allowed.in.intf.annotation.member"], "Only an annotation interface element can declare a default value. Remove 'default ...', or declare an '@interface'.";
     /// An annotation on a record pattern (JLS 14.30.1).
     AnnotatedRecordPattern = "J15038" => javac["record.patterns.annotations.not.allowed"], "A record pattern cannot be annotated. Remove the annotation.", stage = Parser;
-    /// `@SafeVarargs` on a fixed-arity method or constructor, on a varargs
-    /// method that can be overridden, or on a record component (JLS 9.6.4.7).
-    SafeVarargsOnInvalidMethod = "J15039" => javac["varargs.invalid.trustme.anno"], "'@SafeVarargs' is not allowed on {0}. Use it only on a varargs constructor or a static, final or private varargs method.";
+    /// `@SafeVarargs` on a method or constructor with no varargs parameter.
+    SafeVarargsOnNonVarargs = "J15039" => javac["varargs.invalid.trustme.anno"], "'@SafeVarargs' is not allowed on a method or constructor without a varargs parameter. Remove it.";
+    /// `@SafeVarargs` on a varargs method that can be overridden.
+    SafeVarargsOnOverridableMethod = "J15043" => javac["varargs.invalid.trustme.anno"], "'@SafeVarargs' is not allowed on a varargs method that can be overridden. Make the method static, final or private, or remove the annotation.";
+    /// `@SafeVarargs` on a record component.
+    SafeVarargsOnRecordComponent = "J15044" => javac["varargs.invalid.trustme.anno"], "'@SafeVarargs' is not allowed on a record component, whose accessor takes no varargs. Remove it.";
     /// An annotation in a type context whose annotation interface isn't
     /// applicable in type contexts (JLS 9.7.4).
     TypeAnnotationNotApplicable = "J15040" => javac["annotation.type.not.applicable.to.type"], "Annotation '@{0}' is not applicable in a type context. Add 'ElementType.TYPE_USE' to its '@Target', or move it onto a declaration.";
@@ -1867,12 +1956,20 @@ diagnostics! {
     RedundantSafeVarargs = "J15018" => javac["varargs.redundant.trustme.anno"], "'@SafeVarargs' is redundant here: the varargs element type is reifiable. Remove it.", level = Warning, tag = Unnecessary, lint = "varargs", default = off;
     RawTypeUse = "J09010" => javac["raw.class.use"], "Generic type '{0}' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.", level = Warning, lint = "rawtypes", default = off;
     MissingExplicitConstructor = "J24010" => javac["missing-explicit-ctor"], "Class '{0}' in exported package '{1}' declares no constructor, so its default constructor is API of module '{2}'. Declare the constructor explicitly.", level = Warning, lint = "missing-explicit-ctor", default = off;
-    /// A field is read through a qualified name before its initializer has
-    /// run, which javac reports only under a hidden option.
-    QualifiedForwardReference = "J24012" => javac["forward.ref", "self.ref"], "'{0}' is read in {1}, so it still has its default value here. Reorder the declarations, or read it later.", level = Warning, lint = "-XDuseBeforeDeclarationWarning", default = off;
+    /// A field is read through a qualified name by an initializer that runs
+    /// before its declaration, which javac reports only under a hidden option.
+    QualifiedForwardReference = "J24012" => javac["forward.ref"], "'{0}' is read through a qualified name by an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later.", level = Warning, lint = "-XDuseBeforeDeclarationWarning", default = off;
+    /// A field is read through a qualified name by its own initializer, which
+    /// javac reports only under a hidden option.
+    QualifiedSelfReference = "J24015" => javac["self.ref"], "'{0}' is read through a qualified name by its own initializer, so it still has its default value here. Remove the read.", level = Warning, lint = "-XDuseBeforeDeclarationWarning", default = off;
     PossibleThisEscape = "J24011" => javac["possible.this.escape", "possible.this.escape.location"], "This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.", level = Warning, lint = "this-escape", default = off;
     AuxiliaryClassUse = "J04007" => javac["auxiliary.class.accessed.from.outside.of.its.source.file"], "Class '{0}' is declared in '{1}', a file of another name, so a compiler looking for it by name can't find it. Move it to its own file.", level = Warning, lint = "auxiliaryclass", default = off;
-    OverrideVarargsMismatch = "J13017" => javac["override.varargs.missing", "override.varargs.extra"], "'{0}' overrides a method but {1} its '...', so the two take arguments differently. Declare the parameter the same way.", level = Warning, lint = "overrides", default = off;
+    /// An overriding method declares an array parameter where the overridden
+    /// method declares varargs, dropping the `...`.
+    OverrideDropsVarargs = "J13017" => javac["override.varargs.extra"], "'{0}' overrides a method that takes a variable number of arguments, but its parameter lacks the '...'. Declare the parameter with '...' as the overridden method does.", level = Warning, lint = "overrides", default = off;
+    /// An overriding method declares varargs where the overridden method
+    /// declares an array parameter, adding a `...`.
+    OverrideAddsVarargs = "J13025" => javac["override.varargs.missing"], "'{0}' overrides a method that takes an array, but its parameter adds a '...'. Declare the parameter as an array as the overridden method does.", level = Warning, lint = "overrides", default = off;
     EqualsWithoutHashCode = "J13016" => javac["override.equals.but.not.hashcode"], "This class overrides 'equals' but not 'hashCode', so equal instances can hash differently. Override 'hashCode' too.", level = Warning, lint = "overrides", default = off;
     /// An override's return type is return-type-substitutable for the
     /// overridden method's only through an unchecked conversion (JLS 8.4.8.3).
@@ -1940,7 +2037,14 @@ diagnostics! {
     SerialMethodReturnType = "J31005" => javac["serial.method.unexpected.return.type"], "Serialization ignores '{0}' with this return type. Return 'void' from a stream method and 'Object' from 'writeReplace' or 'readResolve'.", level = Warning, lint = "serial", default = off;
     SerialMethodParameters = "J31006" => javac["serial.method.one.arg", "serial.method.no.args", "serial.method.parameter.type"], "Serialization ignores '{0}' with these parameters. Take one stream in 'writeObject' or 'readObject', and nothing in the others.", level = Warning, lint = "serial", default = off;
     IneffectiveSerialPersistentFields = "J31007" => javac["improper.SPF", "OSF.array.SPF", "SPF.null.init"], "Serialization ignores this 'serialPersistentFields'. Declare it a 'private static final ObjectStreamField[]' that isn't null.", level = Warning, lint = "serial", default = off;
-    IneffectiveSerialMember = "J31008" => javac["ineffectual.serial.method.enum", "ineffectual.serial.field.enum", "ineffectual.serial.method.record", "ineffectual.serial.field.record", "ineffectual.serial.method.externalizable", "ineffectual.serial.field.externalizable", "ineffectual.extern.method.enum", "ineffectual.externalizable.method.record", "ineffectual.serial.field.interface"], "Serialization ignores '{0}' in {1}. Remove it.", level = Warning, tag = Unnecessary, lint = "serial", default = off;
+    /// A serialization member an enum class never has called.
+    IneffectiveSerialMemberInEnum = "J31008" => javac["ineffectual.serial.method.enum", "ineffectual.serial.field.enum", "ineffectual.extern.method.enum"], "Serialization ignores '{0}' in an enum class. Remove it.", level = Warning, tag = Unnecessary, lint = "serial", default = off;
+    /// A serialization member a record class never has called.
+    IneffectiveSerialMemberInRecord = "J31017" => javac["ineffectual.serial.method.record", "ineffectual.serial.field.record", "ineffectual.externalizable.method.record"], "Serialization ignores '{0}' in a record class. Remove it.", level = Warning, tag = Unnecessary, lint = "serial", default = off;
+    /// A stream member an `Externalizable` class never has called.
+    IneffectiveSerialMemberInExternalizable = "J31018" => javac["ineffectual.serial.method.externalizable", "ineffectual.serial.field.externalizable"], "Serialization ignores '{0}' in an Externalizable class. Remove it.", level = Warning, tag = Unnecessary, lint = "serial", default = off;
+    /// A `serialPersistentFields` an interface never has read.
+    IneffectiveSerialMemberInInterface = "J31019" => javac["ineffectual.serial.field.interface"], "Serialization ignores '{0}' in an interface. Remove it.", level = Warning, tag = Unnecessary, lint = "serial", default = off;
     /// A serialization method declares a checked exception serialization doesn't expect.
     SerialMethodUnexpectedException = "J31010" => javac["serial.method.unexpected.exception"], "Serialization calls '{0}' expecting it to throw only '{1}', not '{2}'. Remove the exception, or catch it inside the method.", level = Warning, lint = "serial", default = off;
     /// A serialization method declared non-private in a serializable interface.

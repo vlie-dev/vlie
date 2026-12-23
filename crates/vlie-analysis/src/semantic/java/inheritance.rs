@@ -558,11 +558,13 @@ impl SemanticCheck for OverrideRulesCheck {
 
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
-            DiagnosticKind::OverrideStaticMismatch,
+            DiagnosticKind::InstanceMethodOverridesStatic,
+            DiagnosticKind::StaticMethodHidesInstance,
             DiagnosticKind::OverrideIncompatibleReturn,
             DiagnosticKind::OverridesFinalStaticOrPrivate,
             DiagnosticKind::OverrideWeakerAccess,
-            DiagnosticKind::OverrideVarargsMismatch,
+            DiagnosticKind::OverrideDropsVarargs,
+            DiagnosticKind::OverrideAddsVarargs,
             DiagnosticKind::UncheckedOverrideReturn,
         ]
     }
@@ -624,19 +626,15 @@ impl SemanticVisitor for OverrideRulesVisitor {
                     });
                 };
                 if own.is_static != target.is_static {
-                    let (verb, kind) = if own.is_static {
-                        ("hide", "instance")
+                    let kind = if own.is_static {
+                        DiagnosticKind::StaticMethodHidesInstance
                     } else {
-                        ("override", "static")
+                        DiagnosticKind::InstanceMethodOverridesStatic
                     };
                     emit(Diagnostic::with_args(
-                        DiagnosticKind::OverrideStaticMismatch,
+                        kind,
                         range,
-                        [
-                            SmolStr::new(m.name.as_str()),
-                            SmolStr::new(verb),
-                            SmolStr::new(kind),
-                        ],
+                        [SmolStr::new(m.name.as_str())],
                     ));
                     continue;
                 }
@@ -653,16 +651,20 @@ impl SemanticVisitor for OverrideRulesVisitor {
                         continue;
                     }
                 }
-                if own.varargs != target.varargs
-                    && cx.check_enabled(DiagnosticKind::OverrideVarargsMismatch)
-                {
-                    vlie_common::counters::record_check(DiagnosticKind::OverrideVarargsMismatch);
-                    let missing = if target.varargs { "lacks" } else { "adds" };
-                    emit(Diagnostic::with_args(
-                        DiagnosticKind::OverrideVarargsMismatch,
-                        range,
-                        [SmolStr::new(m.name.as_str()), SmolStr::new(missing)],
-                    ));
+                if own.varargs != target.varargs {
+                    let kind = if target.varargs {
+                        DiagnosticKind::OverrideDropsVarargs
+                    } else {
+                        DiagnosticKind::OverrideAddsVarargs
+                    };
+                    if cx.check_enabled(kind) {
+                        vlie_common::counters::record_check(kind);
+                        emit(Diagnostic::with_args(
+                            kind,
+                            range,
+                            [SmolStr::new(m.name.as_str())],
+                        ));
+                    }
                 }
                 if target.modifiers.contains(Modifiers::FINAL) {
                     emit(Diagnostic::with_args(
@@ -1249,7 +1251,7 @@ fn conflicting_parameterizations<'db>(
     None
 }
 
-// ── J13010 ConcreteInheritanceConflict ───────────────────────────────────
+// ── J13010 InheritsUnrelatedDefaults, J13026, J13027 ───────────────────────────────────
 
 /// J13010 — a class or interface inherits methods of one signature from
 /// unrelated interfaces without overriding them, where javac reports the
@@ -1269,7 +1271,9 @@ impl SemanticCheck for ConcreteInheritanceConflictCheck {
 
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
-            DiagnosticKind::ConcreteInheritanceConflict,
+            DiagnosticKind::InheritsUnrelatedDefaults,
+            DiagnosticKind::InheritsDefaultAndAbstract,
+            DiagnosticKind::InheritsIncompatibleReturns,
             DiagnosticKind::ConcreteMethodsCollide,
             DiagnosticKind::InheritedReturnTypesCollide,
         ]
@@ -1326,21 +1330,21 @@ impl SemanticVisitor for ConcreteInheritanceConflictVisitor {
             ));
         }
         for conflict in vlie_infer::inherited_interface_conflicts(db, from, tid) {
-            let reason = match conflict.reason {
+            let kind = match conflict.reason {
                 vlie_infer::InheritedConflictReason::IncompatibleReturns => {
-                    "with return types neither of which can stand for the other"
+                    DiagnosticKind::InheritsIncompatibleReturns
                 }
                 vlie_infer::InheritedConflictReason::UnrelatedDefaults => {
-                    "as defaults from unrelated interfaces"
+                    DiagnosticKind::InheritsUnrelatedDefaults
                 }
                 vlie_infer::InheritedConflictReason::DefaultAndAbstract => {
-                    "as a default from one interface and abstract from another"
+                    DiagnosticKind::InheritsDefaultAndAbstract
                 }
             };
             out.push(Diagnostic::with_args(
-                DiagnosticKind::ConcreteInheritanceConflict,
+                kind,
                 header,
-                [SmolStr::new(conflict.name.as_str()), SmolStr::new(reason)],
+                [SmolStr::new(conflict.name.as_str())],
             ));
         }
     }
@@ -1604,7 +1608,7 @@ impl SemanticVisitor for AnonymousDiamondMethodVisitor {
     }
 }
 
-// ── J14009 InterfaceExpectedOrNotExpected ────────────────────────────────
+// ── J14009 InterfaceExpected, J14030 NoInterfaceExpected ────────────────────────────────
 
 /// J14009 — a class's `implements` entry that resolves to a non-interface, or a
 /// class's `extends` entry (`SUPER_CLASS`) that resolves to an interface.
@@ -1616,7 +1620,10 @@ impl SemanticCheck for InterfaceRoleCheck {
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::InterfaceExpectedOrNotExpected]
+        &[
+            DiagnosticKind::InterfaceExpected,
+            DiagnosticKind::NoInterfaceExpected,
+        ]
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
@@ -1658,24 +1665,14 @@ impl SemanticVisitor for InterfaceRoleVisitor {
                 continue;
             };
             let iface = is_interface(cx, tid);
-            let (msg0, msg1) = if implements && !iface {
-                (
-                    format!("Interface expected here: '{name}' is a class."),
-                    format!("Use 'extends {name}', or implement an actual interface."),
-                )
+            let kind = if implements && !iface {
+                DiagnosticKind::InterfaceExpected
             } else if !implements && iface {
-                (
-                    format!("'{name}' is an interface, not a class."),
-                    format!("Use 'implements {name}' instead of 'extends'."),
-                )
+                DiagnosticKind::NoInterfaceExpected
             } else {
                 continue;
             };
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::InterfaceExpectedOrNotExpected,
-                ty.text_range(),
-                [SmolStr::new(&msg0), SmolStr::new(&msg1)],
-            ));
+            out.push(Diagnostic::with_args(kind, ty.text_range(), [name]));
         }
     }
 }
@@ -1727,19 +1724,14 @@ fn additional_bounds_are_interfaces(
         }
         let name = class_type_base_name(&ty).unwrap_or_default();
         out.push(Diagnostic::with_args(
-            DiagnosticKind::InterfaceExpectedOrNotExpected,
+            DiagnosticKind::InterfaceExpected,
             ty.text_range(),
-            [
-                SmolStr::new(format!(
-                    "Interface expected here: '{name}' is a class, and only the first bound of a type variable may be one."
-                )),
-                SmolStr::new("Put the class first, or bound by an interface."),
-            ],
+            [name],
         ));
     }
 }
 
-// ── J13011 CannotInheritFromFinalOrAnonymous ─────────────────────────────
+// ── J13011 CannotInheritFromFinal, J13028 CannotInheritFromAnonymous ─────────────────────────────
 
 /// Whether `item` is an enum that is implicitly `final`: one none of whose
 /// constants has a class body, even an empty one (JLS 8.9). javac reports
@@ -1761,7 +1753,10 @@ impl SemanticCheck for CannotInheritFromFinalCheck {
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::CannotInheritFromFinalOrAnonymous]
+        &[
+            DiagnosticKind::CannotInheritFromFinal,
+            DiagnosticKind::CannotInheritFromAnonymous,
+        ]
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
@@ -1800,22 +1795,18 @@ impl SemanticVisitor for CannotInheritFromFinalVisitor {
             let Some(tid) = cx.resolve_type_ref_at(node, &qualified) else {
                 continue;
             };
-            let (kind, remedy) = if cx.type_decl(tid).is_anonymous_class(cx.db()) {
-                ("anonymous", SmolStr::new("Give the class a name"))
+            let kind = if cx.type_decl(tid).is_anonymous_class(cx.db()) {
+                DiagnosticKind::CannotInheritFromAnonymous
             } else if node.kind() == SyntaxKind::SUPER_CLASS
                 && class_item_of(cx, tid).is_some_and(|item| {
                     item.modifiers.contains(Modifiers::FINAL) || is_implicitly_final_enum(&item)
                 })
             {
-                ("final", SmolStr::new(format!("Remove 'final' on '{name}'")))
+                DiagnosticKind::CannotInheritFromFinal
             } else {
                 continue;
             };
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::CannotInheritFromFinalOrAnonymous,
-                ty.text_range(),
-                [name, SmolStr::new(kind), remedy],
-            ));
+            out.push(Diagnostic::with_args(kind, ty.text_range(), [name]));
         }
     }
 }

@@ -5,5 +5,5 @@ object Cell {
 
 class Holder {
     var x by Cell
-          // ^^^^ K16007
+          // ^^^^ K16017
 }

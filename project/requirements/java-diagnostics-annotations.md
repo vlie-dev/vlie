@@ -462,7 +462,7 @@ A Java type, method, constructor, field or enum constant that `@Deprecated` or a
 - verification: behavioural
 - elaborates: [REQ-7200]
 
-The CST validator MUST report J15039 SafeVarargsOnInvalidMethod at the declaration's name when `@SafeVarargs` annotates a method or constructor with no varargs parameter, or a varargs method that is neither `static`, `final`, nor `private`, because javac 25 reports `compiler.err.varargs.invalid.trustme.anno` there (JLS 9.6.4.7).
+The CST validator MUST report J15039 SafeVarargsOnNonVarargs at the declaration's name when `@SafeVarargs` annotates a method or constructor with no varargs parameter, or J15043 SafeVarargsOnOverridableMethod when it annotates a varargs method that is neither `static`, `final`, nor `private`, because javac 25 reports `compiler.err.varargs.invalid.trustme.anno` there (JLS 9.6.4.7).
 
 ## REQ-6030
 
@@ -472,4 +472,4 @@ The CST validator MUST report J15039 SafeVarargsOnInvalidMethod at the declarati
 - verification: behavioural
 - elaborates: [REQ-7200]
 
-The CST validator MUST report J15039 SafeVarargsOnInvalidMethod at the annotation when `@SafeVarargs` annotates a record component, because javac 25 reports `compiler.err.varargs.invalid.trustme.anno` there (JLS 9.6.4.7).
+The CST validator MUST report J15044 SafeVarargsOnRecordComponent at the annotation when `@SafeVarargs` annotates a record component, because javac 25 reports `compiler.err.varargs.invalid.trustme.anno` there (JLS 9.6.4.7).

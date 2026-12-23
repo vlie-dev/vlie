@@ -7,4 +7,4 @@ value class Id(val v: Int) {
 
 ## Diagnostics
   (count: 1)
-K14024    KValueClassInvalidMember             A 'value' class cannot declare 'y' in its body; it may only have its single primary-constructor property and computed members. Remove it.  3:9..3:10     "y"
+K14024    KValueClassBackingField              A 'value' class cannot declare the property 'y' with a backing field; it may only have its single primary-constructor property and computed members. Remove the initializer.  3:9..3:10     "y"

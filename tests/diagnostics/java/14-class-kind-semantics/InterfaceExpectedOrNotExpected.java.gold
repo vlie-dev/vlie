@@ -5,4 +5,4 @@ class A {} class B implements A {}
 
 ## Diagnostics
   (count: 1)
-J14009    InterfaceExpectedOrNotExpected       Interface expected here: 'A' is a class. Use 'extends A', or implement an actual interface.  2:31..2:32    "A"
+J14009    InterfaceExpected                    Interface expected here: 'A' is a class. Name an interface, or move the class to the first bound or to 'extends'.  2:31..2:32    "A"

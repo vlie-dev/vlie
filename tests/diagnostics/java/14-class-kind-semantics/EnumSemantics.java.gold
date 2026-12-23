@@ -6,6 +6,6 @@ enum Color { RED, GREEN } class Bad extends Color {}
 
 ## Diagnostics
   (count: 2)
-J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'Color'. Remove 'final' on 'Color', or use composition.  2:45..2:50    "Color"
+J13011    CannotInheritFromFinal               Cannot inherit from final class 'Color'. Remove 'final' on 'Color', or use composition.  2:45..2:50    "Color"
 J14010    EnumSemantics                        'Bad' cannot subclass the enum 'Color'. Enum types are implicitly final and cannot be extended.  2:45..2:50    "Color"
           reported  2:27

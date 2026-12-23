@@ -100,7 +100,7 @@ When a record component is named `hashCode`, `toString`, `clone`, `finalize`, `g
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor.java, tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_002.java, tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_003.java]
 
-When a record's canonical constructor, compact or with parameter types that erase to the components' types in order, writes a parameter type other than its component's exactly, gives less access than the record, declares type parameters, declares `throws`, invokes another constructor, names a parameter otherwise than its component, or, compact, holds a `return` of its own, the semantic analysis MUST report J14012 InvalidCanonicalConstructor once at the constructor's name, because javac 25 reports `compiler.err.invalid.canonical.constructor.in.record` there (JLS 8.10.4).
+When a record's canonical constructor, compact or with parameter types that erase to the components' types in order, writes a parameter type other than its component's exactly, gives less access than the record, declares type parameters, declares `throws`, invokes another constructor, names a parameter otherwise than its component, or, compact, holds a `return` of its own, the semantic analysis MUST report J14012 CanonicalConstructorParameterTypes, J14031 CanonicalConstructorLessAccess, J14032 CanonicalConstructorTypeParameters, J14033 CanonicalConstructorThrows, J14034 CanonicalConstructorInvokesConstructor, J14035 CanonicalConstructorParameterNames or J14036 CompactConstructorReturns once at the constructor's name, because javac 25 reports `compiler.err.invalid.canonical.constructor.in.record` there (JLS 8.10.4).
 
 ## REQ-4811
 
@@ -208,7 +208,7 @@ When a Java record declares a constructor whose parameter types don't erase to t
 - revised: 2026-11-25
 - verification: behavioural
 
-When a Java sealed class or interface permits a source subtype in another named module, or, both being in the unnamed module, in another package, the semantic analysis MUST report J14027 PermittedSubtypeElsewhere at the `permits` entry, because a permitted subtype lives in the sealed type's module, or package for the unnamed module (JLS 8.1.6), and javac 25 reports `compiler.err.class.in.module.cant.extend.sealed.in.diff.module` or `compiler.err.class.in.unnamed.module.cant.extend.sealed.in.diff.package` for it.
+When a Java sealed class or interface permits a source subtype in another named module, or, both being in the unnamed module, in another package, the semantic analysis MUST report J14027 PermittedSubtypeInOtherPackage or J14041 PermittedSubtypeInOtherModule at the `permits` entry, because a permitted subtype lives in the sealed type's module, or package for the unnamed module (JLS 8.1.6), and javac 25 reports `compiler.err.class.in.module.cant.extend.sealed.in.diff.module` or `compiler.err.class.in.unnamed.module.cant.extend.sealed.in.diff.package` for it.
 
 ## REQ-5454
 
@@ -247,7 +247,7 @@ When a class extends an enum one of whose constants has a class body, at release
 - verification: behavioural
 - tests: [tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_class_after_the_first_bound_negative.java, tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_class_after_the_first_bound_negative.java, tests/diagnostics/java/14-class-kind-semantics/InterfaceExpectedOrNotExpected.java]
 
-Semantic analysis MUST report J14009 InterfaceExpectedOrNotExpected with direction-specific guidance when a class declaration's `implements` list names a non-interface type or its `extends` clause resolves to an interface.
+Semantic analysis MUST report J14009 InterfaceExpected when a class declaration's `implements` list names a non-interface type, and J14030 NoInterfaceExpected when its `extends` clause resolves to an interface.
 
 ## REQ-6022
 
@@ -257,7 +257,7 @@ Semantic analysis MUST report J14009 InterfaceExpectedOrNotExpected with directi
 - verification: behavioural
 - tests: [tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_class_after_the_first_bound_negative.java, tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_class_after_the_first_bound_negative.java, tests/diagnostics/java/14-class-kind-semantics/InterfaceExpectedOrNotExpected.java]
 
-Semantic analysis MUST report J14009 InterfaceExpectedOrNotExpected at each bound after the first in a type variable's bound list that resolves to a class rather than an interface or a type variable in scope, because javac 25 reports `compiler.err.intf.expected.here` there (JLS 4.4).
+Semantic analysis MUST report J14009 InterfaceExpected at each bound after the first in a type variable's bound list that resolves to a class rather than an interface or a type variable in scope, because javac 25 reports `compiler.err.intf.expected.here` there (JLS 4.4).
 
 ## REQ-6023
 
@@ -268,7 +268,7 @@ Semantic analysis MUST report J14009 InterfaceExpectedOrNotExpected at each boun
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_ok.java, tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause.java, tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_002.java]
 
-Semantic analysis MUST report J14015 InvalidPermitsClause at each `permits` entry that names the sealed type itself, a type variable in scope, or a resolved type that does not directly extend or implement the sealed type, because javac 25 reports `compiler.err.invalid.permits.clause` there (JLS 8.1.6, 9.1.4).
+Semantic analysis MUST report J14039 PermitsSelf at a `permits` entry that names the sealed type itself, J14037 PermitsTypeVariable at one that names a type variable in scope, J14038 PermitsEntryDuplicated at one listed twice, and J14040 PermitsNonSubtype at one naming a resolved type that does not directly extend or implement the sealed type, because javac 25 reports `compiler.err.invalid.permits.clause` there (JLS 8.1.6, 9.1.4).
 
 ## REQ-6024
 
@@ -279,7 +279,7 @@ Semantic analysis MUST report J14015 InvalidPermitsClause at each `permits` entr
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_ok.java, tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause.java, tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_002.java]
 
-Semantic analysis MUST report J14015 InvalidPermitsClause once at the first entry when a class or interface that is not declared `sealed` declares a `permits` clause, because javac 25 reports `compiler.err.invalid.permits.clause` there (JLS 8.1.6, 9.1.4).
+Semantic analysis MUST report J14015 PermitsClauseOnUnsealedType once at the first entry when a class or interface that is not declared `sealed` declares a `permits` clause, because javac 25 reports `compiler.err.invalid.permits.clause` there (JLS 8.1.6, 9.1.4).
 
 ## REQ-6830
 

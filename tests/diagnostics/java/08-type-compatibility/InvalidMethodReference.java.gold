@@ -13,4 +13,4 @@ class M {
 
 ## Diagnostics
   (count: 1)
-J08010    InvalidMethodReference               Invalid method reference to 'one' of 'M': no method of the name takes the target's 2 parameter(s). Reference a method the target's function type can call.  8:51..8:57    "M::one"
+J08010    MethodReferenceNotApplicable         Invalid method reference to 'one' of 'M': no method of the name accepts the parameters of the target's function type. Reference a method the target's function type can call.  8:51..8:57    "M::one"

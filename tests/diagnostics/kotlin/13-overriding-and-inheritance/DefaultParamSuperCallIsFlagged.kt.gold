@@ -12,4 +12,4 @@ class B : A() {
 
 ## Diagnostics
   (count: 1)
-K13012    KSuperCallError                      Invalid 'super' call to 'f': the target's default parameter values are not available through 'super' — supply every argument explicitly.  7:15..7:16    "f"
+K13012    KSuperCallWithDefaultParameters      The 'super' call to 'f' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly.  7:15..7:16    "f"

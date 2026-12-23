@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Class-level (member) delegated-property operator-convention resolution —
-//! `K16007` `DelegatedPropertyMemberOperatorContract`, the member-property
-//! generalization of [`super::delegate`]'s local-delegate check (K16006).
+//! `K16007` `KDelegatedPropertyMemberOperatorMissing`, `K16016` and `K16017`, the
+//! member-property generalization of [`super::delegate`]'s local-delegate check
+//! (`K16006`, `K16014`, `K16015`).
 //!
 //! `vlie_hir::function_body` of a `FunctionLoc::class_init` address lowers a
 //! Kotlin class's property declarations and `init` blocks into a real
@@ -41,7 +42,7 @@
 
 use std::sync::Arc;
 
-use vlie_common::{Diagnostic, DiagnosticKind};
+use vlie_common::Diagnostic;
 use vlie_def::{Item, queries::item_tree};
 use vlie_hir::{Expr, FunctionLoc, ItemLoc, Stmt, function_body};
 use vlie_resolve::import_map::file_import_map;
@@ -49,7 +50,7 @@ use vlie_salsa::{Db, SourceFile};
 
 use crate::context::InferenceContext;
 
-use super::delegate::check_delegate_contract;
+use super::delegate::{DelegateContractKinds, check_delegate_contract};
 use super::expr::infer_expr;
 use super::flow::infer_pat;
 
@@ -103,7 +104,7 @@ pub(crate) fn member_delegate_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
                 &mut ctx,
                 delegate_expr,
                 is_mutable,
-                DiagnosticKind::KDelegatedPropertyMemberOperatorContract,
+                DelegateContractKinds::MEMBER,
             );
             out.append(&mut ctx.in_progress.diagnostics);
         }

@@ -13,20 +13,20 @@ states: [REQ-6351, REQ-6352, REQ-6353, REQ-6354, REQ-6355, REQ-6356, REQ-6357]
 | Metric            | Value                                                                                                                                                                |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `16` (`delegation`, compiler rule)                                                                                                                                   |
-| Implemented codes | `7` (`K16001`–`K16007`; severity: `7` errors, `0` warnings)                                                                                                          |
-| Counterparts      | `7` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                     |
-| Gold fixtures     | `29` (`K16001`: 3, `K16002`: 3, `K16003`: 7, `K16004`: 2, `K16005`: 1, `K16006`: 4, `K16007`: 9)                                                                     |
+| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                        |
+| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                    |
+| Gold fixtures     | `29` (`K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 2, `K16007`: 7, `K16008`–`K16017`: 1 each)                                          |
 | Emitting crates   | `vlie-analysis` (`semantic/kotlin/inheritance.rs`, `semantic/kotlin/delegation.rs`), `vlie-infer` (`walk/flow.rs`, `walk/member_delegate.rs` via `walk/delegate.rs`) |
 
 ## Scope
 
-Theme `16` covers Kotlin `by` delegation: class interface delegation (`class B : I by d`) and delegated properties (`val x by lazy { ... }`), including the `getValue`, `setValue`, and `provideDelegate` operator contract. It defines seven implemented error codes (`K16001` through `K16007`).
+Theme `16` covers Kotlin `by` delegation: class interface delegation (`class B : I by d`) and delegated properties (`val x by lazy { ... }`), including the `getValue`, `setValue`, and `provideDelegate` operator contract. It defines seventeen implemented error codes (`K16001` through `K16017`).
 
 ## Boundary
 
-- `K16001`, `K16002`, and `K16005` run in semantic analysis inside `KotlinSupertypeListCheck` (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs`), sharing one supertype-list traversal with `K13002`. `K16002` and `K16005` are pure CST checks; `K16001` resolves the delegated supertype. Colocating these class-delegation checks in `KotlinSupertypeListCheck` ensures a delegated class reports one delegation error rather than a duplicate final-class supertype error (`K13002`), at the trade-off of keeping theme-16 class-delegation checks in theme 13's source file.
-- `K16003` and `K16004` run in semantic analysis (`KotlinDelegatedPropertyDeclarationCheck` and `KotlinDelegateAnnotationTargetCheck` in `crates/vlie-analysis/src/semantic/kotlin/delegation.rs`) as pure CST and modifier checks covering class-level, top-level, and local delegated properties alike.
-- `K16006` and `K16007` are model by-products of `vlie-infer`, sharing `crates/vlie-infer/src/walk/delegate.rs::check_delegate_contract`: `K16006` runs during the function-body walk (`crates/vlie-infer/src/walk/flow.rs`) for local delegated properties, and `K16007` runs in `crates/vlie-infer/src/walk/member_delegate.rs` for member delegated properties of top-level classes.
+- `K16001`, `K16002`, and `K16005` run in semantic analysis inside `KotlinSupertypeListCheck` (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs`), sharing one supertype-list traversal with `K13002` and `K13013`–`K13018`. `K16002` and `K16005` are pure CST checks; `K16001` resolves the delegated supertype. Colocating these class-delegation checks in `KotlinSupertypeListCheck` ensures a delegated class reports one delegation error rather than a duplicate final-class supertype error (`K13016`), at the trade-off of keeping theme-16 class-delegation checks in theme 13's source file.
+- `K16003` and `K16008`–`K16013` (the facets of an invalid delegated-property declaration) and `K16004` run in semantic analysis (`KotlinDelegatedPropertyDeclarationCheck` and `KotlinDelegateAnnotationTargetCheck` in `crates/vlie-analysis/src/semantic/kotlin/delegation.rs`) as pure CST and modifier checks covering class-level, top-level, and local delegated properties alike.
+- `K16006`, `K16014` and `K16015` (the local operator-contract faults) and `K16007`, `K16016` and `K16017` (the member ones) are model by-products of `vlie-infer`, sharing `crates/vlie-infer/src/walk/delegate.rs::check_delegate_contract`: `K16006` runs during the function-body walk (`crates/vlie-infer/src/walk/flow.rs`) for local delegated properties, and `K16007` runs in `crates/vlie-infer/src/walk/member_delegate.rs` for member delegated properties of top-level classes.
 - **Arity-only sound-subset rationale and trade-off:** `check_delegate_contract` matches `getValue`, `setValue`, and `provideDelegate` by name and arity only because a missing-name or wrong-arity candidate is invalid regardless of parameter types, mirroring the declaration-shape subset rules `K18001`–`K18003` without requiring full overload resolution. The trade-off is under-reporting: a `getValue` or `setValue` with matching arity but incompatible parameter types—or a `getValue` with an incompatible return type—passes silently (only `setValue`'s return type is checked against `kotlin.Unit`).
 - **Extension-fallback ambiguity invariant:** `K06015` ConventionCallAmbiguity applies only over the receiver's own member closure (`members_over_type_closure`); the scope-based fallback (`resolve_name_in_body`) keeps first-applicable-wins because it does not verify extension-receiver compatibility.
 - A destructuring declaration using `by` delegation reports `K02025` InitializerRequiredForDestructuringDeclaration (theme `02`) and is skipped by `K16003` and `K16004`.
@@ -35,15 +35,25 @@ Theme `16` covers Kotlin `by` delegation: class interface delegation (`class B :
 
 Every implemented code in this theme has default severity `Error`, no lint category, and `Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
 
-| Code     | Variant                                    | Level | Lint | Counterpart (`kind.rs`)                                                                                                                                                                                                        | Stage             |
-| -------- | ------------------------------------------ | ----- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
-| `K16001` | `KDelegationNotToInterface`                | Error | none | `kotlinc["DELEGATION_NOT_TO_INTERFACE"]`                                                                                                                                                                                       | semantic analysis |
-| `K16002` | `KDelegationInInterface`                   | Error | none | `kotlinc["DELEGATION_IN_INTERFACE"]`                                                                                                                                                                                           | semantic analysis |
-| `K16003` | `KDelegatedPropertyDeclarationError`       | Error | none | `kotlinc["DELEGATED_PROPERTY_IN_INTERFACE", "ABSTRACT_DELEGATED_PROPERTY", "EXPECTED_DELEGATED_PROPERTY", "ACCESSOR_FOR_DELEGATED_PROPERTY", "CONST_VAL_WITH_DELEGATE", "VOLATILE_ON_DELEGATE", "UNNAMED_DELEGATED_PROPERTY"]` | semantic analysis |
-| `K16004` | `KDelegateAnnotationTargetHasNoDelegate`   | Error | none | `kotlinc["INAPPLICABLE_TARGET_PROPERTY_HAS_NO_DELEGATE"]`                                                                                                                                                                      | semantic analysis |
-| `K16005` | `KDelegationInExpectClass`                 | Error | none | `kotlinc["IMPLEMENTATION_BY_DELEGATION_IN_EXPECT_CLASS"]`                                                                                                                                                                      | semantic analysis |
-| `K16006` | `KDelegateOperatorContractError`           | Error | none | `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING", "DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE", "DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]`                                                                                  | type inference    |
-| `K16007` | `KDelegatedPropertyMemberOperatorContract` | Error | none | `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING", "DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE", "DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]`                                                                                  | type inference    |
+| Code     | Variant                                              | Level | Lint | Counterpart (`kind.rs`)                                     | Stage             |
+| -------- | ---------------------------------------------------- | ----- | ---- | ----------------------------------------------------------- | ----------------- |
+| `K16001` | `KDelegationNotToInterface`                          | Error | none | `kotlinc["DELEGATION_NOT_TO_INTERFACE"]`                    | semantic analysis |
+| `K16002` | `KDelegationInInterface`                             | Error | none | `kotlinc["DELEGATION_IN_INTERFACE"]`                        | semantic analysis |
+| `K16003` | `KDelegatedPropertyInInterface`                      | Error | none | `kotlinc["DELEGATED_PROPERTY_IN_INTERFACE"]`                | semantic analysis |
+| `K16008` | `KAbstractDelegatedProperty`                         | Error | none | `kotlinc["ABSTRACT_DELEGATED_PROPERTY"]`                    | semantic analysis |
+| `K16009` | `KExpectedDelegatedProperty`                         | Error | none | `kotlinc["EXPECTED_DELEGATED_PROPERTY"]`                    | semantic analysis |
+| `K16010` | `KAccessorForDelegatedProperty`                      | Error | none | `kotlinc["ACCESSOR_FOR_DELEGATED_PROPERTY"]`                | semantic analysis |
+| `K16011` | `KConstDelegatedProperty`                            | Error | none | `kotlinc["CONST_VAL_WITH_DELEGATE"]`                        | semantic analysis |
+| `K16012` | `KVolatileDelegatedProperty`                         | Error | none | `kotlinc["VOLATILE_ON_DELEGATE"]`                           | semantic analysis |
+| `K16013` | `KUnnamedDelegatedProperty`                          | Error | none | `kotlinc["UNNAMED_DELEGATED_PROPERTY"]`                     | semantic analysis |
+| `K16004` | `KDelegateAnnotationTargetHasNoDelegate`             | Error | none | `kotlinc["INAPPLICABLE_TARGET_PROPERTY_HAS_NO_DELEGATE"]`   | semantic analysis |
+| `K16005` | `KDelegationInExpectClass`                           | Error | none | `kotlinc["IMPLEMENTATION_BY_DELEGATION_IN_EXPECT_CLASS"]`   | semantic analysis |
+| `K16006` | `KDelegateOperatorMissing`                           | Error | none | `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]`              | type inference    |
+| `K16014` | `KDelegateOperatorNoneApplicable`                    | Error | none | `kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"]`      | type inference    |
+| `K16015` | `KDelegateOperatorReturnTypeMismatch`                | Error | none | `kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` | type inference    |
+| `K16007` | `KDelegatedPropertyMemberOperatorMissing`            | Error | none | `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]`              | type inference    |
+| `K16016` | `KDelegatedPropertyMemberOperatorNoneApplicable`     | Error | none | `kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"]`      | type inference    |
+| `K16017` | `KDelegatedPropertyMemberOperatorReturnTypeMismatch` | Error | none | `kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` | type inference    |
 
 ### K16001 DelegationNotToInterface
 
@@ -59,19 +69,54 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 - **Message template**: `"An interface cannot use 'by' delegation. Remove the 'by' clause delegating to '{0}'."`
 - **Counterpart**: `kotlinc["DELEGATION_IN_INTERFACE"]` in `kind.rs`.
 
-### K16003 DelegatedPropertyDeclarationError
+### K16003 DelegatedPropertyInInterface
 
-- **Trigger**: `KotlinDelegatedPropertyDeclarationCheck` inspects every named `KT_PROPERTY_DECL` carrying a `KT_PROPERTY_DELEGATE` child (skipping destructuring declarations, which have no `KT_NAME`) and reports once for every applicable facet:
-- declared directly in an `interface` or `fun interface`;
-- carries the `abstract` modifier;
-- carries the `expect` modifier or is declared directly in an `expect` class;
-- declares a `get` or `set` accessor with a block (`{ ... }`) or expression (`= ...`) body (a bodiless accessor does not trigger);
-- carries the `const` modifier;
-- carries an annotation whose simple name is `Volatile`;
-- is named `_`. (REQ-6353)
+- **Trigger**: A delegated property is declared in an interface (`DELEGATED_PROPERTY_IN_INTERFACE`) (`REQ-6353`).
 - **Stage and range**: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
-- **Message template**: `"Delegated property '{0}': {1}."`
-- **Counterpart**: `kotlinc["DELEGATED_PROPERTY_IN_INTERFACE", "ABSTRACT_DELEGATED_PROPERTY", "EXPECTED_DELEGATED_PROPERTY", "ACCESSOR_FOR_DELEGATED_PROPERTY", "CONST_VAL_WITH_DELEGATE", "VOLATILE_ON_DELEGATE", "UNNAMED_DELEGATED_PROPERTY"]` in `kind.rs`.
+- **Message template**: `"Property '{0}' is declared in an interface, which cannot hold a delegated property. Remove the 'by' clause, or declare the property in a class."`
+- **Counterpart**: `kotlinc["DELEGATED_PROPERTY_IN_INTERFACE"]` in `kind.rs`.
+
+### K16008 AbstractDelegatedProperty
+
+- **Trigger**: An `abstract` property has a delegate (`ABSTRACT_DELEGATED_PROPERTY`) (`REQ-6353`).
+- **Stage and range**: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
+- **Message template**: `"Property '{0}' is abstract, so it cannot be delegated. Remove 'abstract' or the 'by' clause."`
+- **Counterpart**: `kotlinc["ABSTRACT_DELEGATED_PROPERTY"]` in `kind.rs`.
+
+### K16009 ExpectedDelegatedProperty
+
+- **Trigger**: An `expect` property has a delegate (`EXPECTED_DELEGATED_PROPERTY`) (`REQ-6353`).
+- **Stage and range**: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
+- **Message template**: `"Property '{0}' is expected, so it cannot be delegated. Remove 'expect' or the 'by' clause."`
+- **Counterpart**: `kotlinc["EXPECTED_DELEGATED_PROPERTY"]` in `kind.rs`.
+
+### K16010 AccessorForDelegatedProperty
+
+- **Trigger**: A delegated property declares an accessor with a body (`ACCESSOR_FOR_DELEGATED_PROPERTY`) (`REQ-6353`).
+- **Stage and range**: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
+- **Message template**: `"Delegated property '{0}' cannot declare an accessor with a body, because the delegate supplies it. Remove the accessor body."`
+- **Counterpart**: `kotlinc["ACCESSOR_FOR_DELEGATED_PROPERTY"]` in `kind.rs`.
+
+### K16011 ConstDelegatedProperty
+
+- **Trigger**: A `const` property has a delegate (`CONST_VAL_WITH_DELEGATE`) (`REQ-6353`).
+- **Stage and range**: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
+- **Message template**: `"Property '{0}' is 'const', so it cannot be delegated. Remove 'const' or the 'by' clause."`
+- **Counterpart**: `kotlinc["CONST_VAL_WITH_DELEGATE"]` in `kind.rs`.
+
+### K16012 VolatileDelegatedProperty
+
+- **Trigger**: A delegated property is marked `@Volatile` (`VOLATILE_ON_DELEGATE`) (`REQ-6353`).
+- **Stage and range**: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
+- **Message template**: `"Delegated property '{0}' cannot be marked '@Volatile', because it has no backing field. Remove '@Volatile'."`
+- **Counterpart**: `kotlinc["VOLATILE_ON_DELEGATE"]` in `kind.rs`.
+
+### K16013 UnnamedDelegatedProperty
+
+- **Trigger**: A delegated property is unnamed (`UNNAMED_DELEGATED_PROPERTY`) (`REQ-6353`).
+- **Stage and range**: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
+- **Message template**: `"A delegated property cannot be named '_'. Give it a name."`
+- **Counterpart**: `kotlinc["UNNAMED_DELEGATED_PROPERTY"]` in `kind.rs`.
 
 ### K16004 DelegateAnnotationTargetHasNoDelegate
 
@@ -87,27 +132,51 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 - **Message template**: `"An 'expect class' cannot implement a supertype by delegation. Remove the 'by' clause delegating to '{0}'."`
 - **Counterpart**: `kotlinc["IMPLEMENTATION_BY_DELEGATION_IN_EXPECT_CLASS"]` in `kind.rs`.
 
-### K16006 DelegateOperatorContractError
+### K16006 DelegateOperatorMissing
 
-- **Trigger**: for a local delegated property (`Stmt::Let` with `delegate: Some(expr)`), the body walk in `crates/vlie-infer/src/walk/flow.rs` types `expr` and calls `check_delegate_contract`. When `expr` resolves to a concrete `TypeKind::Applied` receiver type:
-- `provideDelegate` (arity `2`) is looked up first across the receiver's member closure (`members_over_type_closure`), falling back to scope-based resolution (`resolve_name_in_body`) for in-scope extensions; an applicable candidate's resolved return type redirects `getValue` and `setValue` lookup to that type.
-- `getValue` (arity `2`) is required; missing or inapplicable candidates emit `K16006`.
-- For a `var` (`is_mutable`), `setValue` (arity `3`) is also required and its resolved return type must be `kotlin.Unit`.
-- Candidate matching checks arity only (`params == required_arity` or trailing `vararg`), reading arity from source item trees; an unresolved delegate type is skipped. Two or more arity-applicable candidates in the receiver's own member closure report `K06015` instead of `K16006`. (REQ-6356)
+- **Trigger**: A local delegated property's delegate lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`). A compiled top-level extension of the same name counts only when its receiver accepts the delegate's type, so the standard library's `Lazy` and `Map` accessors don't hide the missing function. Model by-product of inference, scoped to function-body delegated properties; `K16007` is the class-level counterpart (`REQ-6356`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
-- **Message template**: `"Delegate operator '{0}' on this property: {1}."`
-- **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING", "DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE", "DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` in `kind.rs`.
+- **Message template**: `"The delegate of this local property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
+- **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]` in `kind.rs`.
 
-### K16007 DelegatedPropertyMemberOperatorContract
+### K16014 DelegateOperatorNoneApplicable
 
-- **Trigger**: `member_delegate_diagnostics` (`crates/vlie-infer/src/walk/member_delegate.rs`) runs the same `check_delegate_contract` validation on every `Stmt::Let` with `delegate: Some(expr)` in the class's initialization body (`function_body` at `FunctionLoc::class_init`) for each top-level `Item::Class` in a Kotlin or Kotlin script file. Primary-constructor parameters are bound to fresh unconstrained inference variables, and only each delegate subexpression is typed via `infer_expr`. Delegates in nested classes are not enumerated, and a delegate expression referencing an earlier sibling property resolves that reference as unknown and is skipped. Ordinary inference diagnostics inside the delegate subexpression still surface. (REQ-6357)
+- **Trigger**: A local delegated property's delegate has a `getValue` or `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`) (`REQ-6356`).
+- **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
+- **Message template**: `"No '{0}' function of the delegate of this local property applies to the property access. Change its parameters to accept the receiver and the property."`
+- **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"]` in `kind.rs`.
+
+### K16015 DelegateOperatorReturnTypeMismatch
+
+- **Trigger**: A local delegated property's `setValue` returns a type other than `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6356`).
+- **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
+- **Message template**: `"The 'setValue' function of the delegate of this local property returns '{0}', but it must return 'Unit'. Change its return type to 'Unit'."`
+- **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` in `kind.rs`.
+
+### K16007 DelegatedPropertyMemberOperatorMissing
+
+- **Trigger**: A class-level delegated property's delegate lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`): the member-property generalization of `K16006`. Model by-product of inference over the delegate expression scoped from the class's constructor-init body (`REQ-6357`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/member_delegate.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
-- **Message template**: `"Delegate operator '{0}' on this class-level property: {1}."`
-- **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING", "DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE", "DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` in `kind.rs` (member-property case).
+- **Message template**: `"The delegate of this class-level property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
+- **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]` in `kind.rs`.
+
+### K16016 DelegatedPropertyMemberOperatorNoneApplicable
+
+- **Trigger**: A class-level delegated property's delegate has a `getValue` or `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`) (`REQ-6357`).
+- **Stage and range**: type inference (`crates/vlie-infer/src/walk/member_delegate.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
+- **Message template**: `"No '{0}' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property."`
+- **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"]` in `kind.rs`.
+
+### K16017 DelegatedPropertyMemberOperatorReturnTypeMismatch
+
+- **Trigger**: A class-level delegated property's `setValue` returns a type other than `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6357`).
+- **Stage and range**: type inference (`crates/vlie-infer/src/walk/member_delegate.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
+- **Message template**: `"The 'setValue' function of the delegate of this class-level property returns '{0}', but it must return 'Unit'. Change its return type to 'Unit'."`
+- **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` in `kind.rs`.
 
 ## Failure paths
 
-- `K16001`: the supertype-list check continues past the invalid delegation target without emitting a duplicate `K13002` final-class error; the class declaration remains registered.
+- `K16001`: the supertype-list check continues past the invalid delegation target without emitting a duplicate `K13016` final-class error; the class declaration remains registered.
 - `K16002` and `K16005`: the `by` specifier is rejected early in `KotlinSupertypeListCheck` without running further supertype-kind checks on that specifier.
 - `K16003`: every applicable declaration-shape facet is reported independently so one violation does not mask another.
 - `K16004`: the invalid `@delegate:` target is reported on the annotation while the property declaration remains intact.

@@ -497,6 +497,32 @@ fn theme_sizes_stay_within_bounds() {
     }
 }
 
+/// REQ-9205: a message template states its condition itself, so the codes of
+/// distinct conditions stay distinct. A placeholder after a colon would carry
+/// the condition as free text, which only a template that forwards the detail
+/// of an underlying failure (a class file javac can't read, a rejected
+/// compiler option, a generated class file, an annotation-processor service
+/// file, a failed extension, an internal failure) may do.
+#[test]
+fn no_message_template_selects_its_condition_with_free_text() {
+    const FORWARDS_FAILURE_DETAIL: [&str; 7] = [
+        "J06009", "J33010", "J33047", "J33053", "J33058", "J90001", "K90001",
+    ];
+    let mut offenders = Vec::new();
+    for kind in DiagnosticKind::ALL {
+        let template = kind.message();
+        let after_colon = (0..10).any(|n| template.contains(&format!(": {{{n}}}")));
+        if after_colon && !FORWARDS_FAILURE_DETAIL.contains(&kind.code()) {
+            offenders.push(format!("{} {template:?}", kind.code()));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "these codes carry their condition in a placeholder:\n{}",
+        offenders.join("\n")
+    );
+}
+
 /// ADR-0384 outcome 4: an argument's own text is never substituted again, so
 /// a name containing `{1}` renders as written.
 #[test]

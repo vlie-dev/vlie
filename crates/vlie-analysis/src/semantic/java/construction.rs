@@ -1394,7 +1394,10 @@ impl SemanticCheck for QualifiedForwardReferenceCheck {
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::QualifiedForwardReference]
+        &[
+            DiagnosticKind::QualifiedForwardReference,
+            DiagnosticKind::QualifiedSelfReference,
+        ]
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
@@ -1415,11 +1418,17 @@ impl SemanticVisitor for QualifiedForwardReferenceVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let kind = DiagnosticKind::QualifiedForwardReference;
-        if !cx.check_enabled(kind) {
+        let forward = cx.check_enabled(DiagnosticKind::QualifiedForwardReference);
+        let own = cx.check_enabled(DiagnosticKind::QualifiedSelfReference);
+        if !forward && !own {
             return;
         }
-        vlie_common::counters::record_check(kind);
+        if forward {
+            vlie_common::counters::record_check(DiagnosticKind::QualifiedForwardReference);
+        }
+        if own {
+            vlie_common::counters::record_check(DiagnosticKind::QualifiedSelfReference);
+        }
         let Some(class_name) = node
             .children()
             .find(|c| c.kind() == SyntaxKind::NAME)
@@ -1464,16 +1473,14 @@ impl SemanticVisitor for QualifiedForwardReferenceVisitor {
                         || access.text_range(),
                         |n| vlie_parser::positioning::member_selection(&root, n.text_range()),
                     );
-                let relation = if field.position == init.position {
-                    "its own initializer"
+                let kind = if field.position == init.position {
+                    DiagnosticKind::QualifiedSelfReference
                 } else {
-                    "an initializer that runs before its declaration"
+                    DiagnosticKind::QualifiedForwardReference
                 };
-                out.push(Diagnostic::with_args(
-                    kind,
-                    at,
-                    [name, SmolStr::new(relation)],
-                ));
+                if cx.check_enabled(kind) {
+                    out.push(Diagnostic::with_args(kind, at, [name]));
+                }
             }
         }
     }

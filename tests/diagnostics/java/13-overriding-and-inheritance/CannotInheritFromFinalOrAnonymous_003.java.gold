@@ -5,4 +5,4 @@ final class Sealed { int x() { return 0; } } class Sub extends Sealed {}
 
 ## Diagnostics
   (count: 1)
-J13011    CannotInheritFromFinalOrAnonymous    Cannot inherit from final class 'Sealed'. Remove 'final' on 'Sealed', or use composition.  2:64..2:70    "Sealed"
+J13011    CannotInheritFromFinal               Cannot inherit from final class 'Sealed'. Remove 'final' on 'Sealed', or use composition.  2:64..2:70    "Sealed"

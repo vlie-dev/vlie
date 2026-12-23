@@ -1,8 +1,8 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=6729ec6ce374e209 compiler.err.invalid.canonical.constructor.in.record(compiler.misc.canonical,-)@2:19
+//! verdict: javac 25.0.5 reject h=903183aafee1aede compiler.err.invalid.canonical.constructor.in.record(compiler.misc.canonical,-)@2:19
 record R(int x) { R(int x) throws Exception { this.x = x; } }
-//~^ J14012 throws-checked-exception
+//~^ J14033 throws-checked-exception
 
 ## Diagnostics
   (count: 1)
-J14012    InvalidCanonicalConstructor          Invalid canonical constructor: it declares 'throws'. Fix the constructor, or give it other parameter types to make it non-canonical.  2:19..2:20    "R"
+J14033    CanonicalConstructorThrows           The canonical constructor declares 'throws'. Remove the 'throws' clause.  2:19..2:20    "R"

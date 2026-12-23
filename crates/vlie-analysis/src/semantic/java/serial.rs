@@ -163,7 +163,10 @@ const SERIAL_MEMBER_CODES: &[DiagnosticKind] = &[
     DiagnosticKind::SerialMethodReturnType,
     DiagnosticKind::SerialMethodParameters,
     DiagnosticKind::IneffectiveSerialPersistentFields,
-    DiagnosticKind::IneffectiveSerialMember,
+    DiagnosticKind::IneffectiveSerialMemberInEnum,
+    DiagnosticKind::IneffectiveSerialMemberInRecord,
+    DiagnosticKind::IneffectiveSerialMemberInExternalizable,
+    DiagnosticKind::IneffectiveSerialMemberInInterface,
     DiagnosticKind::NonSerializableInstanceField,
     DiagnosticKind::SerialMethodUnexpectedException,
     DiagnosticKind::SerializableWithInaccessibleSuperConstructor,
@@ -359,12 +362,11 @@ fn check_method(
     // An enum or record serializes by its constant's name or its
     // components, so `Externalizable`'s methods are never called.
     if matches!(text, "writeExternal" | "readExternal") {
-        if externalizable && matches!(form, SerialForm::Enum | SerialForm::Record) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::IneffectiveSerialMember,
-                at,
-                [SmolStr::new(text), SmolStr::new(form_name(form))],
-            ));
+        if externalizable
+            && matches!(form, SerialForm::Enum | SerialForm::Record)
+            && let Some(kind) = ineffective_kind(form)
+        {
+            out.push(Diagnostic::with_args(kind, at, [SmolStr::new(text)]));
         }
         return;
     }
@@ -373,17 +375,8 @@ fn check_method(
     if !stream && !replace {
         return;
     }
-    let ineffective = match form {
-        SerialForm::Enum => true,
-        SerialForm::Record | SerialForm::Externalizable => stream,
-        SerialForm::Ordinary => false,
-    };
-    if ineffective {
-        out.push(Diagnostic::with_args(
-            DiagnosticKind::IneffectiveSerialMember,
-            at,
-            [SmolStr::new(text), SmolStr::new(form_name(form))],
-        ));
+    if let Some(kind) = ineffective_kind(form).filter(|_| form == SerialForm::Enum || stream) {
+        out.push(Diagnostic::with_args(kind, at, [SmolStr::new(text)]));
         return;
     }
     let mods = modifiers(method);
@@ -540,12 +533,14 @@ fn check_unexpected_exceptions(
     }
 }
 
-fn form_name(form: SerialForm) -> &'static str {
+/// The code for a serialization member that a class of `form` never has
+/// called, `None` for an ordinary class, which calls them all.
+fn ineffective_kind(form: SerialForm) -> Option<DiagnosticKind> {
     match form {
-        SerialForm::Enum => "an enum class",
-        SerialForm::Record => "a record class",
-        SerialForm::Externalizable => "an Externalizable class",
-        SerialForm::Ordinary => "a class",
+        SerialForm::Enum => Some(DiagnosticKind::IneffectiveSerialMemberInEnum),
+        SerialForm::Record => Some(DiagnosticKind::IneffectiveSerialMemberInRecord),
+        SerialForm::Externalizable => Some(DiagnosticKind::IneffectiveSerialMemberInExternalizable),
+        SerialForm::Ordinary => None,
     }
 }
 
@@ -573,12 +568,8 @@ fn check_field(
             "serialPersistentFields" => form != SerialForm::Ordinary,
             _ => continue,
         };
-        if ineffective {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::IneffectiveSerialMember,
-                at,
-                [SmolStr::new(text), SmolStr::new(form_name(form))],
-            ));
+        if ineffective && let Some(kind) = ineffective_kind(form) {
+            out.push(Diagnostic::with_args(kind, at, [SmolStr::new(text)]));
             continue;
         }
         if text != "serialPersistentFields" {
@@ -783,9 +774,9 @@ fn check_interface(interface: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut V
                     .filter(|t| t.text() == "serialPersistentFields")
                 {
                     out.push(Diagnostic::with_args(
-                        DiagnosticKind::IneffectiveSerialMember,
+                        DiagnosticKind::IneffectiveSerialMemberInInterface,
                         name.text_range(),
-                        [SmolStr::new(name.text()), SmolStr::new("an interface")],
+                        [SmolStr::new(name.text())],
                     ));
                 }
             }

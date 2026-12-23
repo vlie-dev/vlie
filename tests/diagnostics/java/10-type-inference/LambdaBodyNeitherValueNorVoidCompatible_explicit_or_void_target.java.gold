@@ -1,6 +1,6 @@
 ## Source
 //! tests: J10007 explicitly-typed-or-void-target
-//! verdict: javac 25.0.5 reject h=19d985260a3857e1 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@14:15 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@16:16
+//! verdict: javac 25.0.5 reject h=3545b3983294f7bf compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@14:15 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@16:16
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -13,13 +13,13 @@ class Mapper {
 
     void use() {
         apply((String x) -> { if (x == null) return; else return x; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08044 lone-candidate-lambda-argument
         accept(x -> { if (x == null) return; else return x; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08043 lone-candidate-lambda-argument
     }
 }
 
 ## Diagnostics
   (count: 2)
-J08009    LambdaBodyIncompatible               Bad return type in lambda expression: missing return value. Return what the target's function type expects.  14:15..14:70  "(String x) -> { if (x == null) return; else return x; }"
-J08009    LambdaBodyIncompatible               Bad return type in lambda expression: unexpected return value. Return what the target's function type expects.  16:16..16:62  "x -> { if (x == null) return; else return x; }"
+J08044    LambdaMissingReturnValue             Bad return type in lambda expression: missing return value. Return a value of the type the target's function type expects.  14:15..14:70  "(String x) -> { if (x == null) return; else return x; }"
+J08043    LambdaReturnsValueForVoid            Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.  16:16..16:62  "x -> { if (x == null) return; else return x; }"

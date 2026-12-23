@@ -372,6 +372,11 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             Language::Java,
             "package test;\n\nclass Settings {\n    static int first = Settings.second;\n    static int second;\n}\n",
         )],
+        DiagnosticKind::QualifiedSelfReference => &[(
+            "test/Own.java",
+            Language::Java,
+            "package test;\n\nclass Own {\n    static int first = Own.first;\n}\n",
+        )],
         DiagnosticKind::CompoundAssignmentNarrowing => &[(
             "test/Sums.java",
             Language::Java,
@@ -462,10 +467,15 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             Language::Java,
             "package test;\n\n/** one */\n/** two */\nclass Docs {}\n",
         )],
-        DiagnosticKind::OverrideVarargsMismatch => &[(
+        DiagnosticKind::OverrideDropsVarargs => &[(
             "test/Sub.java",
             Language::Java,
             "package test;\n\nclass Base {\n    void v(int... a) {}\n}\n\nclass Sub extends Base {\n    void v(int[] a) {}\n}\n",
+        )],
+        DiagnosticKind::OverrideAddsVarargs => &[(
+            "test/Sub.java",
+            Language::Java,
+            "package test;\n\nclass Base {\n    void v(int[] a) {}\n}\n\nclass Sub extends Base {\n    void v(int... a) {}\n}\n",
         )],
         DiagnosticKind::PotentiallyAmbiguousOverload => &[(
             "test/Overloads.java",
@@ -531,7 +541,10 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
         | DiagnosticKind::SerialMethodReturnType
         | DiagnosticKind::SerialMethodParameters
         | DiagnosticKind::IneffectiveSerialPersistentFields
-        | DiagnosticKind::IneffectiveSerialMember
+        | DiagnosticKind::IneffectiveSerialMemberInEnum
+        | DiagnosticKind::IneffectiveSerialMemberInRecord
+        | DiagnosticKind::IneffectiveSerialMemberInExternalizable
+        | DiagnosticKind::IneffectiveSerialMemberInInterface
         | DiagnosticKind::SerialMethodUnexpectedException
         | DiagnosticKind::SerializableWithInaccessibleSuperConstructor
         | DiagnosticKind::ExternalizableWithoutPublicNoArgConstructor
@@ -545,7 +558,7 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             (
                 "test/Stream.java",
                 Language::Java,
-                "package test;\n\nclass Stream implements java.io.Serializable {\n    public static int writeObject() { return 0; }\n    static Object serialPersistentFields = null;\n}\n\nenum Kind {\n    A;\n    private void readObject() {}\n}\n",
+                "package test;\n\nclass Stream implements java.io.Serializable {\n    public static int writeObject() { return 0; }\n    static Object serialPersistentFields = null;\n}\n\nenum Kind {\n    A;\n    private void readObject() {}\n}\n\nrecord Pair(int a) implements java.io.Serializable {\n    private void readObject() {}\n}\n\ninterface Sink extends java.io.Serializable {\n    Object serialPersistentFields = null;\n}\n",
             ),
         ],
         DiagnosticKind::NonSerializableInstanceField => &[

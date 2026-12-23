@@ -1,6 +1,8 @@
 //! tests: J31008 member-ignored-by-enum-record-or-externalizable
+//! tests: J31017 member-ignored-by-enum-record-or-externalizable
+//! tests: J31018 member-ignored-by-enum-record-or-externalizable
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=4f0603212de784c4 compiler.warn.ineffectual.serial.field.enum@8:31 compiler.warn.ineffectual.serial.method.enum@10:18 compiler.warn.ineffectual.serial.method.enum@12:20 compiler.warn.ineffectual.serial.field.enum@14:46 compiler.warn.ineffectual.serial.method.record@18:18 compiler.warn.ineffectual.serial.field.record@20:46 compiler.warn.ineffectual.serial.method.externalizable@28:18 compiler.warn.ineffectual.serial.field.externalizable@30:46
+//! verdict: javac 25.0.5 accept h=a6316fdb168db3d9 compiler.warn.ineffectual.serial.field.enum@10:31 compiler.warn.ineffectual.serial.method.enum@12:18 compiler.warn.ineffectual.serial.method.enum@14:20 compiler.warn.ineffectual.serial.field.enum@16:46 compiler.warn.ineffectual.serial.method.record@20:18 compiler.warn.ineffectual.serial.field.record@22:46 compiler.warn.ineffectual.serial.method.externalizable@30:18 compiler.warn.ineffectual.serial.field.externalizable@32:46
 import java.io.*;
 
 enum Kind {
@@ -16,9 +18,9 @@ enum Kind {
 }
 record Pair(int a) implements Serializable {
     private void writeObject(ObjectOutputStream s) {}
-    //~^ J31008 member-ignored-by-enum-record-or-externalizable
+    //~^ J31017 member-ignored-by-enum-record-or-externalizable
     private static final ObjectStreamField[] serialPersistentFields = {};
-    //~^ J31008 member-ignored-by-enum-record-or-externalizable
+    //~^ J31017 member-ignored-by-enum-record-or-externalizable
 }
 class Ext implements Externalizable {
     private static final long serialVersionUID = 1L;
@@ -26,7 +28,7 @@ class Ext implements Externalizable {
     public void writeExternal(ObjectOutput o) {}
     public void readExternal(ObjectInput i) {}
     private void writeObject(ObjectOutputStream s) {}
-    //~^ J31008 member-ignored-by-enum-record-or-externalizable
+    //~^ J31018 member-ignored-by-enum-record-or-externalizable
     private static final ObjectStreamField[] serialPersistentFields = {};
-    //~^ J31008 member-ignored-by-enum-record-or-externalizable
+    //~^ J31018 member-ignored-by-enum-record-or-externalizable
 }

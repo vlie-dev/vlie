@@ -1,8 +1,8 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=ec8d859d7bb4d3fe compiler.err.invalid.canonical.constructor.in.record(compiler.misc.canonical,-)@2:30
+//! verdict: javac 25.0.5 reject h=28aecb18e516ecc7 compiler.err.invalid.canonical.constructor.in.record(compiler.misc.canonical,-)@2:30
 record Point(int a, int b) { Point(int a, int b) throws RuntimeException { this.a = a; this.b = b; } }
-//~^ J14012 throws-unchecked-exception
+//~^ J14033 throws-unchecked-exception
 
 ## Diagnostics
   (count: 1)
-J14012    InvalidCanonicalConstructor          Invalid canonical constructor: it declares 'throws'. Fix the constructor, or give it other parameter types to make it non-canonical.  2:30..2:35    "Point"
+J14033    CanonicalConstructorThrows           The canonical constructor declares 'throws'. Remove the 'throws' clause.  2:30..2:35    "Point"

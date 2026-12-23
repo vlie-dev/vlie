@@ -48,15 +48,15 @@ states:
 
 ## Status
 
-- **Implemented codes:** 36 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`K14001`–`K14036`), all `Error` with `Counterpart::Kotlinc`. All 36 are actively emitted; 32 are covered by 145 gold fixtures under `tests/diagnostics/kotlin/14-class-kind-semantics/` (71 emitting a theme-14 code, 2 emitting only K06001 and 72 clean), while `K14001`–`K14004` have 0 theme-14 gold fixtures.
+- **Implemented codes:** 37 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`K14001`–`K14037`), all `Error` with `Counterpart::Kotlinc`. All 37 are actively emitted; 33 are covered by 148 gold fixtures under `tests/diagnostics/kotlin/14-class-kind-semantics/` (72 emitting a theme-14 code, 2 emitting only K06001 and 74 clean), while `K14001`–`K14004` have 0 theme-14 gold fixtures.
 - **Emitting crates:**
-- `vlie-parser` (`crates/vlie-parser/src/analysis/kotlin/class_object.rs`): 24 syntax-analysis codes (`K14001`–`K14017`, `K14019`–`K14024`, `K14027`).
+- `vlie-parser` (`crates/vlie-parser/src/analysis/kotlin/class_object.rs`): 25 syntax-analysis codes (`K14001`–`K14017`, `K14019`–`K14024`, `K14027`, `K14037`).
 - `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs`): 9 semantic-analysis checks (`K14007` inherited-member facet, `K14018`, `K14025`, `K14026`, `K14028`, `K14029`, `K14033`, `K14034`, `K14036`).
 - `vlie-infer` (`crates/vlie-infer/src/walk/flow.rs` and `walk/call.rs`): 4 inference codes (`K14030`, `K14031`, `K14032`, `K14035`).
 
 ## Scope
 
-Theme `14` covers rules that depend on a Kotlin declaration's class kind: `data`, `value`/inline, `enum`, `annotation`, `object`, `interface`, `fun interface`, and `sealed`, along with companion and constructor shape. It holds 36 implemented codes (`K14001`–`K14036`).
+Theme `14` covers rules that depend on a Kotlin declaration's class kind: `data`, `value`/inline, `enum`, `annotation`, `object`, `interface`, `fun interface`, and `sealed`, along with companion and constructor shape. It holds 37 implemented codes (`K14001`–`K14037`).
 
 ## Boundary
 
@@ -98,7 +98,8 @@ Every descriptor in theme `14` has severity `Error`. The `Fixtures` column count
 | `K14021` | `KDataClassOwnMemberConflict`                   | Error    | `kotlinc["DATA_CLASS_OVERRIDE_CONFLICT"]`                                                                                                             | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 2        |
 | `K14022` | `KValueClassNotFinal`                           | Error    | `kotlinc["VALUE_CLASS_NOT_FINAL"]`                                                                                                                    | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 2        |
 | `K14023` | `KInnerValueClass`                              | Error    | `kotlinc["VALUE_CLASS_NOT_TOP_LEVEL"]`                                                                                                                | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
-| `K14024` | `KValueClassInvalidMember`                      | Error    | `kotlinc["PROPERTY_WITH_BACKING_FIELD_INSIDE_VALUE_CLASS", "DELEGATED_PROPERTY_INSIDE_VALUE_CLASS"]`                                                  | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
+| `K14024` | `KValueClassBackingField`                       | Error    | `kotlinc["PROPERTY_WITH_BACKING_FIELD_INSIDE_VALUE_CLASS"]`                                                                                           | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
+| `K14037` | `KValueClassDelegatedProperty`                  | Error    | `kotlinc["DELEGATED_PROPERTY_INSIDE_VALUE_CLASS"]`                                                                                                    | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
 | `K14025` | `KValueClassRecursiveContainment`               | Error    | `kotlinc["VALUE_CLASS_CANNOT_BE_RECURSIVE"]`                                                                                                          | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 2        |
 | `K14026` | `KValueClassIllegalSupertype`                   | Error    | `kotlinc["VALUE_CLASS_CANNOT_EXTEND_CLASSES"]`                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 2        |
 | `K14027` | `KEnumEntryConstructorArityMismatch`            | Error    | `kotlinc["NO_VALUE_FOR_PARAMETER", "TOO_MANY_ARGUMENTS"]`                                                                                             | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 3        |
@@ -160,7 +161,8 @@ Every descriptor in theme `14` has severity `Error`. The `Fixtures` column count
 - **K14020 LocalValueClass:** A `value` class with an executable-scope ancestor. Stage: syntax analysis. Message: `"A 'value' class cannot be local. Declare '{0}' at the top level or as a nested member of a class."` FIR: `VALUE_CLASS_NOT_TOP_LEVEL`. (REQ-6270)
 - **K14022 ValueClassNotFinal:** `abstract` or `open` on a `value` class. Stage: syntax analysis. Message: `"A 'value' class is always implicitly final and cannot be marked 'abstract' or 'open'. Remove the modifier."` (REQ-6272)
 - **K14023 InnerValueClass:** `inner` on a `value` class. Stage: syntax analysis. Message: `"A 'value' class cannot be an 'inner' class. Remove the 'inner' modifier, or use a top-level or nested non-inner class."` (REQ-6273)
-- **K14024 ValueClassInvalidMember:** Each direct-child `KT_PROPERTY_DECL` with a direct-child `EQ` initializer (argument the quoted property name) in a `value` class body; `init` blocks and getter-only properties are valid. Stage: syntax analysis. Message: `"A 'value' class cannot declare {0} in its body; it may only have its single primary-constructor property and computed members. Remove it."` (REQ-6274)
+- **K14024 ValueClassBackingField:** Each direct-child `KT_PROPERTY_DECL` with a direct-child `EQ` initializer (argument the quoted property name) in a `value` class body; `init` blocks and getter-only properties are valid. Stage: syntax analysis. Message: `"A 'value' class cannot declare the property {0} with a backing field; it may only have its single primary-constructor property and computed members. Remove the initializer."` (REQ-6274)
+- **K14037 ValueClassDelegatedProperty:** Each direct-child `KT_PROPERTY_DECL` with a `KT_PROPERTY_DELEGATE` child (argument the quoted property name) in a `value` class body. Stage: syntax analysis. Message: `"A 'value' class cannot declare the delegated property {0}; it may only have its single primary-constructor property and computed members. Remove the 'by' clause."` (REQ-6274)
 - **K14025 ValueClassRecursiveContainment:** `KotlinValueClassRecursiveContainmentCheck` follows the single primary-constructor parameter type through source value classes, resolving each step against its declaring file's import map, and fires when the chain revisits the starting class. It bails on any unresolved, opaque, non-value, or invalid-parameter step. Stage: semantic analysis. Message: `"A 'value' class cannot contain itself as its constructor-parameter type, directly or through another 'value' class. Break the cycle."` FIR: `VALUE_CLASS_CANNOT_BE_RECURSIVE`. (REQ-6275)
 - **K14026 ValueClassIllegalSupertype:** A `value` class's supertype resolves to an extendable `DeclKind::Class`. Stage: semantic analysis. Message: `"A 'value' class cannot extend a class '{0}'. Value classes may only implement interfaces."` FIR: `VALUE_CLASS_CANNOT_EXTEND_CLASSES`. (REQ-6276)
 
@@ -182,7 +184,7 @@ In `infer_call_combine`'s bare-call fallback (`infer_constructor_call`, `walk::c
 ## Failure paths
 
 - **Undecidable semantic facts:** Under `SPC-1500`'s sound-subset policy, model-level class-kind checks stay silent whenever an unresolved or opaque supertype, unresolved or unsupported callee, or unassigned module prevents deciding the rule with certainty.
-- Syntax-analysis codes emit and continue: `K14001` keeps the first companion; `K14007` analyzes the interface as plain; `K14010` analyzes the class as regular; `K14011` treats the constructor as private; `K14012` and `K14013` ignore the supertype list or modifier; `K14017` ignores the default for arity; `K14020` analyzes as a regular local class; `K14022` as final; `K14023` as non-inner; `K14024` ignores the member.
+- Syntax-analysis codes emit and continue: `K14001` keeps the first companion; `K14007` analyzes the interface as plain; `K14010` analyzes the class as regular; `K14011` treats the constructor as private; `K14012` and `K14013` ignore the supertype list or modifier; `K14017` ignores the default for arity; `K14020` analyzes as a regular local class; `K14022` as final; `K14023` as non-inner; `K14024` and `K14037` ignore the member.
 - `K14018` and `K14026`: the invalid supertype edge is treated as `Any`/`TypeKind::Error`.
 - `K14025`, `K14028`, `K14029`, and `K14036`: the supertype edge or parameter type stays as declared.
 - `K14033` and `K14034`: the class continues analysis as a plain class.

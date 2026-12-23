@@ -120,7 +120,7 @@ The warning sits at the `(` of the invocation, the `new` of the creation or the 
 - revised: 2026-11-25
 - verification: behavioural
 
-When javac's hidden option `-XDuseBeforeDeclarationWarning` is on and an initializer of a Java class `C` reads a field of `C` of its own kind, static or instance, by `C.f` for a static field or `this.f` or `C.this.f` for an instance one, before that field's declaration or in its own initializer, outside a nested or anonymous class and not as the target of a simple assignment, the semantic analysis MUST report the warning J24012 QualifiedForwardReference at the field's name, because the read sees the field's default value (JLS 8.3.3) and javac 25 reports `compiler.warn.forward.ref` or `compiler.warn.self.ref` for it.
+When javac's hidden option `-XDuseBeforeDeclarationWarning` is on and an initializer of a Java class `C` reads a field of `C` of its own kind, static or instance, by `C.f` for a static field or `this.f` or `C.this.f` for an instance one, before that field's declaration or in its own initializer, outside a nested or anonymous class and not as the target of a simple assignment, the semantic analysis MUST report the warning J24012 QualifiedForwardReference at the field's name when the read comes before the field's declaration, and J24015 QualifiedSelfReference when it is in the field's own initializer, because the read sees the field's default value (JLS 8.3.3) and javac 25 reports `compiler.warn.forward.ref` and `compiler.warn.self.ref` for them.
 
 ## REQ-5457
 

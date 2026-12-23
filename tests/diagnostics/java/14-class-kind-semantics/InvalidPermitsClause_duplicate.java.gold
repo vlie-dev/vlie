@@ -1,0 +1,10 @@
+## Source
+//! tests: J14038 permits-entry-listed-twice
+//! verdict: javac 25.0.5 reject h=012bb58dad9a26e3 compiler.err.invalid.permits.clause(compiler.misc.is.duplicated,-)@3:34
+sealed class Base permits Twice, Twice {}
+//~^ J14038 permits-entry-listed-twice
+final class Twice extends Base {}
+
+## Diagnostics
+  (count: 1)
+J14038    PermitsEntryDuplicated               Permits entry 'Twice' is listed more than once. Remove the duplicate.  3:34..3:39    "Twice"

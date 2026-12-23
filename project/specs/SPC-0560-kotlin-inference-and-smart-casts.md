@@ -84,7 +84,7 @@ For Kotlin library calls, the extension receiver constrains the method's type pa
 - **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source `suspend fun` types carry `TypeKind::Function { suspend: true, .. }`, and `Expr::SuspendPoint` transparently delegates to its inner expression.
 - **Platform-type coercions (`walk/entry.rs`)**: Flowing a `T!` (`Nullability::Unknown`) value into a Kotlin non-null return position emits `K46001` (`maybe_emit_return_platform_coercion`).
 - **Delegated properties and operator conventions (`walk/delegate.rs`, `walk/member_delegate.rs`, `walk/convention.rs`)**:
-- Local (`K16006`) and top-level class member (`K16007`) `by <expr>` delegated properties check `provideDelegate` (arity 2), `getValue` (arity 2), and `setValue` (arity 3 for `var`), and report `K06015 KConventionCallAmbiguity` on ambiguous operator lookup.
+- Local (`K16006`, `K16014`, `K16015`) and top-level class member (`K16007`, `K16016`, `K16017`) `by <expr>` delegated properties check `provideDelegate` (arity 2), `getValue` (arity 2), and `setValue` (arity 3 for `var`), reporting a missing function (`K16006`, `K16007`), a function no call fits (`K16014`, `K16016`) or a `setValue` that doesn't return `Unit` (`K16015`, `K16017`), and report `K06015 KConventionCallAmbiguity` on ambiguous operator lookup.
 - `for`-loop (`iterator`, `hasNext`, `next`, arity 0) and destructuring (`componentN`, arity 0) conventions also check `K06015` via `convention.rs`. Each of a `for` loop's `iterator()`, `hasNext()` and `next()` is a synthetic `Expr::Call` of its own (`SPC-0610`); an iterator type with neither `hasNext` nor `next` reports `K06004` for each, as kotlinc reports both.
 
 ### Suspend lambdas across the classpath boundary

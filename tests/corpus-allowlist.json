@@ -919,7 +919,7 @@
       "suppress": [
         "diagnostics"
       ],
-      "reason": "javadoc indentation fixture placing @SafeVarargs on overridable instance methods — rejected by javac (J15039)"
+      "reason": "javadoc indentation fixture placing @SafeVarargs on overridable instance methods — rejected by javac (J15043)"
     },
     {
       "match": "java/test/langtools/jdk/javadoc/tool/6964914/JavacWarning.java",

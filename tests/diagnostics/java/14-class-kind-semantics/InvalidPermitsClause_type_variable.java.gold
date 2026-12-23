@@ -1,10 +1,10 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=6d3509daa0a5057a compiler.err.invalid.permits.clause(compiler.misc.is.a.type.variable,-)@3:33
+//! verdict: javac 25.0.5 reject h=94c50795f0959887 compiler.err.invalid.permits.clause(compiler.misc.is.a.type.variable,-)@3:33
 class Outer<T> {
     sealed class Sealed permits T {}
-    //~^ J14015 type-variable-entry
+    //~^ J14037 type-variable-entry
 }
 
 ## Diagnostics
   (count: 1)
-J14015    InvalidPermitsClause                 Invalid permits entry 'T': it is a type variable. Remove or fix the entry.  3:33..3:34    "T"
+J14037    PermitsTypeVariable                  Permits entry 'T' is a type variable, which cannot be permitted. Name a class or interface.  3:33..3:34    "T"

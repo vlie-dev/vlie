@@ -8,4 +8,4 @@ fun f() {
 
 ## Diagnostics
   (count: 1)
-K16006    KDelegateOperatorContractError       Delegate operator 'getValue' on this property: no applicable 'getValue' function was found on the delegate.  4:14..4:20    "Broken"
+K16006    KDelegateOperatorMissing             The delegate of this local property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  4:14..4:20    "Broken"

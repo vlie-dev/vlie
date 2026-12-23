@@ -1,10 +1,10 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=4fea07f69bf6aee8 compiler.err.invalid.canonical.constructor.in.record(compiler.misc.canonical,-)@3:5
+//! verdict: javac 25.0.5 reject h=a96aa08089a6bce8 compiler.err.invalid.canonical.constructor.in.record(compiler.misc.canonical,-)@3:5
 public record InvalidCanonicalConstructor_access(int x) {
     InvalidCanonicalConstructor_access {}
-    //~^ J14012 less-access-than-record
+    //~^ J14031 less-access-than-record
 }
 
 ## Diagnostics
   (count: 1)
-J14012    InvalidCanonicalConstructor          Invalid canonical constructor: it gives less access than its record. Fix the constructor, or give it other parameter types to make it non-canonical.  3:5..3:39     "InvalidCanonicalConstructor_access"
+J14031    CanonicalConstructorLessAccess       The canonical constructor gives less access than its record. Declare it at least as accessible as the record.  3:5..3:39     "InvalidCanonicalConstructor_access"

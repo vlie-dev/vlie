@@ -223,9 +223,9 @@ When a Kotlin value class carries the inner modifier, the syntax analysis MUST r
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassInitBlockIsClean.kt, tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassPropertyWithInitializerIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassInitBlockIsClean.kt, tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassPropertyWithInitializerIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedPropertyIsFlagged.kt]
 
-When a Kotlin value class body declares a property with a backing-field initializer, the syntax analysis MUST report K14024 ValueClassInvalidMember. Initializer blocks and getter-only properties MUST be accepted.
+When a Kotlin value class body declares a property with a backing-field initializer, the syntax analysis MUST report K14024 KValueClassBackingField, and when it declares a delegated property, K14037 KValueClassDelegatedProperty. Initializer blocks and getter-only properties MUST be accepted.
 
 ## REQ-6275
 

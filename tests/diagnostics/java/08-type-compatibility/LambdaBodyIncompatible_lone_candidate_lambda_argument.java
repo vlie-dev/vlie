@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=824221eb170a763c compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@14:14 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@16:14 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@18:14 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@20:14
+//! verdict: javac 25.0.5 reject h=29a979429c12bc1c compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@14:14 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@16:14 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@18:14 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@20:14
 import java.util.function.Consumer;
 
 class Calls {
@@ -12,12 +12,12 @@ class Calls {
 
     void run() {
         name(x -> { });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08044 lone-candidate-lambda-argument
         name(x -> { return; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08044 lone-candidate-lambda-argument
         name((String x) -> { if (x == null) return; else return x; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08044 lone-candidate-lambda-argument
         each(x -> { if (x == null) return; else return x; });
-        //~^ J08009 lone-candidate-lambda-argument
+        //~^ J08043 lone-candidate-lambda-argument
     }
 }

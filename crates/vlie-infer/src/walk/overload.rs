@@ -4051,7 +4051,7 @@ fn report_no_potentially_applicable<'db>(
             // `cant.apply.symbol` with the reference's `invalid.mref`
             // (`Resolve`, JLS 15.12.2.2).
             if first_mref.is_none()
-                && let Some((index, param, fault)) =
+                && let Some((index, param)) =
                     exact_method_ref_fault(ctx, args, &shapes, &params_of(only))
             {
                 report_exact_method_ref_fault(
@@ -4061,7 +4061,7 @@ fn report_no_potentially_applicable<'db>(
                     lists.len() == 1,
                     args,
                     arg_types,
-                    (index, param, fault),
+                    (index, param),
                 );
                 return true;
             }
@@ -4111,15 +4111,9 @@ fn report_no_potentially_applicable<'db>(
                 && let Some(owner) = super::func::method_ref_owner_name(ctx, arg)
             {
                 vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::InvalidMethodReference,
+                    vlie_common::DiagnosticKind::MethodReferenceNotApplicable,
                     range,
-                    [
-                        smol_str::SmolStr::new(&name),
-                        smol_str::SmolStr::new(owner),
-                        smol_str::SmolStr::new(format!(
-                            "it doesn't take the target's {arity} parameter(s)"
-                        )),
-                    ],
+                    [smol_str::SmolStr::new(&name), smol_str::SmolStr::new(owner)],
                 )
             } else {
                 vlie_common::Diagnostic::with_args(
@@ -4184,7 +4178,7 @@ fn report_exact_method_ref_fault<'db>(
     lone: bool,
     args: &[ExprId<'db>],
     arg_types: &[Type<'db>],
-    (index, param, fault): (usize, Type<'db>, ExactRefFault),
+    (index, param): (usize, Type<'db>),
 ) {
     let arg = args[index];
     let vlie_hir::Expr::MethodRef {
@@ -4198,21 +4192,14 @@ fn report_exact_method_ref_fault<'db>(
     if compact_method_diags(ctx) {
         let owner = super::func::method_ref_owner_name(ctx, arg).unwrap_or_default();
         let range = ctx.expr_diagnostic_range(arg);
-        let reason = match fault {
-            ExactRefFault::Count(count) => {
-                format!("it doesn't take the target's {count} parameter(s)")
-            }
-            ExactRefFault::Types => "it doesn't take the target's parameter types".to_string(),
-        };
         ctx.in_progress
             .diagnostics
             .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::InvalidMethodReference,
+                vlie_common::DiagnosticKind::MethodReferenceNotApplicable,
                 range,
                 [
                     smol_str::SmolStr::new(&referenced),
                     smol_str::SmolStr::new(owner),
-                    smol_str::SmolStr::new(reason),
                 ],
             ));
         report_anonymous_constructor_echo(ctx, expr_id, method_name, args, arg_types);
@@ -4246,13 +4233,13 @@ fn report_exact_method_ref_fault<'db>(
 
 /// The first exact method reference argument whose method doesn't take the
 /// parameters of the function type of its parameter in `params`, with its
-/// index, that parameter and how it fails (JLS 15.12.2.2, 18.2.1).
+/// index and that parameter (JLS 15.12.2.2, 18.2.1).
 fn exact_method_ref_fault<'db>(
     ctx: &InferenceContext<'db>,
     args: &[ExprId<'db>],
     shapes: &[Option<LambdaShape<'db>>],
     params: &[Type<'db>],
-) -> Option<(usize, Type<'db>, ExactRefFault)> {
+) -> Option<(usize, Type<'db>)> {
     args.iter()
         .zip(shapes)
         .zip(params)
@@ -4260,46 +4247,8 @@ fn exact_method_ref_fault<'db>(
         .find_map(|(index, ((_, shape), param))| {
             let exact = shape.as_ref()?.exact.as_ref()?;
             let (sam_params, _) = super::func::extract_sam_signature(*param, ctx)?;
-            (!exact_method_ref_meets(ctx, exact, &sam_params))
-                .then(|| (index, *param, exact_ref_fault(ctx, exact, &sam_params)))
+            (!exact_method_ref_meets(ctx, exact, &sam_params)).then_some((index, *param))
         })
-}
-
-/// Why an exact method reference's method doesn't take a function type's
-/// parameters, which javac's compact form names in its `invalid.mref`.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum ExactRefFault {
-    /// No search the reference makes takes the function type's number of
-    /// parameters, javac's `arg.length.mismatch`, with that number.
-    Count(usize),
-    /// A search takes their number and rejects their types.
-    Types,
-}
-
-/// How the exact method reference `exact` fails the function type's
-/// parameters `sam_params`. Its first search takes every one of them as the
-/// method's arguments; an unbound reference's second search takes the
-/// first as the receiver and the rest as the arguments, and runs only when
-/// the first may reach the qualifier's class (JLS 15.13.1), so `Foo::baz`
-/// against `Function<T[], String>` fails by the first search's count.
-fn exact_ref_fault<'db>(
-    ctx: &InferenceContext<'db>,
-    exact: &super::func::ExactMethodRef<'db>,
-    sam_params: &[Type<'db>],
-) -> ExactRefFault {
-    let second_search_runs = match (exact.receiver, sam_params.first()) {
-        (Some(receiver), Some(first)) => match receiver.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => super::func::may_be_subclass_of(ctx, *first, *base),
-            _ => true,
-        },
-        _ => false,
-    };
-    let count = exact.params.len();
-    if count == sam_params.len() || (second_search_runs && count + 1 == sam_params.len()) {
-        ExactRefFault::Types
-    } else {
-        ExactRefFault::Count(sam_params.len())
-    }
 }
 
 /// The first lambda argument whose number of parameters the function type of

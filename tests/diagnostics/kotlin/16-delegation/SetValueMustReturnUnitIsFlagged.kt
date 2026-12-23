@@ -5,5 +5,5 @@ object Cell {
 
 fun f() {
     var x by Cell
-          // ^^^^ K16006
+          // ^^^^ K16015
 }
