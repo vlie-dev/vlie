@@ -40,6 +40,48 @@ fn a_deleted_file_is_found_through_a_symlinked_directory() {
     assert_eq!(vfs.lookup(&path), Some(id));
 }
 
+/// Two symlinks to one file, and the file itself, are one file: one
+/// `FileId`, one entry, one content.
+#[cfg(unix)]
+#[test]
+fn two_file_symlinks_to_one_target_share_one_file_id() {
+    let mut vfs = Vfs::new();
+    let tmp = TempDir::new().unwrap();
+    let target = tmp.path().join("A.java");
+    std::fs::write(&target, "class A {}").unwrap();
+    let first = tmp.path().join("first.java");
+    let second = tmp.path().join("second.java");
+    std::os::unix::fs::symlink(&target, &first).unwrap();
+    std::os::unix::fs::symlink(&target, &second).unwrap();
+
+    let id = vfs.intern_file(&target, FileLanguage::Java);
+    assert_eq!(vfs.intern_file(&first, FileLanguage::Java), id);
+    assert_eq!(vfs.intern_file(&second, FileLanguage::Java), id);
+
+    assert_eq!(vfs.lookup(&target), Some(id));
+    assert_eq!(vfs.lookup(&first), Some(id));
+    assert_eq!(vfs.lookup(&second), Some(id));
+    assert_eq!(vfs.file_count(), 1);
+    vfs.load_file(id).unwrap();
+    assert_eq!(vfs.content(id).as_ref(), "class A {}");
+}
+
+/// The symlink interned first names the same entry the target does.
+#[cfg(unix)]
+#[test]
+fn a_file_symlink_interned_before_its_target_shares_the_targets_file_id() {
+    let mut vfs = Vfs::new();
+    let tmp = TempDir::new().unwrap();
+    let target = tmp.path().join("A.java");
+    std::fs::write(&target, "class A {}").unwrap();
+    let link = tmp.path().join("link.java");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let id = vfs.intern_file(&link, FileLanguage::Java);
+    assert_eq!(vfs.intern_file(&target, FileLanguage::Java), id);
+    assert_eq!(vfs.file_count(), 1);
+}
+
 #[test]
 fn vfs_overlay() {
     let mut vfs = Vfs::new();

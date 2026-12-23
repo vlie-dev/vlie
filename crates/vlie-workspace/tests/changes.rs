@@ -790,3 +790,26 @@ fn a_class_directory_stays_on_the_classpath_after_an_edit_through_a_symlink() {
     assert_eq!(summary.modified, vec![id]);
     assert_eq!(reported(&db), Vec::<String>::new(), "after the edit");
 }
+
+/// A source root that holds a file and a symlink to it interns one source
+/// file, so no declaration in it is reported as a duplicate.
+#[cfg(unix)]
+#[test]
+fn a_file_and_a_symlink_to_it_in_one_root_are_one_source_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let target = root.join("A.java");
+    std::fs::write(&target, "package p; class A {}").unwrap();
+    std::os::unix::fs::symlink(&target, root.join("Alias.java")).unwrap();
+
+    let (db, pipeline) = bootstrapped(root);
+    let vfs = pipeline.vfs();
+    let id = vfs.lookup(&target).expect("the target is interned");
+    assert_eq!(vfs.lookup(&root.join("Alias.java")), Some(id));
+    assert_eq!(vfs.file_count(), 1);
+    let reported: Vec<String> = vlie_analysis::all_diagnostics(&db, db.lookup_file(id).unwrap())
+        .iter()
+        .map(|d| format!("{} {}", d.code(), d.message()))
+        .collect();
+    assert_eq!(reported, Vec::<String>::new());
+}
