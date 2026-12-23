@@ -256,6 +256,8 @@ fn lexical(token: &SyntaxToken) -> Option<(TokenType, u32)> {
         SyntaxKind::DOC_COMMENT => Some((TokenType::Comment, modifier::DOCUMENTATION)),
         SyntaxKind::INT_LITERAL
         | SyntaxKind::LONG_LITERAL
+        | SyntaxKind::UINT_LITERAL
+        | SyntaxKind::ULONG_LITERAL
         | SyntaxKind::FLOAT_LITERAL
         | SyntaxKind::DOUBLE_LITERAL
         | SyntaxKind::BIG_INT_LITERAL
@@ -411,7 +413,7 @@ fn names_type_parameter(token: &SyntaxToken) -> bool {
                 })
                 .flat_map(|list| list.children())
                 .filter_map(|param| crate::navigation::header_name(&param))
-                .any(|name| name.text() == token.text())
+                .any(|name| crate::navigation::same_name(&name, token))
         })
 }
 

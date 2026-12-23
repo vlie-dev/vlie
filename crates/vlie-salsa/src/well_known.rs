@@ -144,6 +144,14 @@ well_known! {
         KotlinNothing = ("kotlin", ["Nothing"]),
         /// `kotlin.Unit`.
         KotlinUnit = ("kotlin", ["Unit"]),
+        /// `kotlin.UByte`.
+        KotlinUByte = ("kotlin", ["UByte"]),
+        /// `kotlin.UShort`.
+        KotlinUShort = ("kotlin", ["UShort"]),
+        /// `kotlin.UInt`.
+        KotlinUInt = ("kotlin", ["UInt"]),
+        /// `kotlin.ULong`.
+        KotlinULong = ("kotlin", ["ULong"]),
         /// `kotlin.String`.
         KotlinString = ("kotlin", ["String"]),
         /// `kotlin.CharSequence`.

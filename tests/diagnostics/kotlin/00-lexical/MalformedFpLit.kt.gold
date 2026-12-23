@@ -1,7 +1,11 @@
 ## Source
-val f = 3.1_4
-     // ^^^^^ K00017
+//! verdict: kotlinc 2.4.20 reject h=aacab1b909729931 ILLEGAL_UNDERSCORE@2:16 ILLEGAL_UNDERSCORE@4:17
+val trailing = 1.5_
+//             ^^^^ K00017
+val beforeDot = 1_.5
+//              ^^^^ K00017
 
 ## Diagnostics
-  (count: 1)
-K00017    KMalformedFpLit                      malformed floating-point literal                    1:9..1:14     "3.1_4"
+  (count: 2)
+K00017    KMalformedFpLit                      malformed floating-point literal                    2:16..2:20    "1.5_"
+K00017    KMalformedFpLit                      malformed floating-point literal                    4:17..4:21    "1_.5"

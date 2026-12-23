@@ -26,7 +26,8 @@ use crate::walk::substitute_solved_infer_vars;
 /// `on_missing` decides what an index with no entry in `solved` becomes:
 /// `Some(t)` substitutes `t`; `None` leaves the placeholder untouched, which
 /// is what a partially-applied (or entirely raw) owner needs — an unsupplied
-/// parameter there is a real state, not an error.
+/// parameter there is a real state, not an error. A nullable occurrence,
+/// Kotlin's `T?`, is the nullable form of what replaces `T`.
 ///
 /// One walk, three policies. This existed twice before — once returning
 /// `Error` for a missing index (solved method type parameters, where a gap
@@ -47,11 +48,13 @@ pub(crate) fn substitute_owner_type_params<'db>(
     }
     let recur = |t: Type<'db>| substitute_owner_type_params(db, owner, t, solved, on_missing);
     match ty.kind(db) {
-        TypeKind::TypeParam { owner: o, index } if *o == owner => solved
-            .get(*index as usize)
-            .copied()
-            .or(on_missing)
-            .unwrap_or(ty),
+        TypeKind::TypeParam { owner: o, index } if *o == owner => {
+            match solved.get(*index as usize).copied().or(on_missing) {
+                Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
+                Some(t) => t,
+                None => ty,
+            }
+        }
         TypeKind::Applied { base, args, outer } => {
             let new_args: Box<[TypeArg<'db>]> = args
                 .iter()
@@ -88,8 +91,24 @@ pub(crate) fn substitute_owner_type_params<'db>(
             },
             ty.nullability(db),
         ),
+        TypeKind::Intersection(parts) => Type::new(
+            db,
+            TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect()),
+            ty.nullability(db),
+        ),
         _ => ty,
     }
+}
+
+/// Kotlin's `T?` for the type `T`, as a safe call, a safe cast and a type
+/// argument for a nullable type parameter give it. An error type has no
+/// nullable form, nor has a primitive or `void`, types only Java has.
+pub(crate) fn nullable_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
+    let kind = match ty.kind(db) {
+        TypeKind::Primitive(_) | TypeKind::Unit | TypeKind::Error => return ty,
+        kind => kind.clone(),
+    };
+    Type::new(db, kind, Nullability::Nullable)
 }
 
 /// The declaration of each owner a resolution names, read once per
@@ -166,12 +185,23 @@ pub(crate) enum LambdaReturnKind {
 pub(crate) struct LambdaReturnFrame<'db> {
     pub(crate) lambda: ExprId<'db>,
     pub(crate) kind: LambdaReturnKind,
+    /// The type the callable's results are expected to have, if known.
+    pub(crate) target: Option<InferTy<'db>>,
     /// `(try_depth_at_return, refinement_snapshot)` for each local `return`
     /// targeting this callable.
     pub(crate) return_exits: Vec<(usize, crate::refinements::RefinementLayer<'db>)>,
     /// Value types of each local `return` targeting this callable (`Unit` when
     /// no value expression is written).
     pub(crate) return_tys: Vec<InferTy<'db>>,
+}
+
+/// The receiver a Kotlin function literal's body has, and the literal.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct LambdaReceiver<'db> {
+    /// The function literal.
+    pub lambda: vlie_hir::ExprId<'db>,
+    /// The receiver's type.
+    pub ty: Type<'db>,
 }
 
 /// What a lambda whose body the walk is typing inline knows of its function
@@ -386,6 +416,8 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) yield_targets: Vec<Option<InferTy<'db>>>,
     /// Lambdas deferred due to missing param type context.
     pub(crate) deferred_lambdas: Vec<DeferredLambda<'db>>,
+    /// The Kotlin calls typed against a known expected type.
+    pub(crate) targeted_calls: FxHashSet<ExprId<'db>>,
     /// The return type of each lambda's target function type, as the last
     /// typing of the lambda saw it, for the congruence check after inference.
     pub(crate) lambda_targets: FxHashMap<ExprId<'db>, Type<'db>>,
@@ -420,6 +452,9 @@ pub(crate) struct InferenceContext<'db> {
     /// [`crate::walk::record_implicit_return_calls`] fills once the call
     /// resolutions are complete.
     pub(crate) implicit_return_calls: FxHashMap<ExprId<'db>, vlie_hir::ImplicitReturnRead<'db>>,
+    /// The `invoke` operator each Kotlin call of a value reaches. The call
+    /// itself resolves to the value its callee names.
+    pub(crate) invoked_operators: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
     /// The reads of a Kotlin local that a smart cast applies to.
     pub(crate) smart_cast_reads: FxHashSet<ExprId<'db>>,
     /// Each Java lambda passed as an argument to an invocation that has one
@@ -432,6 +467,9 @@ pub(crate) struct InferenceContext<'db> {
     /// belong to the enclosing invocation still being checked (ADR-0541's
     /// lifetime rule). A type solved so is never recorded as an expression's.
     pub(crate) keep_target_captures: bool,
+    /// The smart casts in force where the body declares each class (see
+    /// [`vlie_hir::InferenceResult::class_facts`]).
+    pub(crate) class_facts: FxHashMap<vlie_hir::InnerClass, vlie_hir::Facts<'db>>,
     /// Types bound to locals (binding_id → InferTy).
     pub(crate) binding_types: FxHashMap<BindingId<'db>, InferTy<'db>>,
     /// The record component type each nested pattern of a record pattern
@@ -471,7 +509,8 @@ pub(crate) struct InferenceContext<'db> {
     /// from its own bounds (§18.4). See `walk::solve::completion_mode`.
     pub(crate) call_receivers: FxHashSet<ExprId<'db>>,
     /// The left operand of each assignment: a variable javac attributes as a
-    /// variable, not a value, so its type is not captured (ADR-0610).
+    /// variable, not a value, so its type is not captured (ADR-0610). A
+    /// Kotlin one is written, not read, so no smart cast applies to it.
     assigned_variables: FxHashSet<ExprId<'db>>,
     /// Every expression that is an argument of a method or constructor
     /// invocation — an invocation context (§5.3), where a generic call joins
@@ -513,14 +552,18 @@ pub(crate) struct InferenceContext<'db> {
     /// builder lambda. Populated by `walk::func::schedule_lambda` when the
     /// lambda's expected type carries a receiver; consulted by a bare
     /// (no-explicit-receiver) call inside the lambda body
-    /// (`walk::call::enclosing_lambda_receiver`) so `add(x)` resolves
+    /// (`walk::bare_call::on_literal_receiver`) so `add(x)` resolves
     /// against the receiver's member set the same way an ordinary
     /// extension function's declared `this` would, without needing a new
     /// HIR field or scope-tree change: the lambda's expected type — and
     /// hence its receiver — is only known once the surrounding call is
     /// inferred, which happens after HIR lowering, so the binding is
     /// recorded here at the inference layer instead.
-    pub(crate) lambda_receiver_scopes: FxHashMap<vlie_hir::ScopeIdx<'db>, Type<'db>>,
+    pub(crate) lambda_receiver_scopes: FxHashMap<vlie_hir::ScopeIdx<'db>, LambdaReceiver<'db>>,
+    /// The type `it` has in the body of each Kotlin lambda that writes no
+    /// parameters where a function of one is expected, by the body's scope.
+    /// `None` for a lambda nothing gives an expected type.
+    pub(crate) implicit_params: FxHashMap<vlie_hir::ScopeIdx<'db>, Option<Type<'db>>>,
     /// Kotlin `callsInPlace` invocation kinds used to invalidate writes
     /// before entering a lambda that can run more than once.
     pub(crate) in_place_lambdas: FxHashMap<ExprId<'db>, vlie_def::InvocationKind>,
@@ -723,6 +766,17 @@ impl<'db> InferenceContext<'db> {
         self.implicit_returns_read.borrow_mut().insert(callee);
     }
 
+    /// Whether `accepts` takes a candidate. What it reads of implicit return
+    /// types to decide counts as read by this body only when it does.
+    pub(crate) fn reads_if(&self, accepts: impl FnOnce() -> bool) -> bool {
+        let before = self.implicit_returns_read.borrow().clone();
+        let accepted = accepts();
+        if !accepted {
+            self.implicit_returns_read.replace(before);
+        }
+        accepted
+    }
+
     /// A context over the body `bwsm`, which
     /// [`vlie_hir::function_body`]`(func)` lowered.
     pub(crate) fn new(
@@ -807,6 +861,20 @@ impl<'db> InferenceContext<'db> {
         };
         let mut implicit_lambda_labels = FxHashMap::default();
         if is_kotlin {
+            // A local function's name labels its own body.
+            for (_, stmt) in bwsm.body.stmts.iter() {
+                if let vlie_hir::Stmt::Let {
+                    pat,
+                    initializer: Some(function),
+                    ..
+                } = stmt
+                    && let vlie_hir::Pat::Bind { binding, .. } = bwsm.body.pats[*pat]
+                    && bwsm.source_map.is_kotlin_local_function(binding)
+                {
+                    let name = bwsm.body.bindings[binding].name.clone();
+                    implicit_lambda_labels.insert(*function, name);
+                }
+            }
             for (_, e) in bwsm.body.exprs.iter() {
                 let vlie_hir::Expr::Call {
                     method_name, args, ..
@@ -819,9 +887,10 @@ impl<'db> InferenceContext<'db> {
                     while let vlie_hir::Expr::Annotated { expr, .. } = &bwsm.body.exprs[inner] {
                         inner = *expr;
                     }
-                    if matches!(bwsm.body.exprs[inner], vlie_hir::Expr::Lambda { .. })
-                        && !bwsm.source_map.labeled_exprs.contains_key(&inner)
-                    {
+                    if matches!(
+                        bwsm.body.exprs[inner],
+                        vlie_hir::Expr::Lambda { label: None, .. }
+                    ) {
                         implicit_lambda_labels.insert(inner, method_name.clone());
                     }
                 }
@@ -845,6 +914,7 @@ impl<'db> InferenceContext<'db> {
             return_targets: Vec::new(),
             yield_targets: Vec::new(),
             deferred_lambdas: Vec::new(),
+            targeted_calls: FxHashSet::default(),
             lambda_targets: FxHashMap::default(),
             lambda_inference_sites: FxHashMap::default(),
             functional_targets: FxHashMap::default(),
@@ -854,9 +924,11 @@ impl<'db> InferenceContext<'db> {
             hidden_members: FxHashSet::default(),
             implicit_returns_read: std::cell::RefCell::default(),
             implicit_return_calls: FxHashMap::default(),
+            invoked_operators: FxHashMap::default(),
             smart_cast_reads: FxHashSet::default(),
             lone_candidate_lambdas: FxHashSet::default(),
             keep_target_captures: false,
+            class_facts: FxHashMap::default(),
             binding_types: FxHashMap::default(),
             record_component_types: FxHashMap::default(),
             fn_return: ReturnExpectation::Unknown,
@@ -873,6 +945,7 @@ impl<'db> InferenceContext<'db> {
             captured_mutable_locals,
             postponed_bindings: FxHashMap::default(),
             lambda_receiver_scopes: FxHashMap::default(),
+            implicit_params: FxHashMap::default(),
             in_place_lambdas: FxHashMap::default(),
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),
@@ -956,6 +1029,29 @@ impl<'db> InferenceContext<'db> {
         }
     }
 
+    /// The type of `receiver` as that of the call `call`: without its null
+    /// where the call is safe, `receiver?.f()`, since it then runs only on a
+    /// value.
+    pub(crate) fn call_receiver_ty(
+        &self,
+        call: ExprId<'db>,
+        receiver: ExprId<'db>,
+    ) -> InferTy<'db> {
+        match self.receiver_ty(receiver) {
+            InferTy::Resolved(ty)
+                if self.safe_call_inner.contains(&call)
+                    && matches!(
+                        ty.nullability(self.db),
+                        Nullability::Nullable | Nullability::Unknown
+                    )
+                    && !matches!(ty.kind(self.db), TypeKind::Error | TypeKind::Never) =>
+            {
+                InferTy::Resolved(crate::kotlin_view::non_null(self.db, self.view, ty))
+            }
+            other => other,
+        }
+    }
+
     /// `ty`, the type recorded for `id`, as the expression's value: in Java,
     /// the capture of a variable read, an invocation's result, a cast's value
     /// and an assignment's value (JLS 6.5.6.1, 15.12.3, 15.16, 15.26; javac's
@@ -974,6 +1070,7 @@ impl<'db> InferenceContext<'db> {
                     | vlie_hir::Expr::Path(_)
                     | vlie_hir::Expr::FieldAccess { .. }
                     | vlie_hir::Expr::Call { .. }
+                    | vlie_hir::Expr::ForEach { .. }
                     | vlie_hir::Expr::Cast { .. }
                     | vlie_hir::Expr::Assign { .. }
             )
@@ -984,7 +1081,8 @@ impl<'db> InferenceContext<'db> {
         InferTy::Resolved(crate::walk::capture_at_expression(self, id, t))
     }
 
-    /// Whether `id` is the target of an assignment.
+    /// Whether `id` is the target of an assignment, the left operand of an
+    /// `=`, which writes the variable without reading it.
     pub(crate) fn is_assignment_target(&self, id: ExprId<'db>) -> bool {
         self.assigned_variables.contains(&id)
     }
@@ -998,7 +1096,7 @@ impl<'db> InferenceContext<'db> {
     /// A [`TypePrinter`] whose display convention matches the file's language,
     /// so Java diagnostics render `int`/`boolean` (not Kotlin's `Int`/`Boolean`).
     pub(crate) fn type_printer(&self) -> crate::TypePrinter<'db> {
-        let kotlin = self.file_import_map.language != vlie_common::Language::Java;
+        let kotlin = self.file_import_map.language.is_kotlin();
         crate::TypePrinter::new(self.db).with_kotlin_style(kotlin)
     }
 
@@ -1049,6 +1147,18 @@ impl<'db> InferenceContext<'db> {
 
     pub(crate) fn pop_yield_target(&mut self) {
         self.yield_targets.pop();
+    }
+
+    /// The type of a `primitive` value in this body's language: `int` in
+    /// Java and `kotlin.Int` in Kotlin.
+    pub(crate) fn value_type(&self, primitive: PrimitiveType) -> Type<'db> {
+        crate::kotlin_view::value_type(self.db, self.view, primitive)
+    }
+
+    /// The type of what yields no value in this body's language: `void` in
+    /// Java and `kotlin.Unit` in Kotlin.
+    pub(crate) fn unit_type(&self) -> Type<'db> {
+        crate::kotlin_view::unit_type(self.db, self.view)
     }
 
     /// Produce a fresh `Error` type constant.
@@ -1109,6 +1219,18 @@ impl<'db> InferenceContext<'db> {
                 .copied()
                 .unwrap_or(name),
         )
+    }
+
+    /// The name the Kotlin call or access `expr` selects, where kotlinc
+    /// reports a diagnostic about the selected declaration, or the range of
+    /// any other expression.
+    pub(crate) fn selected_name_range(&self, expr: ExprId<'db>) -> rowan::TextRange {
+        self.bwsm
+            .source_map
+            .member_names
+            .get(&expr)
+            .copied()
+            .unwrap_or_else(|| self.expr_diagnostic_range(expr))
     }
 
     /// The syntax sites of the body, recorded on first use by
@@ -1409,6 +1531,17 @@ impl<'db> InferenceContext<'db> {
             .collect();
         type_ref_resolutions.sort_by_key(|(k, _)| k.sort_key());
 
+        let declares_classes = !self.bwsm.body.anonymous_classes.is_empty()
+            || !self.bwsm.body.local_classes.is_empty();
+        let lambda_receivers = if declares_classes {
+            self.lambda_receiver_scopes
+                .iter()
+                .filter(|(_, literal)| !literal.ty.has_solver_state(db))
+                .map(|(scope, literal)| (*scope, literal.ty))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let extras = InferenceExtras {
             method_ref_resolutions,
             constructor_resolutions,
@@ -1452,6 +1585,8 @@ impl<'db> InferenceContext<'db> {
             compound_assign_operators: SparseMap::from_entries(
                 self.compound_assign_operators.into_iter().collect(),
             ),
+            lambda_receivers: SparseMap::from_entries(lambda_receivers),
+            class_facts: ground_class_facts(db, self.class_facts),
         };
 
         InferenceResult::new(
@@ -1464,6 +1599,31 @@ impl<'db> InferenceContext<'db> {
             extras,
         )
     }
+}
+
+/// The facts of `class_facts` a result may hold, in a fixed order: one whose
+/// type inference has not decided says nothing outside the body.
+fn ground_class_facts<'db>(
+    db: &'db dyn Db,
+    class_facts: FxHashMap<vlie_hir::InnerClass, vlie_hir::Facts<'db>>,
+) -> Box<[(vlie_hir::InnerClass, vlie_hir::Facts<'db>)]> {
+    use vlie_hir::{InnerClass, Narrowing};
+    let mut facts: Vec<_> = class_facts
+        .into_iter()
+        .map(|(class, facts)| {
+            let mut facts = facts.into_vec();
+            facts.retain(|(_, fact)| match fact {
+                Narrowing::IsType(ty) | Narrowing::IsNotType(ty) => !ty.has_solver_state(db),
+                Narrowing::NotNull | Narrowing::Null => true,
+            });
+            (class, facts.into_boxed_slice())
+        })
+        .collect();
+    facts.sort_by_key(|(class, _)| match class {
+        InnerClass::Anonymous(index) => (0, *index),
+        InnerClass::Local(index) => (1, *index),
+    });
+    facts.into_boxed_slice()
 }
 
 /// `ty` as it may be stored in an `InferenceResult`: unchanged when it holds
@@ -1650,7 +1810,7 @@ pub(crate) fn enclosing_type_of_ref<'db>(
             // arguments) is a raw type whose enclosing type is erased too
             // (`Outer.Inner`, not `Outer<E>.Inner`).
             let is_raw_generic = matches!(
-                type_ref,
+                type_ref.unannotated(),
                 vlie_def::TypeRef::Named { type_args, .. } if type_args.is_empty()
             ) && !vlie_def::type_decl_in(db, view, tid)
                 .type_params(db)
@@ -1921,7 +2081,9 @@ fn enclosing_args_seen_from<'db>(
 }
 
 /// Resolve a `TypeRef` to a `Type`, covering primitives, named types, nullable, arrays, etc.
-/// The type of a primitive keyword, `void` being `Unit`.
+/// The type of a primitive keyword, as Java declares it. Kotlin source has
+/// none, so a Kotlin reader of one reads a Java declaration, whose types
+/// [`canonicalize_type_in_view`] gives it.
 pub(crate) fn primitive_type<'db>(
     db: &'db dyn Db,
     primitive: vlie_def::PrimitiveType,
@@ -1951,6 +2113,23 @@ fn view_of_import_map<'db>(
     vlie_def::ClassViewKey::of_file(db, file_import_map.file)
 }
 
+/// The type `base<args>`, a member of `outer`. `kotlin.Nothing` is the bottom
+/// type, which has no members and is below every other.
+pub(crate) fn class_type<'db>(
+    db: &'db dyn Db,
+    base: vlie_salsa::TypeId<'db>,
+    args: Box<[TypeArg<'db>]>,
+    outer: Option<Type<'db>>,
+    nullability: Nullability,
+) -> Type<'db> {
+    let kind = if base.is(db, vlie_salsa::WellKnownType::KotlinNothing) {
+        TypeKind::Never
+    } else {
+        TypeKind::Applied { base, args, outer }
+    };
+    Type::new(db, kind, nullability)
+}
+
 pub(crate) fn resolve_type_ref_impl<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
@@ -1964,6 +2143,9 @@ pub(crate) fn resolve_type_ref_impl<'db>(
             type_args,
             ..
         } => {
+            if let Some(aliased) = vlie_def::expand_type_alias(db, file_import_map.file, type_ref) {
+                return resolve_type_ref_impl(db, file_import_map, &aliased);
+            }
             let type_id = vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref);
             match type_id {
                 Some(tid) => {
@@ -1973,15 +2155,7 @@ pub(crate) fn resolve_type_ref_impl<'db>(
                     let outer = enclosing_type_of_ref(db, view, tid, type_ref, None, &|q| {
                         resolve_type_ref_impl(db, file_import_map, q)
                     });
-                    Type::new(
-                        db,
-                        TypeKind::Applied {
-                            base: tid,
-                            args,
-                            outer,
-                        },
-                        *nullable,
-                    )
+                    class_type(db, tid, args, outer, *nullable)
                 }
                 None => Type::new_error(db),
             }
@@ -1993,7 +2167,7 @@ pub(crate) fn resolve_type_ref_impl<'db>(
         TypeRef::Annotated { inner, .. } => resolve_type_ref_impl(db, file_import_map, inner),
         TypeRef::DefinitelyNonNull(inner) => {
             let ty = resolve_type_ref_impl(db, file_import_map, inner);
-            Type::new(db, ty.kind(db).clone(), Nullability::NotNull)
+            crate::kotlin_view::definitely_non_null(db, view_of_import_map(db, file_import_map), ty)
         }
         TypeRef::Function {
             context,
@@ -2142,6 +2316,11 @@ pub fn resolve_type_ref_with_owner<'db>(
             // e.g., a bare `Item` inside `Queue`'s own body resolving to an
             // unrelated same-package top-level `interface Item` instead of
             // `Queue`'s own nested `class Item` when both exist.
+            if let Some(o) = owner
+                && let Some(aliased) = expand_member_alias(db, file_import_map, o, type_ref)
+            {
+                return resolve_type_ref_with_owner(db, file_import_map, &aliased, owner);
+            }
             let nested = qualifier
                 .is_empty()
                 .then_some(owner)
@@ -2154,6 +2333,12 @@ pub fn resolve_type_ref_with_owner<'db>(
                 && let Some(tp) = enclosing_class_type_param(db, view, o, name.as_str(), *nullable)
             {
                 return tp;
+            }
+            if nested.is_none()
+                && let Some(aliased) =
+                    vlie_def::expand_type_alias(db, file_import_map.file, type_ref)
+            {
+                return resolve_type_ref_with_owner(db, file_import_map, &aliased, owner);
             }
             let type_id = nested
                 .or_else(|| vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref))
@@ -2178,15 +2363,7 @@ pub fn resolve_type_ref_with_owner<'db>(
                     let outer = enclosing_type_of_ref(db, view, tid, type_ref, owner, &|q| {
                         resolve_type_ref_with_owner(db, file_import_map, q, owner)
                     });
-                    Type::new(
-                        db,
-                        TypeKind::Applied {
-                            base: tid,
-                            args,
-                            outer,
-                        },
-                        *nullable,
-                    )
+                    class_type(db, tid, args, outer, *nullable)
                 }
                 None => Type::new_error(db),
             }
@@ -2200,7 +2377,7 @@ pub fn resolve_type_ref_with_owner<'db>(
         }
         TypeRef::DefinitelyNonNull(inner) => {
             let ty = resolve_type_ref_with_owner(db, file_import_map, inner, owner);
-            Type::new(db, ty.kind(db).clone(), Nullability::NotNull)
+            crate::kotlin_view::definitely_non_null(db, view_of_import_map(db, file_import_map), ty)
         }
         TypeRef::Function {
             context,
@@ -2284,7 +2461,7 @@ fn resolve_type_arg_with_owner<'db>(
     owner: Option<vlie_salsa::TypeId<'db>>,
 ) -> TypeArg<'db> {
     use vlie_def::{TypeRef, WildcardBound};
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Wildcard { bound: None } => TypeArg::Star,
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Extends, t)),
@@ -2337,6 +2514,21 @@ pub(crate) enum BodyTypeName<'db> {
         /// The type parameter's position in its owner's list.
         index: u16,
     },
+}
+
+/// The type `type_ref` stands for when it names a typealias of `owner` or of
+/// a class around it, as `owner`'s own code sees them.
+fn expand_member_alias<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    owner: vlie_salsa::TypeId<'db>,
+    type_ref: &vlie_def::TypeRef,
+) -> Option<vlie_def::TypeRef> {
+    if !file_import_map.language.is_kotlin() {
+        return None;
+    }
+    let enclosing = vlie_def::class_and_enclosing(db, owner);
+    vlie_def::expand_enclosing_type_alias(db, file_import_map.file, &enclosing, type_ref)
 }
 
 /// Resolve a `TypeRef` to a `Type`, substituting any bare reference to one of
@@ -2550,6 +2742,24 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
                 Some(BodyTypeName::Class(tid)) => Some(tid),
                 _ => None,
             };
+            if local_hit.is_none()
+                && let Some(aliased) = expand_member_alias(
+                    db,
+                    file_import_map,
+                    enclosing.map_or(owner, |(_, o)| o),
+                    type_ref,
+                )
+            {
+                return resolve_type_ref_with_type_params_scoped(
+                    db,
+                    file_import_map,
+                    &aliased,
+                    type_param_names,
+                    owner,
+                    enclosing,
+                    local_lookup,
+                );
+            }
             let nested = local_hit.or_else(|| {
                 qualifier
                     .is_empty()
@@ -2569,6 +2779,20 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
                 )
             {
                 return tp;
+            }
+            if nested.is_none()
+                && let Some(aliased) =
+                    vlie_def::expand_type_alias(db, file_import_map.file, type_ref)
+            {
+                return resolve_type_ref_with_type_params_scoped(
+                    db,
+                    file_import_map,
+                    &aliased,
+                    type_param_names,
+                    owner,
+                    enclosing,
+                    local_lookup,
+                );
             }
             let type_id = nested.or_else(|| {
                 vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref).or_else(|| {
@@ -2616,15 +2840,7 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
                                 local_lookup,
                             )
                         });
-                    Type::new(
-                        db,
-                        TypeKind::Applied {
-                            base: tid,
-                            args,
-                            outer,
-                        },
-                        *nullable,
-                    )
+                    class_type(db, tid, args, outer, *nullable)
                 }
                 None => Type::new_error(db),
             }
@@ -2660,7 +2876,7 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
                 enclosing,
                 local_lookup,
             );
-            Type::new(db, ty.kind(db).clone(), Nullability::NotNull)
+            crate::kotlin_view::definitely_non_null(db, view_of_import_map(db, file_import_map), ty)
         }
         TypeRef::Function {
             context,
@@ -2784,7 +3000,7 @@ pub(crate) fn resolve_type_arg<'db>(
     type_ref: &vlie_def::TypeRef,
 ) -> TypeArg<'db> {
     use vlie_def::{TypeRef, WildcardBound};
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Wildcard { bound: None } => TypeArg::Star,
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Extends, t)),
@@ -2812,7 +3028,7 @@ pub(crate) fn resolve_type_arg_with_type_params_scoped<'db>(
     local_lookup: LocalTypeLookup<'_, 'db>,
 ) -> TypeArg<'db> {
     use vlie_def::{TypeRef, WildcardBound};
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Wildcard { bound: None } => TypeArg::Star,
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Extends, t)),

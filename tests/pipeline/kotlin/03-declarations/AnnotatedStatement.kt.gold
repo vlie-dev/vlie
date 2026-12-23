@@ -225,14 +225,12 @@ Body {
     Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
     Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
     Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 34..64, kind: KT_ANNOTATED_EXPR })
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(13)) @None
-    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(16)) @None
-    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(19)) @Some(CstPtr { range: 64..98, kind: KT_ANNOTATED_EXPR })
-    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(24)), mut: false) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(18)) @Some(CstPtr { range: 64..98, kind: KT_ANNOTATED_EXPR })
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(22)), mut: false) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(27)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(29)), mut: false) @None
     Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(30)) @None
-    Idx::<Stmt<'_>>(8) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(26)), mut: false) @None
-    Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(23)) @None
-    Idx::<Stmt<'_>>(10) = Stmt::Expr(Idx::<Expr<'_>>(32)) @None
+    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(32)) @None
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 55..56, kind: KT_LITERAL_EXPR })
@@ -252,25 +250,25 @@ Body {
     Idx::<Expr<'_>>(14) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(15) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(12)) @None
     Idx::<Expr<'_>>(16) = Expr::If(Idx::<Expr<'_>>(15), Idx::<Expr<'_>>(14), None) @None
-    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @None
-    Idx::<Expr<'_>>(18) = Expr::Loop(body: Idx::<Expr<'_>>(17), ) @Some(CstPtr { range: 74..98, kind: KT_DO_WHILE_STMT })
-    Idx::<Expr<'_>>(19) = Expr::Annotated(Idx::<Expr<'_>>(18), [AnnotationRef { name: "Ann", qualifier: None, arguments: [] }]) @Some(CstPtr { range: 64..98, kind: KT_ANNOTATED_EXPR })
-    Idx::<Expr<'_>>(20) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 122..124, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(21) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 126..127, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(22) = Expr::Call(recv: Idx::<Expr<'_>>(20), method: "rangeTo", args: [Idx::<Expr<'_>>(21)], type_args: []) @Some(CstPtr { range: 122..127, kind: KT_RANGE_EXPR })
-    Idx::<Expr<'_>>(23) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 128..131, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(24) = Expr::Call(recv: Idx::<Expr<'_>>(22), method: "iterator", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(25) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
-    Idx::<Expr<'_>>(26) = Expr::Call(recv: Idx::<Expr<'_>>(25), method: "next", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(27) = Expr::Call(recv: Idx::<Expr<'_>>(25), method: "hasNext", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(28) = Expr::Break(, value: None) @None
-    Idx::<Expr<'_>>(29) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(27)) @None
-    Idx::<Expr<'_>>(30) = Expr::If(Idx::<Expr<'_>>(29), Idx::<Expr<'_>>(28), None) @None
-    Idx::<Expr<'_>>(31) = Expr::Block(stmts: [Idx::<Stmt<'_>>(7), Idx::<Stmt<'_>>(8), Idx::<Stmt<'_>>(9)], tail: None, ) @None
+    Idx::<Expr<'_>>(17) = Expr::Loop(body: Idx::<Expr<'_>>(13), step: Idx::<Expr<'_>>(16), ) @Some(CstPtr { range: 74..98, kind: KT_DO_WHILE_STMT })
+    Idx::<Expr<'_>>(18) = Expr::Annotated(Idx::<Expr<'_>>(17), [AnnotationRef { name: "Ann", qualifier: None, arguments: [] }]) @Some(CstPtr { range: 64..98, kind: KT_ANNOTATED_EXPR })
+    Idx::<Expr<'_>>(19) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 122..124, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(20) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 126..127, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(21) = Expr::Call(recv: Idx::<Expr<'_>>(19), method: "rangeTo", args: [Idx::<Expr<'_>>(20)], type_args: []) @Some(CstPtr { range: 122..127, kind: KT_RANGE_EXPR })
+    Idx::<Expr<'_>>(22) = Expr::Call(recv: Idx::<Expr<'_>>(21), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(23) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(24) = Expr::Call(recv: Idx::<Expr<'_>>(23), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(25) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(26) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(24)) @None
+    Idx::<Expr<'_>>(27) = Expr::If(Idx::<Expr<'_>>(26), Idx::<Expr<'_>>(25), None) @None
+    Idx::<Expr<'_>>(28) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(29) = Expr::Call(recv: Idx::<Expr<'_>>(28), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(30) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 128..131, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(31) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5), Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @None
     Idx::<Expr<'_>>(32) = Expr::Loop(body: Idx::<Expr<'_>>(31), ) @None
-    Idx::<Expr<'_>>(33) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(10)], tail: None, ) @Some(CstPtr { range: 108..131, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(33) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(8)], tail: None, ) @Some(CstPtr { range: 108..131, kind: KT_FOR_STMT })
     Idx::<Expr<'_>>(34) = Expr::Annotated(Idx::<Expr<'_>>(33), [AnnotationRef { name: "Ann", qualifier: None, arguments: [] }]) @Some(CstPtr { range: 98..131, kind: KT_ANNOTATED_EXPR })
-    Idx::<Expr<'_>>(35) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(5)], tail: Some(Idx::<Expr<'_>>(34)), ) @Some(CstPtr { range: 32..133, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(35) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(34)), ) @Some(CstPtr { range: 32..133, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(35))
 }
@@ -300,20 +298,20 @@ Scopes {
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
-  <no range>  <?>                   Block               Unit
   74..98      ""                    Loop                Unit
   64..98      ""                    Annotated           Unit
   122..124    " 1"                  Literal             Int
   126..127    "2"                   Literal             Int
   122..127    " 1..2"               Call                IntRange
-  128..131    " {}"                 Block               Unit
   <no range>  <?>                   Call                IntIterator
   <no range>  <?>                   LocalRef            IntIterator
-  <no range>  <?>                   Call                Int
   <no range>  <?>                   Call                Boolean
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Int
+  128..131    " {}"                 Block               Unit
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   Loop                Unit
   108..131    ""                    Block               Unit

@@ -16,9 +16,9 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 
 use crate::comments::{Comments, is_verbatim_node, newlines_between_nodes};
 use crate::cst::{
-    MAX_FORMAT_DEPTH, SyntaxElement, allows_preceding_line_suffix, first_sig_token,
-    format_brace_body, format_children_spaced, format_delimited_list, format_token,
-    format_verbatim_node, has_significant_tokens, is_word_like, last_sig_token,
+    MAX_FORMAT_DEPTH, SyntaxElement, allows_preceding_line_suffix, error_continues_line,
+    first_sig_token, format_brace_body, format_children_spaced, format_delimited_list,
+    format_token, format_verbatim_node, has_significant_tokens, is_word_like, last_sig_token,
     needs_space_between_elements, significant_children, wrap_comments,
 };
 use crate::ir::{
@@ -85,7 +85,9 @@ impl<'a> KotlinCtx<'a> {
                             _ => false,
                         }
                 };
-                if blank {
+                if error_continues_line(prev_node.as_ref(), child, self.comments) {
+                    out.push(space());
+                } else if blank {
                     out.push(empty_line());
                 } else {
                     out.push(hard_line());
@@ -233,16 +235,14 @@ impl<'a> KotlinCtx<'a> {
         if children.is_empty() {
             return list(Vec::new());
         }
-        let decl_parent = node
-            .parent()
-            .is_some_and(|p| is_decl_modifier_parent(p.kind()));
+        let of_declaration = modifies_declaration(node);
 
         let mut out = Vec::with_capacity(children.len() * 2);
         let mut saw_keyword = false;
 
         for (idx, child) in children.iter().enumerate() {
             if idx > 0 {
-                let prev_is_ann = decl_parent
+                let prev_is_ann = of_declaration
                     && !saw_keyword
                     && matches!(
                         children[idx - 1],
@@ -280,7 +280,6 @@ impl<'a> KotlinCtx<'a> {
 
     fn format_declaration(&self, node: &SyntaxNode, depth: usize) -> FormatElement {
         let children = significant_children(node);
-        let decl_ann_break = is_decl_modifier_parent(node.kind());
         let mut out = Vec::with_capacity(children.len() * 2);
         let mut prev: Option<&SyntaxElement> = None;
 
@@ -296,7 +295,7 @@ impl<'a> KotlinCtx<'a> {
             if let Some(prev_el) = prev {
                 if let NodeOrToken::Node(prev_node) = prev_el
                     && prev_node.kind() == SyntaxKind::KT_MODIFIER_LIST
-                    && decl_ann_break
+                    && modifies_declaration(prev_node)
                     && modifier_list_only_annotations(prev_node)
                 {
                     out.push(hard_line());
@@ -345,6 +344,7 @@ impl<'a> KotlinCtx<'a> {
             if let Some(prev_el) = prev {
                 if let NodeOrToken::Node(prev_node) = prev_el
                     && prev_node.kind() == SyntaxKind::KT_MODIFIER_LIST
+                    && modifies_declaration(prev_node)
                     && modifier_list_only_annotations(prev_node)
                 {
                     out.push(hard_line());
@@ -452,7 +452,24 @@ impl<'a> KotlinCtx<'a> {
     }
 
     fn format_when_entry(&self, node: &SyntaxNode, depth: usize) -> FormatElement {
-        format_children_spaced(node, self.comments, |child| self.format_node(child, depth))
+        let has_arrow = node
+            .children_with_tokens()
+            .any(|child| child.kind() == SyntaxKind::ARROW);
+        let mut prev: Option<SyntaxNode> = None;
+        format_children_spaced(node, self.comments, |child| {
+            let formatted = self.format_node(child, depth);
+            // Without its `->`, only a line break keeps a condition apart from
+            // the code below it: `f` and `()` would join into a call.
+            let apart = !has_arrow
+                && prev
+                    .replace(child.clone())
+                    .is_some_and(|prev| newlines_between_nodes(&prev, child, self.comments) > 0);
+            if apart {
+                list(vec![hard_line(), formatted])
+            } else {
+                formatted
+            }
+        })
     }
 
     fn format_when_condition(&self, node: &SyntaxNode, depth: usize) -> FormatElement {
@@ -655,6 +672,22 @@ fn is_top_level_decl(kind: SyntaxKind) -> bool {
             | SyntaxKind::KT_FUN_DECL
             | SyntaxKind::KT_TYPEALIAS_DECL
     )
+}
+
+/// Whether `mod_list` holds the modifiers of a declaration rather than those of
+/// a type that the declaration writes after its keyword.
+fn modifies_declaration(mod_list: &SyntaxNode) -> bool {
+    mod_list
+        .parent()
+        .is_some_and(|parent| is_decl_modifier_parent(parent.kind()))
+        && !std::iter::successors(mod_list.prev_sibling_or_token(), |element| {
+            element.prev_sibling_or_token()
+        })
+        .any(|element| {
+            element
+                .as_token()
+                .is_some_and(|token| !token.kind().is_trivia())
+        })
 }
 
 fn is_decl_modifier_parent(kind: SyntaxKind) -> bool {

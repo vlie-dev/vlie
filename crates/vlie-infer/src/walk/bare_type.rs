@@ -1,0 +1,70 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A generic class a Kotlin type test or cast names without type arguments,
+//! `e is Left`, which takes them from the type of the tested value: with
+//! `interface Left<A> : Either<A, Nothing>` and an `Either<Int, String>`, the
+//! test is one for a `Left<Int>` (SPC-0560).
+
+use vlie_types::{InferTy, Type, TypeArg, TypeKind};
+
+use crate::context::InferenceContext;
+
+/// The type `written` in a test or cast of a value of type `operand` with
+/// the type arguments `operand` gives it, or `written` itself when it needs
+/// none. An argument the operand's type doesn't fix is `*`.
+pub(super) fn complete<'db>(
+    ctx: &InferenceContext<'db>,
+    operand: &InferTy<'db>,
+    written: Type<'db>,
+) -> Type<'db> {
+    let (InferTy::Resolved(operand), TypeKind::Applied { base, args, outer }) =
+        (operand, written.kind(ctx.db))
+    else {
+        return written;
+    };
+    let count = vlie_hir::class_type_params(ctx.db, ctx.view, *base).len();
+    if super::flow::is_java(ctx) || !args.is_empty() || count == 0 {
+        return written;
+    }
+    let mut completed = vec![TypeArg::Star; count];
+    let generic = super::resolve::identity_class_type(ctx, *base);
+    let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, generic);
+    for class in super::receivers::member_classes(ctx, *operand) {
+        let TypeKind::Applied {
+            base: known,
+            args: known_args,
+            ..
+        } = class.kind(ctx.db)
+        else {
+            continue;
+        };
+        let Some(inherited) = std::iter::once(&generic)
+            .chain(supertypes.iter())
+            .find_map(|ty| match ty.kind(ctx.db) {
+                TypeKind::Applied { base, args, .. } if base == known => Some(args),
+                _ => None,
+            })
+        else {
+            continue;
+        };
+        for (parameter, argument) in inherited.iter().zip(known_args.iter()) {
+            if let TypeArg::Invariant(parameter) = parameter
+                && let TypeKind::TypeParam { owner, index } = parameter.kind(ctx.db)
+                && owner == base
+                && let Some(slot) = completed.get_mut(usize::from(*index))
+            {
+                *slot = argument.clone();
+            }
+        }
+    }
+    Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: *base,
+            args: completed.into(),
+            outer: *outer,
+        },
+        written.nullability(ctx.db),
+    )
+}

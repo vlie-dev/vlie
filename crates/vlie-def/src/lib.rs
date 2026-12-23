@@ -31,22 +31,30 @@ mod module_imports;
 mod override_visibility;
 pub mod persist;
 pub mod queries;
+mod type_aliases;
 
 pub use ast_ids::{declaration_node, declaration_nodes};
 pub(crate) use canonical::source_refs_depend_on_reader;
 pub use canonical::{canonical_in_view, has_reader_dependent_sources};
 pub use collector::{
     class_item_from_node, java_anonymous_class_members, java_constructor_item_from_node,
-    java_field_items_from_node, kotlin_object_literal_members, method_item_from_node,
+    java_field_items_from_node, kotlin_constructor_item_from_node, kotlin_object_literal_members,
+    kotlin_property_item_from_node, method_item_from_node,
 };
 pub use collector::{extract_import_spans, extract_item_tree};
-pub use collector::{java_type_arg_list, java_type_params, java_type_ref, kotlin_type_ref};
+pub use collector::{
+    java_array_of, java_dimensions, java_named_type, java_trailing_dimensions, java_type_arg_list,
+    java_type_params, java_type_ref, java_variable_arity, kotlin_merge_where_constraints,
+    kotlin_type_arg_list, kotlin_type_params, kotlin_type_ref,
+};
 pub use decl_provider::{
     CompanionFact, DeclKind, DeclProvider, ErrorDecl, ItemLoc, KotlinBuiltinDecl, MemberDecl,
     MemberDeclKind, MembersNamed, SourceLocation, SourceTypeDecl, SupertypeTypeArg, TypeDecl,
     TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, is_kotlin_builtin,
-    is_kotlin_mapped_type, jvm_mapped_name, kotlin_builtin_names, kotlin_builtin_type_id,
-    kotlin_mapped_name, navigate_class_item, same_mapped_type,
+    is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name, kotlin_builtin_names,
+    kotlin_builtin_type_id, kotlin_builtin_type_id_from, kotlin_builtin_type_id_in_view,
+    kotlin_inherited_name, kotlin_mapped_name, navigate_class_item, same_mapped_type,
+    shown_java_members,
 };
 pub use decl_queries::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, DeclaredMember, FileTypes, NestedLookup,
@@ -62,9 +70,9 @@ pub use decl_queries::{
     is_friend_archive, is_importable_from, is_importable_from_in, is_internal_proprietary,
     later_copy_supertypes, locate_class_path, method_type_param_owner, own_view_dependence,
     package_declares_types, package_exists, resolve_nested_type, resolve_nested_type_in,
-    resolve_type_id, resolve_type_id_from, resolve_type_id_in_view, source_extensions,
-    source_facade, source_facade_name, source_facade_parts, source_method_type_param_owner,
-    source_package_member, type_decl, type_decl_from, type_decl_in, visible_types,
+    resolve_type_id, resolve_type_id_from, resolve_type_id_in_view, source_facade,
+    source_facade_name, source_facade_parts, source_method_type_param_owner,
+    source_package_members, type_decl, type_decl_from, type_decl_in, visible_types,
     workspace_type_index,
 };
 pub use import_spans::{ImportSpan, LazyImportSpans};
@@ -78,6 +86,11 @@ pub use item_tree::{
 /// Kotlin call-argument-to-parameter mapping.
 pub use kotlin_args::{TrailingLambda, map_kotlin_call_args};
 pub use module_imports::{archive_module_named, module_import_packages};
+pub use type_aliases::{
+    TypeAliasDecl, TypeAliasLoc, aliased_type, class_and_enclosing, declared_type_alias,
+    enclosing_type_alias_named, expand_enclosing_type_alias, expand_type_alias, package_type_alias,
+    source_type_alias, type_alias_decl, type_alias_named,
+};
 /// How a declaration is deprecated, as its annotation or class file says.
 pub use vlie_stubs::Deprecation;
 /// How many times a Kotlin `callsInPlace` contract invokes a functional parameter.

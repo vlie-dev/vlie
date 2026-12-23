@@ -1,0 +1,19 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=5387f83bd4dae00a UNSAFE_CALL@6:10 UNRESOLVED_REFERENCE@7:10 UNRESOLVED_REFERENCE@8:5
+class Node { var next: Node? = null; var value: Int = 0 }
+fun use(node: Node, other: Node?, map: MutableMap<String, Int>, array: IntArray) {
+    node.value = 1
+    other?.value = 2
+    other.value = 3 //~ K12004 nullable-receiver
+    node.absent = 1 //~ K06004 unknown-property
+    missing.value = 1 //~ K06004 unknown-receiver
+    map["x"] = 1
+    array[0] = 2
+    node.next = null
+}
+
+## Diagnostics
+  (count: 3)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Node?'. Use '?.', assert non-null with '!!', or guard with a null check.  6:5..6:10     "other"
+K06004    KUnresolvedReference                 Unresolved reference 'absent'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  7:5..7:16     "node.absent"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  8:5..8:12     "missing"

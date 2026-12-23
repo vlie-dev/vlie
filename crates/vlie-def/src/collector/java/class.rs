@@ -170,14 +170,9 @@ pub(super) fn java_record_component(node: &SyntaxNode) -> ParamItem {
     // 8.10.1), modeled as a method's varargs parameter is: `VARARG` on the
     // array type.
     let mut modifiers = Modifiers::EMPTY;
-    if node
-        .children_with_tokens()
-        .any(|c| c.kind() == SyntaxKind::ELLIPSIS)
-    {
+    if let Some(array) = types::java_variable_arity(&type_ref, node) {
         modifiers |= Modifiers::VARARG;
-        type_ref = TypeRef::Array {
-            element: Box::new(type_ref),
-        };
+        type_ref = array;
     }
     let name = java_name_or_error(node);
     // A record component holds its annotations as its own children, with no
@@ -200,7 +195,7 @@ pub(super) fn java_record_component(node: &SyntaxNode) -> ParamItem {
 /// tree holds written names only, so `Foo` against an imported `b.Foo` is
 /// still taken as the same type.
 fn same_canonical_param_type(a: &TypeRef, b: &TypeRef) -> bool {
-    match (a, b) {
+    match (a.unannotated(), b.unannotated()) {
         (TypeRef::Primitive(pa), TypeRef::Primitive(pb)) => pa == pb,
         (TypeRef::Array { element: ea }, TypeRef::Array { element: eb }) => {
             same_canonical_param_type(ea, eb)
@@ -604,7 +599,7 @@ pub(crate) fn collect_method(
         .type_()
         .filter(|_| !m.returns_void())
         .map(|t| types::java_type_ref(t.syntax()))
-        .map(|t| with_dims(t, trailing_dims(node)))
+        .map(|t| types::java_trailing_dimensions(t, node))
         .map(|t| types::apply_declaration_nullability(t, &annotations));
     // The method body is a BLOCK; a diet parse's skipped body is a BLOCK_STUB.
     let has_body =
@@ -699,10 +694,10 @@ pub(crate) fn collect_fields(
         return Vec::new();
     };
 
-    // Each field's name and the `[]` pairs its declarator writes after the
-    // name (`int a, b[];`), which make its type an array (JLS 10.2), and
-    // whether the declarator has an initializer.
-    let mut field_names: Vec<(Name, usize, bool)> = Vec::new();
+    // Each field's name, its declarator, whose `[]` pairs after the name
+    // (`int a, b[];`) make its type an array (JLS 10.2), and whether the
+    // declarator has an initializer.
+    let mut field_names: Vec<(Name, Option<SyntaxNode>, bool)> = Vec::new();
 
     for child in node.children_with_tokens() {
         match child {
@@ -710,7 +705,7 @@ pub(crate) fn collect_fields(
             NodeOrToken::Token(t)
                 if t.kind() == SyntaxKind::IDENT && t.text_range().start() >= type_end =>
             {
-                field_names.push((Name::new(t.text()), 0, false));
+                field_names.push((Name::new(t.text()), None, false));
             }
             // Each declarator wraps its name in a NAME node inside a DECLARATOR (the bare-IDENT
             // scan above is a legacy fallback). Without this, fields never enter the symbol
@@ -726,7 +721,7 @@ pub(crate) fn collect_fields(
                 }) {
                     let has_initializer =
                         n.children_with_tokens().any(|e| e.kind() == SyntaxKind::EQ);
-                    field_names.push((Name::new(name.text()), trailing_dims(&n), has_initializer));
+                    field_names.push((Name::new(name.text()), Some(n), has_initializer));
                 }
             }
             _ => {}
@@ -739,40 +734,19 @@ pub(crate) fn collect_fields(
 
     field_names
         .into_iter()
-        .map(|(name, dims, has_initializer)| FieldItem {
+        .map(|(name, declarator, has_initializer)| FieldItem {
             ast_id: col.alloc_id(),
             name,
             visibility,
             modifiers,
-            type_ref: with_dims(type_ref.clone(), dims),
+            type_ref: match &declarator {
+                Some(node) => types::java_trailing_dimensions(type_ref.clone(), node),
+                None => type_ref.clone(),
+            },
             annotations: annotations.clone(),
             has_initializer,
         })
         .collect()
-}
-
-/// The `[]` pairs a `DIMENSIONS` child of `node` writes after a declared
-/// name: a C-style declarator's (`b[]`) or a method's after its parameter
-/// list (`int m()[]`), JLS 8.3, 8.4.
-fn trailing_dims(node: &SyntaxNode) -> usize {
-    node.children()
-        .find(|c| c.kind() == SyntaxKind::DIMENSIONS)
-        .map(|d| {
-            d.children_with_tokens()
-                .filter(|t| t.kind() == SyntaxKind::R_BRACKET)
-                .count()
-        })
-        .unwrap_or(0)
-}
-
-/// `type_ref` with `dims` more array dimensions.
-fn with_dims(mut type_ref: TypeRef, dims: usize) -> TypeRef {
-    for _ in 0..dims {
-        type_ref = TypeRef::Array {
-            element: Box::new(type_ref),
-        };
-    }
-    type_ref
 }
 
 pub(crate) fn collect_constructor(
@@ -855,20 +829,15 @@ pub(super) fn java_param(node: &SyntaxNode) -> ParamItem {
     // `types::java_array_type`'s `T[] name` case, which reads `DIMENSIONS` off
     // the `ARRAY_TYPE` node directly. Wrap `type_ref` in one `TypeRef::Array`
     // layer per `[]` pair found here too.
-    type_ref = with_dims(type_ref, trailing_dims(node));
+    type_ref = types::java_trailing_dimensions(type_ref, node);
     // A varargs parameter (`T... xs`) carries an `ELLIPSIS` token. Model it as a
     // `VARARG`-flagged array parameter — the declared type `T...` is `T[]` — so
     // overload resolution can both expand the tail (`T` per element) and accept a
     // direct `T[]` argument. Distinguishing this from a plain `T[]` parameter
     // requires the flag, which the array type alone cannot express.
-    let is_vararg = node
-        .children_with_tokens()
-        .any(|c| c.kind() == SyntaxKind::ELLIPSIS);
-    if is_vararg {
+    if let Some(array) = types::java_variable_arity(&type_ref, node) {
         modifiers |= Modifiers::VARARG;
-        type_ref = TypeRef::Array {
-            element: Box::new(type_ref),
-        };
+        type_ref = array;
     }
     // A declaration annotation's nullness is the parameter's, the array a
     // varargs or C-style parameter declares included, as `@NonNull T[] xs`

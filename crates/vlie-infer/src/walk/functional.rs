@@ -249,7 +249,7 @@ fn merge_descriptors<'db>(
         r2.kind(ctx.db),
     ) {
         (TypeKind::Unit, _) | (_, TypeKind::Unit) => {
-            matches!(r1.kind(ctx.db), TypeKind::Unit) && matches!(r2.kind(ctx.db), TypeKind::Unit)
+            crate::kotlin_view::is_unit(ctx.db, r1) && crate::kotlin_view::is_unit(ctx.db, r2)
         }
         (TypeKind::Primitive(a), TypeKind::Primitive(b)) => a == b,
         (TypeKind::Primitive(_), _) | (_, TypeKind::Primitive(_)) => false,
@@ -341,21 +341,8 @@ fn unbounded_wildcard_parameter<'db>(
 ) -> Type<'db> {
     let bounds = super::call::resolve_type_param_bound_types(ctx, owner, index);
     match bounds.as_slice() {
-        [bound] if !names_a_type_variable(ctx, *bound) => *bound,
+        [bound] if !bound.has_type_param(ctx.db) => *bound,
         _ => object_type(ctx.db, ctx.view),
-    }
-}
-
-/// Whether `ty` names a type variable anywhere in it.
-fn names_a_type_variable<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
-    match ty.kind(ctx.db) {
-        TypeKind::TypeParam { .. } => true,
-        TypeKind::Applied { args, .. } => args
-            .iter()
-            .filter_map(super::call::type_arg_inner)
-            .any(|a| names_a_type_variable(ctx, a)),
-        TypeKind::Array(elem) => names_a_type_variable(ctx, *elem),
-        _ => false,
     }
 }
 
@@ -823,8 +810,7 @@ fn names_type_param_of<'db>(
 
 /// Whether the lambda parameter type `tr` is `var`, which declares none.
 fn is_var(tr: &TypeRef) -> bool {
-    matches!(tr, TypeRef::Named { qualifier, name, type_args, .. }
-        if qualifier.is_empty() && type_args.is_empty() && name.as_str() == "var")
+    tr.is_var()
 }
 
 /// Whether `a` and `b` are the same type, each a subtype of the other.
@@ -1181,7 +1167,7 @@ fn check_method_ref_result<'db>(
 ) {
     // An exact reference names its one method whatever the function type,
     // so the method's result is the reference's own (JLS 15.13.1).
-    if matches!(function.ret.kind(ctx.db), TypeKind::Unit)
+    if crate::kotlin_view::is_unit(ctx.db, function.ret)
         || !decidable(ctx, function.ret)
         || !super::func::method_ref_is_exact(ctx, mref)
     {

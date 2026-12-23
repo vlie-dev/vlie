@@ -164,7 +164,7 @@ Body {
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 48..68, kind: KT_BLOCK })
     Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 46..70, kind: KT_LAMBDA_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 71..74, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Function { context: [], receiver: None, params: [], ret: Named { qualifier: [], name: Name("Unit"), type_args: [], qualifier_args: [], nullable: NotNull }, suspend: false, nullable: NotNull })], return_type: None, param_defaults: [Some(Idx::<Expr<'_>>(3))], body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 21..74, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Function { context: [], receiver: None, params: [], ret: Named { qualifier: [], name: Name("Unit"), type_args: [], qualifier_args: [], nullable: NotNull }, suspend: false, nullable: NotNull })], return_type: None, receiver_type: None, type_params: [], body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 21..74, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 7..76, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(6))
@@ -183,7 +183,7 @@ Scopes {
   48..58      ""                    Call                <error>
   58..68      ""                    Call                <error>
   48..68      ""                    Block               <error>
-  46..70      " {"                  Lambda              () -> <error>
+  46..70      " {"                  Lambda              () -> Unit
   71..74      " {}"                 Block               Unit
   21..74      " fun test(a: () -> Unit = {"  Lambda              (() -> Unit) -> Unit
   7..76       " {"                  Block               Unit

@@ -213,7 +213,7 @@ fn kotlin_number_hex_no_digits() {
 
 #[test]
 fn kotlin_binary_prefix_without_digits_reports_invalid_literal() {
-    use SyntaxKind::{IDENT, INT_LITERAL, LONG_LITERAL};
+    use SyntaxKind::{IDENT, INT_LITERAL, LONG_LITERAL, UINT_LITERAL};
 
     let prefix = Token::new(INT_LITERAL, 2);
     for (input, literal, follower) in [
@@ -224,7 +224,7 @@ fn kotlin_binary_prefix_without_digits_reports_invalid_literal() {
         ("0bf", prefix, Some(Token::new(IDENT, 1))),
         ("0BF", prefix, Some(Token::new(IDENT, 1))),
         ("0bL", Token::new(LONG_LITERAL, 3), None),
-        ("0bu", Token::new(INT_LITERAL, 3), None),
+        ("0bu", Token::new(UINT_LITERAL, 3), None),
         ("0b", prefix, None),
     ] {
         let output = token_stream(input);
@@ -264,8 +264,8 @@ fn kotlin_float_suffix_applies_only_to_decimals() {
     for (input, len, diagnostic) in [
         ("1f", 2, None),
         ("1F", 2, None),
-        ("01f", 3, Some(DiagnosticKind::KLeadingZeroInDecimalLiteral)),
-        ("1_f", 3, Some(DiagnosticKind::KNumericUnderscoreSequence)),
+        ("01f", 3, None),
+        ("1_f", 3, Some(DiagnosticKind::KMalformedFpLit)),
     ] {
         let output = token_stream(input);
         assert_eq!(output.tokens, [Token::new(FLOAT_LITERAL, len)], "{input:?}");

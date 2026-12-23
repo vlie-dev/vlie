@@ -5,122 +5,43 @@
 //! K00018 — KFloatOverflow
 //! K00019 — KFloatUnderflow
 //!
-//! Kotlin integer literals: `INT_LITERAL` (32-bit, or unsigned `u`/`U` with no long
-//! marker), `LONG_LITERAL` (64-bit, `L`/`l` suffix, optionally preceded by
-//! `u`/`U` for `ULong`). An unsigned literal that does not fit `UInt` promotes
-//! to `ULong`, so every unsigned literal is checked against `0..=u64::MAX`.
-//! Float literals: `FLOAT_LITERAL` (`f`/`F` suffix), `DOUBLE_LITERAL` (no suffix, or `d`/`D`).
-
-use std::borrow::Cow;
-use std::num::IntErrorKind;
+//! A signed literal in any radix holds at most `Long.MAX_VALUE`, an unsigned
+//! one (`u`, `uL`) at most `ULong.MAX_VALUE`; kotlinc promotes an unsuffixed
+//! literal past `Int` or `UInt` to the 64-bit type. A floating-point literal is
+//! judged as a `Double` even with an `f` suffix, because kotlinc accepts an `f`
+//! literal past the range of `Float`.
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
 use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::lexer::float_literal::double_literal_value;
+use crate::lexer::kotlin_literal::kotlin_integer_value;
 use crate::parser::SyntaxNode;
 
+/// Whether the integer literal's value is out of range. The lexer reports a
+/// literal with no digits or a wrong one, so malformed text is not judged here.
 fn kt_integer_overflow(text: &str, kind: SyntaxKind) -> bool {
-    let normalized = without_underscores(text);
-    let normalized = normalized.as_ref();
-
-    // Unsigned literals (`u`, `uL`, `lu`) promote from `UInt` to `ULong`, so the
-    // only overflow is a value that does not fit in 64 bits, in any radix.
-    if let Some(unsigned) = strip_unsigned_suffix(normalized) {
-        let (radix, digits) = split_radix_prefix(unsigned);
-        return u64_overflows(digits, radix);
-    }
-
-    // `L`/`l` is part of the token text for `LONG_LITERAL`.
-    let unsuffixed = if kind == SyntaxKind::LONG_LITERAL {
-        strip_ascii_suffix(normalized, 'l')
-    } else {
-        normalized
+    let well_formed = {
+        let digits = text
+            .trim_end_matches(['l', 'L'])
+            .trim_end_matches(['u', 'U']);
+        match digits.get(..2) {
+            Some("0x" | "0X") => digits[2..].bytes().any(|b| b.is_ascii_hexdigit()),
+            Some("0b" | "0B") => {
+                digits[2..].bytes().any(|b| b != b'_')
+                    && digits[2..].bytes().all(|b| matches!(b, b'0' | b'1' | b'_'))
+            }
+            _ => true,
+        }
     };
-    let (radix, digits) = split_radix_prefix(unsuffixed);
-    if radix != 10 {
-        // Hex and binary literals may use any 64-bit pattern (`0x8000000000000000`
-        // is `Long.MIN_VALUE`), and an `Int` pattern beyond 32 bits promotes to `Long`.
-        return u64_overflows(digits, radix);
+    if !well_formed {
+        return false;
     }
-    // Decimal literals beyond `Int` promote to `Long`; flag only values above `Long.MAX_VALUE`.
-    !digits.is_empty()
-        && matches!(
-            digits.parse::<i64>(),
-            Err(ref e) if matches!(e.kind(), IntErrorKind::PosOverflow | IntErrorKind::NegOverflow)
-        )
-}
-
-#[cfg(test)]
-fn kt_float_overflow(text: &str) -> bool {
-    kt_float_range(text).overflow
-}
-
-#[cfg(test)]
-fn kt_float_underflow(text: &str) -> bool {
-    kt_float_range(text).underflow
-}
-
-fn without_underscores(text: &str) -> Cow<'_, str> {
-    if text.as_bytes().contains(&b'_') {
-        Cow::Owned(text.replace('_', ""))
-    } else {
-        Cow::Borrowed(text)
+    let value = kotlin_integer_value(text);
+    match kind {
+        SyntaxKind::UINT_LITERAL | SyntaxKind::ULONG_LITERAL => value.is_none(),
+        _ => value.is_none_or(|v| i64::try_from(v).is_err()),
     }
-}
-
-fn strip_unsigned_suffix(text: &str) -> Option<&str> {
-    ["ul", "lu", "u"].iter().find_map(|suffix| {
-        let index = text.len().checked_sub(suffix.len())?;
-        let candidate = text.get(index..)?;
-        candidate
-            .eq_ignore_ascii_case(suffix)
-            .then(|| &text[..index])
-    })
-}
-
-fn split_radix_prefix(text: &str) -> (u32, &str) {
-    if let Some(hex) = strip_ascii_prefix(text, "0x") {
-        (16, hex)
-    } else if let Some(bin) = strip_ascii_prefix(text, "0b") {
-        (2, bin)
-    } else {
-        (10, text)
-    }
-}
-
-fn u64_overflows(digits: &str, radix: u32) -> bool {
-    !digits.is_empty()
-        && matches!(
-            u64::from_str_radix(digits, radix),
-            Err(ref e) if matches!(e.kind(), IntErrorKind::PosOverflow | IntErrorKind::NegOverflow)
-        )
-}
-
-fn strip_ascii_suffix(text: &str, suffix: char) -> &str {
-    if let Some((index, last)) = text.char_indices().next_back()
-        && last.eq_ignore_ascii_case(&suffix)
-    {
-        return &text[..index];
-    }
-    text
-}
-
-fn strip_ascii_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    let candidate = text.get(..prefix.len())?;
-    if candidate.eq_ignore_ascii_case(prefix) {
-        text.get(prefix.len()..)
-    } else {
-        None
-    }
-}
-
-fn strip_float_suffix(text: &str) -> &str {
-    if let Some((index, suffix)) = text.char_indices().next_back()
-        && matches!(suffix, 'f' | 'F' | 'd' | 'D')
-    {
-        return &text[..index];
-    }
-    text
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -130,18 +51,10 @@ struct FloatRange {
 }
 
 fn kt_float_range(text: &str) -> FloatRange {
-    let normalized = without_underscores(text);
-    let parse_text = strip_float_suffix(normalized.as_ref());
-    let is_positive_literal = !parse_text.starts_with('-');
-    match parse_text.parse::<f64>() {
-        Ok(value) => FloatRange {
-            overflow: value.is_infinite(),
-            underflow: is_positive_literal && value.is_subnormal(),
-        },
-        Err(_) => FloatRange {
-            overflow: false,
-            underflow: false,
-        },
+    let value = double_literal_value(text.trim_end_matches(['f', 'F']));
+    FloatRange {
+        overflow: value.is_some_and(f64::is_infinite),
+        underflow: value.is_some_and(f64::is_subnormal),
     }
 }
 
@@ -157,7 +70,7 @@ impl SyntaxCheck for IntegerOverflow {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -173,102 +86,18 @@ impl SyntaxCheck for IntegerOverflow {
                 continue;
             };
             let kind = tok.kind();
-            if !matches!(kind, SyntaxKind::INT_LITERAL | SyntaxKind::LONG_LITERAL) {
+            if !matches!(
+                kind,
+                SyntaxKind::INT_LITERAL
+                    | SyntaxKind::LONG_LITERAL
+                    | SyntaxKind::UINT_LITERAL
+                    | SyntaxKind::ULONG_LITERAL
+            ) {
                 continue;
             }
             if kt_integer_overflow(tok.text(), kind) {
                 out.push(Diagnostic::new(
                     DiagnosticKind::KIntegerOverflow,
-                    tok.text_range(),
-                ));
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-pub(super) struct FloatOverflow;
-
-#[cfg(test)]
-impl SyntaxCheck for FloatOverflow {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KFloatOverflow]
-    }
-
-    fn name(&self) -> &'static str {
-        "KFloatOverflow"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        for child in node.children_with_tokens() {
-            let Some(tok) = child.into_token() else {
-                continue;
-            };
-            if !matches!(
-                tok.kind(),
-                SyntaxKind::FLOAT_LITERAL | SyntaxKind::DOUBLE_LITERAL
-            ) {
-                continue;
-            }
-            if kt_float_overflow(tok.text()) {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::KFloatOverflow,
-                    tok.text_range(),
-                ));
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-pub(super) struct FloatUnderflow;
-
-#[cfg(test)]
-impl SyntaxCheck for FloatUnderflow {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KFloatUnderflow]
-    }
-
-    fn name(&self) -> &'static str {
-        "KFloatUnderflow"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        for child in node.children_with_tokens() {
-            let Some(tok) = child.into_token() else {
-                continue;
-            };
-            if !matches!(
-                tok.kind(),
-                SyntaxKind::FLOAT_LITERAL | SyntaxKind::DOUBLE_LITERAL
-            ) {
-                continue;
-            }
-            if kt_float_underflow(tok.text()) {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::KFloatUnderflow,
                     tok.text_range(),
                 ));
             }
@@ -291,7 +120,7 @@ impl SyntaxCheck for FloatRangeCheck {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -351,155 +180,66 @@ mod tests {
         )
     }
 
+    /// Integer verdicts recorded from kotlinc 2.4.20, `true` for
+    /// `INT_LITERAL_OUT_OF_RANGE`.
     #[test]
-    fn integer_overflow_detected() {
-        // 99999999999999999 exceeds Long.MAX_VALUE (9223372036854775807)
-        let diags = check_kotlin("val x = 99999999999999999999", IntegerOverflow);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KIntegerOverflow);
-    }
-
-    #[test]
-    fn long_range_int_ok() {
-        // Kotlin auto-promotes to Long when the value exceeds Int range but fits in Long.
-        let diags = check_kotlin("val x = 99999999999999", IntegerOverflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn normal_int_ok() {
-        let diags = check_kotlin("val x = 42", IntegerOverflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn long_literal_max_ok() {
-        let diags = check_kotlin("val x = 9223372036854775807L", IntegerOverflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn long_literal_overflow_detected() {
-        let diags = check_kotlin("val x = 99999999999999999999L", IntegerOverflow);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KIntegerOverflow);
-    }
-
-    #[test]
-    fn unsigned_long_literal_not_falsely_flagged() {
-        // Regression: K00016 false positive — `strip_ascii_suffix` stripped only the
-        // trailing `l`/`L`, leaving a stray `u`/`U` that broke digit parsing and was
-        // then misreported as overflow for every `uL` literal, however small.
-        for text in [
-            "val x = 10uL",
-            "val x = 10Ul",
-            "val x = 10ul",
-            "val x = 10UL",
-        ] {
-            let diags = check_kotlin(text, IntegerOverflow);
-            assert!(diags.is_empty(), "{text} must not be flagged");
+    fn integer_ranges_match_kotlinc() {
+        let cases = [
+            ("42", false),
+            ("99999999999999", false),
+            ("9223372036854775807L", false),
+            ("9223372036854775808", true),
+            ("-9223372036854775808L", true),
+            ("0xFFFFFFFF", false),
+            ("0x7FFFFFFFFFFFFFFF", false),
+            ("0x8000000000000000L", true),
+            ("0xFFFFFFFFFFFFFFFF", true),
+            ("0b10000000000000000000000000000000", false),
+            ("10uL", false),
+            ("4294967296u", false),
+            ("18446744073709551615u", false),
+            ("18446744073709551616u", true),
+            ("0xFFFFFFFFFFFFFFFFu", false),
+            ("0x10000000000000000uL", true),
+        ];
+        for (literal, overflows) in cases {
+            let diags = check_kotlin(&format!("val x = {literal}"), IntegerOverflow);
+            let kinds: Vec<_> = diags.iter().map(|d| d.kind).collect();
+            let expected: &[_] = if overflows {
+                &[DiagnosticKind::KIntegerOverflow]
+            } else {
+                &[]
+            };
+            assert_eq!(kinds, expected, "input: {literal}");
         }
     }
 
+    /// The bounds of `Double` (IEEE 754) apply to an `f` literal too, since
+    /// kotlinc 2.4.20 accepts one past the range of `Float`. A literal that
+    /// rounds to zero is not flagged.
     #[test]
-    fn hex_int_high_bit_ok() {
-        // Regression: K00016 false positive — 0x80000000 = Int.MIN_VALUE, valid Int
-        let diags = check_kotlin("val x = 0x80000000", IntegerOverflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn hex_int_max_ok() {
-        // 0xFFFFFFFF = -1 as Int — valid Kotlin Int
-        let diags = check_kotlin("val x = 0xFFFFFFFF", IntegerOverflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn hex_int_overflow_detected() {
-        // 0x1_0000_0000_0000_0000 exceeds u64::MAX — genuine overflow
-        let diags = check_kotlin("val x = 0x10000000000000000", IntegerOverflow);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KIntegerOverflow);
-    }
-
-    #[test]
-    fn hex_long_range_int_ok() {
-        // 0x100000000 fits in Long — Kotlin auto-promotes hex literals
-        let diags = check_kotlin("val x = 0x100000000", IntegerOverflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn hex_long_high_bit_ok() {
-        // 0x8000000000000000L = Long.MIN_VALUE — valid Kotlin Long
-        let diags = check_kotlin("val x = 0x8000000000000000L", IntegerOverflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn hex_long_max_ok() {
-        // 0xFFFFFFFFFFFFFFFFL = -1L — valid Kotlin Long
-        let diags = check_kotlin("val x = 0xFFFFFFFFFFFFFFFFL", IntegerOverflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn binary_int_high_bit_ok() {
-        // 0b10000000000000000000000000000000 = Int.MIN_VALUE — valid Kotlin Int
-        let diags = check_kotlin(
-            "val x = 0b10000000000000000000000000000000",
-            IntegerOverflow,
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn float_overflow_detected() {
-        // No `f` suffix → DOUBLE_LITERAL in Kotlin
-        let diags = check_kotlin("val x = 1e1000", FloatOverflow);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KFloatOverflow);
-    }
-
-    #[test]
-    fn normal_float_ok() {
-        let diags = check_kotlin("val x = 3.14", FloatOverflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn float_underflow_detected() {
-        // No `f` suffix → DOUBLE_LITERAL
-        let diags = check_kotlin("val x = 1e-310", FloatUnderflow);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KFloatUnderflow);
-    }
-
-    #[test]
-    fn float_underflow_to_zero_not_flagged() {
-        // 1e-99999 rounds to 0.0 in f64 but is not subnormal; only subnormals are flagged
-        let diags = check_kotlin("val x = 1e-99999", FloatUnderflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn normal_float_underflow_ok() {
-        let diags = check_kotlin("val x = 1.0", FloatUnderflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn zero_literal_not_underflow() {
-        // Regression: K00019 false positive — 0.0 is a valid Kotlin double literal
-        let diags = check_kotlin("val x = 0.0", FloatUnderflow);
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn zero_float_literal_not_underflow() {
-        // Regression: K00019 false positive — 0.0f is a valid Kotlin float literal
-        let diags = check_kotlin("val x = 0.0f", FloatUnderflow);
-        assert!(diags.is_empty());
+    fn floating_point_ranges_are_those_of_double() {
+        use DiagnosticKind::{KFloatOverflow, KFloatUnderflow};
+        let cases = [
+            ("3.14", None),
+            ("0.0", None),
+            ("0.0f", None),
+            ("1e1000", Some(KFloatOverflow)),
+            ("1e39", None),
+            ("3.4028235e38f", None),
+            ("3.5e38f", None),
+            ("1e39F", None),
+            ("1e1000f", Some(KFloatOverflow)),
+            ("1e-310", Some(KFloatUnderflow)),
+            ("1e-40", None),
+            ("1e-40f", None),
+            ("1e-310f", Some(KFloatUnderflow)),
+            ("1e-99999", None),
+        ];
+        for (literal, expected) in cases {
+            let diags = check_kotlin(&format!("val x = {literal}"), FloatRangeCheck);
+            let kinds: Vec<_> = diags.iter().map(|d| d.kind).collect();
+            assert_eq!(kinds, Vec::from_iter(expected), "input: {literal}");
+        }
     }
 }

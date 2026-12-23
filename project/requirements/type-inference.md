@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-20
+revised: 2026-12-22
 ---
 
 # Type Inference requirements
@@ -1510,3 +1510,45 @@ Builder-inference diagnostics MUST NOT flag an ordinary valid builder call.
 - tests: [crates/vlie-corpus/src/main.rs]
 
 `vlie check` MUST NOT report an error diagnostic on code that compiles cleanly with javac and kotlinc.
+
+## REQ-6887
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/08-type-compatibility/LocalFunctionSignatures.kt]
+
+A call to a Kotlin local function, from its own body too, and a call through a value of a function type MUST have the declared or inferred result as its type.
+
+## REQ-6889
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/08-type-compatibility/ClassReferences.kt]
+
+Kotlin's `X::class` MUST have the type `KClass<X>` and `X::class.java` the type `Class<X>`, for a simple, nested or qualified name `X`, with a non-null `X`.
+
+## REQ-6939
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/SafeCallReceiverIsNonNullIsClean.kt, tests/diagnostics/kotlin/10-type-inference/ExpectedTypeOfConstructorLambdaIsClean.kt]
+
+The receiver of a Kotlin safe call `x?.f()` MUST have the type of `x` without its null, so `it` in `x?.let { }` holds no null. The parameters of a Kotlin constructor MUST give its arguments their expected types in a call, in a supertype list and in an object expression.
+
+Without the first, every use of `it` in `x?.let { }` is reported as nullable, and without the second a lambda passed to a constructor has no parameter types and no receiver.
+
+## REQ-6955
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/ExplicitTypeArgumentsTypeALambda.kt]
+
+When a Kotlin call writes as many type arguments as the callee declares type parameters, the type inference MUST use them as the type parameters' types to select the callee and to type the call's lambda arguments.

@@ -18,7 +18,7 @@ fn from_raw_maps_every_variant_and_rejects_gaps() {
             variants += 1;
         }
     }
-    assert_eq!(variants, 473);
+    assert_eq!(variants, 475);
     assert_eq!(SyntaxKind::from_raw(0x0008), Some(SyntaxKind::ERROR));
     assert_eq!(SyntaxKind::from_raw(0x0009), None);
     assert_eq!(SyntaxKind::from_raw(u16::MAX), None);
@@ -69,6 +69,8 @@ fn operator_classification() {
 #[test]
 fn literal_classification() {
     assert!(SyntaxKind::INT_LITERAL.is_literal());
+    assert!(SyntaxKind::UINT_LITERAL.is_literal());
+    assert!(SyntaxKind::ULONG_LITERAL.is_literal());
     assert!(SyntaxKind::STRING_LITERAL.is_literal());
     assert!(SyntaxKind::REGEX_LITERAL.is_literal());
     assert!(SyntaxKind::KEYWORD_LIT.is_literal());

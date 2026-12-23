@@ -27,9 +27,10 @@ use crate::import_map::FileImportMap;
 use crate::receivers;
 use crate::types::{ImportTarget, Namespace, PathResolution, ResolvedName, StarImportSource};
 
+mod kotlin_scopes;
+pub use kotlin_scopes::package_class;
 mod lookup;
 mod shared;
-pub use shared::{declares_receiver, may_take_receiver};
 pub mod visible_names;
 
 #[cfg(test)]
@@ -144,8 +145,16 @@ pub fn resolve_callee_in_body<'db>(
             supertypes,
         );
     }
-    let callable =
-        resolve_callable_in_body(db, file_import_map, func, body, scope, name, supertypes);
+    let callable = lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::JavaCallee,
+        accepts: None,
+    }
+    .resolve(name, supertypes);
     if !callable.is_empty() {
         return callable;
     }
@@ -161,94 +170,61 @@ pub fn resolve_callee_in_body<'db>(
     )
 }
 
-/// Resolve `name` to the functions, methods and constructors in scope at
-/// `scope`, layer by layer as [`resolve_name_in_body`] does, where a variable
-/// of the name neither answers nor ends the walk.
-///
-/// Java's callee lookup ([`resolve_callee_in_body`]) resolves this way (JLS
-/// 6.5.7.1).
-fn resolve_callable_in_body<'db>(
+/// Where a body uses a name: the body `func` addresses, the scope of the use
+/// in it, and the imports of its file.
+pub struct UseSite<'a, 'db> {
+    pub imports: &'a FileImportMap<'db>,
+    pub func: FunctionLoc<'db>,
+    pub body: &'a BodyWithSourceMap<'db>,
+    pub scope: ScopeIdx<'db>,
+}
+
+/// Resolve the callee of a Kotlin call through a receiver, `receiver.f(…)`,
+/// that no member of the receiver answers: the extensions named `name` in
+/// the nearest scope that has one `accepts` takes for the receiver. A
+/// declaration of the name that can't take the receiver hides none further
+/// out, so `"a" to 1` finds the library's `to` past a file's own two-argument
+/// function `to`.
+pub fn resolve_extension_in_body<'db>(
     db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    func: FunctionLoc<'db>,
-    body: &BodyWithSourceMap<'db>,
-    scope: ScopeIdx<'db>,
+    site: &UseSite<'_, 'db>,
     name: &str,
     supertypes: &dyn InnerClassSupertypes<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
-        func,
-        body,
-        scope,
-        imports: file_import_map,
-        mode: lookup::Mode::Callable,
-        accepts: None,
+        func: site.func,
+        body: site.body,
+        scope: site.scope,
+        imports: site.imports,
+        mode: lookup::Mode::Visible(Namespace::Value),
+        accepts: Some(accepts),
     }
     .resolve(name, supertypes)
 }
 
-/// A name, and the candidates of it that [`resolve_extension_in_body`] or
-/// [`resolve_accepted_callee_in_body`] may answer with.
-#[derive(Copy, Clone)]
-pub struct AcceptedName<'a, 'db> {
-    pub name: &'a str,
-    /// Whether the call can mean a candidate. One it can't mean neither
-    /// matches nor ends the walk outward.
-    pub accepts: &'a dyn Fn(&ResolvedName<'db>) -> bool,
-}
-
-/// Resolve the callee `extension` of a Kotlin call on an explicit receiver
-/// whose own type declares no such member: the scope walk of
-/// [`resolve_name_in_body`], which a source member the call can't mean
-/// ([`may_take_receiver`]) neither matches nor ends. In
-/// `class C { fun f(b: B) = b.f() }` the call means the extension
-/// `fun B.f()` of the file, not `C.f`.
-pub fn resolve_extension_in_body<'db>(
+/// Resolve `name` to the extension properties a receiver has at `scope`: those
+/// of the nearest scope with one `accepts` takes for the receiver. No other
+/// lookup finds an extension property, because a name alone, without a
+/// receiver, doesn't denote it.
+pub fn resolve_extension_property_in_body<'db>(
     db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    func: FunctionLoc<'db>,
-    body: &BodyWithSourceMap<'db>,
-    scope: ScopeIdx<'db>,
-    extension: AcceptedName<'_, 'db>,
+    site: &UseSite<'_, 'db>,
+    name: &str,
     supertypes: &dyn InnerClassSupertypes<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
-        func,
-        body,
-        scope,
-        imports: file_import_map,
-        mode: lookup::Mode::KotlinExtension,
-        accepts: Some(extension.accepts),
+        func: site.func,
+        body: site.body,
+        scope: site.scope,
+        imports: site.imports,
+        mode: lookup::Mode::ExtensionProperty,
+        accepts: Some(accepts),
     }
-    .resolve(extension.name, supertypes)
-}
-
-/// Resolve the callee `callee` of a Kotlin call: the scope walk of
-/// [`resolve_name_in_body`], which a candidate the call can't mean neither
-/// matches nor ends. In `fun g(f: Int) = f()` the call means the function `f`
-/// farther out, because an `Int` has no `invoke`, and `xs.first()` beside a
-/// parameter `first: Int` means the extension.
-pub fn resolve_accepted_callee_in_body<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    func: FunctionLoc<'db>,
-    body: &BodyWithSourceMap<'db>,
-    scope: ScopeIdx<'db>,
-    callee: AcceptedName<'_, 'db>,
-    supertypes: &dyn InnerClassSupertypes<'db>,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
-    lookup::Lookup {
-        db,
-        func,
-        body,
-        scope,
-        imports: file_import_map,
-        mode: lookup::Mode::Visible(Namespace::Value),
-        accepts: Some(callee.accepts),
-    }
-    .resolve(callee.name, supertypes)
+    .resolve(name, supertypes)
 }
 
 /// Like [`resolve_name_in_body`], but does not filter candidates by visibility.
@@ -289,114 +265,6 @@ pub fn resolve_name_in_body_any<'db>(
     .resolve(name, supertypes)
 }
 
-/// The names Kotlin source top-level declarations resolve to from
-/// `from_file`: a function as [`ResolvedName::TopLevelFn`] and a property as
-/// a [`ResolvedName::Member`] of its file's facade (ADR-0453), each filtered
-/// by [`is_resolved_name_visible`], so a private one is visible only in its
-/// own file (REQ-2527).
-fn source_top_level_names<'db>(
-    db: &'db dyn Db,
-    members: Vec<vlie_def::SourceTopLevel<'db>>,
-    from_file: FileId,
-    from_package: &str,
-    enforce_visibility: bool,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
-    members
-        .into_iter()
-        .map(|m| {
-            if m.is_function {
-                ResolvedName::TopLevelFn {
-                    file: m.file,
-                    item_index: m.item_index,
-                }
-            } else {
-                ResolvedName::Member {
-                    owner: m.facade,
-                    member_index: m.item_index,
-                }
-            }
-        })
-        .filter(|r| is_resolved_name_visible(db, r, from_file, from_package, enforce_visibility))
-        .collect()
-}
-
-/// A resolution to a member of a Kotlin source facade, in the form the rest
-/// of resolution reads: a function as [`ResolvedName::TopLevelFn`], since a
-/// top-level function has no class item to read it from (ADR-0453).
-fn source_facade_member_as_name<'db>(
-    db: &'db dyn Db,
-    name: ResolvedName<'db>,
-) -> ResolvedName<'db> {
-    let ResolvedName::Member {
-        owner,
-        member_index,
-    } = name
-    else {
-        return name;
-    };
-    let vlie_salsa::DeclOrigin::Source(file) = owner.origin(db) else {
-        return name;
-    };
-    if !vlie_def::type_decl(db, owner).is_kotlin_file_facade(db) {
-        return name;
-    }
-    let is_function = db.lookup_file(file).is_some_and(|sf| {
-        matches!(
-            vlie_def::queries::item_tree(db, sf)
-                .items
-                .get(member_index as usize),
-            Some(vlie_def::Item::Function(_))
-        )
-    });
-    if is_function {
-        ResolvedName::TopLevelFn {
-            file,
-            item_index: member_index,
-        }
-    } else {
-        name
-    }
-}
-
-/// Visit the value declarations owned by this Kotlin file. A script has
-/// its own item tree but no JVM file facade.
-fn own_file_top_level_names<'db>(
-    db: &'db dyn Db,
-    file: FileId,
-    mut visit: impl FnMut(&str, ResolvedName<'db>),
-) {
-    use vlie_def::{Item, queries::item_tree};
-    let Some(sf) = db.lookup_file(file) else {
-        return;
-    };
-    let script = sf.language(db) == Language::KotlinScript;
-    for (idx, item) in item_tree(db, sf).items.iter().enumerate() {
-        let item_index = idx as u32;
-        match item {
-            Item::Function(f) => {
-                visit(
-                    f.name.as_str(),
-                    ResolvedName::TopLevelFn { file, item_index },
-                );
-            }
-            Item::Property(p) if p.receiver_type.is_none() => {
-                let target = if script {
-                    ResolvedName::ScriptProperty { file, item_index }
-                } else if let Some(owner) = vlie_def::source_facade(db, sf) {
-                    ResolvedName::Member {
-                        owner,
-                        member_index: item_index,
-                    }
-                } else {
-                    continue;
-                };
-                visit(p.name.as_str(), target);
-            }
-            _ => {}
-        }
-    }
-}
-
 // ── resolve_path ─────────────────────────────────────────────────────────────
 
 /// Resolve a multi-segment path (`foo.bar.baz`) one segment at a time.
@@ -405,9 +273,10 @@ fn own_file_top_level_names<'db>(
 /// prefix may start with a package, a type, or a local/member value). Each
 /// further segment is classified against the previous segment's resolution:
 ///
-/// - `Package` → look up a type in that package, or extend the package prefix.
-/// - `Type` → look up a static member (nested-type segments are not yet
-///   supported — see book Gaps).
+/// - `Package` → look up a type in that package, in Kotlin a typealias too, or
+///   extend the package prefix.
+/// - `Type` → look up a static member or a nested type, and in Kotlin a
+///   member of the object or of the companion object.
 /// - `Local` / `Member` / `Extension` → hand off to type inference via
 ///   `NeedsInference`, since the remaining segments need the value's type.
 /// - `Error` → the whole path is `Unresolved`.
@@ -426,26 +295,37 @@ pub fn resolve_path<'db>(
         return PathResolution::Unresolved;
     };
 
-    let candidates = resolve_name_in_body(
-        db,
-        file_import_map,
-        func,
-        body,
-        scope,
-        first,
-        Namespace::Both,
-        supertypes,
-    );
-    // Only the first candidate is followed when the first segment is ambiguous (e.g. an
-    // ambiguous star import) — multi-candidate qualified path resolution is not
-    // implemented (see book Gaps).
-    let Some(mut current) = candidates.into_iter().next() else {
+    let from_file = func.file(db);
+    let find = |namespace| {
+        resolve_name_in_body(
+            db,
+            file_import_map,
+            func,
+            body,
+            scope,
+            first,
+            namespace,
+            supertypes,
+        )
+    };
+    let mut candidates = find(Namespace::Both);
+    // A qualifier is no function: `Color.Red` beside a function `Color`
+    // names the class.
+    if !rest.is_empty() {
+        candidates.retain(|candidate| {
+            !matches!(candidate, ResolvedName::TopLevelFn { .. })
+                && !is_method_member(db, from_file, candidate)
+        });
+        if candidates.is_empty() {
+            candidates = find(Namespace::Type);
+        }
+    }
+    // Of several candidates for a qualifier only the first is followed.
+    let Some(mut current) = candidates.first().cloned() else {
         return PathResolution::Unresolved;
     };
 
-    let from_file = func.file(db);
     let index = vlie_def::ScopedTypeIndex::new(db, from_file);
-    let from_package = shared::package_to_string(&file_import_map.package);
     // `current` is re-classified against each segment in turn; `i` is only used to slice
     // the as-yet-unconsumed remainder (`rest[i..]`, which still includes `seg`) for the
     // `NeedsInference` handoff below.
@@ -453,44 +333,24 @@ pub fn resolve_path<'db>(
         match current {
             ResolvedName::Package(pkg) => {
                 let joined = shared::join_package(&pkg);
-                current = match index.lookup(&joined, seg).first() {
-                    Some(type_id) => ResolvedName::Type(*type_id),
+                candidates.clear();
+                let class = index.lookup(&joined, seg).first().copied().or_else(|| {
+                    vlie_def::package_type_alias(db, from_file, &joined, seg)
+                        .filter(|_| file_import_map.language.is_kotlin())
+                        .and_then(|alias| kotlin_scopes::aliased_class(db, from_file, alias))
+                });
+                current = match class {
+                    Some(class) => ResolvedName::Type(class),
                     None => ResolvedName::Package(extend_package(&pkg, seg)),
                 };
             }
             ResolvedName::Type(type_id) => {
-                let decl = vlie_def::type_decl_from(db, func.file(db), type_id);
-                let members = decl.members_by_name(db, &Name::new(seg.as_str()));
-                let owner_fqn = type_id.fqn(db);
-                let owner_file = decl_source_file(db, type_id);
-                let visible_member = members.iter().find(|m| {
-                    owner_file
-                        .map(|of| {
-                            is_visible(
-                                db,
-                                m.visibility,
-                                of,
-                                &owner_fqn.package,
-                                from_file,
-                                &from_package,
-                            )
-                        })
-                        .unwrap_or(true)
-                });
-                match visible_member {
-                    Some(m) => {
-                        current = ResolvedName::Member {
-                            owner: type_id,
-                            member_index: m.member_index,
-                        };
-                    }
-                    // Either no member by that name, or none visible from here.
-                    // Nested-type segments (`Outer.Inner`) in a multi-segment
-                    // `Expr::Path` are still resolved by the inference walk
-                    // (`infer_field_access` via `vlie_def::resolve_nested_type`),
-                    // not here — this path only classifies value/member chains.
+                candidates = names_through_type(db, file_import_map, from_file, type_id, seg);
+                match candidates.first() {
+                    Some(name) => current = name.clone(),
                     None => return PathResolution::Unresolved,
                 }
+                continue;
             }
             ResolvedName::Local(_)
             | ResolvedName::Captured { .. }
@@ -507,7 +367,49 @@ pub fn resolve_path<'db>(
         }
     }
 
-    PathResolution::Resolved(smallvec![current])
+    if candidates.is_empty() {
+        candidates.push(current);
+    }
+    PathResolution::Resolved(candidates)
+}
+
+/// What `name` names after a class name, `Type.name`: a static member or a
+/// member type. Kotlin adds the members of an object, whose name is its
+/// value, and then those of the class's companion object.
+fn names_through_type<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    from: FileId,
+    class: TypeId<'db>,
+    name: &str,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    if file_import_map.language == Language::Java {
+        let members = members_over_type_closure_impl(db, class, name, from, true);
+        if !members.is_empty() {
+            return members;
+        }
+        let view = vlie_def::ClassViewKey::of_file(db, from);
+        return match vlie_def::resolve_nested_type_in(db, view, class, name) {
+            vlie_def::NestedLookup::Declared(type_id)
+            | vlie_def::NestedLookup::Inherited { type_id, .. } => {
+                smallvec![ResolvedName::Type(type_id)]
+            }
+            vlie_def::NestedLookup::Absent => SmallVec::new(),
+        };
+    }
+    let from_package = shared::package_to_string(&file_import_map.package);
+    let mut names: SmallVec<[ResolvedName<'db>; 1]> =
+        crate::import_map::members_through_class(db, class, from, name)
+            .iter()
+            .filter_map(|target| import_target_to_resolved(db, from, target))
+            .filter(|found| is_resolved_name_visible(db, found, from, &from_package, true))
+            .collect();
+    if names.is_empty()
+        && let Some(companion) = vlie_def::companion_type_id(db, class)
+    {
+        names = members_over_type_closure_impl(db, companion, name, from, true);
+    }
+    names
 }
 
 /// Resolve a simple name where no body is in scope, from a declaration of
@@ -590,17 +492,14 @@ fn walk_scope_tower_locals<'db>(
 /// Step 2: the members named `name` of the first Kotlin implicit receiver in
 /// force at `scope` that has any.
 ///
-/// The receivers are those [`receivers::receivers_in_force`] walks:
-/// - `ScopeData::implicit_receivers` of each scope from `scope` outward —
-///   entries set during lowering, read from the scope tree's index of the
-///   scopes that hold any, so the walk skips the scopes holding none.
-/// - `receivers::compute_static_receivers` at the root Function scope — the
-///   class dispatch receiver and the extension function receiver that can be
-///   derived structurally without type inference.
+/// The receivers are those of `receivers::compute_static_receivers`, the
+/// extension receiver and the class dispatch receiver the declaration of the
+/// function gives without type inference, as
+/// [`receivers::receivers_in_force`] walks them.
 ///
 /// Inner scopes shadow outer scopes. The extension function's own receiver
-/// is closer than its enclosing class's dispatch receiver. Within one scope
-/// the stored order puts dispatch before extension.
+/// is closer than its enclosing class's dispatch receiver, and has the
+/// members its type inherits as well as those it declares (REQ-2524).
 ///
 /// **DSL marker restriction:** as the tower is walked outward, DSL-marker annotation
 /// names from already-seen receivers accumulate. An outer receiver whose type has a
@@ -618,27 +517,41 @@ fn walk_implicit_receivers<'db>(
     let from_file = func.file(db);
     let from_package = shared::package_to_string(&file_import_map.package);
     let static_receivers = receivers::compute_static_receivers(db, file_import_map, func);
-    for receiver in
-        receivers::receivers_in_force(db, file_import_map, bws, scope, &static_receivers)
-    {
+    for receiver in receivers::receivers_in_force(db, from_file, bws, scope, &static_receivers) {
         let owner = receiver.type_id;
+        // A dispatch receiver's inherited members are the enclosing class's,
+        // the next step's.
+        if receiver.kind == ImplicitReceiverKind::Extension {
+            let found: SmallVec<[ResolvedName<'db>; 1]> =
+                members_over_type_closure_impl(db, owner, name, from_file, enforce_visibility)
+                    .into_iter()
+                    .filter_map(|member| match member {
+                        ResolvedName::Member {
+                            owner,
+                            member_index,
+                        } => Some(ResolvedName::Extension {
+                            receiver: owner,
+                            member_index,
+                        }),
+                        _ => None,
+                    })
+                    .collect();
+            if !found.is_empty() {
+                return found;
+            }
+            continue;
+        }
         let decl = vlie_def::type_decl_from(db, from_file, owner);
         let found: SmallVec<[ResolvedName<'db>; 1]> = decl
-            .members_by_name(db, &Name::new(name))
+            .members_named_in(db, file_import_map.language, &Name::new(name))
             .iter()
             .filter(|m| {
                 !enforce_visibility
                     || member_is_visible(db, owner, m.member_index, from_file, &from_package)
             })
-            .map(|m| match receiver.kind {
-                ImplicitReceiverKind::Extension => ResolvedName::Extension {
-                    receiver: owner,
-                    member_index: m.member_index,
-                },
-                ImplicitReceiverKind::Dispatch => ResolvedName::Member {
-                    owner,
-                    member_index: m.member_index,
-                },
+            .map(|m| ResolvedName::Member {
+                owner,
+                member_index: m.member_index,
             })
             .collect();
         if !found.is_empty() {
@@ -703,7 +616,10 @@ pub fn inner_class_supertype_ids<'db>(
 }
 
 /// [`WrittenSupertypes`] for `class`, an anonymous or local class that
-/// `creator`'s body declares.
+/// `creator`'s body declares, with the `Enum` a local enum extends and the
+/// `Record` a local record does, which neither writes (JLS 8.9, 8.10). The
+/// class body of an enum constant extends its own enum, whatever the enum's
+/// name resolves to (JLS 8.9.1).
 fn written_supertype_ids<'db>(
     db: &'db dyn Db,
     creator: FunctionLoc<'db>,
@@ -711,6 +627,35 @@ fn written_supertype_ids<'db>(
 ) -> Vec<TypeId<'db>> {
     use vlie_hir::InnerClass;
     let creator_body = vlie_hir::function_body(db, creator);
+    let constant_body = match class {
+        InnerClass::Anonymous(index) => creator_body
+            .body
+            .anonymous_classes
+            .get(index as usize)
+            .is_some_and(vlie_hir::AnonymousClassInfo::is_enum_constant_body),
+        InnerClass::Local(_) => false,
+    };
+    if constant_body {
+        return vlie_hir::inner_class_type_id(db, creator)
+            .or_else(|| enclosing_type_ids(db, creator).first().copied())
+            .into_iter()
+            .collect();
+    }
+    let implicit = match class {
+        InnerClass::Local(index) => creator_body
+            .body
+            .local_classes
+            .get(index as usize)
+            .and_then(|info| match info.kind {
+                vlie_def::ClassKind::Enum => Some("Enum"),
+                vlie_def::ClassKind::Record => Some("Record"),
+                _ => None,
+            })
+            .and_then(|name| {
+                vlie_def::resolve_type_id_from(db, creator.file(db), "java.lang", name)
+            }),
+        InnerClass::Anonymous(_) => None,
+    };
     let supertypes: Vec<vlie_def::TypeRef> = match class {
         InnerClass::Anonymous(anon_idx) => creator_body
             .body
@@ -750,7 +695,7 @@ fn written_supertype_ids<'db>(
             // (`class Base {} class Sub extends Base {}`, JLS §6.3 / §6.5.5.1).
             if let vlie_def::TypeRef::Named {
                 qualifier, name, ..
-            } = supertype
+            } = supertype.unannotated()
                 && qualifier.is_empty()
             {
                 let self_local = match class {
@@ -798,6 +743,7 @@ fn written_supertype_ids<'db>(
                 &enclosing_class_path,
             )
         })
+        .chain(implicit)
         .collect()
 }
 
@@ -832,15 +778,12 @@ fn anonymous_class_scope<'db>(
     // it to the outermost local or anonymous class: its own members, then
     // what it inherits. The outermost one's declaration sets the scope the
     // captures come from.
-    let mut declaration = None;
+    let mut outermost = class;
     for layer in class_layers(&creator_body.body, class) {
         // Every own member of the name, each overload of a method among
         // them, and whether they are methods.
-        let (own, are_methods, site): (SmallVec<[ResolvedName<'db>; 1]>, bool, _) = match layer {
+        let (own, are_methods): (SmallVec<[ResolvedName<'db>; 1]>, bool) = match layer {
             InnerClass::Anonymous(anon_idx) => {
-                let Some(info) = creator_body.body.anonymous_classes.get(anon_idx as usize) else {
-                    return SmallVec::new();
-                };
                 let owner = vlie_hir::anonymous_class_type_id(db, creator, anon_idx);
                 let mut are_methods = false;
                 let own = vlie_hir::local_or_anon_members(db, owner)
@@ -856,12 +799,9 @@ fn anonymous_class_scope<'db>(
                         }
                     })
                     .collect();
-                (own, are_methods, info.declaration_site.clone())
+                (own, are_methods)
             }
             InnerClass::Local(local_index) => {
-                let Some(info) = creator_body.body.local_classes.get(local_index as usize) else {
-                    return SmallVec::new();
-                };
                 let owner =
                     vlie_hir::local_class_type_id(db, &creator_body.body, creator, local_index);
                 let item = owner.and_then(|owner| vlie_hir::local_class_item(db, owner));
@@ -882,7 +822,7 @@ fn anonymous_class_scope<'db>(
                         .collect(),
                     _ => SmallVec::new(),
                 };
-                (own, are_methods, Some(info.declaration_site.clone()))
+                (own, are_methods)
             }
         };
         let own = keep(own);
@@ -946,11 +886,15 @@ fn anonymous_class_scope<'db>(
             if !inherited.is_empty() {
                 return inherited;
             }
+            let companions = companion_members(db, base, name, file, enforce_visibility, keep);
+            if !companions.is_empty() {
+                return companions;
+            }
         }
-        declaration = site;
+        outermost = layer;
     }
 
-    let scope = capture_scope(&creator_body, declaration.as_ref());
+    let scope = capture_scope(&creator_body, outermost);
     let captured = keep(
         walk_scope_tower_locals(db, file_import_map, creator, &creator_body, scope, name)
             .into_iter()
@@ -981,46 +925,72 @@ fn anonymous_class_scope<'db>(
 }
 
 /// The scope of `creator_body` whose locals a class declared in it
-/// captures: the scope of the expression at `declaration`, the declaration
-/// site of the outermost local or anonymous class around the body reading
-/// them, or the body's root when the site isn't one of its expressions.
+/// captures: the scope `outermost`, the outermost local or anonymous class
+/// around the body reading them, is declared in, or the body's root when
+/// lowering recorded none.
 fn capture_scope<'db>(
     creator_body: &BodyWithSourceMap<'db>,
-    declaration: Option<&vlie_hir::CstPtr>,
+    outermost: vlie_hir::InnerClass,
 ) -> ScopeIdx<'db> {
-    declaration
-        .and_then(|ptr| creator_body.source_map.expr_map.get(ptr))
-        .and_then(|e| creator_body.scopes.expr_scopes.get(e).copied())
-        .unwrap_or(creator_body.scopes.root)
-}
-
-/// The scope of the body declaring the local or anonymous class `func` is a
-/// member of whose locals the class captures, with that body's address:
-/// the scope at the declaration of the outermost such class around `func`
-/// within that body (JLS 6.3, 15.9.5). `None` for a member of a class the
-/// item tree declares.
-pub(super) fn captured_locals_scope<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-) -> Option<(FunctionLoc<'db>, Arc<BodyWithSourceMap<'db>>, ScopeIdx<'db>)> {
     use vlie_hir::InnerClass;
-    let class = func.inner_class(db)?;
-    let creator = vlie_hir::declaring_function(db, func);
-    let creator_body = vlie_hir::function_body(db, creator);
-    let declaration = match class_layers(&creator_body.body, class).last()? {
+    let scope = match outermost {
         InnerClass::Anonymous(index) => creator_body
             .body
             .anonymous_classes
-            .get(*index as usize)
-            .and_then(|info| info.declaration_site.clone()),
+            .get(index as usize)
+            .and_then(|info| info.declaration_site.as_ref())
+            .and_then(|ptr| creator_body.source_map.expr_map.get(ptr))
+            .and_then(|e| creator_body.scopes.expr_scopes.get(e).copied()),
         InnerClass::Local(index) => creator_body
-            .body
-            .local_classes
-            .get(*index as usize)
-            .map(|info| info.declaration_site.clone()),
+            .scopes
+            .local_class_scopes
+            .get(index as usize)
+            .copied(),
     };
-    let scope = capture_scope(&creator_body, declaration.as_ref());
-    Some((creator, creator_body, scope))
+    scope.unwrap_or(creator_body.scopes.root)
+}
+
+/// Where a class declared in a body captures that body's locals.
+pub struct CaptureSite<'db> {
+    /// The body that declares the class.
+    pub owner: FunctionLoc<'db>,
+    /// That body, lowered.
+    pub body: Arc<BodyWithSourceMap<'db>>,
+    /// The outermost class around the member within that body.
+    pub class: vlie_hir::InnerClass,
+    /// The scope at that class's declaration.
+    pub scope: ScopeIdx<'db>,
+}
+
+/// Where the local or anonymous class `func` is a member of captures the
+/// locals of the body declaring it (JLS 6.3, 15.9.5). `None` for a member of
+/// a class the item tree declares.
+pub fn capture_site<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<CaptureSite<'db>> {
+    let class = func.inner_class(db)?;
+    let owner = vlie_hir::declaring_function(db, func);
+    let body = vlie_hir::function_body(db, owner);
+    let class = *class_layers(&body.body, class).last()?;
+    let scope = capture_scope(&body, class);
+    Some(CaptureSite {
+        owner,
+        body,
+        class,
+        scope,
+    })
+}
+
+/// Whether a body around the class `func` is a member of declares a local
+/// `name` that is in scope where that class is declared.
+pub fn captures_local<'db>(db: &'db dyn Db, func: FunctionLoc<'db>, name: &str) -> bool {
+    let mut inner = func;
+    while let Some(site) = capture_site(db, inner) {
+        let mut named = site.body.scopes.bindings_named(site.scope, name);
+        if named.next().is_some() {
+            return true;
+        }
+        inner = site.owner;
+    }
+    false
 }
 
 /// The members named `name` that a class declared in a body inherits from
@@ -1097,8 +1067,6 @@ fn member_name(member: &vlie_def::MemberItem) -> Option<&str> {
 }
 
 /// Step 3: members of the function's enclosing classes, visibility-filtered.
-/// With `companions`, as for a Kotlin caller, each class is followed by its
-/// companion object, whose members a simple name in the class reaches.
 ///
 /// A simple name means a member of the innermost enclosing class that has a
 /// member of that name, its own or inherited, and only when none has one the
@@ -1110,17 +1078,16 @@ fn enclosing_class_members<'db>(
     func: FunctionLoc<'db>,
     name: &str,
     enforce_visibility: bool,
-    companions: bool,
     keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let mut owners = Vec::new();
-    for owner in enclosing_type_ids(db, func) {
-        owners.push(owner);
-        if companions {
-            owners.extend(vlie_def::companion_type_id(db, owner));
-        }
-    }
-    members_of_enclosing(db, func.file(db), &owners, name, enforce_visibility, keep)
+    members_of_enclosing(
+        db,
+        func.file(db),
+        &enclosing_type_ids(db, func),
+        name,
+        enforce_visibility,
+        keep,
+    )
 }
 
 /// The members named `name` of the first of `enclosing`, innermost first,
@@ -1144,6 +1111,66 @@ fn members_of_enclosing<'db>(
         if !found.is_empty() {
             return found;
         }
+        let found = companion_members(db, owner, name, from_file, enforce_visibility, keep);
+        if !found.is_empty() {
+            return found;
+        }
+        let alias = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
+        let found = vlie_def::enclosing_type_alias_named(db, from_file, &[owner], &alias)
+            .and_then(|alias| kotlin_scopes::aliased_class(db, from_file, alias))
+            .map(|class| smallvec![ResolvedName::Type(class)])
+            .map(keep)
+            .unwrap_or_default();
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    SmallVec::new()
+}
+
+/// The members named `name` a Kotlin class's code sees through companion
+/// objects: those of the class's own companion, or else of the nearest
+/// superclass or interface whose companion has any `keep` leaves, so a call
+/// passes over a companion none of whose functions takes it. Kotlin puts a class's
+/// companion right after its instance, inside the class around it. Java code
+/// reaches a companion by name alone.
+fn companion_members<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+    name: &str,
+    from_file: FileId,
+    enforce_visibility: bool,
+    keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let kotlin = db
+        .lookup_file(from_file)
+        .is_some_and(|file| matches!(file.language(db), Language::Kotlin | Language::KotlinScript));
+    if !kotlin {
+        return SmallVec::new();
+    }
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut level = vec![class];
+    while !level.is_empty() {
+        let mut above = Vec::new();
+        for class in level {
+            if !seen.insert(class) {
+                continue;
+            }
+            if let Some(companion) = vlie_def::companion_type_id(db, class) {
+                let found = keep(members_over_type_closure_impl(
+                    db,
+                    companion,
+                    name,
+                    from_file,
+                    enforce_visibility,
+                ));
+                if !found.is_empty() {
+                    return found;
+                }
+            }
+            above.extend(supertypes_of(db, from_file, class));
+        }
+        level = above;
     }
     SmallVec::new()
 }
@@ -1850,6 +1877,7 @@ fn erase_supertype_arg<'db>(
             ParamKeys::Resolved => Some(class_key(&tid.fqn(db))),
             ParamKeys::Written => tid.fqn(db).class_path.last().cloned(),
         },
+        vlie_def::SupertypeTypeArg::Stated { ty, .. } => erase_supertype_arg(db, ty, keys, subst),
         // The same keys `type_ref_shape_key` gives an array and a primitive.
         vlie_def::SupertypeTypeArg::Array(element) => erase_supertype_arg(db, element, keys, subst)
             .map(|key| smol_str::SmolStr::new(format!("[{key}"))),
@@ -1890,7 +1918,7 @@ fn class_key(fqn: &vlie_salsa::FqName) -> smol_str::SmolStr {
 fn bytecode_named_key(tr: &vlie_def::TypeRef) -> Option<smol_str::SmolStr> {
     let vlie_def::TypeRef::Named {
         qualifier, name, ..
-    } = tr
+    } = tr.unannotated()
     else {
         return None;
     };
@@ -1997,12 +2025,15 @@ fn visible_members_of<'db>(
         }
         return found;
     }
+    let language = db
+        .lookup_file(from_file)
+        .map_or(Language::Java, |file| file.language(db));
     for part in vlie_def::source_facade_parts(db, owner) {
         let decl = vlie_def::type_decl_from(db, from_file, part);
         let part_fqn = part.fqn(db);
         let part_file = decl_source_file(db, part);
         found.extend(
-            decl.members_by_name(db, &Name::new(name))
+            decl.members_named_in(db, language, &Name::new(name))
                 .iter()
                 .filter(|m| {
                     // A class file's member follows the access its class
@@ -2103,7 +2134,8 @@ fn erased_param_key(
             named,
         ),
     };
-    let (vlie_def::TypeRef::Named { name, .. } | vlie_def::TypeRef::TypeVariable { name, .. }) = tr
+    let (vlie_def::TypeRef::Named { name, .. } | vlie_def::TypeRef::TypeVariable { name, .. }) =
+        tr.unannotated()
     else {
         return type_ref_shape_key(tr, named);
     };
@@ -2369,10 +2401,10 @@ fn bytecode_member_arity<'db>(
     Some((param_refs.len(), is_vararg, keys))
 }
 
-/// Steps 4-7: explicit imports, a Kotlin file's own top-level declarations,
-/// same-package types and the package's other Kotlin top-level
-/// declarations, then the `on_demand` list (star imports followed by
-/// implicit imports, in stored order).
+/// Steps 4-7: explicit imports, the declarations of the file's package, then
+/// the `on_demand` list (star imports followed by implicit imports, in stored
+/// order). A Kotlin file's package and star imports are
+/// [`kotlin_scopes::KotlinScopes`]'.
 ///
 /// Each sub-step's candidates are namespace-filtered, and filtered by
 /// `keep`, the caller's per-step filter, before the emptiness check, not
@@ -2394,8 +2426,8 @@ fn resolve_name_via_import_map<'db>(
     if let Some(targets) = map.explicit.get(name) {
         let results: SmallVec<[ResolvedName<'db>; 1]> = targets
             .iter()
-            .filter_map(import_target_to_resolved)
-            .map(|r| source_facade_member_as_name(db, r))
+            .filter_map(|target| import_target_to_resolved(db, from_file, target))
+            .map(|r| kotlin_scopes::source_facade_member_as_name(db, r))
             .filter(|r| {
                 is_resolved_name_visible(db, r, from_file, &from_package, enforce_visibility)
             })
@@ -2406,19 +2438,16 @@ fn resolve_name_via_import_map<'db>(
         }
     }
 
-    // A Kotlin file's own top-level functions and properties, which rank
-    // with the rest of its package, below an explicit import (ADR-0453).
-    if matches!(map.language, Language::Kotlin | Language::KotlinScript) && ns != Namespace::Type {
-        let mut own = SmallVec::new();
-        own_file_top_level_names(db, from_file, |declared, target| {
-            if declared == name {
-                own.push(target);
-            }
-        });
-        let results = keep(own);
-        if !results.is_empty() {
-            return results;
+    if map.language.is_kotlin() {
+        return kotlin_scopes::KotlinScopes {
+            db,
+            map,
+            from_file,
+            from_package: &from_package,
+            ns,
+            enforce_visibility,
         }
+        .resolve(name, keep);
     }
 
     let index = vlie_def::ScopedTypeIndex::new(db, from_file);
@@ -2435,27 +2464,6 @@ fn resolve_name_via_import_map<'db>(
     ));
     if !results.is_empty() {
         return results;
-    }
-
-    // A Kotlin top-level declaration of another file of the package
-    // (ADR-0453).
-    if matches!(map.language, Language::Kotlin | Language::KotlinScript) {
-        let results = keep(shared::filter_ns(
-            source_top_level_names(
-                db,
-                vlie_def::source_package_member(db, from_file, &from_package, name)
-                    .into_iter()
-                    .filter(|m| !vlie_salsa::same_declaring_file(db, m.file, from_file))
-                    .collect(),
-                from_file,
-                &from_package,
-                enforce_visibility,
-            ),
-            ns,
-        ));
-        if !results.is_empty() {
-            return results;
-        }
     }
 
     keep(resolve_name_on_demand(
@@ -2527,45 +2535,8 @@ fn resolve_name_on_demand<'db>(
                 if !results.is_empty() {
                     return results;
                 }
-                // A Kotlin top-level declaration on the *classpath* is not in
-                // the workspace type index and is not a type, so the lookup
-                // above can never see it: `apply`, `let` and `run` live as
-                // members of `kotlin.StandardKt`'s parts, reached only through
-                // the implicit `kotlin.*` on-demand import. Restricted to file
-                // facades by `classpath_package_member`, so an ordinary Java
-                // class's `public static` method in a star-imported package
-                // does not start answering bare calls.
-                // The same for a Kotlin source package (ADR-0453).
-                if matches!(map.language, Language::Kotlin | Language::KotlinScript) {
-                    let results = shared::filter_ns(
-                        source_top_level_names(
-                            db,
-                            vlie_def::source_package_member(db, from_file, &pkg_str, name),
-                            from_file,
-                            from_package,
-                            enforce_visibility,
-                        ),
-                        ns,
-                    );
-                    if !results.is_empty() {
-                        return results;
-                    }
-                }
-                if matches!(map.language, Language::Kotlin | Language::KotlinScript) {
-                    let members = vlie_def::classpath_package_members(
-                        db,
-                        vlie_def::ClassViewKey::of_file(db, from_file),
-                        &pkg_str,
-                        name,
-                    )
-                    .map(|(owner, member_index)| ResolvedName::Member {
-                        owner,
-                        member_index,
-                    });
-                    static_methods.extend(shared::filter_ns(members.collect(), ns));
-                }
             }
-            StarImportSource::Type(type_id) if map.language == Language::Java => {
+            StarImportSource::Type(type_id) => {
                 // JLS 7.5.2: a Java non-static type-import-on-demand
                 // (`import pkg.Cls.*;`) imports accessible member types only,
                 // never static methods or fields (which require `import static`,
@@ -2587,14 +2558,13 @@ fn resolve_name_on_demand<'db>(
                     }
                 }
             }
-            StarImportSource::Type(type_id) | StarImportSource::Static(type_id) => {
+            StarImportSource::Static(type_id) => {
                 // JLS §7.5.4: a static-import-on-demand imports *all*
                 // accessible static members of the named type, inherited ones
                 // included. Looking only at the type's own declarations left
                 // an inherited helper (jackson's `DatabindTestUtil.*` star
                 // import, where `q`/`a2q` live on the `JacksonTestUtilBase`
                 // superclass) unresolved at every use site.
-                let is_static_import = matches!(&star.source, StarImportSource::Static(_));
                 let mut results = shared::filter_ns(
                     members_over_type_closure_impl(
                         db,
@@ -2605,12 +2575,10 @@ fn resolve_name_on_demand<'db>(
                     ),
                     ns,
                 );
-                if is_static_import {
-                    // JLS §7.5.4: `import static T.*;` imports only `static`
-                    // members (fields, methods, and static member types), never
-                    // instance fields or instance methods of `T`.
-                    results.retain(|r| is_static_imported_member(db, from_file, r));
-                }
+                // JLS §7.5.4: `import static T.*;` imports only `static`
+                // members (fields, methods, and static member types), never
+                // instance fields or instance methods of `T`.
+                results.retain(|r| is_static_imported_member(db, from_file, r));
                 if ambiguous_java_type {
                     results.retain(|r| !matches!(r, ResolvedName::Type(_)));
                 }
@@ -2647,9 +2615,8 @@ fn resolve_name_on_demand<'db>(
     static_methods
 }
 
-/// Whether `candidate` names a method declaration — the only member kind whose
 /// Whether `candidate` may be brought into scope by a Java static-import-on-demand
-/// (`import static T.*;`, JLS §7.5.4): a `static` field/method/enum constant, or
+/// (`import static T.*;`, JLS §7.5.4) or a Kotlin star import of a class: a `static` field/method/enum constant, or
 /// a static member type (interfaces, enums, records, and annotation types are
 /// implicitly static per JLS §8.5.1 / §9.1.1.3).
 fn is_static_imported_member<'db>(
@@ -2734,12 +2701,16 @@ fn is_resolved_name_visible<'db>(
             member_index,
         } => member_is_visible(db, owner, member_index, from_file, from_package),
         ResolvedName::ScriptProperty { file, .. } => file == from_file,
-        // Kotlin has no package-private access, and `internal` waits for
-        // module identity (#764), so only a private function is hidden.
+        // Kotlin has no package-private access.
         ResolvedName::TopLevelFn { file, item_index } => {
             vlie_salsa::same_declaring_file(db, file, from_file)
-                || top_level_fn_visibility(db, file, item_index)
-                    != Some(vlie_def::Visibility::Private)
+                || match top_level_fn_visibility(db, file, item_index) {
+                    Some(vlie_def::Visibility::Private) => false,
+                    Some(vlie_def::Visibility::Internal) => {
+                        vlie_salsa::can_read_internal(db, from_file, file)
+                    }
+                    _ => true,
+                }
         }
         ResolvedName::Local(_)
         | ResolvedName::Captured { .. }
@@ -2832,8 +2803,17 @@ fn member_is_visible<'db>(
     visible_by_origin(db, owner, member.visibility, from_file, from_package)
 }
 
-fn import_target_to_resolved<'db>(target: &ImportTarget<'db>) -> Option<ResolvedName<'db>> {
+/// The declaration an import brings in, a typealias as the class it stands
+/// for.
+fn import_target_to_resolved<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    target: &ImportTarget<'db>,
+) -> Option<ResolvedName<'db>> {
     match target {
+        ImportTarget::TypeAlias(alias) => {
+            kotlin_scopes::aliased_class(db, from, *alias).map(ResolvedName::Type)
+        }
         ImportTarget::Type(t) => Some(ResolvedName::Type(*t)),
         ImportTarget::Member {
             owner,

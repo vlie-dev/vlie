@@ -129,7 +129,7 @@ Body {
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Float(1.0) }) @Some(CstPtr { range: 49..53, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Call(method: "bar", args: [Idx::<Expr<'_>>(0)], type_args: []) @Some(CstPtr { range: 21..54, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Call(method: "bar", args: [Idx::<Expr<'_>>(0)], type_args: [Annotated { annotations: [Annotation { name: Name("Ann"), qualifier: None, arguments: [AnnotationArgument { name: None, class_literal: None, enum_constant: None, boolean: None, number: None, string_value: None, elements: None, annotation: None }], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("Float"), type_args: [], qualifier_args: [], nullable: NotNull } }]) @Some(CstPtr { range: 21..54, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..56, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(2))

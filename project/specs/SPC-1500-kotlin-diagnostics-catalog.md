@@ -12,11 +12,11 @@ states: [REQ-7300, REQ-7710, REQ-3427, REQ-9716, REQ-9717, REQ-9721, REQ-9744]
 
 | Field                         | Value                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **347** total (**335** `Error`, **12** `Warning`, **0** `Information`, **0** `Hint`): 344 in compiler-rule themes `00`–`24`, `27`, and `29` (including 1 defined-but-unemitted kind `K06005` and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), and 2 in internal band `90` (`K90001`, `K90002`) |
+| Implemented codes (`kind.rs`) | **354** total (**342** `Error`, **12** `Warning`, **0** `Information`, **0** `Hint`): 351 in compiler-rule themes `00`–`24`, `27`, and `29` (including 1 defined-but-unemitted kind `K06005` and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), and 2 in internal band `90` (`K90001`, `K90002`) |
 | Populated themes              | 26 compiler-rule themes (`00`–`24`, `27`), advisory theme `46` (`K46001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26`, `29`, `30`, and `32` and advisory themes `40`–`45`, `47`–`48`, `50`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                  |
 | Emitting crates               | `vlie-common` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                        |
 
-All 347 implemented Kotlin descriptors are declared in `diagnostics!` in `crates/vlie-common/src/diagnostics/kind.rs`. All 344 compiler-rule descriptors carry `Counterpart::Kotlinc`, and 3 carry `Counterpart::VlieOnly` (`K46001`, `K90001`, `K90002`). One descriptor (`K01066` `KWrappedLhsInAssignment`) uses `LevelRule::Gated` (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`), and the other 346 use `LevelRule::Fixed`.
+All 354 implemented Kotlin descriptors are declared in `diagnostics!` in `crates/vlie-common/src/diagnostics/kind.rs`. All 351 compiler-rule descriptors carry `Counterpart::Kotlinc`, and 3 carry `Counterpart::VlieOnly` (`K46001`, `K90001`, `K90002`). One descriptor (`K01066` `KWrappedLhsInAssignment`) uses `LevelRule::Gated` (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`), and the other 353 use `LevelRule::Fixed`.
 
 ## Scope
 
@@ -121,7 +121,7 @@ Each card names the single stage that owns and emits it (`SPC-0230`):
 - **Import map (`vlie-resolve`)**: `resolution_diagnostics`, reading `file_import_map`.
 - **Type inference (`vlie-infer`)**: `type_diagnostics`, covering per-body `inference`, implicit-return checks, type-parameter misuse, and member delegate checks.
 - **Flow analysis (`vlie-cfg`)**: `file_flow_diagnostics` / `flow_diagnostics` over the CFG.
-- **Semantic and HIR analysis (`vlie-analysis`)**: `semantic_diagnostics` over resolved declarations and `hir_diagnostics` for lowering diagnostics (such as `K90002` from `BodySourceMap::diagnostics`) and the `K04002` file check.
+- **Semantic and HIR analysis (`vlie-analysis`)**: `semantic_diagnostics` over resolved declarations and `hir_diagnostics` for lowering diagnostics (such as `K90002` from `BodySourceMap::diagnostics`).
 - **Analysis driver (`vlie-analysis`)**: catches unit panics at the file boundary and reports `K90001`.
 
 ## Failure paths

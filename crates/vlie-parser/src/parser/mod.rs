@@ -347,9 +347,11 @@ const KOTLIN_PARSER_CODES: &[DiagnosticKind] = &[
     DiagnosticKind::KExpectedWhileKeyword,
     DiagnosticKind::KExpressionBodyIsDeclaration,
     DiagnosticKind::KFunTypeParamNoDefault,
+    DiagnosticKind::KMissingStatementSeparator,
     DiagnosticKind::KModifierNotAllowedInForParam,
     DiagnosticKind::KModifierNotAllowedInFunType,
     DiagnosticKind::KNullableTypeMultiple,
+    DiagnosticKind::KSpaceBeforeLabel,
     DiagnosticKind::KThrowRequiresExpression,
     DiagnosticKind::KUnexpectedAfterCallableRef,
     DiagnosticKind::KUnexpectedInAnnotationArgument,
@@ -730,6 +732,20 @@ pub fn parse_java_raw(source: &str) -> usize {
 
 /// Parse a Kotlin source file.
 pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KotlinFile> {
+    parse_kotlin_with(source, mode, kotlin::declarations::parse_source_file)
+}
+
+/// Parse a Kotlin script (`.kts`), whose top level holds statements and
+/// expressions beside declarations. They are all children of the file node.
+pub fn parse_kotlin_script(source: &str, mode: ParseMode) -> Parse<KotlinFile> {
+    parse_kotlin_with(source, mode, kotlin::declarations::parse_script_file)
+}
+
+fn parse_kotlin_with(
+    source: &str,
+    mode: ParseMode,
+    parse_file: fn(&mut self::core::Parser),
+) -> Parse<KotlinFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
@@ -740,7 +756,7 @@ pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KotlinFile> {
     let mut p = Parser::new(token_source, mode);
 
     let m = p.start();
-    kotlin::declarations::parse_source_file(&mut p);
+    parse_file(&mut p);
     // Drain any remaining tokens (e.g., if fuel was exhausted and parser stopped early).
     if p.has_remaining_tokens() {
         p.refuel();

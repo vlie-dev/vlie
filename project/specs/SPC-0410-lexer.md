@@ -2,7 +2,7 @@
 id: SPC-0410
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states:
   [
     REQ-1500,
@@ -63,7 +63,7 @@ Entry points:
 
 - `vlie_parser::lexer::java::token_stream(input: &str) -> LexOutput` (also re-exported at crate root)
 - `vlie_parser::lexer::kotlin::token_stream(input: &str) -> LexOutput`
-- Literal value decoders: `lexer::java_literal::java_string_value` and `lexer::kotlin_literal::{kotlin_template_part_value, kotlin_string_ref_name}`
+- Literal value decoders: `lexer::java_literal::{java_string_value, java_char_value}`, `lexer::kotlin_literal::{kotlin_template_part_value, kotlin_string_ref_name, kotlin_char_value, kotlin_integer_value}`, and `lexer::float_literal::{float_literal_value, double_literal_value}`. String decoders return `vlie_common::JvmString`, which holds UTF-8 text or, when a surrogate is unpaired, the UTF-16 code units. HIR lowering, constant evaluation, and the literal-range checks share these decoders
 
 ```rust
 pub struct Token {
@@ -127,8 +127,8 @@ If dispatch consumes nothing, the release build takes one character as a `Syntax
 - **Cursor, shebang, whitespace, and comments**: Uses plain `Cursor` with no Unicode pre-scan. A leading `#!` line becomes `SHEBANG` (`REQ-1515`). Horizontal whitespace covers space, tab, `U+000B`, and `U+000C`; line terminators are LF, CR, CRLF, NEL (`U+0085`), LS (`U+2028`), and PS (`U+2029`), each emitting `NEWLINE`. Block comments nest (`REQ-1513`); `/**` not followed by `/` emits `DOC_COMMENT`.
 - **Keywords and identifiers**: `kotlin_keyword` matches Kotlin's hard keywords (`as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while`); `as?` lexes as `KT_AS_SAFE_KW`. Soft keywords (~40) lex as `IDENT` (`REQ-1503`). `$` is excluded from identifiers and emits `ERROR` outside templates (`REQ-1516`). Backtick identifiers produce `IDENT` (or `ERROR` with `K00031`/`K00033` if unterminated or containing a newline; empty ` ` `` emits `IDENT` with `K00032`).
 - **String templates (`REQ-1517`, `REQ-8011`, `REQ-8012`, `REQ-8013`, `REQ-8015`)**: Stateful lexer with `Mode::{Normal, SingleLineString { dollar_count }, MultiLineString { dollar_count }}`, `brace_depth`, and `stack: Vec<(Mode, u32)>`. Strings open with `STRING_TEMPLATE_START` and close with `STRING_TEMPLATE_END` (single-line at `"` or newline with `K00004`; multi-line at the first `"""` not followed by `"`). `$name` and `` $`name` `` emit `STRING_REF`. `${` emits `TEMPLATE_ENTRY_START` and pushes state until a matching `}` emits `TEMPLATE_ENTRY_END` and pops. An `INTERPOLATION_PREFIX` of `N` `$` before `"` sets `dollar_count = N` (`REQ-1517`). Only the final `N` dollars of a run before a valid reference or expression open interpolation. Other dollar signs remain literal. Raw `"""` strings keep backslashes literal (`REQ-8015`). `kotlin_literal` decodes template parts and `$name` references.
-- **Chars and escapes**: Both single-line strings and char literals route escapes through `lex_kotlin_escape` (`n r t \ ' " $ b f \uXXXX`). Each Unicode escape consumes four hex digits and accepts any UTF-16 code unit. The UTF-8 string decoder combines surrogate pairs into one scalar and reads an unpaired surrogate as U+FFFD. Extra hex digits count as string content in quoted strings and produce `K00026` in char literals.
-- **Numbers (`REQ-7606`)**: Decimal, hex (`0x`), and binary (`0b`) with no octal form; leading zeros on multi-digit decimals emit `K00035` (`KLeadingZeroInDecimalLiteral`). Lowercase `l` emits `K00034` (`KWrongLongSuffix`) while still returning `LONG_LITERAL`. Suffix `u`/`U` returns `INT_LITERAL` and `uL`/`UL` returns `LONG_LITERAL`; fractional underscores emit `K00017`. Only decimal literals take a float suffix. A binary prefix with no digits before an identifier reports `K00011` and leaves the identifier for its own token.
+- **Chars and escapes**: Both single-line strings and char literals route escapes through `lex_kotlin_escape` (`n r t \ ' " $ b \uXXXX`). Each Unicode escape consumes four hex digits and accepts any UTF-16 code unit. The string decoder combines surrogate pairs into one scalar and keeps an unpaired surrogate as its code unit. Extra hex digits count as string content in quoted strings and produce `K00026` in char literals.
+- **Numbers (`REQ-7606`)**: Decimal, hex (`0x`), and binary (`0b`) with no octal form; leading zeros on multi-digit decimal integers emit `K00035` (`KLeadingZeroInDecimalLiteral`), while floating-point literals may start with zeros. Lowercase `l` emits `K00034` (`KWrongLongSuffix`) without changing the token kind. The suffix selects the kind: none `INT_LITERAL`, `L` `LONG_LITERAL`, `u`/`U` `UINT_LITERAL`, `uL`/`UL` `ULONG_LITERAL`. An underscore between digits is valid in every part of a number. A floating-point part that starts or ends with an underscore emits `K00017`, and an integer that does emits `K00014`. Only decimal literals take a float suffix. A binary prefix with no digits before an identifier reports `K00011` and leaves the identifier for its own token.
 - **Operators**: `kotlin_helpers::lex_operator` adds `?.` (`SAFE_DOT`), `!!` (`BANG_BANG`), `?:` (`ELVIS`), `..` (`RANGE`), `..<` (`RANGE_UNTIL`), `...` (`ELLIPSIS`), `===` (`EQ_EQ_EQ`), `!==` (`BANG_EQ_EQ`), `=>` (`FAT_ARROW`), and `;;` (`DOUBLE_SEMICOLON`). `?::` lexes as `QUESTION` followed by `COLON_COLON`.
 
 ### `LineIndex` (`crates/vlie-parser/src/line_index.rs`)
@@ -199,9 +199,9 @@ Both lexers emit typed `DiagnosticKind` variants in one pass (`REQ-1505`) with a
 | `K00011` | `KInvalidNumericLiteral`          | Empty `0b` with any follower or empty `0x` before a delimiter or EOF |
 | `K00012` | `KExpectedHexDigit`               | `0x` with no hex digits followed by an alphanumeric character        |
 | `K00013` | `KExpectedDigit`                  | Missing digits after `e`/`E`                                         |
-| `K00014` | `KNumericUnderscoreSequence`      | Consecutive or trailing underscores in the integer part              |
+| `K00014` | `KNumericUnderscoreSequence`      | Integer digits that start or end with an underscore                  |
 | `K00015` | `KIllegalBinaryDigit`             | Digit `2`–`9` in a binary literal                                    |
-| `K00017` | `KMalformedFpLit`                 | Underscore in the fractional part                                    |
+| `K00017` | `KMalformedFpLit`                 | Floating-point part that starts or ends with an underscore           |
 | `K00024` | `KUnsupportedHexEscape`           | `\x` escape                                                          |
 | `K00026` | `KLexerInvalidUnicodeOverflow`    | Extra hex digits after a character literal's Unicode escape          |
 | `K00027` | `KLexerInvalidHexDigits`          | `\u` followed by 1–3 hex digits                                      |
@@ -211,7 +211,7 @@ Both lexers emit typed `DiagnosticKind` variants in one pass (`REQ-1505`) with a
 | `K00032` | `KEmptyBacktickIdentifier`        | Empty backticks ` ` ``                                               |
 | `K00033` | `KNewlineInBacktickIdentifier`    | Newline inside a backtick identifier                                 |
 | `K00034` | `KWrongLongSuffix`                | Lowercase `l` long suffix (e.g., `1l`, `1ul`)                        |
-| `K00035` | `KLeadingZeroInDecimalLiteral`    | Leading zero followed by more decimal digits (e.g., `0123`)          |
+| `K00035` | `KLeadingZeroInDecimalLiteral`    | Integer with a leading zero and more digits (e.g., `0123`)           |
 
 Notes on Java vs. Kotlin lexical differences:
 

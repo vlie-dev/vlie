@@ -869,7 +869,7 @@ fn named_at<'db>(
     let segments: Vec<SmolStr> = name_segments(&outer)
         .into_iter()
         .take_while(|t| t.text_range().start() <= token.text_range().start())
-        .map(|t| SmolStr::new(t.text()))
+        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
         .collect();
     let scope = Scope {
         jar_index,

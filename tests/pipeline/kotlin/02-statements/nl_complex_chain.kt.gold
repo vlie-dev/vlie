@@ -166,12 +166,12 @@ KT_SOURCE_FILE
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 20..30, kind: KT_PARAM })
-    Idx::<Binding<'_>>(1) = "f" @Some(CstPtr { range: 9..110, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 9..110, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 20..30, kind: KT_PARAM })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 20..30, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..110, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 20..30, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..110, kind: KT_FUN_DECL })
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(12)), mut: false) @Some(CstPtr { range: 9..110, kind: KT_FUN_DECL })
@@ -199,8 +199,8 @@ Body {
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
-  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
-  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
   Idx::<ScopeData<'_>>(3) = Lambda (parent: Idx::<ScopeData<'_>>(2), bindings: [])
 }
 
@@ -208,10 +208,10 @@ Scopes {
   41..47      ""                    Path                String?
   <no range>  <?>                   Call                String
   41..60      ""                    SafeCall            String?
-  75..78      " it"                 Path                <error>
+  75..78      " it"                 Path                String
   75..91      " it.isNotEmpty()"    Call                Boolean
   75..91      " it.isNotEmpty()"    Block               Boolean
-  73..93      " { it.isNotEmpty() }"  Lambda              () -> Boolean
+  73..93      " { it.isNotEmpty() }"  Lambda              (String) -> Boolean
   <no range>  <?>                   Call                String?
   41..93      ""                    SafeCall            String?
   <no range>  <?>                   Literal             String

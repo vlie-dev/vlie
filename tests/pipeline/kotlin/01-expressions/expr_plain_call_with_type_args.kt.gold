@@ -97,7 +97,7 @@ Body {
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(0)), mut: false) @Some(CstPtr { range: 9..34, kind: KT_PROPERTY_DECL })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Call(method: "name", args: [], type_args: []) @Some(CstPtr { range: 21..34, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(0) = Expr::Call(method: "name", args: [], type_args: [Named { qualifier: [], name: Name("T"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("U"), type_args: [], qualifier_args: [], nullable: NotNull }]) @Some(CstPtr { range: 21..34, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..36, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(1))

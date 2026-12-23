@@ -1,13 +1,12 @@
 // ===== file: loop.kts =====
-interface HasIntIterator {
-    operator fun iterator(): Iterator<Int>
-}
-interface HasStringIterator {
-    operator fun iterator(): Iterator<String>
-}
-interface BothIterators : HasIntIterator, HasStringIterator
+interface Left
+interface Right
+interface Both : Left, Right
 
-fun use(x: BothIterators) {
+operator fun Left.iterator(): Iterator<Int> = TODO()
+operator fun Right.iterator(): Iterator<String> = TODO()
+
+fun use(x: Both) {
     for (i in x) { //~ K06015 script-iterator
     }
 }

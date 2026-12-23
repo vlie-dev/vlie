@@ -4,6 +4,8 @@
 //! Source-level library signatures. Java callers continue to read the JVM
 //! descriptor, including continuation and bridge parameters.
 
+use std::sync::Arc;
+
 use vlie_stubs::kotlin_model::{
     KotlinClassifier, KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
     KotlinVariance,
@@ -11,7 +13,7 @@ use vlie_stubs::kotlin_model::{
 
 use crate::item_tree::{Name, Nullability, TypeRef, WildcardBound};
 
-use super::{TypeDecl, TypeParamDecl, map_kotlin_variance};
+use super::{SupertypeTypeArg, TypeDecl, TypeParamDecl, map_kotlin_variance};
 
 impl TypeDecl {
     /// The extension receiver in the Kotlin signature, separate from value parameters.
@@ -91,7 +93,7 @@ fn argument(arg: &KotlinTypeProjection) -> TypeRef {
     }
 }
 
-pub(super) fn declared(ty: &KotlinType) -> TypeRef {
+pub(crate) fn declared(ty: &KotlinType) -> TypeRef {
     let path = match &ty.classifier {
         KotlinClassifier::Class(name)
         | KotlinClassifier::TypeAlias(name)
@@ -160,8 +162,77 @@ pub(super) fn declared(ty: &KotlinType) -> TypeRef {
     }
 }
 
+/// The type arguments the Kotlin metadata of `stub` gives the supertype its
+/// class file names `base`, `count` of them.
+pub(super) fn declared_supertype<'a>(
+    stub: &'a vlie_stubs::ClassStub,
+    base: &str,
+    count: usize,
+) -> Option<&'a [KotlinTypeProjection]> {
+    let platform = vlie_common::TargetPlatform::default();
+    stub.kotlin_info
+        .as_ref()?
+        .supertypes
+        .iter()
+        .find(|ty| {
+            matches!(&ty.classifier, KotlinClassifier::Class(name)
+                if name == base || super::jvm_mapped_name(name, platform) == base)
+        })
+        .map(|ty| ty.arguments.as_slice())
+        .filter(|arguments| arguments.len() == count)
+}
+
+/// `argument`, read from a class file's signature, with the nullness the
+/// Kotlin type `written` states at every depth. A platform type states none.
+pub(super) fn state_nullness<'db>(
+    argument: SupertypeTypeArg<'db>,
+    written: &KotlinTypeProjection,
+) -> SupertypeTypeArg<'db> {
+    let KotlinTypeProjection::Type { ty, .. } = written else {
+        return argument;
+    };
+    let stated = match argument {
+        SupertypeTypeArg::Extends(bound) => {
+            return SupertypeTypeArg::Extends(Arc::new(state_nullness(
+                Arc::unwrap_or_clone(bound),
+                written,
+            )));
+        }
+        SupertypeTypeArg::Super(bound) => {
+            return SupertypeTypeArg::Super(Arc::new(state_nullness(
+                Arc::unwrap_or_clone(bound),
+                written,
+            )));
+        }
+        SupertypeTypeArg::Concrete(class, arguments, enclosing)
+            if arguments.len() == ty.arguments.len() =>
+        {
+            let arguments = arguments
+                .iter()
+                .zip(&ty.arguments)
+                .map(|(argument, written)| state_nullness(argument.clone(), written))
+                .collect();
+            SupertypeTypeArg::Concrete(class, arguments, enclosing)
+        }
+        SupertypeTypeArg::Array(element) => match ty.arguments.as_slice() {
+            [written] => SupertypeTypeArg::Array(Arc::new(state_nullness(
+                Arc::unwrap_or_clone(element),
+                written,
+            ))),
+            _ => SupertypeTypeArg::Array(element),
+        },
+        other => other,
+    };
+    if ty.flexible_upper_bound.is_some() {
+        return stated;
+    }
+    stated.stated(ty.nullable)
+}
+
 #[cfg(test)]
 mod tests {
+    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+
     use super::*;
     #[test]
     fn nested_metadata_retains_nullable_arguments() {
@@ -182,5 +253,40 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// A class file writes `Supplier<List<String>>` for the Kotlin supertype
+    /// `Supplier<List<String?>>`, and only the metadata has the `?`.
+    #[test]
+    fn metadata_states_the_nullness_a_class_file_leaves_out() {
+        let db = TestDb::new();
+        let db = db.db();
+        let class = |package: &str, name: &str| {
+            let fqn = FqName::new(package.into(), Box::new([name.into()]));
+            TypeId::new(db, DeclOrigin::Bytecode, fqn)
+        };
+        let string = SupertypeTypeArg::Concrete(class("java.lang", "String"), Arc::from([]), None);
+        let list = |argument| {
+            SupertypeTypeArg::Concrete(class("java.util", "List"), Arc::from([argument]), None)
+        };
+        let invariant = |ty| KotlinTypeProjection::Type {
+            variance: KotlinVariance::Invariant,
+            ty,
+        };
+        let mut nullable = KotlinType::class("kotlin.String");
+        nullable.nullable = true;
+        let mut written = KotlinType::class("kotlin.collections.List");
+        written.arguments = vec![invariant(nullable.clone())];
+
+        assert_eq!(
+            state_nullness(list(string.clone()), &invariant(written)),
+            list(string.clone().stated(true)).stated(false)
+        );
+        nullable.flexible_upper_bound = Some(Box::new(nullable.clone()));
+        assert_eq!(
+            state_nullness(string.clone(), &invariant(nullable)),
+            string,
+            "a platform type states no nullness"
+        );
     }
 }

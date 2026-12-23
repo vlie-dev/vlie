@@ -85,7 +85,9 @@ KT_SOURCE_FILE
             KT_ANNOTATION
               WHITESPACE " "
               AT "@"
-              IDENT "Ann"
+              KT_ANNOTATION_ENTRY
+                KT_NAME_REF
+                  IDENT "Ann"
             KT_BLOCK
               WHITESPACE " "
               L_BRACE "{"

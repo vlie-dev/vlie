@@ -5,20 +5,46 @@ pub(super) use super::*;
 
 // === Label ===
 
-/// Parse a label reference: `@label`
-pub(crate) fn parse_label_ref(p: &mut Parser) {
-    let m = p.start();
-    p.bump(); // @
-    // The label reports its own missing name; the enclosing construct's
-    // code comes back once the label ends.
+/// Parse the `@label` that qualifies a jump (`return@label`) as a `KT_LABEL`,
+/// if one follows on the same line.
+pub(crate) fn parse_jump_label(p: &mut Parser) {
+    if at_label_ref(p) {
+        let m = p.start();
+        parse_label_ref(p);
+        m.complete(p, SyntaxKind::KT_LABEL);
+    }
+}
+
+/// Parse the `@label` that qualifies `this` or `super`, if one follows on the
+/// same line. Its tokens belong to the enclosing expression node.
+pub(crate) fn parse_receiver_label(p: &mut Parser) {
+    if at_label_ref(p) {
+        parse_label_ref(p);
+    }
+}
+
+/// Whether an `@` here starts a label reference. One on the next line starts
+/// an annotation of the next statement.
+fn at_label_ref(p: &Parser) -> bool {
+    p.at(SyntaxKind::AT) && !p.at_newline_boundary()
+}
+
+/// Parse `@label`. The `@` must follow the keyword directly, so
+/// `return @Ann value` is a misplaced label and not an annotated value.
+fn parse_label_ref(p: &mut Parser) {
+    // The label reports its own mistakes; the enclosing construct's code
+    // comes back once the label ends.
     let saved = p.context_error_code.take();
+    if !p.follows_previous_directly() {
+        p.error_diagnostic(DiagnosticKind::KSpaceBeforeLabel);
+    }
+    p.bump(); // @
     if p.at(SyntaxKind::IDENT) {
         crate::parser::kotlin::declarations::kt_parse_name_ref(p); // label name
     } else if p.current() != SyntaxKind::EOF {
         p.error_diagnostic(DiagnosticKind::KExpectedLabelName);
     }
     p.context_error_code = saved;
-    m.complete(p, SyntaxKind::KT_LABEL);
 }
 
 /// Parse a control structure body (expression or block).
@@ -45,7 +71,7 @@ pub(crate) fn parse_when_entry_body(p: &mut Parser) {
         // PSI: ANNOTATED_EXPRESSION(ANNOTATION_ENTRY, BLOCK).
         let m = p.start();
         while p.at(SyntaxKind::AT) {
-            parse_when_entry_body_annotation(p);
+            crate::parser::kotlin::declarations::parse_annotation(p);
         }
         crate::parser::kotlin::statements::parse_block(p);
         m.complete(p, SyntaxKind::KT_ANNOTATED_EXPR);
@@ -60,27 +86,6 @@ pub(crate) fn parse_when_entry_body(p: &mut Parser) {
         let em = p.start();
         em.complete(p, SyntaxKind::ERROR);
     }
-}
-
-/// Parse a single annotation in when-entry body context (handles use-site targets).
-fn parse_when_entry_body_annotation(p: &mut Parser) {
-    let ann = p.start();
-    p.bump(); // @
-    if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::COLON {
-        p.bump(); // use-site target
-        p.bump(); // :
-    }
-    if p.at(SyntaxKind::IDENT) {
-        p.bump();
-        while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-            p.bump();
-            p.bump();
-        }
-    }
-    if p.at(SyntaxKind::L_PAREN) {
-        crate::parser::kotlin::expressions::parse_value_arg_list_raw(p);
-    }
-    ann.complete(p, SyntaxKind::KT_ANNOTATION);
 }
 
 /// Check if the current `{` starts a lambda (has `->` at depth 0) rather than a block.
@@ -168,39 +173,9 @@ pub(crate) fn plain_brace_is_block(p: &Parser) -> bool {
     scan_brace_for_arrow(p, 1)
 }
 
+/// Returns `true` if the annotations at the current `@` stand before a `{` that is a block.
 pub(crate) fn annotated_brace_is_block(p: &Parser) -> bool {
-    let mut offset = 0;
-    // Scan past annotation tokens: @[target:]IDENT[(...)], @IDENT.IDENT[(...)]
-    loop {
-        if p.nth(offset) != SyntaxKind::AT {
-            break;
-        }
-        offset += 1;
-        // Skip optional use-site target: `@field:`, `@get:`, `@all:`, etc.
-        if p.nth(offset) == SyntaxKind::IDENT && p.nth(offset + 1) == SyntaxKind::COLON {
-            offset += 2; // skip target IDENT and ':'
-        }
-        // Skip annotation name (possibly qualified)
-        if p.nth(offset) == SyntaxKind::IDENT {
-            offset += 1;
-            while p.nth(offset) == SyntaxKind::DOT && p.nth(offset + 1) == SyntaxKind::IDENT {
-                offset += 2;
-            }
-        }
-        // Skip optional arg list (balanced parens)
-        if p.nth(offset) == SyntaxKind::L_PAREN {
-            let mut depth = 1usize;
-            offset += 1;
-            while depth > 0 && p.nth(offset) != SyntaxKind::EOF {
-                if p.nth(offset) == SyntaxKind::L_PAREN {
-                    depth += 1;
-                } else if p.nth(offset) == SyntaxKind::R_PAREN {
-                    depth -= 1;
-                }
-                offset += 1;
-            }
-        }
-    }
+    let offset = crate::parser::kotlin::statements::skip_annotations(p, 0);
     // After annotations, must be `{`
     if p.nth(offset) != SyntaxKind::L_BRACE {
         return false;
@@ -231,24 +206,7 @@ pub(crate) fn parse_control_structure_body(p: &mut Parser) {
         // Without this special case, `parse_expr` would parse `{...}` as KT_LAMBDA_EXPR.
         let m = p.start();
         while p.at(SyntaxKind::AT) {
-            let ann = p.start();
-            p.bump(); // @
-            // Optional use-site target: `@field:Ann`, `@all:Ann`, etc.
-            if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::COLON {
-                p.bump(); // target
-                p.bump(); // :
-            }
-            if p.at(SyntaxKind::IDENT) {
-                p.bump();
-                while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                    p.bump();
-                    p.bump();
-                }
-            }
-            if p.at(SyntaxKind::L_PAREN) {
-                parse_value_arg_list(p);
-            }
-            ann.complete(p, SyntaxKind::KT_ANNOTATION);
+            crate::parser::kotlin::declarations::parse_annotation(p);
         }
         crate::parser::kotlin::statements::parse_block(p);
         m.complete(p, SyntaxKind::KT_ANNOTATED_EXPR);

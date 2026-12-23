@@ -7,6 +7,7 @@
 
 mod class_object;
 mod control_flow;
+mod feature_gates;
 mod function;
 mod label;
 mod literals;
@@ -18,11 +19,14 @@ mod when;
 
 use std::sync::OnceLock;
 
-use vlie_common::SyntaxKind;
+use vlie_common::{Language, SyntaxKind};
 
 use crate::analysis::SyntaxCheck;
 use crate::analysis::kind_scoped_check;
 use crate::parser::SyntaxNode;
+
+/// The languages every Kotlin check applies to.
+const LANGUAGES: &[Language] = &[Language::Kotlin, Language::KotlinScript];
 
 /// Returns true if `node` (a `KT_CLASS_DECL`) is an interface.
 pub(super) fn is_interface(node: &SyntaxNode) -> bool {
@@ -54,7 +58,11 @@ pub(super) fn is_value_required(node: &SyntaxNode, parent: &SyntaxNode) -> bool 
         parent = outer;
     }
     match parent.kind() {
-        SyntaxKind::KT_BLOCK | SyntaxKind::KT_LABELED_EXPR | SyntaxKind::KT_WHEN_ENTRY => false,
+        // A script's statements are children of the file.
+        SyntaxKind::KT_BLOCK
+        | SyntaxKind::KT_SOURCE_FILE
+        | SyntaxKind::KT_LABELED_EXPR
+        | SyntaxKind::KT_WHEN_ENTRY => false,
         // `if (cond) node else ...` — condition (first child) requires a value;
         // then/else branches (later children) do not.
         SyntaxKind::KT_IF_EXPR => parent.children().next().as_ref() == Some(&current),
@@ -238,14 +246,7 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     version_gates::NestedTypeAliasVersionCheck,
                     &[SyntaxKind::KT_TYPEALIAS_DECL],
                 ),
-                kind_scoped_check(
-                    version_gates::TrailingCommaVersionCheck,
-                    version_gates::TrailingCommaVersionCheck::LIST_KINDS,
-                ),
-                kind_scoped_check(
-                    version_gates::MultiDollarInterpolationVersionCheck,
-                    &[SyntaxKind::KT_STRING_TEMPLATE_EXPR],
-                ),
+                kind_scoped_check(feature_gates::FeatureGateCheck, feature_gates::GATED_KINDS),
                 kind_scoped_check(
                     version_gates::JvmAnnotationInInterfaceCompanionVersionCheck,
                     &[SyntaxKind::KT_ANNOTATION],
@@ -262,15 +263,15 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 ),
                 kind_scoped_check(
                     syntax_shape::AssignmentInExpressionContext,
-                    &[SyntaxKind::KT_ASSIGNMENT_STMT, SyntaxKind::KT_BINARY_EXPR],
+                    &[SyntaxKind::KT_ASSIGNMENT_STMT],
                 ),
                 kind_scoped_check(
                     syntax_shape::WrappedLhsInAssignment,
-                    &[SyntaxKind::KT_ASSIGNMENT_STMT, SyntaxKind::KT_BINARY_EXPR],
+                    &[SyntaxKind::KT_ASSIGNMENT_STMT],
                 ),
                 kind_scoped_check(
                     syntax_shape::VariableExpected,
-                    &[SyntaxKind::KT_ASSIGNMENT_STMT, SyntaxKind::KT_BINARY_EXPR],
+                    &[SyntaxKind::KT_ASSIGNMENT_STMT],
                 ),
                 kind_scoped_check(
                     syntax_shape::InvalidIfAsExpression,

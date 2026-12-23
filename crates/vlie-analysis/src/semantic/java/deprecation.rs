@@ -154,7 +154,7 @@ fn selected_classes<'db>(
     let type_ref = vlie_def::java_type_ref(node);
     let vlie_def::TypeRef::Named {
         qualifier, name, ..
-    } = &type_ref
+    } = type_ref.unannotated()
     else {
         return selected;
     };

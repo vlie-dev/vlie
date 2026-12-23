@@ -30,7 +30,7 @@ impl AnnotationSyntax for Kotlin {
                 name.descendants_with_tokens()
                     .filter_map(|e| e.into_token())
                     .filter(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| SmolStr::new(t.text()))
+                    .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
                     .collect()
             })
             .unwrap_or_default()

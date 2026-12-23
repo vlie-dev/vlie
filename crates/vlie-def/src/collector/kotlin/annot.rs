@@ -35,7 +35,9 @@ fn use_site_target(annotation: &SyntaxNode) -> Option<Name> {
         match child {
             NodeOrToken::Token(t) => match t.kind() {
                 SyntaxKind::AT => {}
-                SyntaxKind::IDENT if target.is_none() => target = Some(Name::new(t.text())),
+                SyntaxKind::IDENT if target.is_none() => {
+                    target = Some(Name::new(vlie_parser::identifier_name(t.text())));
+                }
                 SyntaxKind::COLON => return target,
                 kind if kind.is_trivia() => {}
                 _ => return None,
@@ -143,7 +145,7 @@ pub(super) fn kt_annotation_entry(node: &SyntaxNode) -> Option<Annotation> {
             .descendants_with_tokens()
             .filter_map(|element| element.into_token())
             .filter(|t| t.kind() == SyntaxKind::IDENT)
-            .map(|t| Name::new(t.text()))
+            .map(|t| Name::new(vlie_parser::identifier_name(t.text())))
             .collect();
         let name = path.pop()?;
         (path, name)
@@ -158,7 +160,7 @@ pub(super) fn kt_annotation_entry(node: &SyntaxNode) -> Option<Annotation> {
                     .children_with_tokens()
                     .filter_map(|c| c.into_token())
                     .find(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| Name::new(t.text()))
+                    .map(|t| Name::new(vlie_parser::identifier_name(t.text())))
             })
             .collect();
         let name = segments.pop()?;
@@ -169,7 +171,9 @@ pub(super) fn kt_annotation_entry(node: &SyntaxNode) -> Option<Annotation> {
         let mut segments = Vec::new();
         for token in node.children_with_tokens().filter_map(|c| c.into_token()) {
             match token.kind() {
-                SyntaxKind::IDENT => segments.push(Name::new(token.text())),
+                SyntaxKind::IDENT => {
+                    segments.push(Name::new(vlie_parser::identifier_name(token.text())));
+                }
                 SyntaxKind::COLON => segments.clear(),
                 SyntaxKind::L_BRACKET => return None,
                 _ => {}
@@ -297,7 +301,7 @@ pub(super) fn kt_value_arg_name(arg: &SyntaxNode) -> Option<Name> {
         .children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)?;
-    Some(Name::new(ident.text()))
+    Some(Name::new(vlie_parser::identifier_name(ident.text())))
 }
 
 /// If the value of annotation argument `arg` is a class-literal expression
@@ -326,7 +330,7 @@ pub(super) fn kt_class_literal_target(arg: &SyntaxNode) -> Option<Box<[Name]>> {
                 .children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| Name::new(t.text()))
+                .map(|t| Name::new(vlie_parser::identifier_name(t.text())))
         })
         .collect();
     if segments.is_empty() {
@@ -356,7 +360,7 @@ pub(super) fn kt_enum_constant_target(arg: &SyntaxNode) -> Option<Name> {
             continue;
         }
         match token.kind() {
-            SyntaxKind::IDENT => idents.push(Name::new(token.text())),
+            SyntaxKind::IDENT => idents.push(Name::new(vlie_parser::identifier_name(token.text()))),
             SyntaxKind::DOT | SyntaxKind::EQ => {}
             _ => return None,
         }

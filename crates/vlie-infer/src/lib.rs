@@ -298,8 +298,8 @@ pub fn inference<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceR
 /// Whether the inference graph can reach `func`'s inference from inside
 /// another inference: a body that declares an anonymous or local class, whose
 /// members read the body's captured locals and whose anonymous supertypes the
-/// body itself infers, or a Kotlin expression body with no declared return
-/// type, which [`fn_inferred_return_type`] infers. A wrong answer costs a
+/// body itself infers, or the Kotlin body that gives a function or property
+/// with no declared type its own, which [`fn_inferred_return_type`] infers. A wrong answer costs a
 /// second memo for one body, never a cycle panic.
 fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
     let body = &function_body(db, func).body;
@@ -316,6 +316,13 @@ fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
         return false;
     }
     let tree = vlie_def::queries::item_tree(db, file);
+    if let Some(property) = func.property_item(db, tree) {
+        let index = func.member(db).unwrap_or_default();
+        return property.stored_type_ref().is_none()
+            && func.item_loc(db).is_some_and(|loc| {
+                walk::typing_body(db, file, loc, index, property) == Some(func)
+            });
+    }
     func.function_item(db, tree)
         .is_some_and(|f| f.return_type.is_none() && f.has_expression_body)
 }
@@ -488,6 +495,7 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
     use vlie_common::DiagnosticKind as K;
     &[
         K::KAbstractClassInstantiated,
+        K::KAbstractMemberAccessedDirectly,
         K::KAmbiguousContextArgument,
         K::KArgumentPassedTwice,
         K::KBuilderInferenceAnonymousType,
@@ -501,13 +509,13 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KConventionCallAmbiguity,
         K::KCrossModulePropertySmartcastImpossible,
         K::KCustomGetterSmartcastImpossible,
+        K::KDelegateOperatorMissing,
+        K::KDelegateOperatorNoneApplicable,
+        K::KDelegateOperatorReturnTypeMismatch,
         K::KDelegatedPropertyMemberOperatorMissing,
         K::KDelegatedPropertyMemberOperatorNoneApplicable,
         K::KDelegatedPropertyMemberOperatorReturnTypeMismatch,
         K::KDelegatedPropertySmartcastImpossible,
-        K::KDelegateOperatorMissing,
-        K::KDelegateOperatorNoneApplicable,
-        K::KDelegateOperatorReturnTypeMismatch,
         K::KFunctionExpected,
         K::KImplicitNothingType,
         K::KInaccessibleType,
@@ -516,6 +524,8 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KIncompatibleInferenceBounds,
         K::KInferredTypeViolatesBounds,
         K::KInvalidArgumentCount,
+        K::KInvisibleReference,
+        K::KInvisibleSetter,
         K::KIteratorOnNullable,
         K::KMixingNamedAndPositionalArguments,
         K::KMutablePropertySmartcastImpossible,
@@ -524,8 +534,8 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KNoCompanionObject,
         K::KNoInformationForTypeParameter,
         K::KNonVarargSpread,
-        K::KNullabilityMismatch,
         K::KNullForNonNullType,
+        K::KNullabilityMismatch,
         K::KObjectOrInterfaceInstantiated,
         K::KOpenPropertySmartcastImpossible,
         K::KOverloadResolutionAmbiguity,
@@ -539,6 +549,7 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KThrowableTypeMismatch,
         K::KTypeMismatch,
         K::KTypeParameterNotAValue,
+        K::KUnexpectedSafeCall,
         K::KUnknownNamedArgument,
         K::KUnresolvedReference,
         K::KUnresolvedReferenceWrongReceiver,
@@ -547,6 +558,7 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KUnsafeImplicitInvokeCall,
         K::KUnsafeInfixCall,
         K::KUnsafeOperatorCall,
+        K::KVariableExpected,
     ]
 };
 
@@ -594,6 +606,10 @@ fn inference_inner<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Inferenc
     // Post-pass: a guard's assignments to variables it doesn't declare
     // (J21008), which need the targets' resolutions.
     walk::check_guard_assignments(&mut ctx);
+    // Post-pass: a Kotlin name read through an implicit receiver that a DSL
+    // marker hides (K06004), which needs the receivers of the function
+    // literals and the completed call and path resolutions.
+    walk::check_dsl_scopes(&mut ctx);
     // Post-pass: the calls whose callee has an omitted return type, which
     // K10001 reports at when that type depends on a cycle.
     walk::record_implicit_return_calls(&mut ctx);
@@ -624,11 +640,6 @@ pub fn type_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     // J06007 for a type a signature of a Java local or anonymous class
     // names, which no class path of the semantic validator reaches.
     out.extend(java_body_class_signature::java_body_class_signature_diagnostics(db, file));
-    // K16007: class-level (member) delegated-property operator-contract
-    // violations — the member generalization of K16006, scoped to just the
-    // delegate subexpression of each `by <expr>` member property (see
-    // `walk::member_delegate` for why the full init-body walk is not run).
-    out.extend(walk::member_delegate_diagnostics(db, file));
     Arc::from(out)
 }
 
@@ -640,9 +651,9 @@ pub fn type_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
 /// expression-type inference walk: every single-segment `Expr::Path` in a
 /// function body is checked against the enclosing function's and (if it is a
 /// method) enclosing class's own type-parameter names, but only when
-/// [`refinements::resolve_local`] finds no nearer local/parameter binding of
-/// that name — Kotlin's shadowing rules mean a local always binds tighter
-/// than an outer type parameter, so a shadowed name is correctly left alone.
+/// the name reaches no value: a type parameter is no candidate for a value, so
+/// a local, or a property of the companion object, of its name is what the
+/// expression reads.
 fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     use smol_str::SmolStr;
     use vlie_common::DiagnosticKind;
@@ -673,26 +684,52 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
                     .map(|tp| SmolStr::new(tp.name.as_str())),
             );
         }
-        if let Some(f) = func.function_item(db, tree) {
-            names.extend(
-                f.type_params
-                    .iter()
-                    .map(|tp| SmolStr::new(tp.name.as_str())),
-            );
-        }
+        // A property accessor's are the property's.
+        let own = func
+            .function_item(db, tree)
+            .map(|f| &f.type_params)
+            .or_else(|| func.property_item(db, tree).map(|p| &p.type_params));
+        let own = own.map_or(&[][..], |params| &params[..]);
+        names.extend(own.iter().map(|tp| SmolStr::new(tp.name.as_str())));
         if names.is_empty() {
             continue;
         }
+        let is_reified = |name: &str| {
+            own.iter()
+                .any(|tp| tp.is_reified && tp.name.as_str() == name)
+        };
 
         let bwsm = function_body(db, func);
+        // `T::class` names a reified type parameter as the class it is.
+        let class_references: rustc_hash::FxHashSet<_> = bwsm
+            .body
+            .exprs
+            .iter()
+            .filter_map(|(_, expr)| match expr {
+                Expr::ClassRef(vlie_hir::ClassRefTarget::Expr(of)) => Some(*of),
+                _ => None,
+            })
+            .collect();
         for (expr_id, expr) in bwsm.body.exprs.iter() {
             let Expr::Path(p) = expr else { continue };
             let [seg] = p.segments.as_ref() else { continue };
-            if !names.iter().any(|n| n.as_str() == seg.as_str()) {
+            if !names.iter().any(|n| n.as_str() == seg.as_str())
+                || (is_reified(seg.as_str()) && class_references.contains(&expr_id))
+            {
                 continue;
             }
-            if refinements::resolve_local(expr_id, &bwsm.body, &bwsm.scopes).is_some() {
-                // Shadowed by a nearer local/parameter binding — not a type-parameter use.
+            let scope = bwsm.scopes.expr_scopes.get(&expr_id);
+            let values = vlie_resolve::resolve_name_in_body(
+                db,
+                &file_import_map(db, file),
+                func,
+                &bwsm,
+                scope.copied().unwrap_or(bwsm.scopes.root),
+                seg,
+                vlie_resolve::Namespace::Value,
+                &InferredSupertypes,
+            );
+            if !values.is_empty() {
                 continue;
             }
             let Some(range) = bwsm
@@ -756,6 +793,11 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
     };
 
     for func in file_functions(db, file) {
+        // The item a body of a class declared in a function names is that
+        // function, which has a body of its own here.
+        if func.inner_class(db).is_some() {
+            continue;
+        }
         let Some(fun_item) = func.function_item(db, tree) else {
             continue;
         };
@@ -788,33 +830,16 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
     out
 }
 
-/// Whether `body` has no expression but empty blocks, as the initialization
-/// body of a class without property initializers and `init` blocks does.
-fn evaluates_nothing(body: &vlie_hir::Body<'_>) -> bool {
-    body.exprs.iter().all(|(_, expr)| {
-        matches!(expr, vlie_hir::Expr::Block { stmts, tail: None, .. } if stmts.is_empty())
-    })
-}
-
 /// K10001 at each expression of a Kotlin body typed by a function whose
 /// omitted return type depends on a cycle (kotlinc's
 /// `RECURSION_IN_IMPLICIT_TYPES` where the poisoned type is read), in every
 /// body that runs code: a function's, an initializer's, a default value's and
 /// an accessor's. A body whose own implicit return type is recursive reports
-/// at its declaration alone. An `init` block is a body of its own and part of
-/// its class's initialization, and reports each expression once.
+/// at its declaration alone.
 fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    let mut reported = rustc_hash::FxHashSet::default();
     let tree = vlie_def::queries::item_tree(db, file);
-    let bodies = file_functions(db, file)
-        .into_iter()
-        .chain(vlie_hir::file_kotlin_initializers(db, file))
-        .chain(vlie_hir::file_kotlin_declaration_values(db, file));
-    for func in bodies {
-        if evaluates_nothing(&function_body(db, func).body) {
-            continue;
-        }
+    for func in file_functions(db, file) {
         let calls = inference(db, func);
         let mut calls = calls.implicit_return_calls().peekable();
         if calls.peek().is_none() {
@@ -830,7 +855,6 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
         let bwsm = function_body(db, func);
         let mut named = rustc_hash::FxHashMap::default();
         let mut poisoned = rustc_hash::FxHashMap::default();
-        let mut body_reports = Vec::new();
         for (call, read) in calls {
             let callee = read.function;
             if !reads_cycle(db, callee) {
@@ -848,7 +872,7 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
             if let Some(name) = name
                 && !range.is_empty()
             {
-                body_reports.push(Diagnostic::with_args(
+                out.push(Diagnostic::with_args(
                     vlie_common::DiagnosticKind::KRecursionInImplicitTypes,
                     range,
                     [name.clone()],
@@ -858,11 +882,8 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
                 }
             }
         }
-        body_reports.extend(poisoned_block_diagnostics(&bwsm, &poisoned));
-        body_reports.extend(poisoned_condition_diagnostics(&bwsm, &named));
-        body_reports.retain(|report| !reported.contains(&report.range));
-        reported.extend(body_reports.iter().map(|report| report.range));
-        out.append(&mut body_reports);
+        out.extend(poisoned_block_diagnostics(&bwsm, &poisoned));
+        out.extend(poisoned_condition_diagnostics(&bwsm, &named));
     }
     out
 }
@@ -1134,9 +1155,11 @@ mod tests {
         let func = func_loc(db.db(), sf);
         let result = inference(db.db(), func);
         // The literal 42 defaults to Int at fixup.
-        assert!(result.expr_types.iter().any(|(_, ty)| {
-            matches!(ty.kind(db.db()), TypeKind::Primitive(PrimitiveType::Int))
-        }));
+        assert!(
+            result.expr_types.iter().any(|(_, ty)| {
+                kotlin_view::primitive_of(db.db(), ty) == Some(PrimitiveType::Int)
+            })
+        );
     }
 
     #[test]
@@ -3135,9 +3158,11 @@ class A {
         let func = func_loc(db.db(), sf);
         let result = inference(db.db(), func);
         // if/else with literal arms → Int.
-        assert!(result.expr_types.iter().any(|(_, ty)| {
-            matches!(ty.kind(db.db()), TypeKind::Primitive(PrimitiveType::Int))
-        }));
+        assert!(
+            result.expr_types.iter().any(|(_, ty)| {
+                kotlin_view::primitive_of(db.db(), ty) == Some(PrimitiveType::Int)
+            })
+        );
     }
 
     // ── Generic call inference (#136 2a) ────────────────────────────────
@@ -3844,6 +3869,7 @@ class A {
     #[test]
     fn kt_null_literal_for_nonnull_local_flags_ek1202() {
         let (mut db, sf) = TestDb::single_kotlin("fun f() { val s: String = null }");
+        db.add_kotlin("package kotlin\nclass String");
         db.seal_workspace();
         assert!(
             has_null_for_nonnull_diag(db.db(), sf),
@@ -3885,6 +3911,7 @@ class A {
     #[test]
     fn kt_return_null_for_nonnull_return_type_flags_ek1202() {
         let (mut db, sf) = TestDb::single_kotlin("fun f(): String { return null }");
+        db.add_kotlin("package kotlin\nclass String");
         db.seal_workspace();
         assert!(
             has_null_for_nonnull_diag(db.db(), sf),
@@ -3905,6 +3932,7 @@ class A {
     #[test]
     fn kt_return_null_from_method_flags_ek1202() {
         let (mut db, sf) = TestDb::single_kotlin("class A { fun h(): String { return null } }");
+        db.add_kotlin("package kotlin\nclass String");
         db.seal_workspace();
         assert!(
             has_null_for_nonnull_diag(db.db(), sf),
@@ -4166,6 +4194,22 @@ class A {
                 vlie_common::DiagnosticKind::KCannotInferParameterType
             )),
             "a lambda deferred only by an unresolved callee must not fire K10006"
+        );
+    }
+
+    #[test]
+    fn cannot_infer_parameter_type_annotated_argument_follows_its_call() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "annotation class A\nfun f() {\n    absent @A { x -> x }\n    absent(@A @A { x -> x })\n}",
+        );
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        assert!(
+            !diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KCannotInferParameterType
+            )),
+            "an annotated lambda of an unresolved call must not fire K10006"
         );
     }
 

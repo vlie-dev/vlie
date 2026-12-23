@@ -52,7 +52,7 @@ fn own_type_param_names(decl: &SyntaxNode) -> Vec<SmolStr> {
                         .children_with_tokens()
                         .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
                 })
-                .map(|t| SmolStr::new(t.text()))
+                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
         })
         .collect()
 }
@@ -223,7 +223,7 @@ impl SemanticVisitor for KotlinExpansiveInheritanceVisitor {
         let Some(self_name) = name_node
             .children_with_tokens()
             .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-            .map(|t| SmolStr::new(t.text()))
+            .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
         else {
             return;
         };

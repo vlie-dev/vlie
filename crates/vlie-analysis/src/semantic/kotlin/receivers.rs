@@ -42,12 +42,12 @@ fn is_type_node(kind: SyntaxKind) -> bool {
 }
 
 /// The simple name of a declaration node (`KT_NAME`'s identifier).
-fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
+pub(super) fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
     let name = node.children().find(|c| c.kind() == SyntaxKind::KT_NAME)?;
     name.children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(t.text()))
+        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
 }
 
 /// True when a declaration's modifier list carries the soft-keyword `modifier`
@@ -97,7 +97,12 @@ fn type_has_member(db: &dyn Db, start: TypeId<'_>, name: &Name) -> bool {
             if !decl.members_by_name(db, name).is_empty() {
                 return true;
             }
-            if let Some(sc) = decl.superclass(db)
+            // An interface's class file names `Object` for its superclass,
+            // whose members it doesn't have.
+            if !matches!(
+                decl.kind(db),
+                vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
+            ) && let Some(sc) = decl.superclass(db)
                 && visited.insert(sc)
             {
                 next.push(sc);
@@ -152,8 +157,11 @@ impl SemanticVisitor for KotlinNoThisVisitor {
                 // Any enclosing class/object/anonymous-object provides a dispatch
                 // receiver → `this` is defined.
                 k if is_class_like(k) => return,
-                // An extension function/property provides an extension receiver.
-                SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL
+                // An extension function, named or anonymous, and an extension
+                // property provide an extension receiver.
+                SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                | SyntaxKind::KT_PROPERTY_DECL
                     if has_receiver_type(&anc) =>
                 {
                     return;
@@ -253,7 +261,7 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
         let Some(member_tok) = dot_selector_token(&dot) else {
             return;
         };
-        let member = Name::new(member_tok.text());
+        let member = Name::new(vlie_parser::identifier_name(member_tok.text()));
 
         // The enclosing class whose supertype list is consulted.
         let Some(class) = node.ancestors().find(|a| {
@@ -288,7 +296,9 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KAmbiguousSuper,
                 member_tok.text_range(),
-                [SmolStr::new(member_tok.text())],
+                [SmolStr::new(vlie_parser::identifier_name(
+                    member_tok.text(),
+                ))],
             ));
         }
     }

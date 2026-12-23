@@ -91,9 +91,7 @@ Body {
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..43, kind: KT_FUN_DECL })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(0)) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(4)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(8)), mut: false) @Some(CstPtr { range: 9..43, kind: KT_FUN_DECL })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(7)), mut: false) @Some(CstPtr { range: 9..43, kind: KT_FUN_DECL })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @None
@@ -101,13 +99,12 @@ Body {
     Idx::<Expr<'_>>(2) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(3) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(1)) @None
     Idx::<Expr<'_>>(4) = Expr::If(Idx::<Expr<'_>>(3), Idx::<Expr<'_>>(2), None) @None
-    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @None
-    Idx::<Expr<'_>>(6) = Expr::Loop(body: Idx::<Expr<'_>>(5), ) @Some(CstPtr { range: 23..40, kind: KT_DO_WHILE_STMT })
-    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(6)), ) @Some(CstPtr { range: 21..43, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(8) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 9..43, kind: KT_FUN_DECL })
-    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 7..45, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(5) = Expr::Loop(body: Idx::<Expr<'_>>(0), step: Idx::<Expr<'_>>(4), ) @Some(CstPtr { range: 23..40, kind: KT_DO_WHILE_STMT })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(5)), ) @Some(CstPtr { range: 21..43, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(7) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 9..43, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..45, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(9))
+  body_expr: Some(Idx::<Expr<'_>>(8))
 }
 
 ## Scopes (f)
@@ -124,7 +121,6 @@ Scopes {
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
-  <no range>  <?>                   Block               Unit
   23..40      " do while (false)"   Loop                Unit
   21..43      " { do while (false); }"  Block               Unit
   9..43       ""                    Lambda              () -> Unit

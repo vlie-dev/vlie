@@ -126,6 +126,11 @@ pub(crate) fn view_matters<'db>(
             }
         }
     }
+    supertypes.extend(crate::kotlin_view::kotlin_side(
+        db,
+        ClassViewKey::POOL,
+        class,
+    ));
     supertypes.into_iter().fold(own, |dependence, sup| {
         dependence.join(db, view_matters(db, sup))
     })
@@ -322,6 +327,32 @@ fn collect_supertypes<'db>(
             }
         }
         return;
+    }
+
+    // A mapped Java type is a Kotlin class to a Kotlin reader, whose members
+    // and supertypes it has first.
+    if let Some(kotlin) = crate::kotlin_view::kotlin_side(db, view, current_base)
+        && visited.insert((current_base, kotlin))
+    {
+        result.push(Type::new(
+            db,
+            TypeKind::Applied {
+                base: kotlin,
+                args: current_args.into(),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        ));
+        collect_supertypes(
+            db,
+            view,
+            result,
+            visited,
+            kotlin,
+            current_args,
+            None,
+            current_raw,
+        );
     }
 
     let decl = type_decl_in(db, view, current_base);
@@ -624,14 +655,16 @@ fn enclosing_class_tid<'db>(
     ))
 }
 
-/// The superclass the `extends` clause of the local class `tid`, applied
-/// to `args`, names, or `None` for any other class or a clause naming none.
-pub(crate) fn local_superclass<'db>(
+/// The superclass of the local class `tid`, applied to `args`, or of the
+/// anonymous class `tid`, which no `DeclProvider` serves, or `None` for any
+/// other class.
+pub(crate) fn body_class_superclass<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
     args: &[TypeArg<'db>],
 ) -> Option<Type<'db>> {
-    Some(local_supertypes(db, tid, args)?.superclass)
+    let body = local_supertypes(db, tid, args).or_else(|| anonymous_supertypes(db, tid))?;
+    Some(body.superclass)
 }
 
 struct BodySupertypes<'db> {
@@ -643,6 +676,40 @@ struct BodySupertypes<'db> {
 impl<'db> BodySupertypes<'db> {
     fn types(&self) -> impl Iterator<Item = Type<'db>> {
         std::iter::once(self.superclass).chain(self.interfaces.iter().copied())
+    }
+}
+
+/// The type a supertype clause of a local or anonymous class names. A Kotlin
+/// class that implements a function type implements its function class.
+fn resolve_supertype_clause<'db>(
+    db: &'db dyn Db,
+    fim: &vlie_resolve::FileImportMap<'db>,
+    clause: &vlie_def::TypeRef,
+    params: &[(&str, u16)],
+    owner: TypeId<'db>,
+    enclosing: crate::context::EnclosingTypeParams<'_, 'db>,
+    local_lookup: crate::context::LocalTypeLookup<'_, 'db>,
+) -> Type<'db> {
+    let ty = crate::context::resolve_type_ref_with_type_params_scoped(
+        db,
+        fim,
+        clause,
+        params,
+        owner,
+        enclosing,
+        local_lookup,
+    );
+    let view = ClassViewKey::of_file(db, fim.file);
+    crate::subtype_checker::function_class(db, view, ty).unwrap_or(ty)
+}
+
+/// The superclass of a local or anonymous class whose declaration names
+/// none: `Object` in Java (JLS 8.1.4) and `Any` in Kotlin.
+fn implicit_superclass<'db>(db: &'db dyn Db, view: ClassViewKey<'db>) -> Type<'db> {
+    if crate::kotlin_view::is_kotlin(view) {
+        crate::kotlin_view::top_class(db, view)
+    } else {
+        object_type(db, view)
     }
 }
 
@@ -760,7 +827,7 @@ fn local_supertypes<'db>(
     let class_names = enclosing.map(|e| enclosing_type_param_names(db, e));
     let class_refs = class_names.as_ref().map(|n| name_refs(n));
     let resolve = |tr: &vlie_def::TypeRef| -> Type<'db> {
-        let resolved = crate::context::resolve_type_ref_with_type_params_scoped(
+        let resolved = resolve_supertype_clause(
             db,
             &fim,
             tr,
@@ -798,7 +865,7 @@ fn local_supertypes<'db>(
             vlie_def::ClassKind::Record => named("Record").map(|r| applied(r, Box::new([]))),
             _ => None,
         }
-        .unwrap_or_else(|| object_type(db, view))
+        .unwrap_or_else(|| implicit_superclass(db, view))
     };
     let superclass = info
         .superclass
@@ -907,7 +974,7 @@ impl<'db> vlie_resolve::InnerClassSupertypes<'db> for InferredSupertypes {
             .filter_map(|tr| {
                 let vlie_def::TypeRef::Named {
                     qualifier, name, ..
-                } = tr
+                } = tr.unannotated()
                 else {
                     return None;
                 };
@@ -1327,9 +1394,8 @@ pub(crate) fn declared_in_body<'db>(
 /// in scope at `at` (JLS 6.3): a class declared directly in a block that
 /// holds `at`, at or before `at`, the innermost such class where blocks
 /// nest. A class declared in a block that has ended, or later in the block,
-/// isn't in scope. A body whose blocks lowering didn't record, a Kotlin one,
-/// takes a class of the name only when the body declares one. With no
-/// position the body's first class of the name stands.
+/// isn't in scope, in Kotlin as in Java. With no position the body's first
+/// class of the name stands.
 fn local_class_in_body<'db>(
     db: &'db dyn Db,
     func: vlie_hir::FunctionLoc<'db>,
@@ -1351,32 +1417,16 @@ fn local_class_in_body<'db>(
         let local_index = body.local_classes.iter().position(named)?;
         return vlie_hir::local_class_type_id(db, body, func, local_index as u32);
     };
-    let body_sites = vlie_hir::body_sites(db, func);
-    let sites = &body_sites.java.local_classes;
-    if sites.len() != body.local_classes.len() {
-        let mut matches = body
-            .local_classes
-            .iter()
-            .enumerate()
-            .filter(|(_, lc)| named(lc))
-            .map(|(i, _)| i as u32);
-        let only = matches.next()?;
-        return matches
-            .next()
-            .is_none()
-            .then(|| vlie_hir::local_class_type_id(db, body, func, only))
-            .flatten();
-    }
+    let sites = vlie_hir::body_sites(db, func);
     let (found, _) = body
         .local_classes
         .iter()
-        .zip(sites.iter())
         .enumerate()
-        .filter_map(|(i, (lc, site))| {
-            let site = site.as_ref()?;
-            let block = site.block?;
-            (named(lc) && block.contains(at) && site.declared.start() <= at)
-                .then_some((i as u32, site.declared.start()))
+        .filter(|(_, lc)| named(lc))
+        .filter_map(|(i, _)| {
+            let scope = sites.local_class_scope(i)?;
+            let declared = scope.declared.start();
+            (scope.block.contains(at) && declared <= at).then_some((i as u32, declared))
         })
         .max_by_key(|&(_, declared)| declared)?;
     vlie_hir::local_class_type_id(db, body, func, found)
@@ -1502,10 +1552,10 @@ fn anonymous_clause_supertypes<'db>(
     };
     // An enum constant's class body extends its own enum (JLS 8.9.1),
     // whatever the enum's name resolves to.
-    let enum_constant = info
-        .declaration_site
-        .as_ref()
-        .is_some_and(|site| site.kind == vlie_common::SyntaxKind::ENUM_CONSTANT);
+    let constant_enum = info
+        .is_enum_constant_body()
+        .then(|| vlie_hir::inner_class_type_id(db, func).or(enclosing))
+        .flatten();
     // Only the created type takes inferred arguments (JLS 15.9.3). A raw
     // ancestor of that type says nothing about whether inference settled.
     let resolved_base = |ty: Type<'db>| {
@@ -1527,12 +1577,12 @@ fn anonymous_clause_supertypes<'db>(
             .flatten()
             .filter(|t| matches!(t.kind(db), TypeKind::Applied { .. }));
         return Some(BodySupertypes {
-            superclass: recorded.unwrap_or_else(|| object_type(db, view)),
+            superclass: recorded.unwrap_or_else(|| implicit_superclass(db, view)),
             interfaces: Vec::new(),
             complete: recorded.is_some_and(resolved_base),
         });
     }
-    let base_ty = match enclosing.filter(|_| enum_constant) {
+    let base_ty = match constant_enum {
         Some(enum_tid) => Type::new(
             db,
             TypeKind::Applied {
@@ -1542,7 +1592,7 @@ fn anonymous_clause_supertypes<'db>(
             },
             vlie_types::Nullability::NotNull,
         ),
-        None => crate::context::resolve_type_ref_with_type_params_scoped(
+        None => resolve_supertype_clause(
             db,
             &fim,
             &info.base_type,
@@ -1584,7 +1634,7 @@ fn anonymous_clause_supertypes<'db>(
         .other_supertypes
         .iter()
         .map(|other| {
-            crate::context::resolve_type_ref_with_type_params_scoped(
+            resolve_supertype_clause(
                 db,
                 &fim,
                 other,
@@ -1596,7 +1646,7 @@ fn anonymous_clause_supertypes<'db>(
         })
         .filter(|t| matches!(t.kind(db), TypeKind::Applied { .. }))
         .collect();
-    let object_ty = object_type(db, view);
+    let object_ty = implicit_superclass(db, view);
     let complete = resolved_base(base_ty) && others.len() == info.other_supertypes.len();
     let (superclass, mut interfaces) = match base_ty.kind(db) {
         TypeKind::Applied { base, .. }
@@ -1890,7 +1940,8 @@ pub(crate) fn object_type<'db>(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db
 /// (`class Foo<T> extends Bar<List<T>>`), so both `Concrete` and
 /// `OwnTypeParam` may appear at any depth.
 ///
-/// A `Concrete` type is built `Unknown`-nullability, matching the same
+/// A `Concrete` type no Kotlin clause states the nullness of is built
+/// `Unknown`-nullability, matching the same
 /// unannotated-Java-reference default `resolve_type_ref_impl` gives an
 /// ordinary type reference — not `NotNull`: an invariant type-argument
 /// comparison checks the *whole* nested `Type` for equality, nullability
@@ -2018,6 +2069,20 @@ fn type_arg_from_supertype_arg<'db>(
                 TypeArg::Covariant(bound_ty)
             } else {
                 TypeArg::Contravariant(bound_ty)
+            }
+        }
+        vlie_def::SupertypeTypeArg::Stated { nullable, ty } => {
+            // A type parameter's argument keeps its own nullness unless the
+            // clause adds `null` to it.
+            let stated = |t: Type<'db>| match t.kind(db) {
+                TypeKind::Error => t,
+                kind if *nullable => Type::new(db, kind.clone(), vlie_types::Nullability::Nullable),
+                kind => Type::new(db, kind.clone(), vlie_types::Nullability::NotNull),
+            };
+            match type_arg_from_supertype_arg(db, view, class, current_args, ty) {
+                TypeArg::Invariant(t) => TypeArg::Invariant(stated(t)),
+                TypeArg::Covariant(t) => TypeArg::Covariant(stated(t)),
+                other => other,
             }
         }
         vlie_def::SupertypeTypeArg::Wildcard => TypeArg::Star,
@@ -2452,7 +2517,7 @@ fn qualified_clause_outer<'db>(
         .iter()
         .chain(item.interfaces.iter())
         .filter(|r| {
-            matches!(r, vlie_def::TypeRef::Named { qualifier, name, .. }
+            matches!(r.unannotated(), vlie_def::TypeRef::Named { qualifier, name, .. }
                 if !qualifier.is_empty() && name.as_str() == sup_name.as_str())
         })
         .find_map(|r| {

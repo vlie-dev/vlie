@@ -17,7 +17,7 @@ states: [REQ-5801, REQ-5802, REQ-5803]
 | Reserved codes       | **0**                                                                         |
 | Emitting crate       | `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/redeclaration.rs`) |
 
-All 3 descriptors are declared in `crates/vlie-common/src/diagnostics/kind.rs` with `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc`. Each code has 3 gold fixtures under `tests/diagnostics/kotlin/05-redeclaration-and-conflicts/`.
+All 3 descriptors are declared in `crates/vlie-common/src/diagnostics/kind.rs` with `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc`. Each code has at least 3 gold fixtures under `tests/diagnostics/kotlin/05-redeclaration-and-conflicts/`.
 
 ## Scope
 
@@ -36,7 +36,7 @@ Every code in this theme has `Error` severity and is emitted by semantic analysi
 
 ### K05001 Redeclaration
 
-- **Trigger**: `KotlinRedeclarationCheck` visits `KT_PROPERTY_DECL` nodes in pre-order, bucketing by `(parent scope offset, simple name)` via `KotlinNameBucket`, and flags every property declaration after the first in a bucket (`REQ-5801`). Functions are excluded because same-named functions are governed by overload resolution (`K05003`).
+- **Trigger**: `KotlinRedeclarationCheck` visits `KT_PROPERTY_DECL` nodes in pre-order, bucketing by `(parent scope offset, simple name)` via `KotlinNameBucket`, and flags every property declaration after the first in a bucket (`REQ-5801`). A property annotated `@Deprecated(level = DeprecationLevel.HIDDEN)` (`is_hidden_by_deprecation`) is left out. Functions are excluded because same-named functions are governed by overload resolution (`K05003`).
 - **Message**: `"Conflicting declarations: '{0}' is declared more than once in this scope. Rename or remove one declaration."`
 - **Compiler ref**: `kotlinc` `REDECLARATION`.
 
@@ -48,7 +48,7 @@ Every code in this theme has `Error` severity and is emitted by semantic analysi
 
 ### K05003 ConflictingOverloads
 
-- **Trigger**: `KotlinConflictingOverloadsCheck` visits `KT_FUN_DECL` nodes in pre-order, bucketing by `(parent scope offset, simple name, signature key)`, and flags every function declaration after the first in a bucket (`REQ-5803`). `overload_signature_key` builds the key from the optional extension receiver (`KT_RECEIVER_TYPE`) and each parameter's `vararg` flag and resolved type, resolving named heads via `cx.resolve_type_ref_at` and recursing through type arguments while preserving nullability, arrays, and function types (`suspend`, receiver, parameter, and return types). Any function whose signature contains an unresolved type, type parameter, wildcard, or intersection type is excluded from comparison, and signatures are compared without JVM erasure or `typealias` expansion.
+- **Trigger**: `KotlinConflictingOverloadsCheck` visits `KT_FUN_DECL` nodes in pre-order, bucketing by `(parent scope offset, simple name, signature key)`, and flags every function declaration after the first in a bucket (`REQ-5803`). `overload_signature_key` builds the key from the number of the function's type parameters (`type_parameters_key`; their bounds don't count), the optional extension receiver (`KT_RECEIVER_TYPE`) and each parameter's `vararg` flag and resolved type, resolving named heads via `cx.resolve_type_ref_at` and recursing through type arguments while preserving nullability, arrays, and function types (`suspend`, receiver, parameter, and return types). Any function whose signature contains an unresolved type, type parameter, wildcard, or intersection type is excluded from comparison, as is one annotated `@Deprecated(level = DeprecationLevel.HIDDEN)`, and signatures are compared without JVM erasure or `typealias` expansion.
 - **Message**: `"Conflicting overloads: '{0}' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one."`
 - **Compiler ref**: `kotlinc` `CONFLICTING_OVERLOADS`.
 

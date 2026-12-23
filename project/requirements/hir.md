@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: hir
-revised: 2026-12-19
+revised: 2026-12-22
 ---
 
 # HIR requirements
@@ -256,3 +256,73 @@ A Kotlin call written `g(...)` or `a.b(...)` MUST reach name resolution as a met
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
 Lowering MUST give each Java enum constant a body of its own whose expression is the class instance creation that initializes it, `new E(args)` with the constant's arguments, and with a class body an anonymous class extending the enum whose members are bodies of their own, mapped to the constant's argument list, or to its name when it has none, so that inference, overload resolution, the `unchecked` lints and the exception check read it as a creation, because javac 25's `JavacParser.enumeratorDeclaration` builds that creation at that position as the constant's initializer and `Attr.visitNewClass` attributes it. `FIRST("one")` against `E(int)` was never checked, because no body held the arguments.
+
+## REQ-6885
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [tests/layers/items/kotlin/LosslessLowering.kt, crates/vlie-hir/src/tests.rs]
+
+Lowering a Kotlin body MUST keep what its source distinguishes: a call's type arguments, `===` from `==`, `!is` from `is`, `in` and `!in` conditions from equality ones, `..<` from `..`, unary `+`, a loop variable's written type, the label of a loop or function literal, `super<I>@Outer`, a class reference, whether a `when`'s value is used, and a local or anonymous function's receiver, type parameters and result. Lowering MUST evaluate a destructured value once, and no expression may be the operand of two components.
+
+## REQ-6891
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-hir/src/tests.rs, crates/vlie-testsuite/tests/diagnostics.rs]
+
+Every Kotlin body MUST be lowered, inferred and checked: a function's, an accessor's, an enum entry's creation, a top-level property's value, and, as one body in the order they run, the primary constructor's default values, the superclass constructor's arguments, the supertypes' delegates, the property values and the `init` blocks of each class or object, at every nesting depth and inside other bodies.
+
+## REQ-6893
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-cfg/tests/cfg.rs, tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java]
+
+A `continue` in a basic `for` MUST run the loop's update list before its condition (JLS 14.14.1.3), and one in a `do`-`while` MUST run the condition test.
+
+## REQ-6895
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-cfg/tests/cfg.rs, tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java, tests/diagnostics/java/08-type-compatibility/TypeMismatch_assert_statement.java]
+
+A Java `assert` MUST be analyzed as a statement that may evaluate neither its condition nor its message (JLS 14.10 and 16.2.10), whose condition is `boolean` or `Boolean` and whose message has a value.
+
+## REQ-6897
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-cfg/tests/cfg.rs, tests/pipeline/java/02-statements/TryWithResources.java]
+
+Each resource of a Java try-with-resources MUST be closed on its own, whatever the close of another one throws, and an exception a close throws while another exception is on its way MUST be treated as suppressed by that one (JLS 14.20.3.1).
+
+## REQ-6899
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+
+An enhanced `for` over an array MUST be analyzed as accesses to the array, and one over an `Iterable` as calls of its `iterator()` and of that iterator's `hasNext()` and `next()` (JLS 14.14.2).
+
+## REQ-5631
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-hir/src/tests.rs, crates/vlie-service/src/navigation.rs]
+
+Every value an annotation gives its elements MUST belong to a lowered body, in Java and in Kotlin, whatever the annotation is on: a file, a package, a declaration, a parameter, a local or an expression. A name in such a value MUST resolve in the scope of the annotated declaration, and the value MUST take no part in control flow.

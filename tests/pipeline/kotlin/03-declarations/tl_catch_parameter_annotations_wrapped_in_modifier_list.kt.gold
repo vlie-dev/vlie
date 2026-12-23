@@ -90,7 +90,7 @@ KT_SOURCE_FILE
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "e" @Some(CstPtr { range: 16..45, kind: KT_CATCH_CLAUSE })
+    Idx::<Binding<'_>>(0) = "e" @Some(CstPtr { range: 24..41, kind: KT_PARAM })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 13..16, kind: KT_BLOCK })

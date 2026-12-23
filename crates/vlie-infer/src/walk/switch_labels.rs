@@ -369,7 +369,7 @@ enum LabelValue<'db> {
     Integral(i64),
     FloatBits(u32),
     DoubleBits(u64),
-    String(SmolStr),
+    String(vlie_common::JvmString),
     EnumConstant(TypeId<'db>, SmolStr),
 }
 
@@ -438,7 +438,7 @@ fn constant_valid_for_selector<'db>(
 
 fn constant_type<'db>(ctx: &InferenceContext<'db>, constant: &Constant) -> Type<'db> {
     match constant.primitive() {
-        Some(p) => Type::new_primitive(ctx.db, p),
+        Some(p) => ctx.value_type(p),
         None => super::entry::string_type(ctx.db, ctx.view),
     }
 }

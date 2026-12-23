@@ -38,7 +38,7 @@ fn owner_name(node: &SyntaxNode) -> Option<SmolStr> {
         .children_with_tokens()
         .filter_map(|e| e.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(t.text()))
+        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
 }
 
 /// A dotted display string for a package (`"com.example"`), or `"<default>"`
@@ -1057,7 +1057,11 @@ fn direct_concrete_members(
         };
         let is_abstract = match m {
             vlie_def::MemberItem::Method(f) => f.modifiers.contains(Modifiers::ABSTRACT),
-            vlie_def::MemberItem::Property(p) => p.modifiers.contains(Modifiers::ABSTRACT),
+            // An interface's property without a getter has no implementation.
+            vlie_def::MemberItem::Property(p) => {
+                p.modifiers.contains(Modifiers::ABSTRACT)
+                    || (is_interface(cx, sid) && !p.has_getter)
+            }
             _ => false,
         };
         if !is_abstract {
@@ -2516,7 +2520,7 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
     let Some(member_tok) = receivers::dot_selector_token(&dot) else {
         return;
     };
-    let member = SmolStr::new(member_tok.text());
+    let member = SmolStr::new(vlie_parser::identifier_name(member_tok.text()));
 
     let Some(arg_list) = call
         .children()

@@ -18,13 +18,6 @@ pub(crate) enum InfixKind {
 /// Return (left_bp, right_bp, kind) for the current infix operator, if any.
 pub(crate) fn infix_binding_power(p: &mut Parser) -> Option<(u8, u8, InfixKind)> {
     let result = match p.current() {
-        // Assignment: = += -= *= /= %=
-        SyntaxKind::EQ => (2, 1, InfixKind::Regular),
-        SyntaxKind::PLUS_EQ
-        | SyntaxKind::MINUS_EQ
-        | SyntaxKind::STAR_EQ
-        | SyntaxKind::SLASH_EQ
-        | SyntaxKind::PERCENT_EQ => (2, 1, InfixKind::Regular),
         // Disjunction: ||
         SyntaxKind::PIPE_PIPE => (6, 7, InfixKind::Regular),
         // Conjunction: &&

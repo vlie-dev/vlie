@@ -32,7 +32,7 @@ When a Kotlin super member access has no enclosing class or object, the semantic
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenInterfacesIsFlagged.kt, tests/diagnostics/kotlin/13-overriding-and-inheritance/AmbiguousDefaultSuperCallIsClean.kt]
+- tests: [tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenInterfacesIsFlagged.kt, tests/diagnostics/kotlin/13-overriding-and-inheritance/AmbiguousDefaultSuperCallIsClean.kt, tests/diagnostics/kotlin/07-context-and-receivers/SuperCallBesideInterfacesIsClean.kt]
 
 When an unqualified Kotlin super member access names a member that two or more resolved supertypes of the class declare, the semantic analysis MUST report K07003 AmbiguousSuper.
 

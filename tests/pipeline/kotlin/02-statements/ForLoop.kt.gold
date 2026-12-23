@@ -122,7 +122,7 @@ KT_SOURCE_FILE
             WHITESPACE " "
             IDENT "xs"
         R_PAREN ")"
-        KT_BINARY_EXPR
+        KT_ASSIGNMENT_STMT
           KT_NAME_EXPR
             KT_NAME_REF
               WHITESPACE " "
@@ -162,34 +162,35 @@ Body {
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 29..43, kind: KT_PROPERTY_DECL })
-    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(5)), mut: false) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(7)), mut: false) @None
-    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(4)) @None
-    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(13)) @None
-    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 43..68, kind: KT_FOR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(2)), mut: false) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(9)), mut: false) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(12)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(15)) @Some(CstPtr { range: 43..68, kind: KT_FOR_STMT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 41..43, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 57..60, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 61..63, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 66..68, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::CompoundAssign(Idx::<Expr<'_>>(2), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 61..68, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "iterator", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(6) = Expr::LocalRef(Idx::<Binding<'_>>(2)) @None
-    Idx::<Expr<'_>>(7) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "next", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(8) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "hasNext", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(9) = Expr::Break(, value: None) @None
-    Idx::<Expr<'_>>(10) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(8)) @None
-    Idx::<Expr<'_>>(11) = Expr::If(Idx::<Expr<'_>>(10), Idx::<Expr<'_>>(9), None) @None
-    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @None
-    Idx::<Expr<'_>>(13) = Expr::Loop(body: Idx::<Expr<'_>>(12), ) @None
-    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 43..68, kind: KT_FOR_STMT })
-    Idx::<Expr<'_>>(15) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 79..81, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(16) = Expr::Return(value: Idx::<Expr<'_>>(15), target: None) @Some(CstPtr { range: 68..81, kind: KT_JUMP_EXPR })
-    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(6)], tail: Some(Idx::<Expr<'_>>(16)), ) @Some(CstPtr { range: 27..83, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(3) = Expr::LocalRef(Idx::<Binding<'_>>(2)) @None
+    Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(5) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(6) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(4)) @None
+    Idx::<Expr<'_>>(7) = Expr::If(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(5), None) @None
+    Idx::<Expr<'_>>(8) = Expr::LocalRef(Idx::<Binding<'_>>(2)) @None
+    Idx::<Expr<'_>>(9) = Expr::Call(recv: Idx::<Expr<'_>>(8), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(10) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 61..63, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 66..68, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::CompoundAssign(Idx::<Expr<'_>>(10), Add, Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 61..68, kind: KT_ASSIGNMENT_STMT })
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @None
+    Idx::<Expr<'_>>(14) = Expr::Loop(body: Idx::<Expr<'_>>(13), ) @None
+    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 43..68, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(16) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 79..81, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(17) = Expr::Return(value: Idx::<Expr<'_>>(16), target: None) @Some(CstPtr { range: 68..81, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(18) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(6)], tail: Some(Idx::<Expr<'_>>(17)), ) @Some(CstPtr { range: 27..83, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(17))
+  body_expr: Some(Idx::<Expr<'_>>(18))
 }
 
 ## Scopes (sum)
@@ -203,16 +204,17 @@ Scopes {
 ## Inference: sum
   41..43      " 0"                  Literal             Int
   57..60      " xs"                 Path                List<Int>
-  61..63      " s"                  Path                Int
-  66..68      " x"                  Path                Int
-  61..68      " s += x"             CompoundAssign      Int
   <no range>  <?>                   Call                Iterator<Int>
   <no range>  <?>                   LocalRef            Iterator<Int>
-  <no range>  <?>                   Call                Int
   <no range>  <?>                   Call                Boolean
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            Iterator<Int>
+  <no range>  <?>                   Call                Int
+  61..63      " s"                  Path                Int
+  66..68      " x"                  Path                Int
+  61..68      " s += x"             CompoundAssign      Int
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   Loop                Unit
   43..68      ""                    Block               Unit

@@ -30,7 +30,7 @@ use vlie_salsa::{Db, SourceFile, TypeId};
 
 pub(crate) mod common;
 pub(crate) mod java;
-pub(crate) mod kotlin;
+mod kotlin;
 
 /// Context handed to every [`SemanticCheck`], exposing the resolved/typed model
 /// for the file under analysis.
@@ -174,6 +174,44 @@ impl<'db> SemanticContext<'db> {
         vlie_resolve::file_import_map(self.db, self.file)
     }
 
+    /// What the typealias that `type_ref`, written at `node`, names
+    /// declares ([`Self::type_alias_loc_at`]).
+    pub fn type_alias_at(
+        &self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+    ) -> Option<vlie_def::TypeAliasDecl> {
+        let alias = self.type_alias_loc_at(node, type_ref)?;
+        vlie_def::type_alias_decl(self.db, self.file.file_id(self.db), alias)
+    }
+
+    /// The typealias `type_ref`, written at `node`, names: `None` when it
+    /// names a class or a type parameter, one nearer than the alias
+    /// included.
+    pub fn type_alias_loc_at(
+        &self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+    ) -> Option<vlie_def::TypeAliasLoc<'db>> {
+        let imports = self.import_map();
+        let enclosing: Vec<_> = self
+            .class_at(&imports, node)
+            .map(|class| vlie_def::class_and_enclosing(self.db, class))
+            .unwrap_or_default();
+        if let Some(alias) =
+            vlie_def::enclosing_type_alias_named(self.db, imports.file, &enclosing, type_ref)
+        {
+            return Some(alias);
+        }
+        let alias = vlie_def::type_alias_named(self.db, imports.file, type_ref)?;
+        let aliased = vlie_def::expand_type_alias(self.db, imports.file, type_ref)?;
+        let stands_for = vlie_resolve::resolve_type_ref_to_id(self.db, &imports, &aliased);
+        if self.resolve_type_ref_at(node, type_ref) != stands_for {
+            return None;
+        }
+        Some(alias)
+    }
+
     /// Resolve a type name **as written at `node`'s position**, honouring the
     /// lexical scope of the enclosing type declarations (JLS §6.5.5.1): a
     /// simple name denotes the innermost enclosing class's member type of that
@@ -198,6 +236,7 @@ impl<'db> SemanticContext<'db> {
         node: &SyntaxNode,
         type_ref: &TypeRef,
     ) -> Option<TypeId<'db>> {
+        let type_ref = type_ref.unannotated();
         if let TypeRef::Named {
             qualifier, name, ..
         } = type_ref
@@ -269,6 +308,12 @@ impl<'db> SemanticContext<'db> {
             type_ref,
             &enclosing_class_path(self.db, self.file.file_id(self.db), node),
         )
+    }
+
+    /// The innermost named class around `node`.
+    fn class_at(&self, imports: &FileImportMap<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
+        let path = enclosing_class_path(self.db, self.file.file_id(self.db), node);
+        (!path.is_empty()).then(|| vlie_resolve::class_on_path(self.db, imports, &path))
     }
 
     /// The superclass or interface the anonymous class creation `creation`
@@ -574,7 +619,7 @@ pub(crate) fn enclosing_class_path(
                         .filter_map(|e| e.into_token())
                         .filter(|t| t.kind() == SyntaxKind::IDENT)
                         .last()
-                        .map(|t| SmolStr::new(t.text()))
+                        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
                 })
         })
         .collect();
@@ -591,7 +636,7 @@ fn decl_simple_name(decl: &SyntaxNode) -> Option<SmolStr> {
                 .filter_map(|e| e.into_token())
                 .filter(|t| t.kind() == SyntaxKind::IDENT)
                 .last()
-                .map(|t| SmolStr::new(t.text()))
+                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
         })
 }
 
@@ -692,11 +737,11 @@ fn class_type_names(ty: &SyntaxNode, names: &mut Vec<SmolStr>) {
                     n.children_with_tokens()
                         .filter_map(|e| e.into_token())
                         .filter(|t| t.kind() == SyntaxKind::IDENT)
-                        .map(|t| SmolStr::new(t.text())),
+                        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text()))),
                 );
             }
             rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                names.push(SmolStr::new(t.text()));
+                names.push(SmolStr::new(vlie_parser::identifier_name(t.text())));
             }
             _ => {}
         }

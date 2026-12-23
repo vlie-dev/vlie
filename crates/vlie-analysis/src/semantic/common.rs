@@ -56,7 +56,7 @@ pub(super) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
         .filter_map(|c| c.into_token())
         .filter(|t| t.kind() == SyntaxKind::IDENT)
         .last()
-        .map(|t| SmolStr::new(t.text()))
+        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
 }
 
 /// A [`TypeRef`] naming the class `node` declares, qualified by its enclosing
@@ -172,7 +172,7 @@ pub(super) fn erasure_key(
     type_ref: &TypeRef,
     owner: TypeId<'_>,
 ) -> Option<String> {
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Named { .. } => {
             resolve_in_owner(cx, owner, type_ref).map(|t| format!("n:{:?}", t.fqn(cx.db())))
         }

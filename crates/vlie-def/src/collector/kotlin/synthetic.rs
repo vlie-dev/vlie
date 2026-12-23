@@ -96,6 +96,7 @@ pub(super) fn append(class: &mut ClassItem) {
             setter_visibility: None,
             has_delegate: false,
             has_initializer: false,
+            explicit_field: None,
             annotations: Box::default(),
             receiver_type: None,
             context_params: Box::default(),

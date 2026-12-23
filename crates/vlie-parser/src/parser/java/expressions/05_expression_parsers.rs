@@ -49,7 +49,7 @@ pub(crate) fn parse_cast(p: &mut Parser) -> CompletedMarker {
     // Intersection cast: (Foo & Bar) expr — J01063 for unexpected tokens after &
     let mut not_a_type = None;
     while p.eat(SyntaxKind::AMP) {
-        if p.at(SyntaxKind::AT) && p.nth(1) == SyntaxKind::IDENT {
+        if p.at(SyntaxKind::AT) && !annotates_type(p) {
             // javac reads the annotation and reports the type it expected
             // after it at the token that follows.
             let start = p.current_token_start();
@@ -222,6 +222,18 @@ pub(crate) fn parse_new_expr(p: &mut Parser) -> CompletedMarker {
         crate::parser::java::declarations::parse_class_body(p);
     }
     m.complete(p, SyntaxKind::NEW_EXPR)
+}
+
+/// Whether the annotations at the current `@` precede a type.
+fn annotates_type(p: &mut Parser) -> bool {
+    let checkpoint = p.checkpoint();
+    let mut named = true;
+    while named && p.at(SyntaxKind::AT) {
+        named = skip_annotation_speculative(p);
+    }
+    let result = named && (p.at(SyntaxKind::IDENT) || is_primitive_type_kw(p.current()));
+    p.rollback(checkpoint);
+    result
 }
 
 /// Parse `new Inner(args)` after a dot (qualified new).

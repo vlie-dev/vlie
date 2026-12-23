@@ -110,7 +110,6 @@ pub fn scopes_in_force<'a, 'db>(
 ) -> Cow<'a, BodyScopes<'db>> {
     let out_of_force: Vec<ScopeIdx<'db>> = bwsm
         .scopes
-        .scopes
         .iter()
         .filter(|(_, data)| {
             data.introduced_by
@@ -492,15 +491,16 @@ impl<'a, 'db> Walker<'a, 'db> {
             }
             Expr::Loop {
                 body: loop_body,
+                step,
                 label,
             } => {
-                let (loop_body, label) = (*loop_body, *label);
+                let (loop_body, step, label) = (*loop_body, *step, *label);
                 let target = Target {
                     expr,
                     kind: TargetKind::Loop,
                     label,
                 };
-                self.with_target(target, |w| w.loop_completes(expr, loop_body))
+                self.with_target(target, |w| w.loop_completes(expr, loop_body, step))
             }
             Expr::Break { label, .. } => {
                 if let Some(target) = self.break_target(*label) {
@@ -527,6 +527,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 body: try_body,
                 catches,
                 finally,
+                ..
             } => {
                 let (try_body, finally) = (*try_body, *finally);
                 let catch_bodies: Vec<ExprId<'db>> = catches.iter().map(|c| c.body).collect();
@@ -552,25 +553,25 @@ impl<'a, 'db> Walker<'a, 'db> {
     }
 
     /// A `while`, basic `for`, enhanced `for` or `do`, desugared to
-    /// `loop { if (!cond) break; … }`, with the condition test last for a
-    /// `do` and missing for a `for` with no condition.
-    fn loop_completes(&mut self, loop_expr: ExprId<'db>, loop_body: ExprId<'db>) -> bool {
+    /// `loop { if (!cond) break; … }`, with the condition test in the loop's
+    /// step for a `do` and missing for a `for` with no condition.
+    fn loop_completes(
+        &mut self,
+        loop_expr: ExprId<'db>,
+        loop_body: ExprId<'db>,
+        step: Option<ExprId<'db>>,
+    ) -> bool {
         let body = &self.bwsm.body;
-        let Expr::Block { stmts, .. } = &body.exprs[loop_body] else {
-            self.expr(loop_body);
-            return self.broken.contains(&loop_expr);
+        let is_test = |expr: &ExprId<'db>| body.loop_condition_tests.contains(expr);
+        let do_test = step.filter(is_test);
+        let stmts: Box<[StmtId<'db>]> = match &body.exprs[loop_body] {
+            Expr::Block { stmts, .. } if do_test.is_none() => stmts.clone(),
+            _ => Box::default(),
         };
-        let stmts = stmts.clone();
-        let is_do = body.do_while_loops.contains(&loop_expr);
-        let test_at = |stmt: &StmtId<'db>| match &body.stmts[*stmt] {
-            Stmt::Expr(e) if body.loop_condition_tests.contains(e) => Some(*e),
+        let test = do_test.or_else(|| match &body.stmts[*stmts.first()?] {
+            Stmt::Expr(e) => Some(*e).filter(is_test),
             _ => None,
-        };
-        let test = if is_do {
-            stmts.last().and_then(test_at)
-        } else {
-            stmts.first().and_then(test_at)
-        };
+        });
         let condition = test.and_then(|t| match &body.exprs[t] {
             Expr::If { condition, .. } => match &body.exprs[*condition] {
                 Expr::UnaryOp { expr, .. } => Some(*expr),
@@ -582,17 +583,10 @@ impl<'a, 'db> Walker<'a, 'db> {
             Some(Constant::Boolean(value)) => Some(value),
             _ => None,
         });
-        let test_reachable = if is_do {
-            let contained = match test {
-                Some(_) => &stmts[..stmts.len() - 1],
-                None => &stmts[..],
-            };
-            self.sequence(contained) || self.continued.contains(&loop_expr)
+        let test_reachable = if do_test.is_some() {
+            self.expr(loop_body) || self.continued.contains(&loop_expr)
         } else {
-            let contained = match test {
-                Some(_) => &stmts[1..],
-                None => &stmts[..],
-            };
+            let contained = &stmts[usize::from(test.is_some())..];
             // The contained statement is reachable unless the condition is
             // the constant `false`.
             if constant == Some(false) {

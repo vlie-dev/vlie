@@ -201,18 +201,10 @@ pub fn line_indentation(
         probed.push_str(INDENT_PROBE);
         probed.push_str(&source[line_start..]);
 
-        let green = match language {
-            Language::Java => vlie_parser::parse_java(&probed, ParseMode::Full)
-                .green()
-                .clone(),
-            Language::Kotlin | Language::KotlinScript => {
-                vlie_parser::parse_kotlin(&probed, ParseMode::Full)
-                    .green()
-                    .clone()
-            }
-            _ => return None,
-        };
-        let probe_root = SyntaxNode::new_root(green);
+        if language != Language::Java && !language.is_kotlin() {
+            return None;
+        }
+        let probe_root = vlie_parser::parse_text("", &probed, language, ParseMode::Full).cst();
         if inside_error_node(&probe_root, line_start_ts) {
             return None;
         }

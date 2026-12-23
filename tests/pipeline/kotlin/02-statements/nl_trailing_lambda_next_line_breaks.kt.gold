@@ -165,13 +165,13 @@ KT_SOURCE_FILE
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "block" @Some(CstPtr { range: 20..37, kind: KT_PARAM })
-    Idx::<Binding<'_>>(1) = "g" @Some(CstPtr { range: 9..41, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(0) = "g" @Some(CstPtr { range: 9..41, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(1) = "block" @Some(CstPtr { range: 20..37, kind: KT_PARAM })
     Idx::<Binding<'_>>(2) = "test" @Some(CstPtr { range: 41..120, kind: KT_FUN_DECL })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 20..37, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..41, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 20..37, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..41, kind: KT_FUN_DECL })
     Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 41..120, kind: KT_FUN_DECL })
   ]
   stmts: [
@@ -198,8 +198,8 @@ Body {
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
-  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
-  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
   Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(2)])
   Idx::<ScopeData<'_>>(4) = Lambda (parent: Idx::<ScopeData<'_>>(3), bindings: [])
   Idx::<ScopeData<'_>>(5) = Lambda (parent: Idx::<ScopeData<'_>>(4), bindings: [])

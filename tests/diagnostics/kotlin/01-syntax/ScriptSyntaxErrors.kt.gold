@@ -1,0 +1,17 @@
+## Source
+// ===== file: tool.kts =====
+// A script reports the errors a source file does, and parsing resumes after
+// an unmatched brace.
+val first = 1
+println(first)
+} //~ K01021 unmatched-brace
+abstract final class Conflicted //~ K02010 modifier-conflict-in-script
+break //~ K19001 jump-outside-loop-in-script
+val last = 0777 //~ K00035 leading-zero-in-script
+
+## Diagnostics
+  (count: 4)
+K01021    KUnexpectedInStatement               This token cannot start a statement. Use a statement, expression, declaration, or control-flow construct.  6:1..6:2      "}"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  7:10..7:15    "final"
+K19001    KBreakOutsideLoop                    A 'break' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop.  8:1..8:6      "break"
+K00035    KLeadingZeroInDecimalLiteral         leading zeros are not allowed in a decimal literal  9:12..9:16    "0777"

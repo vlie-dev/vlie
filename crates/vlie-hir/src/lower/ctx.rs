@@ -10,8 +10,8 @@ use vlie_parser::SyntaxNode;
 use crate::scopes::{BodyScopes, PatternIntroduction, ScopeData, ScopeKind};
 use crate::source_map::CstPtr;
 use crate::{
-    AnonMethodInfo, AnonymousClassInfo, Binding, BindingId, BodySourceMap, Expr, ExprId,
-    FunctionLoc, Label, LabelId, LocalClassInfo, Pat, PatId, Stmt, StmtId, TypeRef,
+    AnonMethodInfo, AnonymousClassInfo, Binding, BindingId, Body, BodySourceMap, BodyWithSourceMap,
+    Expr, ExprId, FunctionLoc, Label, LabelId, LocalClassInfo, Pat, PatId, Stmt, StmtId, TypeRef,
 };
 
 /// Mutable lowering state threaded through the entire CST walk.
@@ -31,7 +31,7 @@ pub(crate) struct LoweringCtx<'db> {
     pub(crate) named_labels: Vec<(SmolStr, LabelId)>,
     /// Label of an enclosing Java `LABELED_STMT` or Kotlin `label@` expression
     /// whose inner statement is about to be lowered, for the loop desugarings
-    /// to claim.
+    /// and a Kotlin function literal to claim.
     ///
     /// `label: while (…) …` puts the label on the *loop*: JLS §14.15 makes
     /// `break label` exit that loop, and §14.16 makes `continue label`
@@ -42,27 +42,41 @@ pub(crate) struct LoweringCtx<'db> {
     /// only fall-through was a labeled `break` reported a false
     /// `MissingReturnStatement` (pmd's JavaCC-generated
     /// `label_64: while (true) { … break label_64; … }`).
-    pub(crate) pending_loop_label: Option<LabelId>,
+    pub(crate) pending_label: Option<LabelId>,
     /// The function being lowered, which owns its anonymous classes'
     /// `DeclOrigin::Anonymous` identities.
-    func: FunctionLoc<'db>,
+    pub(crate) func: FunctionLoc<'db>,
     /// One entry per anonymous class encountered so far, in document order.
     /// Index into this vec is the `anon_index` stored in each entry's `TypeId`.
     pub(crate) anonymous_classes: Vec<AnonymousClassInfo>,
     /// Named local class declarations encountered inside the function body, in document order.
     pub(crate) local_classes: Vec<LocalClassInfo>,
+    /// See [`BodyScopes::local_class_scopes`].
+    local_class_scopes: Vec<la_arena::Idx<ScopeData<'db>>>,
     /// `ExprId`s of `ForUpdate` statement-expressions lowered so far, in document
     /// order. See `Body::for_update_exprs`.
     pub(crate) for_update_exprs: Vec<ExprId<'db>>,
     /// Synthetic loop-condition tests, in lowering order. See
     /// `Body::loop_condition_tests`.
     pub(crate) loop_condition_tests: Vec<ExprId<'db>>,
-    /// `Expr::Loop` ids for `do`/`while` loops, in lowering order. See
-    /// `Body::do_while_loops`.
-    pub(crate) do_while_loops: Vec<ExprId<'db>>,
     /// Java expression statements' expressions lowered so far. See
     /// `Body::statement_exprs`.
     pub(crate) statement_exprs: Vec<ExprId<'db>>,
+    /// See `Body::param_defaults`.
+    pub(crate) param_defaults: Vec<(PatId<'db>, ExprId<'db>)>,
+    /// See `Body::annotation_values`.
+    pub(crate) annotation_values: Vec<ExprId<'db>>,
+    /// See `Body::properties`.
+    pub(crate) properties: Vec<BindingId<'db>>,
+    /// See `Body::initialized_class`.
+    pub(crate) initialized_class: Option<SmolStr>,
+    /// See `Body::backing_field`.
+    pub(crate) backing_field: Option<BindingId<'db>>,
+    /// See `Body::constructor_delegations`.
+    pub(crate) constructor_delegations: Vec<(ExprId<'db>, TypeRef)>,
+    /// Whether the property about to be lowered is a member of the class
+    /// whose body this is, which its own scope declares.
+    pub(crate) declares_members: bool,
     /// The blank `final` fields a field-initialization body tracks as
     /// bindings, by name, so `this.x` lowers to the field's binding there.
     /// Empty for every other body.
@@ -94,7 +108,6 @@ impl<'db> LoweringCtx<'db> {
             parent: None,
             kind: ScopeKind::Function,
             bindings: smallvec::SmallVec::new(),
-            implicit_receivers: smallvec::SmallVec::new(),
             introduced_by: None,
         });
         Self {
@@ -108,14 +121,21 @@ impl<'db> LoweringCtx<'db> {
             loop_depth: 0,
             switch_depth: 0,
             named_labels: Vec::new(),
-            pending_loop_label: None,
+            pending_label: None,
             func,
             anonymous_classes: Vec::new(),
             local_classes: Vec::new(),
+            local_class_scopes: Vec::new(),
             for_update_exprs: Vec::new(),
             loop_condition_tests: Vec::new(),
-            do_while_loops: Vec::new(),
             statement_exprs: Vec::new(),
+            param_defaults: Vec::new(),
+            annotation_values: Vec::new(),
+            properties: Vec::new(),
+            initialized_class: None,
+            backing_field: None,
+            constructor_delegations: Vec::new(),
+            declares_members: false,
             this_fields: FxHashMap::default(),
             statement_introductions: FxHashMap::default(),
             scopes,
@@ -132,7 +152,6 @@ impl<'db> LoweringCtx<'db> {
             parent,
             kind,
             bindings: smallvec::SmallVec::new(),
-            implicit_receivers: smallvec::SmallVec::new(),
             introduced_by: None,
         });
         self.scope_stack.push(idx);
@@ -265,18 +284,46 @@ impl<'db> LoweringCtx<'db> {
         self.scopes[scope].bindings.push(id);
     }
 
-    /// Extract the scope tree from the context, indexed by the names of the
-    /// bindings lowered so far. Must be called once every binding is lowered
-    /// and before consuming `ctx`.
-    pub(crate) fn take_scopes(&mut self) -> BodyScopes<'db> {
-        let root = self.scope_stack[0];
-        BodyScopes::new(
-            std::mem::take(&mut self.scopes),
-            std::mem::take(&mut self.expr_scopes),
-            std::mem::take(&mut self.stmt_scopes),
-            root,
+    /// The lowered body, whose parameters are `params` and whose root is
+    /// `body_expr`, with its source map and its scopes, indexed by the names
+    /// of the bindings lowered.
+    pub(crate) fn finish(
+        self,
+        params: Box<[PatId<'db>]>,
+        body_expr: Option<ExprId<'db>>,
+    ) -> BodyWithSourceMap<'db> {
+        let mut scopes = BodyScopes::new(
+            self.scopes,
+            self.expr_scopes,
+            self.stmt_scopes,
+            self.scope_stack[0],
             &self.bindings,
-        )
+        );
+        scopes.local_class_scopes = self.local_class_scopes.into_boxed_slice();
+        BodyWithSourceMap {
+            body: Body {
+                exprs: self.exprs,
+                pats: self.pats,
+                stmts: self.stmts,
+                bindings: self.bindings,
+                labels: self.labels,
+                params,
+                param_defaults: self.param_defaults.into_boxed_slice(),
+                annotation_values: self.annotation_values.into_boxed_slice(),
+                properties: self.properties.into_boxed_slice(),
+                initialized_class: self.initialized_class,
+                backing_field: self.backing_field,
+                constructor_delegations: self.constructor_delegations.into_boxed_slice(),
+                body_expr,
+                anonymous_classes: self.anonymous_classes.into_boxed_slice(),
+                local_classes: self.local_classes.into_boxed_slice(),
+                for_update_exprs: self.for_update_exprs.into_boxed_slice(),
+                loop_condition_tests: self.loop_condition_tests.into_boxed_slice(),
+                statement_exprs: self.statement_exprs.into_boxed_slice(),
+            },
+            source_map: self.source_map,
+            scopes,
+        }
     }
 
     /// Record possible captures in syntax without a corresponding body graph:
@@ -290,9 +337,7 @@ impl<'db> LoweringCtx<'db> {
             .descendants_with_tokens()
             .filter_map(|element| element.into_token())
             .filter_map(|token| match token.kind() {
-                SyntaxKind::IDENT => Some(SmolStr::new(
-                    crate::lower::util::strip_backtick_escaping(token.text()),
-                )),
+                SyntaxKind::IDENT => Some(SmolStr::new(vlie_parser::identifier_name(token.text()))),
                 SyntaxKind::STRING_REF => Some(SmolStr::new(kotlin_string_ref_name(token.text()))),
                 _ => None,
             });
@@ -323,6 +368,16 @@ impl<'db> LoweringCtx<'db> {
             bodies,
         });
         crate::anonymous_class_type_id(self.db, self.func, anon_index)
+    }
+
+    /// Record the class `info` the current scope declares, or a member type
+    /// of one, and return its index.
+    pub(crate) fn alloc_local_class(&mut self, info: LocalClassInfo) -> u32 {
+        let index = self.local_classes.len() as u32;
+        self.local_classes.push(info);
+        let scope = self.current_scope();
+        self.local_class_scopes.push(scope);
+        index
     }
 
     pub(crate) fn alloc_expr(&mut self, expr: Expr<'db>, ptr: Option<CstPtr>) -> ExprId<'db> {
@@ -392,7 +447,7 @@ impl<'db> LoweringCtx<'db> {
         language: vlie_common::Language,
     ) -> ExprId<'db> {
         let kind = match language {
-            vlie_common::Language::Kotlin => vlie_common::DiagnosticKind::KInternalLimit,
+            language if language.is_kotlin() => vlie_common::DiagnosticKind::KInternalLimit,
             _ => vlie_common::DiagnosticKind::JInternalLimit,
         };
         if !self.source_map.diagnostics.iter().any(|d| d.kind == kind)
@@ -466,6 +521,38 @@ impl<'db> LoweringCtx<'db> {
         let id = self.bindings.alloc(binding);
         self.source_map.binding_map_back.insert(id, None);
         id
+    }
+
+    /// `let $name = initializer;` with a synthetic binding, for a value
+    /// several expressions of a desugaring read.
+    pub(crate) fn alloc_synthetic_let(
+        &mut self,
+        name: &'static str,
+        initializer: ExprId<'db>,
+    ) -> (BindingId<'db>, StmtId<'db>) {
+        let binding = self.alloc_synthetic_binding(Binding {
+            name: SmolStr::new_static(name),
+            is_mutable: false,
+            annotations: Box::new([]),
+        });
+        let pat = self.alloc_pat(
+            Pat::Bind {
+                binding,
+                subpat: None,
+            },
+            None,
+        );
+        let stmt = self.alloc_stmt(
+            Stmt::Let {
+                pat,
+                type_ref: None,
+                initializer: Some(initializer),
+                delegate: None,
+                is_mutable: false,
+            },
+            None,
+        );
+        (binding, stmt)
     }
 
     pub(crate) fn alloc_label(&mut self, name: SmolStr) -> LabelId {

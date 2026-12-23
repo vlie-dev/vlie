@@ -296,12 +296,12 @@ Body {
     Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 126..176, kind: IF_STMT })
     Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(17)) @None
     Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
-    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(19)) @None
-    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(20)) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
-    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(22)) @Some(CstPtr { range: 190..212, kind: RETURN_STMT })
-    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(23)) @None
-    Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(24)) @Some(CstPtr { range: 59..222, kind: LABELED_STMT })
-    Idx::<Stmt<'_>>(10) = Stmt::Expr(Idx::<Expr<'_>>(26)) @Some(CstPtr { range: 222..240, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(20)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(21)) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(23)) @Some(CstPtr { range: 190..212, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(24)) @None
+    Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(25)) @Some(CstPtr { range: 59..222, kind: LABELED_STMT })
+    Idx::<Stmt<'_>>(10) = Stmt::Expr(Idx::<Expr<'_>>(27)) @Some(CstPtr { range: 222..240, kind: RETURN_STMT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 101..103, kind: LITERAL_EXPR })
@@ -322,18 +322,19 @@ Body {
     Idx::<Expr<'_>>(15) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(16) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(4)) @None
     Idx::<Expr<'_>>(17) = Expr::If(Idx::<Expr<'_>>(16), Idx::<Expr<'_>>(15), None) @None
-    Idx::<Expr<'_>>(18) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(1)], tail: None, ) @None
-    Idx::<Expr<'_>>(19) = Expr::Loop(body: Idx::<Expr<'_>>(18), ) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
-    Idx::<Expr<'_>>(20) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
-    Idx::<Expr<'_>>(21) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 209..211, kind: LITERAL_EXPR })
-    Idx::<Expr<'_>>(22) = Expr::Return(value: Idx::<Expr<'_>>(21), target: None) @Some(CstPtr { range: 190..212, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(23) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 74..222, kind: BLOCK })
-    Idx::<Expr<'_>>(24) = Expr::Block(stmts: [Idx::<Stmt<'_>>(8)], tail: None, label: Idx::<Label>(0)) @Some(CstPtr { range: 59..222, kind: LABELED_STMT })
-    Idx::<Expr<'_>>(25) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 237..239, kind: LITERAL_EXPR })
-    Idx::<Expr<'_>>(26) = Expr::Return(value: Idx::<Expr<'_>>(25), target: None) @Some(CstPtr { range: 222..240, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(27) = Expr::Block(stmts: [Idx::<Stmt<'_>>(9), Idx::<Stmt<'_>>(10)], tail: None, ) @Some(CstPtr { range: 57..246, kind: BLOCK })
+    Idx::<Expr<'_>>(18) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @None
+    Idx::<Expr<'_>>(19) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @None
+    Idx::<Expr<'_>>(20) = Expr::Loop(body: Idx::<Expr<'_>>(18), step: Idx::<Expr<'_>>(19), ) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
+    Idx::<Expr<'_>>(21) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
+    Idx::<Expr<'_>>(22) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 209..211, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(23) = Expr::Return(value: Idx::<Expr<'_>>(22), target: None) @Some(CstPtr { range: 190..212, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(24) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 74..222, kind: BLOCK })
+    Idx::<Expr<'_>>(25) = Expr::Block(stmts: [Idx::<Stmt<'_>>(8)], tail: None, label: Idx::<Label>(0)) @Some(CstPtr { range: 59..222, kind: LABELED_STMT })
+    Idx::<Expr<'_>>(26) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 237..239, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(27) = Expr::Return(value: Idx::<Expr<'_>>(26), target: None) @Some(CstPtr { range: 222..240, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(28) = Expr::Block(stmts: [Idx::<Stmt<'_>>(9), Idx::<Stmt<'_>>(10)], tail: None, ) @Some(CstPtr { range: 57..246, kind: BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(27))
+  body_expr: Some(Idx::<Expr<'_>>(28))
 }
 
 ## Scopes (LabeledBlock.search)
@@ -365,6 +366,7 @@ Scopes {
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
   <no range>  <?>                   Block               Unit
   76..190     ""                    Loop                Unit
   76..190     ""                    Block               Unit

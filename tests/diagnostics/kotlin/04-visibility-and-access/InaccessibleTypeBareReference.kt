@@ -7,6 +7,7 @@ private object Owner
 package b
 
 import a.Owner
+//~^ K04002
 
 fun f(): Any {
     return Owner

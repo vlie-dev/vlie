@@ -4,6 +4,7 @@
 //! HIR expression enum and related types.
 
 use smol_str::SmolStr;
+use vlie_common::JvmString;
 
 use crate::source_map::CstPtr;
 use crate::{BindingId, CatchClause, ExprId, LabelId, MatchArm, PatId, StmtId};
@@ -26,9 +27,17 @@ pub enum Expr<'db> {
         qualifier: Option<SmolStr>,
     },
     Super {
+        /// Java's `Outer.super` or `I.super`, or the label of Kotlin's
+        /// `super@Outer`, which names an enclosing class.
         qualifier: Option<SmolStr>,
+        /// The supertype Kotlin's `super<I>` selects. Java names it in
+        /// `qualifier`.
+        supertype: Option<TypeRef>,
     },
+    /// Java's `X.class`, of type `Class<X>`.
     ClassLiteral(TypeRef),
+    /// Kotlin's `X::class` or `x::class`, of type `KClass<X>`.
+    ClassRef(ClassRefTarget<'db>),
     Call {
         receiver: Option<ExprId<'db>>,
         method_name: SmolStr,
@@ -105,9 +114,32 @@ pub enum Expr<'db> {
         then_branch: ExprId<'db>,
         else_branch: Option<ExprId<'db>>,
     },
+    /// Runs `body`, then `step`, until a `break` leaves it.
     Loop {
         body: ExprId<'db>,
+        /// What runs between one run of the body and the next, which a
+        /// `continue` goes to: a basic `for`'s update list (JLS 14.14.1.3),
+        /// or the condition test of a `do`-`while` (JLS 14.13). `None` for
+        /// a loop that tests its condition first or not at all, whose
+        /// `continue` goes back to the top of the body.
+        step: Option<ExprId<'db>>,
         label: Option<LabelId>,
+    },
+    /// Java's `assert condition : message` (JLS 14.10). It evaluates nothing
+    /// when assertions are disabled, which only the run decides, and the
+    /// message only once the condition is false.
+    Assert {
+        condition: ExprId<'db>,
+        message: Option<ExprId<'db>>,
+    },
+    /// One of the operations Java's enhanced `for` runs on `source`. The
+    /// type of `source` says which code it stands for: an index into an
+    /// array, or the call of a method of an `Iterable` or its iterator (JLS
+    /// 14.14.2). Kotlin's `for` calls operator functions, so it lowers to
+    /// calls of them.
+    ForEach {
+        source: ExprId<'db>,
+        op: ForEachOp,
     },
     Break {
         label: Option<LabelId>,
@@ -212,10 +244,13 @@ pub enum Expr<'db> {
         param_types: Box<[Option<TypeRef>]>,
         return_type: Option<TypeRef>,
         body: ExprId<'db>,
-        /// The default value each parameter of a Kotlin local `fun` writes,
-        /// by parameter; empty when none writes one. It runs at a call that
-        /// omits the argument, not where the function is declared.
-        param_defaults: Box<[Option<ExprId<'db>>]>,
+        /// The `label@` a Kotlin lambda or anonymous function is written
+        /// under, which `return@label` names.
+        label: Option<LabelId>,
+        /// The rest of a Kotlin local or anonymous function's signature.
+        /// `None` for a lambda literal, and for a function that writes
+        /// neither part.
+        signature: Option<Box<FunctionSignature<'db>>>,
     },
     SafeCall {
         receiver: ExprId<'db>,
@@ -230,6 +265,12 @@ pub enum Expr<'db> {
         body: ExprId<'db>,
         catches: Box<[CatchClause<'db>]>,
         finally: Option<ExprId<'db>>,
+        /// The resource that `finally` closes, for the `try` that a Java
+        /// `try`-with-resources lowers to around each resource's use. When
+        /// both `body` and the close throw, the exception of `body` goes on
+        /// with the other added to its suppressed exceptions (JLS
+        /// 14.20.3.1), where an ordinary `finally` replaces it.
+        resource: Option<BindingId<'db>>,
     },
     Synchronized {
         lock: ExprId<'db>,
@@ -248,6 +289,54 @@ pub enum Expr<'db> {
         expr: ExprId<'db>,
         annotations: Box<[crate::AnnotationRef<'db>]>,
     },
+}
+
+/// What a Kotlin class reference is taken of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClassRefTarget<'db> {
+    /// A type written as one, as in `Array<Int>::class`.
+    Type(TypeRef),
+    /// An expression. A bare or qualified name may still name a type, which
+    /// only resolution can tell.
+    Expr(ExprId<'db>),
+}
+
+/// An operation of Java's enhanced `for`, [`Expr::ForEach`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ForEachOp {
+    /// Start over the source, once before the loop: the array itself, or
+    /// `source.iterator()`. The other two apply to its value.
+    Start,
+    /// Whether an element is left: an index check, or `source.hasNext()`.
+    HasNext,
+    /// Take the next element: an array access, or `source.next()`.
+    Next,
+}
+
+impl ForEachOp {
+    /// The method the operation calls when the source isn't an array.
+    pub fn method_name(self) -> &'static str {
+        match self {
+            ForEachOp::Start => "iterator",
+            ForEachOp::HasNext => "hasNext",
+            ForEachOp::Next => "next",
+        }
+    }
+}
+
+/// The parts of a Kotlin local or anonymous function's signature that a
+/// lambda literal can't have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionSignature<'db> {
+    pub receiver_type: Option<TypeRef>,
+    /// With the bounds of its `where` clause.
+    pub type_params: Box<[vlie_def::TypeParam]>,
+    /// The default value of each parameter that has one, in order. A call
+    /// that omits the argument evaluates it.
+    pub param_defaults: Box<[(PatId<'db>, ExprId<'db>)]>,
+    /// The `vararg` parameter, whose written type is that of each argument
+    /// it takes.
+    pub vararg: Option<PatId<'db>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -272,8 +361,13 @@ pub enum BinaryOp {
     Shl,
     Shr,
     UShr,
+    /// Java's `==`, and Kotlin's, which calls `equals`.
     Eq,
     Ne,
+    /// Kotlin's `===`, which compares identity.
+    RefEq,
+    /// Kotlin's `!==`.
+    RefNe,
     Lt,
     Gt,
     Le,
@@ -286,8 +380,8 @@ pub enum BinaryOp {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UnaryOp {
-    /// Java's unary `+`, which promotes its operand (JLS 15.15.3), so `+b` on
-    /// a `byte` is an `int`.
+    /// Unary `+`. Java's promotes its operand (JLS 15.15.3), so `+b` on a
+    /// `byte` is an `int`, and Kotlin's calls `unaryPlus`.
     Plus,
     Neg,
     Not,
@@ -307,6 +401,11 @@ pub enum LiteralKind {
     Int(i64),
     /// A `long`-typed integer literal (`1L`, `1l`).
     Long(i64),
+    /// A Kotlin unsigned integer literal without a long marker (`1u`, `0xFFU`),
+    /// as its unsigned 64-bit value: one past `UInt`'s range types as `ULong`.
+    UInt(u64),
+    /// A Kotlin unsigned long literal (`1uL`, `0xFFUL`).
+    ULong(u64),
     /// A `float`-typed floating-point literal (`1f`, `1F`).
     Float(f32),
     /// A `double`-typed floating-point literal (`1.0`, `1d`, `1D`) — Java/Kotlin's
@@ -315,7 +414,8 @@ pub enum LiteralKind {
     /// A character literal, as the UTF-16 code unit a JVM `char` holds, so a
     /// lone surrogate such as `'\uD800'` keeps its value.
     Char(u16),
-    String(SmolStr),
+    /// A string literal, or one literal part of a Kotlin template.
+    String(JvmString),
     Null,
 }
 

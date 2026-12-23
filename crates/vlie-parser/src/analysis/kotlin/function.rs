@@ -118,7 +118,7 @@ impl SyntaxCheck for FunDeclCheck {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -187,7 +187,7 @@ impl SyntaxCheck for ValOrVarOnParameter {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -241,7 +241,7 @@ impl SyntaxCheck for AbstractFunctionWithBody {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -281,7 +281,7 @@ impl SyntaxCheck for ExternalFunctionWithBody {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -321,7 +321,7 @@ impl SyntaxCheck for AbstractFunctionInNonAbstractClass {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -372,7 +372,7 @@ impl SyntaxCheck for MultipleVarargParameters {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -425,7 +425,7 @@ impl SyntaxCheck for ReifiedWithoutInline {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -516,7 +516,7 @@ impl SyntaxCheck for VarianceOnTypeParameter {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -573,7 +573,7 @@ impl SyntaxCheck for LocalVariableWithTypeParameters {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -625,7 +625,7 @@ impl SyntaxCheck for DefaultValueInOverride {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -679,7 +679,7 @@ impl SyntaxCheck for InlineParameterModifierWithoutInline {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(

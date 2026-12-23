@@ -73,6 +73,42 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::Language,
         opt_in_flag: Some("-Xcontext-receivers"),
     },
+    KotlinFeature {
+        name: "TrailingCommas",
+        since: Some(KotlinVersion::V1_4),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: None,
+    },
+    KotlinFeature {
+        name: "BreakContinueInInlineLambdas",
+        since: Some(KotlinVersion::V2_2),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xnon-local-break-continue"),
+    },
+    KotlinFeature {
+        name: "ExplicitBackingFields",
+        since: Some(KotlinVersion::V2_4),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xexplicit-backing-fields"),
+    },
+    KotlinFeature {
+        name: "LocalTypeAliases",
+        since: None,
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xlocal-type-aliases"),
+    },
+    KotlinFeature {
+        name: "CollectionLiterals",
+        since: None,
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xcollection-literals"),
+    },
+    KotlinFeature {
+        name: "ContractSyntaxV2",
+        since: None,
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: None,
+    },
 ];
 
 const _: () = assert!(KOTLIN_FEATURES.len() <= u64::BITS as usize);

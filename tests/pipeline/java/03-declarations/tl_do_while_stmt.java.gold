@@ -116,9 +116,7 @@ SOURCE_FILE
 Body {
   params: []
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 20..44, kind: DO_WHILE_STMT })
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 20..44, kind: DO_WHILE_STMT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 23..25, kind: NAME_EXPR })
@@ -129,11 +127,10 @@ Body {
     Idx::<Expr<'_>>(5) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(6) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(4)) @None
     Idx::<Expr<'_>>(7) = Expr::If(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(5), None) @None
-    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @None
-    Idx::<Expr<'_>>(9) = Expr::Loop(body: Idx::<Expr<'_>>(8), ) @Some(CstPtr { range: 20..44, kind: DO_WHILE_STMT })
-    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 18..46, kind: BLOCK })
+    Idx::<Expr<'_>>(8) = Expr::Loop(body: Idx::<Expr<'_>>(1), step: Idx::<Expr<'_>>(7), ) @Some(CstPtr { range: 20..44, kind: DO_WHILE_STMT })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 18..46, kind: BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(10))
+  body_expr: Some(Idx::<Expr<'_>>(9))
 }
 
 ## Scopes (F.f)
@@ -152,7 +149,6 @@ Scopes {
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
-  <no range>  <?>                   Block               Unit
   20..44      " do x++; while (x < 10);"  Loop                Unit
   18..46      " { do x++; while (x < 10); }"  Block               Unit
 

@@ -23,14 +23,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                            |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                                       |
-| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                     |
-| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                              |
-| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                |
-| Gold fixtures     | `37` (`K19001`–`K19006`, `K19010`, `K19011`: 3 each; `K19007`: 1; `K19008`: 2; `K19009`: 4; 6 clean fixtures with no diagnostic) |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)                   |
+| Metric            | Value                                                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                                                    |
+| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                  |
+| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                           |
+| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
+| Gold fixtures     | `40` (`K19001`–`K19005`, `K19010`, `K19011`: 3 each; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 5; 7 clean fixtures with no diagnostic) |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)                                |
 
 ## Scope
 
@@ -41,7 +41,7 @@ Theme `19` covers Kotlin `break`, `continue`, and `return` jumps that cannot leg
 - Structural jump and label rules (`K19001`–`K19008`) run in syntax analysis (`crates/vlie-parser/src/analysis/kotlin/`): `ControlFlowCheck`, `LoopLabelTarget`, `ReturnLabelTarget`, `MultipleLabelsForbidden`, and `DuplicateLabel`.
 - Non-local jump rules (`K19009`–`K19011`) run in flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`) as a Kotlin-only built-in pass, walking each HIR body alongside `InferenceResult` with an explicit frame stack of loops, local/anonymous functions, and lambda frames. The pass lives in `vlie-cfg` rather than in `vlie-parser` syntax analysis (determining lambda transparency requires resolved callee `inline`, `noinline`, and `crossinline` modifiers, which would break the CST-only contract of syntax analysis), in `vlie-infer` (keeping call typing separate from control-flow frame tracking), or in a separate crate (a single flow-stage check does not justify a dedicated crate). Java is gated off because Java's structural syntax check treats every lambda body as an opaque scope.
 - When two stages can detect the same Kotlin condition, one canonical diagnostic (by default the earlier structural syntax-analysis check) owns it and later stages stay silent so one root cause produces one diagnostic, with no redundant later-stage twin diagnostics. In this theme, `ControlFlowCheck` keeps `loop_depth` across `KT_LAMBDA_EXPR` boundaries so a loop jump inside a lambda within a loop falls to flow analysis (`K19010`/`K19011`), while `check_jump` in `flow_diagnostics.rs` skips jumps with no enclosing loop so syntax analysis owns `K19001`/`K19002`. Ownership moves to a later stage only if a condition proves soundly detectable only at a later stage for some shapes (leaving the structural check missing real cases) or if cross-stage suppression cannot be kept consistent without one root cause firing two codes.
-- A `return@label` naming no explicit `label@` (which may bind to an implicit lambda label) is resolved in semantic analysis as `K06002` UnresolvedLabel (theme `06`). Nested same-name labels report only the warning `K19008` at the shadowing inner definition in this theme and never emit an error at label reference sites, because Kotlin accepts nested same-name labels and binds every reference deterministically to the innermost enclosing construct.
+- One function, `return_target` (`crates/vlie-parser/src/ast/kotlin/labels.rs`), decides what a `return@label` leaves. A label that names nothing is `K06002` UnresolvedLabel (theme `06`), one on an expression that is no function is `K19006`, and one that names a function outside another function or class is `K19009`, reported by semantic analysis. A label that names the function around the `return` lowers to a plain `return`, which the flow analysis checks. Nested same-name labels report only the warning `K19008` at the shadowing inner definition in this theme and never emit an error at label reference sites, because Kotlin accepts nested same-name labels and binds every reference deterministically to the innermost enclosing construct.
 
 ## Behaviour
 
@@ -91,13 +91,14 @@ All ten error codes have default severity `Error` and `K19008` has default sever
 
 #### K19009 ReturnNotAllowed
 
-- **Trigger**: `Walker::check_return` in `crates/vlie-cfg/src/flow_diagnostics.rs` inspects every unlabeled `Expr::Return` (excluding labeled returns and entries in `source_map.unresolved_jump_labels`) by walking the active frame stack from innermost outward:
+- **Trigger**: `Walker::check_return` in `crates/vlie-cfg/src/flow_diagnostics.rs` inspects every unlabeled `Expr::Return`, a `return@f` to the function `f` around it included (excluding labeled returns and entries in `source_map.unresolved_jump_labels`) by walking the active frame stack from innermost outward:
 - `Frame::LocalFunction` (anonymous `fun { ... }` or local `fun`) stops the walk as a legal local target.
 - `Frame::Lambda { transparent: true }` continues outward.
 - `Frame::Lambda { transparent: false }` emits `K19009`.
 - Reaching the bottom of the stack through transparent frames is a legal non-local return to the enclosing function.
 - A lambda not in call-argument position is always opaque; for a call-argument lambda, `lambda_frame` queries `lambda_arg_is_inline_transparent`, which maps the argument index to its 0-based Kotlin value parameter through `vlie_def::map_kotlin_call_args` and checks `infer.call_resolutions` first—answering for bytecode callees via `DeclProvider::member_param_allows_non_local_return` (decoded from `@kotlin.Metadata` `is_inline` and parameter `noinline`/`crossinline` flags) and for source callees via `ItemTree` (`inline` and neither `noinline` nor `crossinline`, including top-level source functions via `SourceFacadeDecl`)—falling back to explicit-receiver source top-level class method lookup when `call_resolutions` has no entry, and defaulting `None` to `false` (opaque). (REQ-6509)
-- **Stage and range**: flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the return expression.
+- A `return@f` that would leave the function or class it stands in to reach `f` is reported by `KotlinUnresolvedLabelCheck` (`crates/vlie-analysis/src/semantic/kotlin/resolution_labels.rs`).
+- **Stage and range**: flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`) and semantic analysis; anchored on the return expression.
 - **Message template**: `"'return' is not allowed here. Use a labeled return ('return@run'), or remove it."`
 - **Counterpart**: `kotlinc["RETURN_NOT_ALLOWED", "NON_LOCAL_RETURN_NOT_ALLOWED"]` in `kind.rs`.
 
@@ -119,9 +120,9 @@ All ten error codes have default severity `Error` and `K19008` has default sever
 
 #### K19006 NotAFunctionLabel
 
-- **Trigger**: `ReturnLabelTarget` (`crates/vlie-parser/src/analysis/kotlin/label.rs`) walks the ancestors of a `return@name` up to the enclosing `KT_FUN_DECL` or `KT_ANONYMOUS_FUN_EXPR` (crossing `KT_LAMBDA_EXPR` boundaries) and finds a nearest enclosing `KT_LABELED_EXPR` defining `name` whose target child is a loop (`KT_FOR_STMT`, `KT_WHILE_STMT`, or `KT_DO_WHILE_STMT`). A labeled lambda is accepted, and a label with no explicit `KT_LABELED_EXPR` is left to `K06002`. (REQ-6506)
+- **Trigger**: `ReturnLabelTarget` (`crates/vlie-parser/src/analysis/kotlin/label.rs`) reports a `return@name` for which `return_target` gives `ReturnTarget::NotAFunction`: the nearest explicit `name@` is on a loop, a call or any other expression that isn't a function literal or an anonymous function. (REQ-6506)
 - **Stage and range**: syntax analysis; anchored on the `KT_LABEL` node.
-- **Message template**: `"This label names a loop, not a function, so it cannot be a 'return' target. Use a plain 'return', or label a function literal instead."`
+- **Message template**: `"This label does not name a function, so it cannot be a 'return' target. Use a plain 'return', or label a function literal instead."`
 - **Counterpart**: `kotlinc["NOT_A_FUNCTION_LABEL"]` in `kind.rs`.
 
 #### K19007 MultipleLabelsForbidden

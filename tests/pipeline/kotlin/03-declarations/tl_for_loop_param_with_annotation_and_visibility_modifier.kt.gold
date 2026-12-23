@@ -112,30 +112,31 @@ Body {
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 37..51, kind: KT_PARAM })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(4)), mut: false) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(6)), mut: false) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
-    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(12)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(3)), mut: false) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(8)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(10)), mut: false) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(13)) @None
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 54..56, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(100) }) @Some(CstPtr { range: 58..61, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "rangeTo", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 54..61, kind: KT_RANGE_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 62..65, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "iterator", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(5) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
-    Idx::<Expr<'_>>(6) = Expr::Call(recv: Idx::<Expr<'_>>(5), method: "next", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(7) = Expr::Call(recv: Idx::<Expr<'_>>(5), method: "hasNext", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(8) = Expr::Break(, value: None) @None
-    Idx::<Expr<'_>>(9) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(7)) @None
-    Idx::<Expr<'_>>(10) = Expr::If(Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(8), None) @None
-    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @None
-    Idx::<Expr<'_>>(12) = Expr::Loop(body: Idx::<Expr<'_>>(11), ) @None
-    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 31..65, kind: KT_FOR_STMT })
-    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(13)), ) @Some(CstPtr { range: 30..67, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(4) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(4), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(6) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(7) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(5)) @None
+    Idx::<Expr<'_>>(8) = Expr::If(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(6), None) @None
+    Idx::<Expr<'_>>(9) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(10) = Expr::Call(recv: Idx::<Expr<'_>>(9), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 62..65, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @None
+    Idx::<Expr<'_>>(13) = Expr::Loop(body: Idx::<Expr<'_>>(12), ) @None
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 31..65, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(14)), ) @Some(CstPtr { range: 30..67, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(14))
+  body_expr: Some(Idx::<Expr<'_>>(15))
 }
 
 ## Scopes (foo)
@@ -149,14 +150,15 @@ Scopes {
   54..56      " 1"                  Literal             Int
   58..61      "100"                 Literal             Int
   54..61      " 1..100"             Call                IntRange
-  62..65      " {}"                 Block               Unit
   <no range>  <?>                   Call                IntIterator
   <no range>  <?>                   LocalRef            IntIterator
-  <no range>  <?>                   Call                Int
   <no range>  <?>                   Call                Boolean
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Int
+  62..65      " {}"                 Block               Unit
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   Loop                Unit
   31..65      " for (@Ann private x in 1..100) {}"  Block               Unit

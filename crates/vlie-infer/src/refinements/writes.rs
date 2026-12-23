@@ -34,7 +34,7 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
     scopes: &BodyScopes<'db>,
 ) -> FxHashSet<BindingId<'db>> {
     let mut decl_scope: FxHashMap<BindingId<'db>, ScopeIdx<'db>> = FxHashMap::default();
-    for (idx, data) in scopes.scopes.iter() {
+    for (idx, data) in scopes.iter() {
         for &b in &data.bindings {
             decl_scope.insert(b, idx);
         }
@@ -69,13 +69,10 @@ fn lambda_boundary_scope<'db>(
     lambda_body: ExprId<'db>,
     scopes: &BodyScopes<'db>,
 ) -> Option<ScopeIdx<'db>> {
-    let mut scope = *scopes.expr_scopes.get(&lambda_body)?;
-    loop {
-        if scopes.scopes[scope].kind == ScopeKind::Lambda {
-            return Some(scope);
-        }
-        scope = scopes.scopes[scope].parent?;
-    }
+    scopes
+        .enclosing(*scopes.expr_scopes.get(&lambda_body)?)
+        .find(|(_, data)| data.kind == ScopeKind::Lambda)
+        .map(|(scope, _)| scope)
 }
 
 /// Whether `ancestor` is a strict ancestor of `scope` in the scope tree.
@@ -84,14 +81,7 @@ fn is_strict_ancestor<'db>(
     ancestor: ScopeIdx<'db>,
     scope: ScopeIdx<'db>,
 ) -> bool {
-    let mut cur = scopes.scopes[scope].parent;
-    while let Some(s) = cur {
-        if s == ancestor {
-            return true;
-        }
-        cur = scopes.scopes[s].parent;
-    }
-    false
+    ancestor != scope && scopes.encloses(ancestor, scope)
 }
 
 /// Mark a mutable local declared outside the innermost lambda as captured.

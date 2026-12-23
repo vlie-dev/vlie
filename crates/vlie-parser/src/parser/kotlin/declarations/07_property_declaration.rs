@@ -33,8 +33,8 @@ pub(crate) fn parse_property_decl(
     }
 
     // Optional type annotation
-    if p.eat(SyntaxKind::COLON) && types::parse_type(p).is_none() {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInType);
+    if p.eat(SyntaxKind::COLON) {
+        types::expect_type(p);
     }
 
     // Optional type constraint list
@@ -70,6 +70,16 @@ pub(crate) fn parse_property_decl(
         if !try_parse_property_accessor(p) {
             break;
         }
+    }
+    // `val a = 1 val b = 2`: a declaration after a member or top-level
+    // property needs a line of its own or a `;`. A diet parse skips what
+    // the initializer holds, so only the full parse reports it.
+    if !p.is_diet()
+        && !p.has_newline_before_nth(0)
+        && p.nth_back(1) != SyntaxKind::SEMICOLON
+        && crate::parser::kotlin::statements::starts_declaration(p)
+    {
+        p.error_diagnostic(DiagnosticKind::KMissingStatementSeparator);
     }
 
     m.complete(p, SyntaxKind::KT_PROPERTY_DECL);
@@ -147,14 +157,8 @@ pub(crate) fn parse_property_name_and_receiver(p: &mut Parser) {
     }
 
     // Parenthesized receiver type: `(Type & Any).name` or `(Type?).name`
-    // Keep KT_PAREN_TYPE as a direct child of the property node.
     if p.at(SyntaxKind::L_PAREN) && looks_like_paren_receiver(p) {
-        types::parse_paren_type(p);
-        if !p.eat(SyntaxKind::DOT) {
-            p.context_error_code = Some(DiagnosticKind::KExpectedDot);
-            p.kt_expect(SyntaxKind::SAFE_DOT);
-            p.context_error_code = Some(DiagnosticKind::KExpectedIdentifier);
-        }
+        parse_extension_receiver(p);
         kt_parse_name(p);
         p.context_error_code = saved_ctx;
         return;
@@ -535,27 +539,7 @@ pub(crate) fn parse_getter_body(p: &mut Parser, m: crate::parser::marker::Marker
     if p.eat(SyntaxKind::COLON) {
         types::parse_type(p);
     }
-    // Contract clause: `contract [...]`
-    if p.at(SyntaxKind::IDENT) && p.current_text() == "contract" {
-        let contract_saved = p.context_error_code;
-        p.bump(); // contract
-        if p.at(SyntaxKind::L_BRACKET) {
-            p.with_disabled_newlines(|p| {
-                if p.context_error_code.is_none() {
-                    p.context_error_code = Some(DiagnosticKind::KExpectedRBracket);
-                }
-                p.bump(); // [
-                while !p.at(SyntaxKind::R_BRACKET) && !p.at_end() {
-                    expressions::parse_expr(p);
-                    if !p.at(SyntaxKind::R_BRACKET) {
-                        p.eat(SyntaxKind::COMMA);
-                    }
-                }
-                p.kt_expect(SyntaxKind::R_BRACKET);
-            });
-        }
-        p.context_error_code = contract_saved;
-    }
+    parse_contract_clause(p);
     // Body
     if p.at(SyntaxKind::L_BRACE) {
         if p.is_diet() {
@@ -619,27 +603,7 @@ pub(crate) fn parse_setter_body(p: &mut Parser, m: crate::parser::marker::Marker
     if p.eat(SyntaxKind::COLON) {
         types::parse_type(p);
     }
-    // Contract clause: `contract [...]`
-    if p.at(SyntaxKind::IDENT) && p.current_text() == "contract" {
-        let contract_saved = p.context_error_code;
-        p.bump(); // contract
-        if p.at(SyntaxKind::L_BRACKET) {
-            p.with_disabled_newlines(|p| {
-                if p.context_error_code.is_none() {
-                    p.context_error_code = Some(DiagnosticKind::KExpectedRBracket);
-                }
-                p.bump(); // [
-                while !p.at(SyntaxKind::R_BRACKET) && !p.at_end() {
-                    expressions::parse_expr(p);
-                    if !p.at(SyntaxKind::R_BRACKET) {
-                        p.eat(SyntaxKind::COMMA);
-                    }
-                }
-                p.kt_expect(SyntaxKind::R_BRACKET);
-            });
-        }
-        p.context_error_code = contract_saved;
-    }
+    parse_contract_clause(p);
     // Body
     if p.at(SyntaxKind::L_BRACE) {
         if p.is_diet() {

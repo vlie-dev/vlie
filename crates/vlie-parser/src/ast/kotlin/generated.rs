@@ -44,6 +44,13 @@ pub trait HasDeclarations: AstNode {
     }
 }
 
+/// Nodes that have `destructuring_decl` child.
+pub trait HasDestructuringDecl: AstNode {
+    fn destructuring_decl(&self) -> Option<KtDestructuringDecl> {
+        support::child(self.syntax())
+    }
+}
+
 /// Nodes that have `expr` child.
 pub trait HasExpr: AstNode {
     fn expr(&self) -> Option<KtExpr> {
@@ -55,13 +62,6 @@ pub trait HasExpr: AstNode {
 pub trait HasExprs: AstNode {
     fn exprs(&self) -> support::AstChildren<KtExpr> {
         support::children(self.syntax())
-    }
-}
-
-/// Nodes that have `label` child.
-pub trait HasLabel: AstNode {
-    fn label(&self) -> Option<KtLabel> {
-        support::child(self.syntax())
     }
 }
 
@@ -524,10 +524,14 @@ impl KtPropertyDecl {
 }
 
 impl HasContextReceiverList for KtPropertyDecl {}
+impl HasDestructuringDecl for KtPropertyDecl {}
+impl HasExpr for KtPropertyDecl {}
 impl HasModifierList for KtPropertyDecl {}
 impl HasName for KtPropertyDecl {}
 impl HasReceiverType for KtPropertyDecl {}
 impl HasType for KtPropertyDecl {}
+impl HasTypeConstraintList for KtPropertyDecl {}
+impl HasTypeParamList for KtPropertyDecl {}
 
 impl KtPropertyDecl {
     pub fn val_token(&self) -> Option<SyntaxToken> {
@@ -923,6 +927,36 @@ impl AstNode for KtBlock {
 
 impl KtBlock {
     pub fn statements(&self) -> support::AstChildren<KtStatement> {
+        support::children(&self.syntax)
+    }
+}
+
+/// `KtDestructuringDecl` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtDestructuringDecl {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtDestructuringDecl {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_DESTRUCTURING_DECL {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_DESTRUCTURING_DECL
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtDestructuringDecl {
+    pub fn destructuring_components(&self) -> support::AstChildren<KtDestructuringComponent> {
         support::children(&self.syntax)
     }
 }
@@ -2056,7 +2090,13 @@ impl AstNode for KtThisExpr {
     }
 }
 
-impl HasLabel for KtThisExpr {}
+impl HasNameRef for KtThisExpr {}
+
+impl KtThisExpr {
+    pub fn at_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::AT)
+    }
+}
 
 /// `KtSuperExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2082,8 +2122,20 @@ impl AstNode for KtSuperExpr {
     }
 }
 
-impl HasLabel for KtSuperExpr {}
+impl HasNameRef for KtSuperExpr {}
 impl HasType for KtSuperExpr {}
+
+impl KtSuperExpr {
+    pub fn lt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::LT)
+    }
+    pub fn gt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::GT)
+    }
+    pub fn at_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::AT)
+    }
+}
 
 /// `KtStringTemplateExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2133,8 +2185,13 @@ impl AstNode for KtLabeledExpr {
     }
 }
 
+impl KtLabeledExpr {
+    pub fn label(&self) -> Option<KtLabel> {
+        support::child(&self.syntax)
+    }
+}
+
 impl HasExpr for KtLabeledExpr {}
-impl HasLabel for KtLabeledExpr {}
 
 /// `KtAnnotatedExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2904,44 +2961,9 @@ impl AstNode for KtLambdaParam {
     }
 }
 
-impl KtLambdaParam {
-    pub fn destructuring_decl(&self) -> Option<KtDestructuringDecl> {
-        support::child(&self.syntax)
-    }
-}
-
+impl HasDestructuringDecl for KtLambdaParam {}
 impl HasName for KtLambdaParam {}
 impl HasType for KtLambdaParam {}
-
-/// `KtDestructuringDecl` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtDestructuringDecl {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtDestructuringDecl {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_DESTRUCTURING_DECL {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_DESTRUCTURING_DECL
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtDestructuringDecl {
-    pub fn destructuring_components(&self) -> support::AstChildren<KtDestructuringComponent> {
-        support::children(&self.syntax)
-    }
-}
 
 /// `KtDestructuringComponent` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

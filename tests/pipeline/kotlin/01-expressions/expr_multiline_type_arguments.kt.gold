@@ -459,15 +459,15 @@ Body {
   bindings: [
     Idx::<Binding<'_>>(0) = "body" @Some(CstPtr { range: 28..52, kind: KT_PARAM })
     Idx::<Binding<'_>>(1) = "v" @Some(CstPtr { range: 9..56, kind: KT_PROPERTY_DECL })
-    Idx::<Binding<'_>>(2) = "body" @Some(CstPtr { range: 71..107, kind: KT_PARAM })
-    Idx::<Binding<'_>>(3) = "f" @Some(CstPtr { range: 56..245, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(2) = "f" @Some(CstPtr { range: 56..245, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(3) = "body" @Some(CstPtr { range: 71..107, kind: KT_PARAM })
     Idx::<Binding<'_>>(4) = "h" @Some(CstPtr { range: 245..286, kind: KT_FUN_DECL })
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 28..52, kind: KT_PARAM })
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..56, kind: KT_PROPERTY_DECL })
-    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 71..107, kind: KT_PARAM })
-    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 56..245, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 71..107, kind: KT_PARAM })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 56..245, kind: KT_FUN_DECL })
     Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 245..286, kind: KT_FUN_DECL })
   ]
   stmts: [
@@ -479,12 +479,12 @@ Body {
     Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 53..56, kind: KT_BLOCK })
     Idx::<Expr<'_>>(1) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Function { context: [], receiver: None, params: [], ret: Named { qualifier: [], name: Name("Unit"), type_args: [], qualifier_args: [], nullable: NotNull }, suspend: true, nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 21..56, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["body"] }) @Some(CstPtr { range: 240..244, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Call(method: "g", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 110..245, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(method: "g", args: [Idx::<Expr<'_>>(2)], type_args: [Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }]) @Some(CstPtr { range: 110..245, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Lambda(params: [Idx::<Pat<'_>>(2)], param_types: [Some(Function { context: [], receiver: None, params: [], ret: Named { qualifier: [], name: Name("Unit"), type_args: [], qualifier_args: [], nullable: NotNull }, suspend: true, nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 56..245, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 278..279, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 280..282, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 283..285, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(8) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(5), Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(7)], type_args: []) @Some(CstPtr { range: 256..286, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(5), Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(7)], type_args: [Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }]) @Some(CstPtr { range: 256..286, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(9) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 245..286, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 7..288, kind: KT_BLOCK })
   ]
@@ -497,8 +497,8 @@ Scopes {
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
   Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
   Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
-  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(3)])
-  Idx::<ScopeData<'_>>(4) = Lambda (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(4) = Lambda (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(3)])
   Idx::<ScopeData<'_>>(5) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(4)])
   Idx::<ScopeData<'_>>(6) = Lambda (parent: Idx::<ScopeData<'_>>(5), bindings: [])
 }
@@ -512,8 +512,8 @@ Scopes {
   278..279    "1"                   Literal             Int
   280..282    " 2"                  Literal             Int
   283..285    " 3"                  Literal             Int
-  256..286    " listOf<"            Call                List<Int>
-  245..286    ""                    Lambda              () -> List<Int>
+  256..286    " listOf<"            Call                List<String>
+  245..286    ""                    Lambda              () -> List<String>
   7..288      " {"                  Block               Unit
 
 ## FileImportMap

@@ -645,11 +645,11 @@ Kotlin name resolution MUST resolve `this` and unqualified member access through
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs, crates/vlie-infer/src/subtype_checker/tests.rs]
 
-When two types share no nearer common supertype, the least-upper-bound computation MUST return `Object`.
+When two types share no nearer common supertype, the least-upper-bound computation MUST return `java.lang.Object` for Java code and `kotlin.Any` for Kotlin code, which is `Any?` when either type can be null.
 
 ## REQ-8380
 
@@ -1208,6 +1208,7 @@ A bare identifier in a `when` branch that names a singleton `object` subtype of 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-hir/src/scopes.rs]
 
 When a diagnostic pass cannot resolve a construct soundly, as on parts of the Kotlin standard library source, it MUST fail closed by emitting no diagnostic rather than panic.
 

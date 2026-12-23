@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=3a076118d2cafd80 UNSUPPORTED_FEATURE@3:5
+fun count(): Int {
+    typealias Count = Int //~ K27015 local-type-alias-without-opt-in
+    return 1
+}
+
+## Diagnostics
+  (count: 1)
+K27015    KLocalTypeAliasNotEnabled            Local type aliases are experimental. Enable them with '-Xlocal-type-aliases', or move the typealias to the top level.  3:5..3:26     "typealias Count = Int"

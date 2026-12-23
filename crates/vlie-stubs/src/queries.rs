@@ -888,8 +888,9 @@ fn build_archive_symbols(
 // v25: a multi-release index ignores `META-INF/versions/N` below 9 and
 // reads `Multi-Release` from the manifest's main section alone.
 // 26: archive indexes store Kotlin module package parts and klib metadata.
-// 27: a composite metadata archive's index holds each source set's klib.
-pub(crate) const INDEX_SCHEMA_VERSION: u32 = 27;
+// 28: a Kotlin standard library's index has the `KFunctionN` classes, and a
+// composite metadata archive's index holds each source set's klib.
+pub(crate) const INDEX_SCHEMA_VERSION: u32 = 28;
 
 /// A stable key for an archive from its path plus size and mtime, so the cache
 /// invalidates when the archive is replaced (e.g. a JDK upgrade at the same path),

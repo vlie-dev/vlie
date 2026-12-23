@@ -1228,19 +1228,27 @@ impl TypeAnnotationVisitor {
         if earlier {
             return;
         }
-        let Some(ty) = decl.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE) else {
+        // An array's annotation applies to its element type (JLS 9.7.4).
+        let is_type =
+            |c: &SyntaxNode| matches!(c.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE);
+        let element = std::iter::successors(decl.children().find(is_type), |ty| {
+            (ty.kind() == SyntaxKind::ARRAY_TYPE)
+                .then(|| ty.children().find(is_type))
+                .flatten()
+        })
+        .last();
+        let Some(ty) = element.filter(|ty| ty.kind() == SyntaxKind::CLASS_TYPE) else {
             return;
         };
-        // The annotation leads the type only when nothing annotates a later
-        // segment and no segment but the last takes type arguments.
+        // The annotation stands on the first segment. An annotation on a
+        // later one leaves it there; type arguments before the last segment
+        // name an inner class, whose outer class it may annotate.
         let parts: Vec<SyntaxNode> = ty.children().collect();
         let last_name = parts.iter().rposition(|c| c.kind() == SyntaxKind::NAME_REF);
-        let leads = parts.iter().enumerate().all(|(i, c)| match c.kind() {
-            SyntaxKind::ANNOTATION => false,
-            SyntaxKind::TYPE_ARG_LIST => last_name.is_some_and(|last| i > last),
-            _ => true,
+        let parameterized_outer = parts.iter().enumerate().any(|(i, c)| {
+            c.kind() == SyntaxKind::TYPE_ARG_LIST && last_name.is_none_or(|last| i < last)
         });
-        if !leads {
+        if parameterized_outer {
             return;
         }
         let segments: Vec<SmolStr> = ty
@@ -1276,19 +1284,24 @@ impl TypeAnnotationVisitor {
             return;
         }
         // javac reports it at the type the annotation would qualify, the
-        // selection of `Inner` from `Outer` at its last `.`.
+        // selection of `Inner` from `Outer` at its last `.`, or an annotated
+        // `Inner` at its first annotation.
         let diagnostic = Diagnostic::with_args(
             DiagnosticKind::InadmissibleTypeAnnotation,
             annotation_range(node),
             [outer.clone(), inner.clone()],
         );
-        let last_dot = ty
-            .children_with_tokens()
-            .filter_map(|e| e.into_token())
-            .filter(|t| t.kind() == SyntaxKind::DOT)
-            .last();
-        out.push(match last_dot {
-            Some(dot) => diagnostic.with_reported_at(dot.text_range().start()),
+        let mut reported = None;
+        for part in ty.children_with_tokens() {
+            let after_dot = reported.is_some_and(|(_, kind)| kind == SyntaxKind::DOT);
+            if part.kind() == SyntaxKind::DOT
+                || (after_dot && part.kind() == SyntaxKind::ANNOTATION)
+            {
+                reported = Some((part.text_range().start(), part.kind()));
+            }
+        }
+        out.push(match reported {
+            Some((at, _)) => diagnostic.with_reported_at(at),
             None => diagnostic,
         });
     }
@@ -1445,7 +1458,7 @@ fn container_shape_fault<'db>(
     let Some(value) = methods.iter().find(|f| f.name.as_str() == "value") else {
         return Some(ContainerFault::NoValue);
     };
-    let returns_array_of_repeated = match &value.return_type {
+    let returns_array_of_repeated = match value.return_type.as_ref().map(TypeRef::unannotated) {
         Some(TypeRef::Array { element }) => {
             crate::semantic::common::resolve_in_owner(cx, container.tid, element) == Some(repeated)
         }

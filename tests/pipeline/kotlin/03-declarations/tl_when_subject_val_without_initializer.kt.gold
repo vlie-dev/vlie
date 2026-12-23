@@ -97,7 +97,7 @@ Body {
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, init: None, mut: false) @Some(CstPtr { range: 16..26, kind: KT_PROPERTY_DECL })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["y"] }) @None
+    Idx::<Expr<'_>>(0) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 37..39, kind: KT_LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(1), falls_through: false }]) @Some(CstPtr { range: 9..41, kind: KT_WHEN_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(2)), ) @None
@@ -115,7 +115,7 @@ Scopes {
 }
 
 ## Inference: f
-  <no range>  <?>                   Path                Any
+  <no range>  <?>                   LocalRef            Any
   37..39      " 1"                  Literal             Int
   9..41       " when (val y: Any) { else -> 1 }"  Match               Int
   <no range>  <?>                   Block               Int

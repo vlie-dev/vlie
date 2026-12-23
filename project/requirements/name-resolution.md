@@ -64,6 +64,7 @@ A simple type name in a Java class MUST resolve to a member type the class inher
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-resolve/src/resolve/tests.rs]
 
 When a name denotes an overload set, name resolution MUST return every candidate and leave the final selection to type inference.
 
@@ -271,21 +272,21 @@ The source item-tree walk and the bytecode stub walk MUST compute the same param
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt, tests/diagnostics/kotlin/06-resolution/ImplicitReceiverExtensionOrder.kt]
 
-Kotlin implicit receivers MUST be searched inner scope before outer scope, with a member extension function's extension receiver preceding its enclosing class's dispatch receiver, and within a single scope dispatch receiver before extension receiver.
+Kotlin implicit receivers MUST be searched from the innermost outward, with a member extension function's extension receiver before its enclosing class's dispatch receiver. Each receiver MUST be asked for its members and then for the extensions that apply to it, before the next receiver outward and before a top-level declaration.
 
 ## REQ-2525
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-resolve/src/receivers.rs, tests/diagnostics/kotlin/06-resolution/DslMarkerHidesOuterReceiver.kt, tests/diagnostics/kotlin/06-resolution/DslMarkerInNestedLiterals.kt]
 
-When an inner implicit receiver's type carries a `@DslMarker` annotation, resolution MUST hide every outer implicit receiver whose type carries the same marker.
+When an inner implicit receiver's type carries a `@DslMarker` annotation, resolution MUST hide every outer implicit receiver whose type carries the same marker, the receivers of function literals included. A bare name MUST NOT reach a member of a hidden receiver or an extension through it. `this@label` still names the receiver.
 
 ## REQ-2526
 
@@ -742,3 +743,25 @@ Importing a test-scoped class into main source code produces code that does not 
 Completion in a type position MUST offer the member types that enclosing classes declare or inherit.
 
 Under JLS §8.5, an inherited member type is accessible by its simple name in a subclass, such as a nested helper type inherited from a test base class.
+
+## REQ-6912
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/LocalDeclarationsBeforeMembers.kt, tests/diagnostics/kotlin/06-resolution/LocalClassScopeIsItsBlock.kt, tests/diagnostics/kotlin/06-resolution/ReceiversAroundLocalClassIsClean.kt, tests/diagnostics/kotlin/06-resolution/NestedClassConstructorCalls.kt]
+
+In a Kotlin body, a bare name MUST resolve to a local declaration of any body around it before a member of an implicit receiver or of a class declared in a body. A local class MUST be in scope from its declaration to the end of its block. A member of a class declared in a body MUST have the implicit receivers around that class. `Outer.Nested(x)` MUST create the nested class before it calls a function of the companion of `Outer`, and `outer.Inner(x)` MUST create the inner class.
+
+Kotlin searches its scopes in this order, so any other order binds the name to a different declaration than kotlinc does.
+
+## REQ-6953
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt]
+
+A Kotlin `typealias` declared in a class, interface or object MUST resolve by its simple name in that class, in its subclasses and in the classes inside them, by a qualified name through the class that declares it, and through an import. An interface MUST NOT pass its aliases on to its subtypes, and a companion object's aliases MUST resolve by their simple name only in its own class. A call of an alias of a class MUST create that class.

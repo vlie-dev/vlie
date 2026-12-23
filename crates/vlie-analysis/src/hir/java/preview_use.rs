@@ -177,10 +177,10 @@ pub(super) fn primitive_pattern_uses<'db>(
                                 found.push(range);
                             }
                         }
-                        Pat::TypeTest {
-                            type_ref: TypeRef::Primitive(p),
-                            ..
-                        } if *p != PrimitiveType::Void => {
+                        Pat::TypeTest { type_ref, .. }
+                            if matches!(type_ref.unannotated(),
+                                TypeRef::Primitive(p) if *p != PrimitiveType::Void) =>
+                        {
                             if let Some(range) = bwsm
                                 .source_map
                                 .pat_map_back
@@ -209,7 +209,7 @@ pub(super) fn primitive_pattern_uses<'db>(
                 {
                     found.push(range);
                 }
-                if matches!(target_type, TypeRef::Primitive(p) if *p != PrimitiveType::Void)
+                if matches!(target_type.unannotated(), TypeRef::Primitive(p) if *p != PrimitiveType::Void)
                     && let Some(pattern) = expr_range(expr_id).and_then(|r| pattern_start(root, r))
                 {
                     found.push(pattern);

@@ -26,20 +26,21 @@ NEWLINE                      1  "\n"
 KT_SOURCE_FILE
   KT_PROPERTY_DECL
     KT_VAL_KW "val"
-    KT_PAREN_TYPE
-      WHITESPACE " "
-      L_PAREN "("
-      KT_DEFINITELY_NON_NULL_TYPE
-        KT_USER_TYPE
-          KT_NAME_REF
-            IDENT "B"
+    KT_RECEIVER_TYPE
+      KT_PAREN_TYPE
         WHITESPACE " "
-        AMP "&"
-        KT_USER_TYPE
-          KT_NAME_REF
-            WHITESPACE " "
-            IDENT "Any"
-      R_PAREN ")"
+        L_PAREN "("
+        KT_DEFINITELY_NON_NULL_TYPE
+          KT_USER_TYPE
+            KT_NAME_REF
+              IDENT "B"
+          WHITESPACE " "
+          AMP "&"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Any"
+        R_PAREN ")"
     DOT "."
     KT_NAME
       IDENT "prop"

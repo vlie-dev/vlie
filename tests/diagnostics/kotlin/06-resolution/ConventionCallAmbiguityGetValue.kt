@@ -1,4 +1,4 @@
-//! expect: none
+//! verdict: kotlinc 2.4.20 reject h=297db79ae2ba5dd3 DELEGATE_SPECIAL_FUNCTION_AMBIGUITY@14:11
 interface Loggable
 interface Cacheable
 
@@ -12,4 +12,5 @@ interface BothGetters : HasIntGetter, HasStringGetter
 
 class Holder(val d: BothGetters) : Loggable, Cacheable {
     val v by d
+          // ^ K06015
 }

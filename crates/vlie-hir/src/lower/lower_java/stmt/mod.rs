@@ -13,9 +13,10 @@ use super::lower_expr;
 use super::lower_local_var_decl;
 use super::lower_stmt_or_expr;
 use super::ptr_of;
+use crate::lower::annotations;
 use crate::lower::ctx::Introduced;
 use crate::scopes::{IntroductionRule, PatternIntroduction, ScopeKind};
-use crate::{Binding, BindingId, Expr, ExprId, Pat, Stmt, StmtId, UnaryOp};
+use crate::{Binding, BindingId, Expr, ExprId, ForEachOp, Pat, Stmt, StmtId, UnaryOp};
 
 mod exception;
 pub(crate) use exception::*;
@@ -129,12 +130,41 @@ pub(super) fn lower_stmt_or_block<'db>(
     }
 }
 
+/// The exit test `if (!cond) break` of a loop, recorded in
+/// `Body::loop_condition_tests`.
+fn break_unless<'db>(ctx: &mut LoweringCtx<'db>, cond: ExprId<'db>) -> ExprId<'db> {
+    let break_expr = ctx.alloc_expr(
+        Expr::Break {
+            label: None,
+            value: None,
+        },
+        None,
+    );
+    let not_cond = ctx.alloc_expr(
+        Expr::UnaryOp {
+            expr: cond,
+            op: UnaryOp::Not,
+        },
+        None,
+    );
+    let if_break = ctx.alloc_expr(
+        Expr::If {
+            condition: not_cond,
+            then_branch: break_expr,
+            else_branch: None,
+        },
+        None,
+    );
+    ctx.loop_condition_tests.push(if_break);
+    if_break
+}
+
 pub(super) fn lower_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
     // Claim an enclosing `label:` for this loop (JLS §14.15/§14.16).
-    let loop_label = ctx.pending_loop_label.take();
+    let loop_label = ctx.pending_label.take();
     // Classic for: for (init; cond; update) body
-    // Desugar to:
-    //   { init; loop { if !cond break; body; update; } }
+    // Desugar to `{ init; loop { if !cond break; body } step { update } }`,
+    // the step being where a `continue` in the body goes (JLS 14.14.1.3).
     //
     // Walk children_with_tokens using SEMICOLON tokens as section delimiters.
     // Structure: for ( [init_nodes...] ; [cond_node?] ; [update_nodes...] ) [body]
@@ -235,36 +265,13 @@ pub(super) fn lower_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
     ctx.loop_depth -= 1;
     ctx.pop_pattern_scope(pushed);
 
-    // --- Build loop body: [if !cond break; body_inner; update...]
+    // --- Build loop body: [if !cond break; body_inner]
     let mut loop_stmts: Vec<StmtId<'db>> = Vec::new();
     if let Some(cond) = condition {
-        let break_expr = ctx.alloc_expr(
-            Expr::Break {
-                label: None,
-                value: None,
-            },
-            None,
-        );
-        let not_cond = ctx.alloc_expr(
-            Expr::UnaryOp {
-                expr: cond,
-                op: UnaryOp::Not,
-            },
-            None,
-        );
-        let if_break = ctx.alloc_expr(
-            Expr::If {
-                condition: not_cond,
-                then_branch: break_expr,
-                else_branch: None,
-            },
-            None,
-        );
-        ctx.loop_condition_tests.push(if_break);
+        let if_break = break_unless(ctx, cond);
         loop_stmts.push(ctx.alloc_stmt(Stmt::Expr(if_break), None));
     }
     loop_stmts.push(ctx.alloc_stmt(Stmt::Expr(body_inner), None));
-    loop_stmts.extend(update_stmts);
 
     let loop_body = ctx.alloc_expr(
         Expr::Block {
@@ -275,9 +282,20 @@ pub(super) fn lower_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
         None,
     );
 
+    let step = (!update_stmts.is_empty()).then(|| {
+        ctx.alloc_expr(
+            Expr::Block {
+                stmts: update_stmts.into_boxed_slice(),
+                tail: None,
+                label: None,
+            },
+            None,
+        )
+    });
     let loop_expr = ctx.alloc_expr_with_ptr(
         Expr::Loop {
             body: loop_body,
+            step,
             label: loop_label,
         },
         node,
@@ -303,7 +321,8 @@ pub(super) fn lower_for_each_stmt<'db>(
     node: &SyntaxNode,
 ) -> ExprId<'db> {
     // Claim an enclosing `label:` for this loop (JLS §14.15/§14.16).
-    let loop_label = ctx.pending_loop_label.take();
+    let loop_label = ctx.pending_label.take();
+    annotations::lower_on_java(ctx, node);
     // for ([final] [@ Anno] T x : iterable) body
     // CST structure (no PARAM node — the variable is a NAME node):
     //   FOR_EACH_STMT
@@ -387,18 +406,14 @@ pub(super) fn lower_for_each_stmt<'db>(
     ctx.loop_depth -= 1;
     ctx.pop_scope();
 
-    // Synthetic iterator call expression, bound once before the loop starts
-    // (not re-evaluated per iteration, and not aliased with the loop
-    // variable — see the `$iter` binding below).
-    let iter_call = if let Some(iter) = iterable_expr {
+    // Whether the source is an array or an `Iterable` depends on its type,
+    // so the operations on it are neutral ([`Expr::ForEach`]). The first is
+    // bound once before the loop starts, not evaluated per iteration.
+    let start = if let Some(source) = iterable_expr {
         ctx.alloc_expr(
-            Expr::Call {
-                receiver: Some(iter),
-                method_name: SmolStr::new_inline("iterator"),
-                args: Box::new([]),
-                arg_names: Box::new([]),
-                type_args: Box::new([]),
-                outer: None,
+            Expr::ForEach {
+                source,
+                op: ForEachOp::Start,
             },
             None,
         )
@@ -413,59 +428,26 @@ pub(super) fn lower_for_each_stmt<'db>(
     });
     let iter_ref = ctx.alloc_expr(Expr::LocalRef(iter_binding), None);
 
-    // Desugar to: { let $iter = iterable.iterator(); loop { if !$iter.hasNext()
-    // break; let x = $iter.next(); body; } } — the same "if !cond break" shape
-    // `lower_while_stmt`/`lower_for_stmt` use, so the CFG sees a real
-    // conditional exit instead of an unconditional infinite loop (which made
-    // every statement after a for-each loop misreport as unreachable, J20001,
-    // regardless of the loop body).
-    let has_next_call = ctx.alloc_expr(
-        Expr::Call {
-            receiver: Some(iter_ref),
-            method_name: SmolStr::new_inline("hasNext"),
-            args: Box::new([]),
-            arg_names: Box::new([]),
-            type_args: Box::new([]),
-            outer: None,
+    // Desugar to `{ let $iter = start(iterable); loop { if !has_next($iter)
+    // break; let x = next($iter); body } }`, whose exit test is the one a
+    // `while` has, so the CFG sees a conditional exit.
+    let has_next = ctx.alloc_expr(
+        Expr::ForEach {
+            source: iter_ref,
+            op: ForEachOp::HasNext,
         },
         None,
     );
-    let break_expr = ctx.alloc_expr(
-        Expr::Break {
-            label: None,
-            value: None,
-        },
-        None,
-    );
-    let not_has_next = ctx.alloc_expr(
-        Expr::UnaryOp {
-            expr: has_next_call,
-            op: UnaryOp::Not,
-        },
-        None,
-    );
-    let if_break = ctx.alloc_expr(
-        Expr::If {
-            condition: not_has_next,
-            then_branch: break_expr,
-            else_branch: None,
-        },
-        None,
-    );
-    ctx.loop_condition_tests.push(if_break);
+    let if_break = break_unless(ctx, has_next);
     let if_break_stmt = ctx.alloc_stmt(Stmt::Expr(if_break), None);
 
     // An element that doesn't convert to the declared type is reported at
     // the iterable, as javac does.
-    let next = Expr::Call {
-        receiver: Some(iter_ref),
-        method_name: SmolStr::new_inline("next"),
-        args: Box::new([]),
-        arg_names: Box::new([]),
-        type_args: Box::new([]),
-        outer: None,
+    let next = Expr::ForEach {
+        source: iter_ref,
+        op: ForEachOp::Next,
     };
-    let next_call = match iterable_node.as_ref() {
+    let next = match iterable_node.as_ref() {
         Some(node) => ctx.alloc_expr_reported_at(next, node),
         None => ctx.alloc_expr(next, None),
     };
@@ -476,29 +458,28 @@ pub(super) fn lower_for_each_stmt<'db>(
     // (JLS 14.14.2, 10.2): `for (String a @A [] : rows)` declares a
     // `String[]`.
     let name_end = name_node.as_ref().map(|n| n.text_range().end());
-    let extra_dims = node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .take_while(|t| t.kind() != SyntaxKind::COLON)
-        .filter(|t| {
-            t.kind() == SyntaxKind::L_BRACKET
-                && name_end.is_some_and(|end| t.text_range().start() >= end)
-        })
-        .count();
+    let after_name = node
+        .children_with_tokens()
+        .skip_while(|part| !name_end.is_some_and(|end| part.text_range().start() >= end))
+        .take_while(|part| part.kind() != SyntaxKind::COLON)
+        // The parser groups annotated brackets, and leaves bare ones loose.
+        .flat_map(|part| match part {
+            rowan::NodeOrToken::Node(node) if node.kind() == SyntaxKind::DIMENSIONS => {
+                node.children_with_tokens().collect()
+            }
+            part => vec![part],
+        });
+    let extra_dims = vlie_def::java_dimensions(after_name);
     let declared_type = node
         .children()
         .find(|c| super::kind::is_java_type(c.kind()))
         .map(|t| vlie_def::java_type_ref(&t))
-        .map(|t| {
-            (0..extra_dims).fold(t, |element, _| vlie_def::TypeRef::Array {
-                element: Box::new(element),
-            })
-        });
+        .map(|t| vlie_def::java_array_of(t, &extra_dims));
     let let_stmt = ctx.alloc_stmt(
         Stmt::Let {
             pat: binding_pat,
             type_ref: declared_type,
-            initializer: Some(next_call),
+            initializer: Some(next),
             delegate: None,
             is_mutable: false,
         },
@@ -517,6 +498,7 @@ pub(super) fn lower_for_each_stmt<'db>(
     let loop_expr = ctx.alloc_expr(
         Expr::Loop {
             body: inner_block,
+            step: None,
             label: loop_label,
         },
         None,
@@ -533,7 +515,7 @@ pub(super) fn lower_for_each_stmt<'db>(
         Stmt::Let {
             pat: iter_binding_pat,
             type_ref: None,
-            initializer: Some(iter_call),
+            initializer: Some(start),
             delegate: None,
             is_mutable: false,
         },
@@ -553,7 +535,7 @@ pub(super) fn lower_for_each_stmt<'db>(
 
 pub(super) fn lower_while_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
     // Claim an enclosing `label:` for this loop (JLS §14.15/§14.16).
-    let loop_label = ctx.pending_loop_label.take();
+    let loop_label = ctx.pending_label.take();
     // Positional child walk — see lower_if_stmt: type-filtering accessors would
     // skip an ERROR recovery node in the condition/body slot.
     let mut children = node.children();
@@ -573,29 +555,7 @@ pub(super) fn lower_while_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNod
     ctx.loop_depth -= 1;
     ctx.pop_pattern_scope(pushed);
 
-    let break_expr = ctx.alloc_expr(
-        Expr::Break {
-            label: None,
-            value: None,
-        },
-        None,
-    );
-    let not_cond = ctx.alloc_expr(
-        Expr::UnaryOp {
-            expr: cond,
-            op: UnaryOp::Not,
-        },
-        None,
-    );
-    let if_break = ctx.alloc_expr(
-        Expr::If {
-            condition: not_cond,
-            then_branch: break_expr,
-            else_branch: None,
-        },
-        None,
-    );
-    ctx.loop_condition_tests.push(if_break);
+    let if_break = break_unless(ctx, cond);
     let if_stmt = ctx.alloc_stmt(Stmt::Expr(if_break), None);
     let body_stmt = ctx.alloc_stmt(Stmt::Expr(body_inner), None);
     let loop_block = ctx.alloc_expr(
@@ -610,6 +570,7 @@ pub(super) fn lower_while_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNod
     let loop_expr = ctx.alloc_expr_with_ptr(
         Expr::Loop {
             body: loop_block,
+            step: None,
             label: loop_label,
         },
         node,
@@ -623,7 +584,7 @@ pub(super) fn lower_do_while_stmt<'db>(
     node: &SyntaxNode,
 ) -> ExprId<'db> {
     // Claim an enclosing `label:` for this loop (JLS §14.15/§14.16).
-    let loop_label = ctx.pending_loop_label.take();
+    let loop_label = ctx.pending_label.take();
     // Positional child walk — see lower_if_stmt: type-filtering accessors would
     // skip an ERROR recovery node in the body/condition slot.
     let mut children = node.children();
@@ -638,52 +599,15 @@ pub(super) fn lower_do_while_stmt<'db>(
         .map(|c| lower_expr(ctx, &c))
         .unwrap_or_else(|| ctx.absent_expr(node));
 
-    // do { body } while (cond) → loop { body; if !cond { break } }
-    let body_stmt = ctx.alloc_stmt(Stmt::Expr(body_inner), None);
-    let break_expr = ctx.alloc_expr(
-        Expr::Break {
-            label: None,
-            value: None,
-        },
-        None,
-    );
-    let not_cond = ctx.alloc_expr(
-        Expr::UnaryOp {
-            expr: cond,
-            op: UnaryOp::Not,
-        },
-        None,
-    );
-    let if_break = ctx.alloc_expr(
-        Expr::If {
-            condition: not_cond,
-            then_branch: break_expr,
-            else_branch: None,
-        },
-        None,
-    );
-    ctx.loop_condition_tests.push(if_break);
-    let if_stmt = ctx.alloc_stmt(Stmt::Expr(if_break), None);
-    let loop_block = ctx.alloc_expr(
-        Expr::Block {
-            stmts: Box::new([body_stmt, if_stmt]),
-            tail: None,
-            label: None,
-        },
-        None,
-    );
-
-    // See `Body::do_while_loops`: this loop's `body` puts the condition test
-    // *after* the body (unlike `while`'s), so the CFG builder needs to know
-    // to give `continue` a target distinct from the loop header.
+    let test = break_unless(ctx, cond);
     let loop_expr = ctx.alloc_expr_with_ptr(
         Expr::Loop {
-            body: loop_block,
+            body: body_inner,
+            step: Some(test),
             label: loop_label,
         },
         node,
     );
-    ctx.do_while_loops.push(loop_expr);
     // JLS 6.3.2.4: the body sees nothing the condition introduces, since it
     // runs before the condition does.
     record_loop_introductions(ctx, loop_expr, loop_expr, Some(cond));

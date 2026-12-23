@@ -8,6 +8,12 @@
 //! because a constant expression's type follows from its literals and the
 //! declared types of the constant variables it reads (ADR-0389). Typing and
 //! the flow graph both read it, so it lives here, below both.
+//!
+//! The `kotlin` module evaluates Kotlin's constant expressions, whose operators and
+//! types differ. A constant field or `const val` of either language is a
+//! constant in the other.
+
+mod kotlin;
 
 use std::sync::Arc;
 
@@ -137,6 +143,16 @@ pub fn constant_value<'db>(
     body_constants(db, func).get(expr).cloned()
 }
 
+/// The value of `expr` in the Kotlin body `func`, when it is a constant
+/// expression.
+pub fn kotlin_constant_value<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    expr: ExprId<'db>,
+) -> Option<Constant> {
+    kotlin::value(db, func, expr)
+}
+
 /// Whether a switch case's guard restricts the case: a case with a guard
 /// that is not the constant expression `true` (JLS 14.11.1). A guard that is
 /// a compile-time `true` leaves the case unguarded for coverage and
@@ -174,8 +190,8 @@ fn field_constant_cycle_recover<'db>(
 /// variable (JLS 4.12.4), as the analysis of file `from` lists `owner`'s
 /// members: a classpath field reads the `ConstantValue` attribute of the
 /// copy `from`'s compilation reads, whose members `member_index` counts
-/// (ADR-0571), and a source field when its initializer is a constant
-/// expression, memoized per field.
+/// (ADR-0571), and a source field or `const val` when its initializer is a
+/// constant expression, memoized per field.
 pub fn field_constant<'db>(
     db: &'db dyn Db,
     from: vlie_salsa::FileId,
@@ -199,7 +215,7 @@ pub fn field_constant<'db>(
 /// It reads the declarations every reader takes, so a field a processor
 /// plugin adds is constant with the value the plugin gives it (ADR-0701).
 /// Fields whose initializers read each other in a loop recover as not
-/// constant.
+/// constant. A Kotlin property is one when it is a `const val`.
 #[salsa::tracked(
     returns(clone),
     cycle_fn = field_constant_cycle_recover,
@@ -214,7 +230,7 @@ fn source_field_constant<'db>(
         DeclOrigin::Source(file) => {
             let sf = db.lookup_file(file)?;
             if sf.language(db) != Language::Java {
-                return None;
+                return kotlin::property(db, file, owner, member_index);
             }
             let declarations = vlie_def::extensions::java_declarations(db, sf);
             let tree = &declarations.tree;
@@ -312,7 +328,7 @@ enum ConstType {
 
 fn const_type<'db>(db: &'db dyn Db, fim: &FileImportMap<'db>, ty: &TypeRef) -> Option<ConstType> {
     use vlie_def::PrimitiveType as D;
-    match ty {
+    match ty.unannotated() {
         TypeRef::Primitive(p) => Some(ConstType::Primitive(match p {
             D::Boolean => PrimitiveType::Boolean,
             D::Byte => PrimitiveType::Byte,

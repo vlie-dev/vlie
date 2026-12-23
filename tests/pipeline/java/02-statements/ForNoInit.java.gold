@@ -125,8 +125,8 @@ Body {
     Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 44..48, kind: POSTFIX_EXPR })
     Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(8)) @None
     Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(5)) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
-    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 29..53, kind: FOR_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 29..53, kind: FOR_STMT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["i"] }) @Some(CstPtr { range: 36..38, kind: NAME_EXPR })
@@ -138,12 +138,13 @@ Body {
     Idx::<Expr<'_>>(6) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(7) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(2)) @None
     Idx::<Expr<'_>>(8) = Expr::If(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(6), None) @None
-    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(0)], tail: None, ) @None
-    Idx::<Expr<'_>>(10) = Expr::Loop(body: Idx::<Expr<'_>>(9), ) @Some(CstPtr { range: 29..53, kind: FOR_STMT })
-    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 29..53, kind: FOR_STMT })
-    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 27..55, kind: BLOCK })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @None
+    Idx::<Expr<'_>>(11) = Expr::Loop(body: Idx::<Expr<'_>>(9), step: Idx::<Expr<'_>>(10), ) @Some(CstPtr { range: 29..53, kind: FOR_STMT })
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 29..53, kind: FOR_STMT })
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 27..55, kind: BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(12))
+  body_expr: Some(Idx::<Expr<'_>>(13))
 }
 
 ## Scopes (Foo.bar)
@@ -165,6 +166,7 @@ Scopes {
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
   <no range>  <?>                   Block               Unit
   29..53      " for (; i < 10; i++) { }"  Loop                Unit
   29..53      " for (; i < 10; i++) { }"  Block               Unit

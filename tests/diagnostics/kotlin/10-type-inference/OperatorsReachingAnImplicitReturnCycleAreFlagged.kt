@@ -48,6 +48,7 @@ operator fun Extended.invoke() = a()
 class C(val s: String) {
     companion object {
         operator fun invoke(i: Int) = a()
+                                   // ^^^ K10001 call-into-cycle
     }
 }
 operator fun Int.times(o: V) = a()

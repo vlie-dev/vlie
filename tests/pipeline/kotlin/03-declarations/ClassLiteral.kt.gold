@@ -86,7 +86,7 @@ Body {
   params: []
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["Int"] }) @Some(CstPtr { range: 55..59, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::MethodRef(recv: Idx::<Expr<'_>>(0), type_ref: None, method: "ref") @Some(CstPtr { range: 55..66, kind: KT_CALLABLE_REF })
+    Idx::<Expr<'_>>(1) = Expr::ClassRef(Expr(Idx::<Expr<'_>>(0))) @Some(CstPtr { range: 55..66, kind: KT_CALLABLE_REF })
     Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 44..66, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 42..68, kind: KT_BLOCK })
   ]
@@ -101,7 +101,7 @@ Scopes {
 
 ## Inference: intClass
   55..59      " Int"                Path                Int
-  55..66      " Int::class"         MethodRef           <error>
+  55..66      " Int::class"         ClassRef            KClass<Int>
   44..66      ""                    Return              Nothing
   42..68      " {"                  Block               Nothing
 

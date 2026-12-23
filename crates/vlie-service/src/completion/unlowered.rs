@@ -170,7 +170,7 @@ fn kotlin_label(node: &SyntaxNode) -> Option<Option<SmolStr>> {
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT && t.text_range().start() >= at_pos)
-        .map(|t| SmolStr::new(t.text()));
+        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())));
     Some(ident)
 }
 
@@ -185,7 +185,10 @@ fn enclosing_labeled_class<'db>(
         .ancestors()
         .skip(1)
         .filter(|n| is_type_declaration(n.kind()))
-        .find(|n| crate::navigation::header_name(n).is_some_and(|name| name.text() == label))
+        .find(|n| {
+            crate::navigation::header_name(n)
+                .is_some_and(|name| crate::navigation::names(&name, label))
+        })
         .and_then(|class| source_type(db, file, &class))
 }
 

@@ -148,7 +148,7 @@ impl SemanticVisitor for KotlinExpressionExpectedPackageVisitor {
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
             {
-                segments.push(SmolStr::new(id.text()));
+                segments.push(SmolStr::new(vlie_parser::identifier_name(id.text())));
             }
         }
         if segments.len() < 2 {
@@ -316,6 +316,10 @@ impl KotlinUnresolvedTypeRefVisitor {
         if cx.resolve_type_ref_at(user_type, &type_ref).is_some() {
             return;
         }
+        let head = qualifier.first().unwrap_or(name);
+        if class_in_enclosing_body(cx, user_type, head.as_str()) {
+            return;
+        }
         let range = user_type_name_token(user_type)
             .map(|t| t.text_range())
             .unwrap_or_else(|| user_type.text_range());
@@ -425,6 +429,43 @@ fn kt_name_ident(name: &SyntaxNode) -> Option<String> {
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
         .map(|t| t.text().to_string())
+}
+
+/// Whether a class named `name` is in scope at `node` that no item tree has:
+/// one a block around it declares before it, or one a class around it
+/// declares or inherits when that class is itself declared in a body.
+fn class_in_enclosing_body(cx: &SemanticContext<'_>, node: &SyntaxNode, name: &str) -> bool {
+    let declares = |scope: &SyntaxNode, before: Option<rowan::TextSize>| {
+        scope.children().any(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+            ) && before.is_none_or(|before| c.text_range().start() <= before)
+                && super::receivers::decl_name(&c).as_deref() == Some(name)
+        })
+    };
+    node.ancestors().any(|scope| match scope.kind() {
+        SyntaxKind::KT_BLOCK => declares(&scope, Some(node.text_range().start())),
+        SyntaxKind::KT_CLASS_BODY => {
+            declares(&scope, None)
+                || scope.parent().is_some_and(|class| {
+                    super::receivers::direct_supertype_nodes(&class)
+                        .into_iter()
+                        .filter(|supertype| {
+                            !supertype.text_range().contains_range(node.text_range())
+                        })
+                        .filter_map(|supertype| {
+                            cx.resolve_type_ref_at(&class, &vlie_def::kotlin_type_ref(&supertype))
+                        })
+                        .any(|class| {
+                            vlie_def::resolve_nested_type(cx.db(), class, name)
+                                .type_id()
+                                .is_some()
+                        })
+                })
+        }
+        _ => false,
+    })
 }
 
 /// Simple names of every type declared in the file: classes (recursively, to

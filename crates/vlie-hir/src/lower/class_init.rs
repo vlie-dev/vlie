@@ -1,62 +1,51 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Class initialization ordering — the source-order sequence of a Kotlin class's
-//! property declarations and `init` blocks.
-//!
-//! This is the structural input the (forthcoming) constructor control-flow graph
-//! walks to decide which properties are definitely assigned before the primary
-//! constructor returns (Cap 5). Property initializers and `init` blocks run in
-//! declaration order, so the order captured here is load-bearing: a property read
-//! from an `init` block is only safe if a preceding step assigned it. This is a
-//! pure function of the class body's CST — no types, no name resolution.
+//! What creating an instance of a Kotlin class or object runs of the class's
+//! own, as the syntax it comes from.
 
 use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 
-/// One step in a class's initialization sequence, in source order.
-#[derive(Debug, Clone)]
-pub enum ClassInitStep {
-    /// A property declaration in the class body. `has_initializer` is true when
-    /// the property supplies its own backing-field value — a direct `= expr` or a
-    /// property delegate (`by …`) — so it is assigned at this point. A property
-    /// without an initializer must instead be assigned by a later `init` block on
-    /// every path (or is abstract / has no backing field).
-    Property {
-        decl: SyntaxNode,
-        has_initializer: bool,
-    },
-    /// An `init { … }` block, whose statements run at this point in the sequence.
-    InitBlock(SyntaxNode),
-}
+use super::lower_kotlin::members::initialized_by_class;
+use super::lower_kotlin::param_default_node;
+use super::util::child_node;
 
-/// Collect the initialization steps of a Kotlin class body (`KT_CLASS_BODY`) in
-/// source order: every property declaration and every `init` block, interleaved
-/// as written. Non-initializing members (methods, nested classes, secondary
-/// constructors) are skipped.
-pub fn class_init_sequence(class_body: &SyntaxNode) -> Vec<ClassInitStep> {
-    class_body
-        .children()
-        .filter_map(|child| match child.kind() {
-            SyntaxKind::KT_PROPERTY_DECL => Some(ClassInitStep::Property {
-                has_initializer: property_has_initializer(&child),
-                decl: child,
-            }),
-            SyntaxKind::KT_INIT_BLOCK => Some(ClassInitStep::InitBlock(child)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// Whether a `KT_PROPERTY_DECL` supplies its own backing-field value: a direct
-/// `= expr` initializer or a property delegate. Only *direct* children are
-/// consulted, so an expression-body accessor's `=` (`val x get() = 1`, nested in
-/// a `KT_GETTER`) is correctly not counted as a backing-field initializer.
-fn property_has_initializer(decl: &SyntaxNode) -> bool {
-    decl.children_with_tokens().any(|e| match e {
-        rowan::NodeOrToken::Token(t) => t.kind() == SyntaxKind::EQ,
-        rowan::NodeOrToken::Node(n) => n.kind() == SyntaxKind::KT_PROPERTY_DELEGATE,
-    })
+/// The parts of the class or object `class_node` that creating an instance
+/// of it runs, in the order they run: each primary constructor parameter
+/// with a default value (`KT_CLASS_PARAM`), each supertype with constructor
+/// arguments or a delegate (`KT_DELEGATION_SPECIFIER`), then each property
+/// that gets its value here (`KT_PROPERTY_DECL`) and each `init` block
+/// (`KT_INIT_BLOCK`) as the body declares them. A property is read safely
+/// only after the part that gives it its value, so the order matters.
+///
+/// Empty for a class whose initialization runs nothing of its own. An object
+/// literal's superclass arguments belong to the expression that creates it,
+/// in the body around it.
+pub fn class_init_parts(class_node: &SyntaxNode) -> Vec<SyntaxNode> {
+    let is_literal = class_node.kind() == SyntaxKind::KT_OBJECT_LITERAL;
+    let within = |node: Option<SyntaxNode>| node.into_iter().flat_map(|n| n.children());
+    let params = child_node(class_node, SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
+        .and_then(|constructor| child_node(&constructor, SyntaxKind::KT_CLASS_PARAM_LIST));
+    let defaults = within(params).filter(|param| param_default_node(param).is_some());
+    let supertypes =
+        within(child_node(class_node, SyntaxKind::KT_SUPER_TYPE_LIST)).filter(|specifier| {
+            if specifier.kind() != SyntaxKind::KT_DELEGATION_SPECIFIER {
+                false
+            } else if child_node(specifier, SyntaxKind::KT_VALUE_ARG_LIST).is_some() {
+                !is_literal
+            } else {
+                specifier.children().nth(1).is_some()
+            }
+        });
+    let members = within(child_node(class_node, SyntaxKind::KT_CLASS_BODY)).filter(|member| {
+        match member.kind() {
+            SyntaxKind::KT_INIT_BLOCK => true,
+            SyntaxKind::KT_PROPERTY_DECL => initialized_by_class(member),
+            _ => false,
+        }
+    });
+    defaults.chain(supertypes).chain(members).collect()
 }
 
 #[cfg(test)]
@@ -64,65 +53,79 @@ mod tests {
     use super::*;
     use vlie_parser::{AstNode, ParseMode, parse_kotlin};
 
-    /// The `KT_CLASS_BODY` of the first class declaration in `src`.
-    fn class_body(src: &str) -> SyntaxNode {
+    /// The trimmed text of each part of the first class or object literal in
+    /// `src`.
+    fn parts(src: &str) -> Vec<String> {
         let parse = parse_kotlin(src, ParseMode::Full);
-        let root = parse.tree().syntax().clone();
-        root.descendants()
-            .find(|n| n.kind() == SyntaxKind::KT_CLASS_BODY)
-            .expect("class body")
+        let class = parse
+            .tree()
+            .syntax()
+            .descendants()
+            .find(|n| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_LITERAL
+                )
+            })
+            .expect("a class");
+        class_init_parts(&class)
+            .iter()
+            .map(|part| part.text().to_string().trim().to_owned())
+            .collect()
     }
 
-    /// A compact description of a step, for assertions.
-    fn describe(step: &ClassInitStep) -> String {
-        match step {
-            ClassInitStep::Property {
-                has_initializer, ..
-            } => format!("prop:{has_initializer}"),
-            ClassInitStep::InitBlock(_) => "init".to_string(),
-        }
+    /// REQ-6891: the parts run in the order they are listed.
+    #[test]
+    fn every_part_is_listed_in_the_order_it_runs() {
+        assert_eq!(
+            parts(
+                "class C(a: Int, b: Int = 0) : Base(a), I by b, J {\n  val a: Int = 1\n  init { }\n  val b: Int\n  init { a }\n}"
+            ),
+            [
+                "b: Int = 0",
+                "Base(a)",
+                "I by b",
+                "val a: Int = 1",
+                "init { }",
+                "val b: Int",
+                "init { a }"
+            ]
+        );
     }
 
     #[test]
-    fn interleaved_properties_and_init_blocks_in_order() {
-        let body =
-            class_body("class C {\n  val a: Int = 1\n  init { }\n  val b: Int\n  init { }\n}");
-        let steps: Vec<String> = class_init_sequence(&body).iter().map(describe).collect();
-        assert_eq!(steps, ["prop:true", "init", "prop:false", "init"]);
+    fn a_delegated_property_gets_its_value() {
+        assert_eq!(
+            parts("class C {\n  val a: Int by lazy { 1 }\n}"),
+            ["val a: Int by lazy { 1 }"]
+        );
+    }
+
+    /// `val x get() = 1` has no backing field, and an abstract or `lateinit`
+    /// property gets no value either.
+    #[test]
+    fn a_property_without_a_value_is_not_a_part() {
+        assert!(
+            parts("abstract class C {\n  val x: Int get() = 1\n  abstract val y: Int\n  lateinit var z: String\n}")
+                .is_empty()
+        );
     }
 
     #[test]
-    fn delegated_property_counts_as_initialized() {
-        let body = class_body("class C {\n  val a: Int by lazy { 1 }\n}");
-        let steps = class_init_sequence(&body);
-        assert!(matches!(
-            steps.as_slice(),
-            [ClassInitStep::Property {
-                has_initializer: true,
-                ..
-            }]
-        ));
+    fn methods_and_secondary_constructors_are_not_parts() {
+        assert_eq!(
+            parts("class C {\n  fun m() {}\n  val a: Int = 1\n  constructor()\n}"),
+            ["val a: Int = 1"]
+        );
     }
 
+    /// The creating expression evaluates an object literal's superclass
+    /// arguments, not its initialization.
     #[test]
-    fn expression_body_getter_is_not_an_initializer() {
-        // `val x get() = 1` has no backing field; the accessor's `=` must not be
-        // mistaken for a property initializer.
-        let body = class_body("class C {\n  val x: Int get() = 1\n}");
-        let steps = class_init_sequence(&body);
-        assert!(matches!(
-            steps.as_slice(),
-            [ClassInitStep::Property {
-                has_initializer: false,
-                ..
-            }]
-        ));
-    }
-
-    #[test]
-    fn methods_and_secondary_constructors_are_skipped() {
-        let body = class_body("class C {\n  fun m() {}\n  val a: Int = 1\n  constructor()\n}");
-        let steps: Vec<String> = class_init_sequence(&body).iter().map(describe).collect();
-        assert_eq!(steps, ["prop:true"]);
+    fn an_object_literals_superclass_arguments_are_not_a_part() {
+        assert_eq!(
+            parts("val o = object : Base(1), I by d { val a = 1 }"),
+            ["I by d", "val a = 1"]
+        );
     }
 }

@@ -11,7 +11,7 @@
 
 use rowan::TextRange;
 use vlie_common::Language;
-use vlie_hir::{DefKind, Expr, ExprId, FunctionLoc, LiteralKind, UnaryOp};
+use vlie_hir::{DefKind, Expr, ExprId, FunctionLoc};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 use vlie_types::constant::Constant;
@@ -94,7 +94,7 @@ fn colors(db: &dyn Db, file: SourceFile, focus: Option<TextRange>) -> Vec<Docume
             }
             let values: Option<Vec<Value>> = args
                 .iter()
-                .map(|arg| value_of(db, func, &body.body, *arg, file.language(db)))
+                .map(|arg| value_of(db, func, *arg, file.language(db)))
                 .collect();
             let Some(mut values) =
                 values.and_then(|v| channels(v, arg_names, method_name == "argb"))
@@ -185,14 +185,13 @@ enum Value {
 fn value_of<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
-    body: &vlie_hir::Body<'db>,
     expr: ExprId<'db>,
     language: Language,
 ) -> Option<Value> {
     let value = if language == Language::Java {
         vlie_resolve::constant::constant_value(db, func, expr)?
     } else {
-        kotlin_constant(db, func, body, expr, &mut 128)?
+        vlie_resolve::constant::kotlin_constant_value(db, func, expr)?
     };
     match value {
         Constant::Byte(v) => Some(Value::Integer(v.into())),
@@ -204,121 +203,6 @@ fn value_of<'db>(
         Constant::Double(v) => Some(Value::Float(v)),
         Constant::Boolean(_) | Constant::String(_) => None,
     }
-}
-
-/// Fold Kotlin numeric expressions with the JVM operator primitives. Limit
-/// total work per argument even for cyclic or exponentially branching constants.
-fn kotlin_constant<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-    body: &vlie_hir::Body<'db>,
-    expr: ExprId<'db>,
-    fuel: &mut usize,
-) -> Option<Constant> {
-    use vlie_hir::BinaryOp;
-    use vlie_types::constant::{BinaryOperator, UnaryOperator, fold_binary, fold_unary};
-
-    *fuel = fuel.checked_sub(1)?;
-    let mut eval = |id| kotlin_constant(db, func, body, id, fuel);
-    match &body.exprs[expr] {
-        Expr::Literal(literal) => match literal.kind {
-            LiteralKind::Int(v) => Some(i32::try_from(v).map_or(Constant::Long(v), Constant::Int)),
-            LiteralKind::Long(v) => Some(Constant::Long(v)),
-            LiteralKind::Float(v) => Some(Constant::Float(v)),
-            LiteralKind::Double(v) => Some(Constant::Double(v)),
-            _ => None,
-        },
-        Expr::UnaryOp { expr, op } => fold_unary(
-            match op {
-                UnaryOp::Neg => UnaryOperator::Neg,
-                UnaryOp::Plus => UnaryOperator::Plus,
-                _ => return None,
-            },
-            &eval(*expr)?,
-        ),
-        Expr::BinaryOp { lhs, rhs, op } => fold_binary(
-            match op {
-                BinaryOp::Add => BinaryOperator::Add,
-                BinaryOp::Sub => BinaryOperator::Sub,
-                BinaryOp::Mul => BinaryOperator::Mul,
-                BinaryOp::Div => BinaryOperator::Div,
-                BinaryOp::Mod => BinaryOperator::Rem,
-                _ => return None,
-            },
-            &eval(*lhs)?,
-            &eval(*rhs)?,
-        ),
-        Expr::Call {
-            receiver: Some(receiver),
-            method_name,
-            args,
-            ..
-        } if method_name == "toInt" && args.is_empty() => {
-            eval(*receiver)?.cast(vlie_types::PrimitiveType::Int)
-        }
-        Expr::Path(_) | Expr::FieldAccess { .. } => {
-            let init = constant_property(db, func, body, expr)?;
-            let lowered = vlie_hir::function_body(db, init);
-            kotlin_constant(db, init, &lowered.body, lowered.body.body_expr?, fuel)
-        }
-        _ => None,
-    }
-}
-
-fn constant_property<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-    body: &vlie_hir::Body<'db>,
-    expr: ExprId<'db>,
-) -> Option<FunctionLoc<'db>> {
-    use vlie_def::{Item, ItemLoc, MemberItem, Modifiers};
-
-    let inference = vlie_infer::inference(db, func);
-    let resolution = inference
-        .path_resolutions
-        .get(expr)
-        .or_else(|| inference.field_resolutions.get(expr));
-    let (file, id) = match resolution.map(|d| d.kind) {
-        Some(kind @ (DefKind::Property(_) | DefKind::Field(_))) => {
-            let location = crate::navigation::def_location(db, &kind)?;
-            (location.file, Some(location.ast_id))
-        }
-        None => (func.file(db), None),
-        _ => return None,
-    };
-    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-    let name = match &body.exprs[expr] {
-        Expr::Path(path) if path.segments.len() == 1 => Some(path.segments[0].as_str()),
-        _ => None,
-    };
-    let mut classes = Vec::new();
-    for (index, item) in tree.items.iter().enumerate() {
-        let loc = ItemLoc::top_level(index as u32);
-        match item {
-            Item::Property(p)
-                if p.modifiers.contains(Modifiers::CONST)
-                    && id.map_or_else(|| name == Some(p.name.as_str()), |id| p.ast_id == id) =>
-            {
-                return Some(FunctionLoc::of_member(db, file, loc, 0));
-            }
-            Item::Class(c) if id.is_some() => classes.push((loc, c.as_ref())),
-            _ => {}
-        }
-    }
-    while let Some((loc, class)) = classes.pop() {
-        for (index, m) in class.members.iter().enumerate() {
-            match m {
-                MemberItem::Property(p)
-                    if Some(p.ast_id) == id && p.modifiers.contains(Modifiers::CONST) =>
-                {
-                    return Some(FunctionLoc::of_member(db, file, loc, index as u32));
-                }
-                MemberItem::Nested(c) => classes.push((loc.clone().nested(index as u32), c)),
-                _ => {}
-            }
-        }
-    }
-    None
 }
 
 /// Put named channels in parameter order before interpreting their values.

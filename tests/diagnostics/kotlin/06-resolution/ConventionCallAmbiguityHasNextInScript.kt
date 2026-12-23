@@ -1,18 +1,17 @@
 // ===== file: loop.kts =====
-interface HasIntHasNext {
-    operator fun hasNext(): Boolean
-    operator fun next(): Int
-}
-interface HasStringHasNext {
-    operator fun hasNext(): Boolean
-}
-interface BothHasNext : HasIntHasNext, HasStringHasNext
+interface Left
+interface Right
+interface Both : Left, Right
 
-interface HasUniqueIterator {
-    operator fun iterator(): BothHasNext
-}
+operator fun Left.hasNext(): Boolean = false
+operator fun Right.hasNext(): Boolean = false
 
-fun use(x: HasUniqueIterator) {
+interface Source {
+    operator fun iterator(): Both
+}
+operator fun Both.next(): Int = 1
+
+fun use(x: Source) {
     for (i in x) { //~ K06015 script-hasnext
     }
 }

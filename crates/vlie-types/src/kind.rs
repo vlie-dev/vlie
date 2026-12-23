@@ -5,7 +5,7 @@
 
 use std::ops::BitOr;
 
-use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
 
 use crate::flags::TypeFlags;
 use crate::infer_ty::InferTy;
@@ -48,6 +48,17 @@ pub struct Type<'db> {
     pub flags: TypeFlags,
 }
 
+/// A Kotlin integer constant that has no type yet.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+pub struct IntegerConstant {
+    /// The constant's value, or `None` for the result of an operator on such
+    /// constants, `1 + 1`, which is an `Int` or a `Long` alone.
+    pub value: Option<i64>,
+    /// Whether the constant is written with `u`, and so is one of the
+    /// unsigned types.
+    pub unsigned: bool,
+}
+
 /// Structural shape of a [`Type`].
 ///
 /// `SalsaValue` marks this as safe for Salsa to retain across revisions: every
@@ -84,9 +95,17 @@ pub enum TypeKind<'db> {
         args: Box<[TypeArg<'db>]>,
         outer: Option<Type<'db>>,
     },
-    /// A Java reference array (`T[]`), covariant in `T`. Java primitive
-    /// arrays (`int[]`) are `Applied` to the Kotlin specialized array class
-    /// instead — see [`crate::mapping`].
+    /// The type of a Kotlin integer constant that has no type yet: `Int`,
+    /// `Long`, `Byte` or `Short` as its context asks, and `Int` without one,
+    /// or the unsigned type of the same size for a constant such as `1u`.
+    ///
+    /// It lives in one call's arguments and one initializer's check; a stored
+    /// type never holds it. Canonically `NotNull`.
+    IntegerLiteral(IntegerConstant),
+    /// A Java array (`T[]`), covariant in a reference type `T`. A Java
+    /// primitive array (`int[]`) is an `Array` of the primitive; the types a
+    /// Kotlin file reads have the specialized class, `IntArray`, in its
+    /// place.
     Array(Type<'db>),
     /// A Kotlin structural function type, e.g. `(Int) -> String` or a
     /// suspend lambda type.
@@ -100,6 +119,11 @@ pub enum TypeKind<'db> {
     /// order index.
     TypeParam { owner: TypeId<'db>, index: u16 },
     /// An intersection of types, e.g. Java `T extends A & B`.
+    ///
+    /// `T` and `kotlin.Any`, in this order, are Kotlin's definitely non-null
+    /// `T & Any`. It is one only for a type variable: [`Type::new`] interns
+    /// it for any other type, which substitution gives, as that type made
+    /// non-null.
     Intersection(Box<[Type<'db>]>),
     /// A Java type with mismatched nullability annotations on its bounds —
     /// rare. Subtyping treats `lower` as the subtype side and `upper` as the
@@ -107,7 +131,8 @@ pub enum TypeKind<'db> {
     Flexible { lower: Type<'db>, upper: Type<'db> },
     /// A type alias reference. Transparent for subtyping — checkers should
     /// unwrap to `expansion` — but preserved as `Alias` for display so error
-    /// messages show the name the user wrote.
+    /// messages show the name the user wrote. A Kotlin type reference is
+    /// expanded before it becomes a type, so inference makes none.
     Alias {
         alias_id: TypeId<'db>,
         expansion: Type<'db>,
@@ -128,8 +153,9 @@ pub enum TypeKind<'db> {
     /// from `vlie-hir` — callers (e.g. the inference walker, which does have
     /// an `ExprId`) mint one from whatever call-site identity they hold.
     ///
-    /// Canonically `NotNull`: an inference variable's own nullability is
-    /// meaningless until it is solved, the same way `TypeParam` carries none.
+    /// `NotNull` is the variable itself, whose own nullability is unknown
+    /// until it is solved. `Nullable` is `α?`, what Kotlin's `T?` is for the
+    /// variable `α` of `T`: the solution of `α`, made nullable.
     ///
     /// **Must never escape a call's own resolution** into an `InferenceResult`,
     /// a Salsa-stored value, or a diagnostic message — see
@@ -235,6 +261,9 @@ impl<'db> Type<'db> {
         reason = "the one constructor allowed to intern, because it computes the flags"
     )]
     pub fn new(db: &'db dyn vlie_salsa::Db, kind: TypeKind<'db>, nullability: Nullability) -> Self {
+        if let Some(non_null) = Self::settled_non_null(db, &kind) {
+            return non_null;
+        }
         debug_assert!(
             Self::is_canonical(&kind, nullability),
             "non-canonical nullability {nullability:?} for {kind:?}"
@@ -249,29 +278,51 @@ impl<'db> Type<'db> {
         })
     }
 
+    /// The type `kind` is where it is Kotlin's `T & Any` with a `T` that is no
+    /// longer a type variable: `T` made non-null.
+    fn settled_non_null(db: &'db dyn vlie_salsa::Db, kind: &TypeKind<'db>) -> Option<Self> {
+        let TypeKind::Intersection(parts) = kind else {
+            return None;
+        };
+        let [part, any] = &**parts else {
+            return None;
+        };
+        let settled = any.is_bare(db, WellKnownType::KotlinAny)
+            && !matches!(
+                part.kind(db),
+                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. }
+            );
+        settled.then(|| Self::new(db, part.kind(db).clone(), Nullability::NotNull))
+    }
+
     /// The flags of a type of shape `kind`: its own, joined with each direct
     /// child's, which were computed when the child was interned.
     fn flags_of(db: &'db dyn vlie_salsa::Db, kind: &TypeKind<'db>) -> TypeFlags {
         let of = |ty: &Type<'db>| ty.flags(db);
         let all = |tys: &[Type<'db>]| tys.iter().map(of).fold(TypeFlags::NONE, BitOr::bitor);
         match kind {
-            TypeKind::Never | TypeKind::Unit | TypeKind::Primitive(_) => TypeFlags::NONE,
+            TypeKind::Never | TypeKind::IntegerLiteral(_) => TypeFlags::NONE,
+            TypeKind::Unit | TypeKind::Primitive(_) => TypeFlags::HAS_JAVA_TYPE,
             TypeKind::Error => TypeFlags::HAS_ERROR,
             TypeKind::TypeParam { .. } => TypeFlags::HAS_TYPE_PARAM,
             TypeKind::InferVar { .. } => TypeFlags::HAS_INFER_VAR,
             TypeKind::Applied { base, args, outer } => {
-                let own = if matches!(base.origin_ref(db), DeclOrigin::Error) {
-                    TypeFlags::HAS_ERROR
-                } else {
-                    TypeFlags::NONE
-                };
+                let unresolved = matches!(base.origin_ref(db), DeclOrigin::Error)
+                    && !is_kotlin_value_class(db, *base);
+                let mut own = TypeFlags::NONE;
+                if unresolved {
+                    own = own | TypeFlags::HAS_ERROR;
+                }
+                if base.fqn_ref(db).package.starts_with("java.lang") {
+                    own = own | TypeFlags::HAS_JAVA_TYPE;
+                }
                 args.iter()
                     .filter_map(TypeArg::inner)
                     .map(|t| of(&t))
                     .fold(own, BitOr::bitor)
                     | outer.as_ref().map_or(TypeFlags::NONE, of)
             }
-            TypeKind::Array(elem) => of(elem),
+            TypeKind::Array(elem) => TypeFlags::HAS_JAVA_TYPE | of(elem),
             TypeKind::Function {
                 receiver,
                 params,
@@ -311,6 +362,12 @@ impl<'db> Type<'db> {
         self.flags(db).intersects(TypeFlags::HAS_TYPE_PARAM)
     }
 
+    /// Whether this type is or contains one Kotlin may read as a class of its
+    /// own: a primitive, `void`, an array or a class of `java.lang`.
+    pub fn has_java_type(self, db: &'db dyn vlie_salsa::Db) -> bool {
+        self.flags(db).intersects(TypeFlags::HAS_JAVA_TYPE)
+    }
+
     /// Whether this type is or contains a capture one invocation made, of its
     /// receiver, an argument or a resolution, which outlives it nowhere
     /// (ADR-0541); an expression's own capture isn't one (ADR-0610).
@@ -339,7 +396,8 @@ impl<'db> Type<'db> {
             TypeKind::Error
             | TypeKind::Unit
             | TypeKind::Primitive(_)
-            | TypeKind::InferVar { .. } => nullability == Nullability::NotNull,
+            | TypeKind::IntegerLiteral(_) => nullability == Nullability::NotNull,
+            TypeKind::InferVar { .. } => nullability != Nullability::Unknown,
             _ => true,
         }
     }
@@ -617,6 +675,7 @@ impl<'db> Type<'db> {
                 recur(upper) || lower.as_ref().is_some_and(recur)
             }
             TypeKind::Never
+            | TypeKind::IntegerLiteral(_)
             | TypeKind::Unit
             | TypeKind::Primitive(_)
             | TypeKind::Error
@@ -756,6 +815,7 @@ impl<'db> Type<'db> {
             TypeKind::Alias { expansion, .. } => expansion.is_reifiable(db),
             TypeKind::Flexible { upper, .. } => upper.is_reifiable(db),
             TypeKind::Function { .. }
+            | TypeKind::IntegerLiteral(_)
             | TypeKind::TypeParam { .. }
             | TypeKind::Intersection(_)
             | TypeKind::InferVar { .. }
@@ -817,6 +877,19 @@ fn replace_type_param<'db>(
     Type::new(db, kind, ty.nullability(db))
 }
 
+/// Whether `class` is `kotlin.Unit` or a class Kotlin gives a number, a
+/// character or a Boolean. The language defines what they are, so a literal
+/// has a known type in a compilation without the standard library too.
+fn is_kotlin_value_class(db: &dyn vlie_salsa::Db, class: TypeId<'_>) -> bool {
+    let fqn = class.fqn_ref(db);
+    match &fqn.class_path[..] {
+        [name] if fqn.package.as_str() == "kotlin" => {
+            name == "Unit" || crate::PrimitiveType::from_kotlin_name(name).is_some()
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -860,6 +933,53 @@ mod tests {
         let ty = Type::null_type(db.db());
         assert_eq!(*ty.kind(db.db()), TypeKind::Never);
         assert_eq!(ty.nullability(db.db()), Nullability::Nullable);
+    }
+
+    /// `T & Any` stays an intersection for a type variable alone; for the
+    /// type substitution puts in its place it is that type made non-null.
+    #[test]
+    fn a_definitely_non_null_type_is_one_for_a_type_variable_alone() {
+        use vlie_salsa::{DeclOrigin, FqName, TypeId};
+        let db = TestDb::default();
+        let db = db.db();
+        let class = |package: &str, name: &str| {
+            TypeId::new(
+                db,
+                DeclOrigin::Error,
+                FqName::from_segments(package, &[name]),
+            )
+        };
+        let applied = |base, nullability| {
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                nullability,
+            )
+        };
+        let any = applied(class("kotlin", "Any"), Nullability::NotNull);
+        let non_null = |ty| {
+            let parts = Box::new([ty, any]);
+            Type::new(db, TypeKind::Intersection(parts), Nullability::NotNull)
+        };
+        let owner = class("a", "Owner");
+        let variable = Type::new(
+            db,
+            TypeKind::TypeParam { owner, index: 0 },
+            Nullability::NotNull,
+        );
+        assert!(matches!(
+            non_null(variable).kind(db),
+            TypeKind::Intersection(_)
+        ));
+        let string = class("kotlin", "String");
+        assert_eq!(
+            non_null(applied(string, Nullability::Nullable)),
+            applied(string, Nullability::NotNull)
+        );
     }
 
     #[test]
@@ -1014,7 +1134,7 @@ mod tests {
     #[cfg(debug_assertions)]
     #[test]
     #[should_panic(expected = "non-canonical nullability")]
-    fn new_rejects_nullable_postponed() {
+    fn new_rejects_an_inference_variable_of_platform_nullability() {
         let db = TestDb::default();
         Type::new(
             db.db(),
@@ -1022,8 +1142,21 @@ mod tests {
                 id: InferVarId::new(0),
                 flavour: InferVarFlavour::BuilderReceiver,
             },
-            Nullability::Nullable,
+            Nullability::Unknown,
         );
+    }
+
+    #[test]
+    fn a_nullable_inference_variable_is_another_type_than_the_variable() {
+        let db = TestDb::default();
+        let of = |nullability| {
+            let kind = TypeKind::InferVar {
+                id: InferVarId::new(0),
+                flavour: InferVarFlavour::BuilderReceiver,
+            };
+            Type::new(db.db(), kind, nullability)
+        };
+        assert_ne!(of(Nullability::Nullable), of(Nullability::NotNull));
     }
 
     #[test]

@@ -7,23 +7,6 @@ use vlie_common::SyntaxKind;
 
 use super::cursor::Cursor;
 
-/// Lex decimal digits after a dot (for .5-style floats).
-pub(super) fn lex_decimal_after_dot(cursor: &mut Cursor) {
-    cursor.eat_while(|c| c.is_ascii_digit() || c == '_');
-    // Exponent
-    if matches!(cursor.first(), 'e' | 'E') {
-        cursor.advance();
-        if matches!(cursor.first(), '+' | '-') {
-            cursor.advance();
-        }
-        cursor.eat_while(|c| c.is_ascii_digit() || c == '_');
-    }
-    // Suffix
-    if matches!(cursor.first(), 'f' | 'F') {
-        cursor.advance();
-    }
-}
-
 /// Try to lex a Kotlin operator. Returns None if the char isn't an operator start.
 pub(super) fn lex_operator(cursor: &mut Cursor) -> Option<SyntaxKind> {
     let kind = match cursor.first() {

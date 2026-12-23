@@ -115,7 +115,7 @@ KT_SOURCE_FILE
                         STRING_TEMPLATE_PART "x"
                         STRING_TEMPLATE_END "\""
                     R_PAREN ")"
-              KT_BINARY_EXPR
+              KT_ASSIGNMENT_STMT
                 KT_NAME_EXPR
                   KT_NAME_REF
                     NEWLINE "\n"
@@ -149,7 +149,7 @@ Body {
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["i"] }) @Some(CstPtr { range: 56..62, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 65..67, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::CompoundAssign(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 56..67, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::CompoundAssign(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 56..67, kind: KT_ASSIGNMENT_STMT })
     Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: String("x") }) @None
     Idx::<Expr<'_>>(4) = Expr::StringConcat([Idx::<Expr<'_>>(3)]) @Some(CstPtr { range: 52..55, kind: KT_STRING_TEMPLATE_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Annotated(Idx::<Expr<'_>>(2), [AnnotationRef { name: "Suppress", qualifier: None, arguments: [Idx::<Expr<'_>>(4)] }]) @Some(CstPtr { range: 37..67, kind: KT_ANNOTATED_EXPR })
@@ -172,6 +172,8 @@ Scopes {
   56..62      ""                    Path                Int
   65..67      " 1"                  Literal             Int
   56..67      ""                    CompoundAssign      Int
+  <no range>  <?>                   Literal             String
+  52..55      "\"x\""               StringConcat        String
   37..67      ""                    Annotated           Int
   35..69      " {"                  Block               Int
   21..69      " fun f(i: Int) {"    Lambda              (Int) -> Unit

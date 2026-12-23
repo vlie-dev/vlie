@@ -56,7 +56,9 @@ fn member_return<'db>(
                     crate::inferred_member_return_type(db, view, source, &loc, member_index)?;
                 (read.instantiate)(inferred)?
             }
-            None if owner.origin(db) != DeclOrigin::Bytecode => Type::new_unit(db),
+            None if owner.origin(db) != DeclOrigin::Bytecode => {
+                crate::kotlin_view::unit_type(db, view)
+            }
             None => return None,
         };
         if mentions_error(db, ty) {
@@ -230,7 +232,7 @@ pub(crate) fn inherited_returns_compatible<'db>(
 }
 
 /// The return type of the method at `member_index` of `owner`, read as a
-/// member of `class`, `void` as [`TypeKind::Unit`]. `None` when it can't be
+/// member of `class`, `void` as the language's unit type. `None` when it can't be
 /// read, or the method declares type parameters of its own, which javac
 /// renames before it compares two returns.
 fn declared_return<'db>(
@@ -248,7 +250,10 @@ fn declared_return<'db>(
             Some(r) => (read.resolve)(r),
             // A source method without a return type returns `void`; a class
             // file's unread return type is unknown.
-            None if owner.origin(db) != DeclOrigin::Bytecode => Some(Type::new_unit(db)),
+            None if owner.origin(db) != DeclOrigin::Bytecode => {
+                let view = vlie_def::ClassViewKey::of_file(db, fim.file);
+                Some(crate::kotlin_view::unit_type(db, view))
+            }
             None => None,
         }
     })

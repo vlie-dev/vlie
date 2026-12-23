@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=b844efde064553c7 UNRESOLVED_REFERENCE@3:26 SYNTAX@3:27
+// An annotation begins an expression of the lambda's body, never a parameter.
+val l = { @Suppress("x") q: Int -> q } //~ K01038
+
+## Diagnostics
+  (count: 1)
+K01038    KUnexpectedInLambdaParameters        This token is not valid as a lambda parameter. Lambda parameters are identifiers with optional type annotations, e.g. '{ x: Int -> ... }'.  3:11..3:12    "@"

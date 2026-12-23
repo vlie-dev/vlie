@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::core::SkipEnd;
 
 // === Helpers ===
 
@@ -12,6 +13,8 @@ pub(crate) fn is_expr_start(kind: SyntaxKind) -> bool {
         // Literals
         SyntaxKind::INT_LITERAL
             | SyntaxKind::LONG_LITERAL
+            | SyntaxKind::UINT_LITERAL
+            | SyntaxKind::ULONG_LITERAL
             | SyntaxKind::FLOAT_LITERAL
             | SyntaxKind::DOUBLE_LITERAL
             | SyntaxKind::CHAR_LITERAL
@@ -86,40 +89,7 @@ pub(crate) fn parse_annotated_trailing_lambda(p: &mut Parser) {
     }
     let ann_m = p.start();
     while p.at(SyntaxKind::AT) {
-        let a = p.start();
-        p.bump(); // @
-        if p.at(SyntaxKind::L_BRACKET) {
-            // @[Ann, Ann2] bracket annotation
-            p.bump(); // [
-            while !p.at(SyntaxKind::R_BRACKET) && !p.at_end() {
-                if p.at(SyntaxKind::IDENT) {
-                    p.bump();
-                    while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                        p.bump();
-                        p.bump();
-                    }
-                    if p.at(SyntaxKind::L_PAREN) {
-                        parse_value_arg_list(p);
-                    }
-                }
-                if p.at(SyntaxKind::COMMA) {
-                    p.bump();
-                } else {
-                    break;
-                }
-            }
-            p.kt_expect(SyntaxKind::R_BRACKET);
-        } else if p.at(SyntaxKind::IDENT) {
-            p.bump();
-            while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump();
-                p.bump();
-            }
-            if p.at(SyntaxKind::L_PAREN) {
-                parse_value_arg_list(p);
-            }
-        }
-        a.complete(p, SyntaxKind::KT_ANNOTATION);
+        crate::parser::kotlin::declarations::parse_annotation(p);
     }
     if is_trailing_labeled_lambda_start(p) {
         parse_trailing_labeled_lambda(p);
@@ -134,51 +104,10 @@ pub(crate) fn parse_annotated_trailing_lambda(p: &mut Parser) {
 /// `@Ann { }`, `@Ann(args) { }`, `@[Ann] { }`, or any combo, optionally followed
 /// by a label (`label@{ }`).
 pub(crate) fn is_annotated_trailing_lambda(p: &Parser) -> bool {
-    let mut i = 0usize;
-    // Must start with @
-    if p.nth(i) != SyntaxKind::AT {
+    if !p.at(SyntaxKind::AT) || !matches!(p.nth(1), SyntaxKind::IDENT | SyntaxKind::L_BRACKET) {
         return false;
     }
-    loop {
-        if p.nth(i) != SyntaxKind::AT {
-            break;
-        }
-        i += 1; // skip @
-        if p.nth(i) == SyntaxKind::L_BRACKET {
-            // @[Ann, Ann2] bracket annotation syntax — skip to matching ]
-            i += 1; // skip [
-            let mut depth = 1u32;
-            while !matches!(p.nth(i), SyntaxKind::EOF) && depth > 0 {
-                match p.nth(i) {
-                    SyntaxKind::L_BRACKET => depth += 1,
-                    SyntaxKind::R_BRACKET => depth -= 1,
-                    _ => {}
-                }
-                i += 1;
-            }
-        } else if p.nth(i) == SyntaxKind::IDENT {
-            i += 1; // skip annotation name
-            // optional qualified tail .Name
-            while p.nth(i) == SyntaxKind::DOT && p.nth(i + 1) == SyntaxKind::IDENT {
-                i += 2;
-            }
-            // optional (args)
-            if p.nth(i) == SyntaxKind::L_PAREN {
-                i += 1;
-                let mut depth = 1u32;
-                while !matches!(p.nth(i), SyntaxKind::EOF) && depth > 0 {
-                    match p.nth(i) {
-                        SyntaxKind::L_PAREN => depth += 1,
-                        SyntaxKind::R_PAREN => depth -= 1,
-                        _ => {}
-                    }
-                    i += 1;
-                }
-            }
-        } else {
-            return false;
-        }
-    }
+    let i = crate::parser::kotlin::statements::skip_annotations(p, 0);
     // After all annotations, either `{` (plain lambda) or `label @ {` (labeled lambda)
     if p.nth(i) == SyntaxKind::L_BRACE {
         return true;
@@ -188,6 +117,7 @@ pub(crate) fn is_annotated_trailing_lambda(p: &Parser) -> bool {
         && p.nth(i + 1) == SyntaxKind::AT
         && p.nth(i + 2) == SyntaxKind::L_BRACE
 }
+
 /// Parse value argument list: `(a, b, name = c)` — public for use by declarations.
 pub(crate) fn parse_value_arg_list_raw(p: &mut Parser) {
     parse_value_arg_list(p);
@@ -275,14 +205,14 @@ pub(crate) fn parse_string_template_body(p: &mut Parser) {
             }
             SyntaxKind::TEMPLATE_ENTRY_START => {
                 p.bump(); // ${
-                p.with_disabled_newlines(|p| {
-                    if !p.at(SyntaxKind::TEMPLATE_ENTRY_END) {
-                        parse_expr(p);
-                    }
-                });
+                // A newline counts as it does in the code around the string.
+                if !p.at(SyntaxKind::TEMPLATE_ENTRY_END) {
+                    parse_expr(p);
+                }
                 if p.context_error_code.is_none() {
                     p.context_error_code = Some(DiagnosticKind::KUnexpectedInStringTemplate);
                 }
+                skip_rest_of_interpolation(p);
                 p.kt_expect(SyntaxKind::TEMPLATE_ENTRY_END);
             }
             SyntaxKind::TEMPLATE_ENTRY_END => {
@@ -303,6 +233,37 @@ pub(crate) fn parse_string_template_body(p: &mut Parser) {
     p.context_error_code = saved_ctx;
 }
 
+/// Reports what follows the expression of a `${ }` interpolation once and
+/// skips it up to the closing `}`, the strings in it included. Without that
+/// brace nothing is skipped, and the caller reports it as missing. The brace is
+/// known to be there, so a skip that stops at its token budget goes on in the
+/// next `ERROR` node: resuming inside a nested string would end the outer one.
+fn skip_rest_of_interpolation(p: &mut Parser) {
+    let mut strings = 0usize;
+    let mut rest = 0;
+    loop {
+        match p.nth(rest) {
+            SyntaxKind::TEMPLATE_ENTRY_END if strings == 0 => break,
+            SyntaxKind::STRING_TEMPLATE_START => strings += 1,
+            SyntaxKind::STRING_TEMPLATE_END if strings == 0 => return,
+            SyntaxKind::STRING_TEMPLATE_END => strings -= 1,
+            SyntaxKind::EOF => return,
+            _ => {}
+        }
+        rest += 1;
+    }
+    if rest == 0 {
+        return;
+    }
+    p.error_diagnostic(DiagnosticKind::KUnexpectedInStringTemplate);
+    let mut at_closing_brace = |_: &Parser| {
+        let done = rest == 0;
+        rest = rest.saturating_sub(1);
+        done
+    };
+    while p.skip_to_recovery_point(&mut at_closing_brace) == SkipEnd::Budget {}
+}
+
 /// Parse a lambda expression: `{ [params ->] body }`
 ///
 /// Parameter detection: scan ahead for `->` to determine if `{ x, y -> ... }` or `{ expr }`.
@@ -317,7 +278,7 @@ pub(crate) fn parse_lambda(p: &mut Parser) -> CompletedMarker {
     // Check if this lambda has parameters (look for `->` before any `{` or `}`)
     if has_lambda_params(p) {
         parse_lambda_param_list(p);
-        p.bump(); // ->
+        p.kt_expect_in(SyntaxKind::ARROW, DiagnosticKind::KExpectedArrow);
         p.context_error_code = None;
     }
 
@@ -343,55 +304,113 @@ pub(crate) fn parse_lambda(p: &mut Parser) -> CompletedMarker {
     cm
 }
 
-/// Scan ahead to detect lambda parameters (look for `->` without nested braces).
-pub(crate) fn has_lambda_params(p: &mut Parser) -> bool {
-    let cp = p.checkpoint();
+/// Whether a lambda's `{` is followed by a parameter list: comma-separated
+/// names or destructuring patterns, each with an optional type, then `->`.
+///
+/// Reading the list's shape, and not just looking for an `->`, keeps the arrow
+/// of a function type out of it: `{ check(a < b); a as? (Int) -> Int }` has
+/// none. No expression has a comma after its first name, so a list that is
+/// malformed after a comma only needs an `->` further on.
+pub(crate) fn has_lambda_params(p: &Parser) -> bool {
+    let mut offset = 0;
+    let mut after_comma = false;
+    loop {
+        offset = crate::parser::kotlin::statements::skip_annotations(p, offset);
+        match p.nth(offset) {
+            SyntaxKind::ARROW => return true,
+            SyntaxKind::IDENT => offset += 1,
+            SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => {
+                let Some(end) = skip_brackets(p, offset) else {
+                    return false;
+                };
+                offset = end;
+            }
+            _ => return after_comma && arrow_follows(p, offset),
+        }
+        match p.nth(offset) {
+            SyntaxKind::ARROW => return true,
+            SyntaxKind::COMMA => {
+                offset += 1;
+                after_comma = true;
+            }
+            SyntaxKind::COLON => return type_list_ends_with_arrow(p, offset + 1),
+            _ => return after_comma && arrow_follows(p, offset),
+        }
+    }
+}
+
+/// Whether an `->` outside every bracket comes before the next brace or `;`.
+fn arrow_follows(p: &Parser, mut offset: usize) -> bool {
+    loop {
+        match p.nth(offset) {
+            SyntaxKind::ARROW => return true,
+            SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => {
+                let Some(end) = skip_brackets(p, offset) else {
+                    return false;
+                };
+                offset = end;
+            }
+            SyntaxKind::L_BRACE | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON | SyntaxKind::EOF => {
+                return false;
+            }
+            _ => offset += 1,
+        }
+    }
+}
+
+/// Whether an `->` outside every bracket follows a parameter's type, which
+/// starts at `offset`. A type holds no statement and no brace. The arrow of a
+/// function type counts too: `{ a: (Int) -> Unit }` lacks the lambda's own,
+/// as kotlinc reads it.
+fn type_list_ends_with_arrow(p: &Parser, mut offset: usize) -> bool {
+    let mut angles = 0u32;
+    loop {
+        match p.nth(offset) {
+            SyntaxKind::ARROW if angles == 0 => return true,
+            SyntaxKind::LT => angles += 1,
+            SyntaxKind::GT => angles = angles.saturating_sub(1),
+            SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => {
+                let Some(end) = skip_brackets(p, offset) else {
+                    return false;
+                };
+                offset = end;
+                continue;
+            }
+            SyntaxKind::IDENT
+            | SyntaxKind::DOT
+            | SyntaxKind::SAFE_DOT
+            | SyntaxKind::QUESTION
+            | SyntaxKind::COMMA
+            | SyntaxKind::COLON
+            | SyntaxKind::STAR
+            | SyntaxKind::AMP
+            | SyntaxKind::AT
+            | SyntaxKind::KT_IN_KW
+            | SyntaxKind::ARROW => {}
+            _ => return false,
+        }
+        offset += 1;
+    }
+}
+
+/// The offset after the bracketed group opening at `offset`, or `None` when
+/// nothing closes it.
+fn skip_brackets(p: &Parser, mut offset: usize) -> Option<usize> {
     let mut depth = 0u32;
-    let mut tokens = 0u32;
-    while !p.at_end() && tokens < 200 {
-        match p.current() {
-            SyntaxKind::ARROW if depth == 0 => {
-                p.rollback(cp);
-                return true;
-            }
-            SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET | SyntaxKind::LT => depth += 1,
-            SyntaxKind::R_PAREN | SyntaxKind::R_BRACKET | SyntaxKind::GT => {
+    loop {
+        match p.nth(offset) {
+            SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => depth += 1,
+            SyntaxKind::R_PAREN | SyntaxKind::R_BRACKET => {
                 depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(offset + 1);
+                }
             }
-            SyntaxKind::L_BRACE | SyntaxKind::R_BRACE => {
-                // Nested brace means no params at this level
-                p.rollback(cp);
-                return false;
-            }
-            // Declaration keywords can only appear in statements, not lambda parameters.
-            // If we see these at depth 0, we're past the parameter section.
-            SyntaxKind::KT_VAL_KW
-            | SyntaxKind::KT_VAR_KW
-            | SyntaxKind::KT_FUN_KW
-            | SyntaxKind::KT_CLASS_KW
-            | SyntaxKind::KT_INTERFACE_KW
-            | SyntaxKind::KT_OBJECT_KW
-            | SyntaxKind::KT_TYPEALIAS_KW
-            | SyntaxKind::KT_FOR_KW
-            | SyntaxKind::KT_WHILE_KW
-            | SyntaxKind::KT_DO_KW
-            | SyntaxKind::KT_IF_KW
-            | SyntaxKind::KT_WHEN_KW
-            | SyntaxKind::KT_RETURN_KW
-            | SyntaxKind::KT_THROW_KW
-            | SyntaxKind::KT_TRY_KW
-                if depth == 0 =>
-            {
-                p.rollback(cp);
-                return false;
-            }
+            SyntaxKind::EOF => return None,
             _ => {}
         }
-        p.bump_any();
-        tokens += 1;
+        offset += 1;
     }
-    p.rollback(cp);
-    false
 }
 
 /// Parse lambda parameter list: `x, y: Int, (a, b)` or empty (for `{ -> body }`)
@@ -435,6 +454,7 @@ fn skip_to_lambda_param_recovery(p: &mut Parser) {
 
 /// Parse a single lambda parameter: `x`, `x: Type`, `(a, b): Type`, or `[a, b]: Type`.
 pub(crate) fn parse_lambda_param(p: &mut Parser) {
+    let saved_ctx = p.context_error_code;
     let m = p.start();
     if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) {
         // Destructuring: (a, b), [a, b], or (val a, val b).
@@ -542,4 +562,5 @@ pub(crate) fn parse_lambda_param(p: &mut Parser) {
         types::parse_type(p);
     }
     m.complete(p, SyntaxKind::KT_LAMBDA_PARAM);
+    p.context_error_code = saved_ctx;
 }

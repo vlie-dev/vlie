@@ -1,0 +1,28 @@
+## Source
+//! tests: J15041 annotated-member-type
+//! verdict: javac 25.0.5 reject h=84533a7c1015d4e8 compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@11:16 compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@13:15 compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@15:15
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+class Holder {
+    @Target(ElementType.TYPE_USE)
+    @interface Use {}
+    interface Outer {
+        interface Inner {}
+    }
+    @Use Outer.@Use Inner field;
+//~^ J15041 annotated-member-type
+    @Use Outer.Inner @Use [] array;
+//~^ J15041 annotated-member-type
+    @Use Outer.Inner[] plain;
+//~^ J15041 annotated-member-type
+    Outer.@Use Inner[] admissible;
+}
+
+## Diagnostics
+  (count: 3)
+J15041    InadmissibleTypeAnnotation           A type annotation cannot annotate 'Outer' here, because 'Outer' only qualifies 'Inner'. Write the annotation right before 'Inner', as 'Outer.@A Inner'.  11:5..11:9    "@Use"
+          reported  11:16
+J15041    InadmissibleTypeAnnotation           A type annotation cannot annotate 'Outer' here, because 'Outer' only qualifies 'Inner'. Write the annotation right before 'Inner', as 'Outer.@A Inner'.  13:5..13:9    "@Use"
+          reported  13:15
+J15041    InadmissibleTypeAnnotation           A type annotation cannot annotate 'Outer' here, because 'Outer' only qualifies 'Inner'. Write the annotation right before 'Inner', as 'Outer.@A Inner'.  15:5..15:9    "@Use"
+          reported  15:15

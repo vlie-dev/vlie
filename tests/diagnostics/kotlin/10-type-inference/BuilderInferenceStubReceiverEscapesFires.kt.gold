@@ -18,13 +18,11 @@ fun <T> build(block: Box<T>.() -> Unit): Box<T> {
 
 fun use() {
     val result = build {
-              // ^^^^^^^ K10003
         leak(get())
           // ^^^^^ K10008
     }
 }
 
 ## Diagnostics
-  (count: 2)
-K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  19:18..23:6   "build {\n              // ^^^^^^^ K10003\n        leak(get())\n          // ^^^^^ K10008\n    }"
-K10008    KBuilderInferenceStubReceiverEscapes  Builder inference could not complete here: the receiver's type is not yet known at this point. Add an explicit type argument, or restructure the call so this value does not leave the builder lambda.  21:14..21:19  "get()"
+  (count: 1)
+K10008    KBuilderInferenceStubReceiverEscapes  Builder inference could not complete here: the receiver's type is not yet known at this point. Add an explicit type argument, or restructure the call so this value does not leave the builder lambda.  20:14..20:19  "get()"

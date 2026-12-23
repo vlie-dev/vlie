@@ -8,7 +8,10 @@ pub(super) use super::*;
 /// Parse a type argument list: `<in T, out U, *>`
 pub(crate) fn parse_type_arg_list(p: &mut Parser) -> CompletedMarker {
     let saved_ctx = p.context_error_code;
-    if matches!(p.context_error_code, Some(DiagnosticKind::KExpectedType)) {
+    if matches!(
+        p.context_error_code,
+        None | Some(DiagnosticKind::KExpectedType)
+    ) {
         p.context_error_code = Some(DiagnosticKind::KUnexpectedInTypeArgumentList);
     }
     let m = p.start();

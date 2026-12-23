@@ -115,7 +115,7 @@ fn callee(arguments: &SyntaxNode) -> Option<(SmolStr, Callee)> {
     if name.kind() != SyntaxKind::IDENT {
         return None;
     }
-    let text = SmolStr::new(name.text());
+    let text = SmolStr::new(vlie_parser::identifier_name(name.text()));
     if arguments.parent()?.kind() == SyntaxKind::NEW_EXPR {
         return Some((text.clone(), Callee::Constructor(text)));
     }

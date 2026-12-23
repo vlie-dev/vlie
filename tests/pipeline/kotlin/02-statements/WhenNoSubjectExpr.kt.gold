@@ -359,7 +359,7 @@ Body {
   params: [Idx::<Pat<'_>>(0)]
   bindings: [
     Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 119..134, kind: KT_PARAM })
-    Idx::<Binding<'_>>(1) = "e" @Some(CstPtr { range: 174..253, kind: KT_CATCH_CLAUSE })
+    Idx::<Binding<'_>>(1) = "e" @Some(CstPtr { range: 182..194, kind: KT_PARAM })
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 119..134, kind: KT_PARAM })
@@ -406,8 +406,8 @@ Scopes {
   154..174    " {"                  Block               String
   <no range>  <?>                   Literal             Boolean
   232..237    " null"               Literal             Nothing?
-  197..247    ""                    Match               <error>
-  195..253    " {"                  Block               <error>
+  197..247    ""                    Match               Nothing?
+  195..253    " {"                  Block               Nothing?
   146..253    ""                    Try                 String
 
 ## FileImportMap

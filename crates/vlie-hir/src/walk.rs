@@ -14,7 +14,7 @@
 //! HIR analyses walk it read-only, and a Layer-1 model builder can drive the same
 //! worklist with its own interleaved tasks.
 
-use crate::{Body, Expr, ExprId, Pat, PatId, Stmt, StmtId};
+use crate::{Body, ClassRefTarget, Expr, ExprId, Pat, PatId, Stmt, StmtId};
 
 /// A visitable node in a [`Body`]: an expression or a statement.
 ///
@@ -110,6 +110,7 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
         | Expr::This { .. }
         | Expr::Super { .. }
         | Expr::ClassLiteral(_)
+        | Expr::ClassRef(ClassRefTarget::Type(_))
         | Expr::Foreign(_)
         | Expr::Continue { .. } => {}
 
@@ -163,7 +164,19 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
                 e(*eb);
             }
         }
-        Expr::Loop { body: b, .. } => e(*b),
+        Expr::Loop { body: b, step, .. } => {
+            e(*b);
+            if let Some(step) = step {
+                e(*step);
+            }
+        }
+        Expr::Assert { condition, message } => {
+            e(*condition);
+            if let Some(message) = message {
+                e(*message);
+            }
+        }
+        Expr::ForEach { source, .. } => e(*source),
         Expr::Break { value, .. } => {
             if let Some(v) = value {
                 e(*v);
@@ -230,11 +243,9 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
             }
         }
         Expr::Lambda {
-            body: b,
-            param_defaults,
-            ..
+            body: b, signature, ..
         } => {
-            for default in param_defaults.iter().flatten() {
+            for (_, default) in signature.iter().flat_map(|s| s.param_defaults.iter()) {
                 e(*default);
             }
             e(*b);
@@ -253,6 +264,7 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
             body: b,
             catches,
             finally,
+            resource: _,
         } => {
             e(*b);
             for c in catches.iter() {
@@ -266,7 +278,7 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
             e(*lock);
             e(*b);
         }
-        Expr::Opaque { expr, .. } => e(*expr),
+        Expr::Opaque { expr, .. } | Expr::ClassRef(ClassRefTarget::Expr(expr)) => e(*expr),
         Expr::StringConcat(parts) => {
             for p in parts.iter() {
                 e(*p);
@@ -291,19 +303,19 @@ pub enum WalkStep<'db> {
     Exit(HirNode<'db>),
 }
 
-/// Drive a pre/post-order walk of `body` starting at its root expression with an
-/// explicit worklist — no call recursion.
+/// Drive a pre/post-order walk of `body` from its root expressions
+/// ([`Body::roots`]), in order, with an explicit worklist — no call recursion.
 ///
 /// `on_step` fires once with [`WalkStep::Enter`] before a node's children and
 /// once with [`WalkStep::Exit`] after them. `enter` gives pre-order (top-down);
 /// `exit` gives post-order (bottom-up), at which point every child has been
-/// visited. A body with no `body_expr` (abstract / declaration-only) yields no
-/// steps.
+/// visited. A body with no root (abstract / declaration-only) yields no steps.
 pub fn walk_body<'db>(body: &Body<'db>, mut on_step: impl FnMut(WalkStep<'db>)) {
-    let Some(root) = body.body_expr else {
-        return;
-    };
-    let mut stack = vec![WalkStep::Enter(HirNode::Expr(root))];
+    let mut stack: Vec<_> = body
+        .roots()
+        .map(|root| WalkStep::Enter(HirNode::Expr(root)))
+        .collect();
+    stack.reverse();
     while let Some(step) = stack.pop() {
         match step {
             WalkStep::Exit(node) => on_step(WalkStep::Exit(node)),

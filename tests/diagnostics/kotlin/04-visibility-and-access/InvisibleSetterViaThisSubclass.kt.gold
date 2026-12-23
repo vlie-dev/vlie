@@ -13,4 +13,4 @@ class Sub : Base() {
 
 ## Diagnostics
   (count: 1)
-K04003    KInvisibleSetter                     Cannot assign to 'value': its setter is private in 'Base'. Widen the setter visibility, or assign within 'Base'.  8:14..8:19    "value"
+K04003    KInvisibleSetter                     Cannot assign to 'value': its setter is private in 'Base'. Widen the setter visibility, or assign where the setter is visible.  8:14..8:19    "value"

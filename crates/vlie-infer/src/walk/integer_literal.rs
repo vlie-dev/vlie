@@ -1,0 +1,233 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kotlin's untyped integer constants: which expressions are one, and the
+//! integer literal type each brings to a call's argument or an initializer.
+
+use vlie_hir::{BinaryOp, Expr, ExprId, LiteralKind, UnaryOp};
+use vlie_salsa::WellKnownType;
+use vlie_types::{InferTy, IntegerConstant, Nullability, PrimitiveType, Type, TypeKind};
+
+use crate::context::InferenceContext;
+use crate::subtype_checker::integer_literal::common_constant;
+
+/// The functions of `kotlin.Int` that, called on an untyped constant with
+/// untyped constants, give another one.
+const CONSTANT_FUNCTIONS: [&str; 14] = [
+    "plus",
+    "minus",
+    "times",
+    "div",
+    "rem",
+    "and",
+    "or",
+    "xor",
+    "shl",
+    "shr",
+    "ushr",
+    "unaryPlus",
+    "unaryMinus",
+    "inv",
+];
+
+/// The type of the Kotlin integer literal `value`: untyped while an `Int`
+/// holds it, and `Long` past that.
+pub(super) fn literal_type<'db>(ctx: &InferenceContext<'db>, value: i64) -> InferTy<'db> {
+    if super::flow::is_java(ctx) || i32::try_from(value).is_ok() {
+        InferTy::IntLiteral
+    } else {
+        InferTy::Resolved(ctx.value_type(PrimitiveType::Long))
+    }
+}
+
+/// The type of `-operand` where `operand` is the literal `2147483648`, whose
+/// negation an `Int` holds though the literal is a `Long`.
+pub(super) fn negated_minimum<'db>(
+    ctx: &InferenceContext<'db>,
+    operand: ExprId<'db>,
+) -> Option<InferTy<'db>> {
+    matches!(
+        &ctx.bwsm.body.exprs[operand],
+        Expr::Literal(l) if matches!(l.kind, LiteralKind::Int(v) if v == -i64::from(i32::MIN))
+    )
+    .then_some(InferTy::IntLiteral)
+}
+
+/// Whether the call of `name` on `receiver` with `args` is an operator on
+/// untyped constants, whose result is one too.
+pub(super) fn is_constant_call<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Option<ExprId<'db>>,
+    name: &str,
+    args: &[ExprId<'db>],
+) -> bool {
+    let untyped = |e: ExprId<'db>| matches!(ctx.expr_ty(e), InferTy::IntLiteral);
+    !super::flow::is_java(ctx)
+        && CONSTANT_FUNCTIONS.contains(&name)
+        && receiver.is_some_and(untyped)
+        && args.len() <= 1
+        && args.iter().all(|a| untyped(*a))
+}
+
+/// The integer literal type of `constant`.
+fn literal<'db>(ctx: &InferenceContext<'db>, constant: IntegerConstant) -> InferTy<'db> {
+    InferTy::Resolved(Type::new(
+        ctx.db,
+        TypeKind::IntegerLiteral(constant),
+        Nullability::NotNull,
+    ))
+}
+
+/// What the Kotlin expression `expr` brings to the parameter or variable it
+/// is given to: its integer literal type where it is an untyped constant, or
+/// a branching expression that gives only those, and its own type otherwise.
+pub(super) fn given_type<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> InferTy<'db> {
+    let ty = ctx.expr_ty(expr);
+    if super::flow::is_java(ctx) {
+        return ty;
+    }
+    let constant = match &ty {
+        InferTy::IntLiteral => Some(IntegerConstant {
+            value: constant(ctx, expr),
+            unsigned: false,
+        }),
+        InferTy::Resolved(t) if t.is_bare(ctx.db, WellKnownType::KotlinUInt) => {
+            unsigned_constant(ctx, expr)
+        }
+        _ => None,
+    };
+    constant.map_or(ty, |constant| literal(ctx, constant))
+}
+
+/// The type the operand `ty` of a Kotlin branching expression has beside
+/// another: an integer literal type for an untyped constant.
+pub(super) fn operand_type<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: &InferTy<'db>,
+) -> Option<Type<'db>> {
+    let ty = match ty {
+        InferTy::IntLiteral => &literal(
+            ctx,
+            IntegerConstant {
+                value: None,
+                unsigned: false,
+            },
+        ),
+        ty => ty,
+    };
+    match ty {
+        InferTy::Resolved(t) => Some(*t),
+        _ => None,
+    }
+}
+
+/// The untyped constant the expression `expr` of type `UInt` is: a literal
+/// with the suffix `u`, a branching expression that gives only those, or an
+/// operator on them, whose result has no value. `None` where `expr` reads
+/// anything that has a type of its own.
+fn unsigned_constant<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<IntegerConstant> {
+    let mut found: Option<IntegerConstant> = None;
+    let mut work = vec![(expr, true)];
+    while let Some((e, valued)) = work.pop() {
+        match &ctx.bwsm.body.exprs[e] {
+            Expr::Literal(l) if let LiteralKind::UInt(value) = l.kind => {
+                let value = i64::from(u32::try_from(value).ok()?);
+                let constant = IntegerConstant {
+                    value: valued.then_some(value),
+                    unsigned: true,
+                };
+                found = match found {
+                    None => Some(constant),
+                    Some(other) => common_constant(other, constant),
+                };
+            }
+            Expr::Annotated { expr, .. } => work.push((*expr, valued)),
+            Expr::BinaryOp {
+                lhs,
+                rhs,
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod,
+            } => work.extend([(*lhs, false), (*rhs, false)]),
+            Expr::Call {
+                receiver: Some(receiver),
+                method_name,
+                args,
+                ..
+            } => {
+                let [arg] = &**args else { return None };
+                match method_name.as_str() {
+                    "plus" | "minus" | "times" | "div" | "rem" | "and" | "or" | "xor" => {
+                        work.push((*arg, false));
+                    }
+                    "shl" | "shr" if matches!(ctx.expr_ty(*arg), InferTy::IntLiteral) => {}
+                    _ => return None,
+                }
+                work.push((*receiver, false));
+            }
+            _ => {
+                let results = super::branches::results(ctx, e);
+                if results.as_slice() != [e] {
+                    work.extend(results.into_iter().map(|r| (r, valued)));
+                } else if !matches!(ctx.expr_ty(e), InferTy::Resolved(t)
+                    if matches!(t.kind(ctx.db), TypeKind::Never))
+                {
+                    return None;
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The value of the untyped constant `expr`: a literal with its signs, or
+/// the one that stands for every result of a branching expression. `None`
+/// for the result of an operator, which has no value of its own here.
+fn constant<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<i64> {
+    let body = &ctx.bwsm.body;
+    let mut found: Option<IntegerConstant> = None;
+    let mut work = vec![(expr, 1_i64)];
+    while let Some((e, sign)) = work.pop() {
+        match &body.exprs[e] {
+            Expr::Literal(literal) => {
+                let LiteralKind::Int(value) = literal.kind else {
+                    return None;
+                };
+                let value = i32::try_from(value.checked_mul(sign)?).ok()?;
+                let constant = IntegerConstant {
+                    value: Some(i64::from(value)),
+                    unsigned: false,
+                };
+                found = match found {
+                    None => Some(constant),
+                    Some(other) => common_constant(other, constant),
+                };
+            }
+            Expr::UnaryOp { op, expr } => match op {
+                UnaryOp::Neg => work.push((*expr, -sign)),
+                UnaryOp::Plus => work.push((*expr, sign)),
+                UnaryOp::Not | UnaryOp::BitNot => return None,
+            },
+            Expr::Annotated { expr, .. } => work.push((*expr, sign)),
+            Expr::If {
+                then_branch,
+                else_branch: Some(else_branch),
+                ..
+            } => work.extend([(*then_branch, sign), (*else_branch, sign)]),
+            Expr::Block {
+                tail: Some(tail), ..
+            } => work.push((*tail, sign)),
+            Expr::Match { arms, .. } => work.extend(arms.iter().map(|arm| (arm.body, sign))),
+            Expr::Try { body, catches, .. } => {
+                work.push((*body, sign));
+                work.extend(catches.iter().map(|c| (c.body, sign)));
+            }
+            Expr::Elvis { expr, fallback } => work.extend([(*expr, sign), (*fallback, sign)]),
+            // A branch that ends in a jump gives no value.
+            _ if !matches!(ctx.expr_ty(e), InferTy::IntLiteral) => {}
+            _ => return None,
+        }
+    }
+    found?.value
+}

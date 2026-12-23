@@ -1,0 +1,17 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=9a53f94b8e37df6d INITIALIZER_TYPE_MISMATCH@5:13 INITIALIZER_TYPE_MISMATCH@7:20 INITIALIZER_TYPE_MISMATCH@8:22
+// A loop variable's written type is checked, `..<` gives a range, and unary
+// `+` keeps its operand's type.
+fun test(xs: List<Int>, u: Int) {
+    for (n: String in xs) println(n) //~ K08001
+    for (n: Int in xs) println(n)
+    val range: Int = 0..<3 //~ K08001
+    val text: String = +u //~ K08001
+    val good: Int = +u
+}
+
+## Diagnostics
+  (count: 3)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  5:23..5:25    "xs"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'IntRange'. Convert the value, or change the declared type.  7:22..7:27    "0..<3"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  8:24..8:26    "+u"

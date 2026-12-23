@@ -1,0 +1,450 @@
+## Source
+// Each construct keeps in the HIR what its source says.
+interface Shape {
+    fun area(): Int = 0
+}
+
+open class Base {
+    open fun area(): Int = 1
+    fun labeled(): String = super@Base.toString() + this@Base.area()
+}
+
+class Square : Base(), Shape {
+    override fun area(): Int = super<Shape>.area() + super<Base>.area()
+    fun labels(): Int = super<Shape>@Square.area() + super<Base>@Square.area() + this@Square.area()
+}
+
+fun typeArguments(): Any = listOf<Map<String, *>>().map<Any, Int> { 1 }
+
+fun operators(a: Any, b: Any, n: Int): Any = if (a === b || a !== n && a == b) +n else 0..<n
+
+fun conditions(x: Any, r: IntRange, n: Int) {
+    when (val y = x) {
+        is String, !is Int -> y
+    }
+    val inRange = when (n) {
+        in r -> 1
+        !in 0..9 -> 2
+        else -> 3
+    }
+}
+
+fun loops(xs: List<Pair<Int, Int>>) {
+    outer@ for (n: Int in listOf(1)) continue@outer
+    for ((a, b) in xs) println(a + b)
+    val (c, d) = xs.first()
+}
+
+fun literals() {
+    val f = here@{ return@here 1 }
+    Array<Int>::class
+    kotlin.String::class.java
+}
+
+fun locals() {
+    fun <T : Any> List<T>.count(n: Int): Int = if (n == 0) 0 else count(n - 1)
+    val g = fun String.(n: Int): Int = length + n
+}
+
+## HIR (Shape.area)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 96..98, kind: KT_LITERAL_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (Shape.area)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Base.area)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 146..148, kind: KT_LITERAL_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (Base.area)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Base.labeled)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Super("Base") @Some(CstPtr { range: 176..187, kind: KT_SUPER_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "toString", args: [], type_args: []) @Some(CstPtr { range: 176..198, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::This("Base") @Some(CstPtr { range: 200..210, kind: KT_THIS_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "area", args: [], type_args: []) @Some(CstPtr { range: 200..217, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 176..217, kind: KT_BINARY_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (Base.labeled)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Square.area)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Super(<Named { qualifier: [], name: Name("Shape"), type_args: [], qualifier_args: [], nullable: NotNull }>) @Some(CstPtr { range: 282..295, kind: KT_SUPER_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "area", args: [], type_args: []) @Some(CstPtr { range: 282..302, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Super(<Named { qualifier: [], name: Name("Base"), type_args: [], qualifier_args: [], nullable: NotNull }>) @Some(CstPtr { range: 304..316, kind: KT_SUPER_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "area", args: [], type_args: []) @Some(CstPtr { range: 304..323, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 282..323, kind: KT_BINARY_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (Square.area)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Square.labels)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Super(<Named { qualifier: [], name: Name("Shape"), type_args: [], qualifier_args: [], nullable: NotNull }>"Square") @Some(CstPtr { range: 347..367, kind: KT_SUPER_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "area", args: [], type_args: []) @Some(CstPtr { range: 347..374, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Super(<Named { qualifier: [], name: Name("Base"), type_args: [], qualifier_args: [], nullable: NotNull }>"Square") @Some(CstPtr { range: 376..395, kind: KT_SUPER_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "area", args: [], type_args: []) @Some(CstPtr { range: 376..402, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 347..402, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::This("Square") @Some(CstPtr { range: 404..416, kind: KT_THIS_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Call(recv: Idx::<Expr<'_>>(5), method: "area", args: [], type_args: []) @Some(CstPtr { range: 404..423, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::BinaryOp(Idx::<Expr<'_>>(4), Add, Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 347..423, kind: KT_BINARY_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (Square.labels)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (typeArguments)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Call(method: "listOf", args: [], type_args: [Named { qualifier: [], name: Name("Map"), type_args: [Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, Wildcard { bound: None }], qualifier_args: [], nullable: NotNull }]) @Some(CstPtr { range: 453..478, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 494..496, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 494..496, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 492..498, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "map", args: [Idx::<Expr<'_>>(3)], type_args: [Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }]) @Some(CstPtr { range: 453..498, kind: KT_CALL_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (typeArguments)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (operators)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1), Idx::<Pat<'_>>(2)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 514..520, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "b" @Some(CstPtr { range: 521..528, kind: KT_PARAM })
+    Idx::<Binding<'_>>(2) = "n" @Some(CstPtr { range: 529..536, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 514..520, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 521..528, kind: KT_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 529..536, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 549..550, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 554..556, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), RefEq, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 549..556, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 559..561, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 565..567, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::BinaryOp(Idx::<Expr<'_>>(3), RefNe, Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 559..567, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 570..572, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 575..577, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::BinaryOp(Idx::<Expr<'_>>(6), Eq, Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 570..577, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::BinaryOp(Idx::<Expr<'_>>(5), And, Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 559..577, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::BinaryOp(Idx::<Expr<'_>>(2), Or, Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 549..577, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 580..581, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::UnaryOp(Plus, Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 578..581, kind: KT_UNARY_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 586..588, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 591..592, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Call(recv: Idx::<Expr<'_>>(13), method: "rangeUntil", args: [Idx::<Expr<'_>>(14)], type_args: []) @Some(CstPtr { range: 586..592, kind: KT_RANGE_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::If(Idx::<Expr<'_>>(10), Idx::<Expr<'_>>(12), Some(Idx::<Expr<'_>>(15))) @Some(CstPtr { range: 544..592, kind: KT_IF_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(16))
+}
+
+## Scopes (operators)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
+}
+
+## HIR (conditions)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1), Idx::<Pat<'_>>(2)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 609..615, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "r" @Some(CstPtr { range: 616..628, kind: KT_PARAM })
+    Idx::<Binding<'_>>(2) = "n" @Some(CstPtr { range: 629..636, kind: KT_PARAM })
+    Idx::<Binding<'_>>(3) = "y" @Some(CstPtr { range: 650..659, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(4) = "inRange" @Some(CstPtr { range: 700..793, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 609..615, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 616..628, kind: KT_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 629..636, kind: KT_PARAM })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 650..659, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(4) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 662..680, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(5) = Pat::TypeTest(!Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }) @Some(CstPtr { range: 681..689, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(6) = Pat::Or([Idx::<Pat<'_>>(4), Idx::<Pat<'_>>(5)]) @None
+    Idx::<Pat<'_>>(7) = Pat::Literal(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 729..742, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(8) = Pat::Literal(Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 747..764, kind: KT_WHEN_CONDITION })
+    Idx::<Pat<'_>>(9) = Pat::Wild @None
+    Idx::<Pat<'_>>(10) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 700..793, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(0)), mut: false) @Some(CstPtr { range: 650..659, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 639..700, kind: KT_WHEN_EXPR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(10), init: Some(Idx::<Expr<'_>>(15)), mut: false) @Some(CstPtr { range: 700..793, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 657..659, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::LocalRef(Idx::<Binding<'_>>(3)) @None
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 692..694, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Match(Idx::<Expr<'_>>(1), [MatchArm { pat: Idx::<Pat<'_>>(6), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }]) @Some(CstPtr { range: 639..700, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(3)), ) @None
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 725..726, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["r"] }) @Some(CstPtr { range: 740..742, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::WhenIn(Idx::<Expr<'_>>(5), in, Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 729..742, kind: KT_WHEN_CONDITION })
+    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 745..747, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 759..761, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Literal(Literal { kind: Int(9) }) @Some(CstPtr { range: 763..764, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Call(recv: Idx::<Expr<'_>>(9), method: "rangeTo", args: [Idx::<Expr<'_>>(10)], type_args: []) @Some(CstPtr { range: 759..764, kind: KT_RANGE_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::WhenIn(Idx::<Expr<'_>>(5), !in, Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 747..764, kind: KT_WHEN_CONDITION })
+    Idx::<Expr<'_>>(13) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 767..769, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 785..787, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Match(Idx::<Expr<'_>>(5), [MatchArm { pat: Idx::<Pat<'_>>(7), guard: None, body: Idx::<Expr<'_>>(8), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(8), guard: None, body: Idx::<Expr<'_>>(13), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(9), guard: None, body: Idx::<Expr<'_>>(14), falls_through: false }]) @Some(CstPtr { range: 718..793, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 637..795, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(16))
+}
+
+## Scopes (conditions)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(1) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(3) = When (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(4)])
+}
+
+## HIR (loops)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "xs" @Some(CstPtr { range: 807..831, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "$iter" @None
+    Idx::<Binding<'_>>(2) = "n" @Some(CstPtr { range: 851..857, kind: KT_PARAM })
+    Idx::<Binding<'_>>(3) = "$iter" @None
+    Idx::<Binding<'_>>(4) = "$destructured" @None
+    Idx::<Binding<'_>>(5) = "a" @Some(CstPtr { range: 897..898, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(6) = "b" @Some(CstPtr { range: 899..901, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(7) = "$destructured" @None
+    Idx::<Binding<'_>>(8) = "c" @Some(CstPtr { range: 934..935, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(9) = "d" @Some(CstPtr { range: 936..938, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  labels: [
+    Idx::<Label>(0) = "outer"
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 807..831, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @None
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 851..857, kind: KT_PARAM })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @None
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @None
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 897..898, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(6) = Pat::Bind(Idx::<Binding<'_>>(6)) @Some(CstPtr { range: 899..901, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(7) = Pat::Bind(Idx::<Binding<'_>>(7)) @None
+    Idx::<Pat<'_>>(8) = Pat::Bind(Idx::<Binding<'_>>(8)) @Some(CstPtr { range: 934..935, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(9) = Pat::Bind(Idx::<Binding<'_>>(9)) @Some(CstPtr { range: 936..938, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(2)), mut: false) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(9)), mut: false) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(12)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 834..886, kind: KT_LABELED_EXPR })
+    Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(15)), mut: false) @None
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(20)) @None
+    Idx::<Stmt<'_>>(8) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(22)), mut: false) @None
+    Idx::<Stmt<'_>>(9) = Stmt::Let(pat: Idx::<Pat<'_>>(5), init: Some(Idx::<Expr<'_>>(24)), mut: false) @Some(CstPtr { range: 897..898, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(10) = Stmt::Let(pat: Idx::<Pat<'_>>(6), init: Some(Idx::<Expr<'_>>(26)), mut: false) @Some(CstPtr { range: 899..901, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(11) = Stmt::Expr(Idx::<Expr<'_>>(30)) @None
+    Idx::<Stmt<'_>>(12) = Stmt::Expr(Idx::<Expr<'_>>(32)) @None
+    Idx::<Stmt<'_>>(13) = Stmt::Expr(Idx::<Expr<'_>>(33)) @Some(CstPtr { range: 886..924, kind: KT_FOR_STMT })
+    Idx::<Stmt<'_>>(14) = Stmt::Let(pat: Idx::<Pat<'_>>(7), init: Some(Idx::<Expr<'_>>(35)), mut: false) @None
+    Idx::<Stmt<'_>>(15) = Stmt::Let(pat: Idx::<Pat<'_>>(8), init: Some(Idx::<Expr<'_>>(37)), mut: false) @Some(CstPtr { range: 934..935, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(16) = Stmt::Let(pat: Idx::<Pat<'_>>(9), init: Some(Idx::<Expr<'_>>(39)), mut: false) @Some(CstPtr { range: 936..938, kind: KT_DESTRUCTURING_COMPONENT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 868..869, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Call(method: "listOf", args: [Idx::<Expr<'_>>(0)], type_args: []) @Some(CstPtr { range: 860..870, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(3) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(5) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(6) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(4)) @None
+    Idx::<Expr<'_>>(7) = Expr::If(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(5), None) @None
+    Idx::<Expr<'_>>(8) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(9) = Expr::Call(recv: Idx::<Expr<'_>>(8), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(10) = Expr::Continue(Idx::<Label>(0)) @Some(CstPtr { range: 871..886, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @None
+    Idx::<Expr<'_>>(12) = Expr::Loop(body: Idx::<Expr<'_>>(11), label: Idx::<Label>(0)) @None
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 845..886, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(14) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 905..908, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Call(recv: Idx::<Expr<'_>>(14), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(16) = Expr::LocalRef(Idx::<Binding<'_>>(3)) @None
+    Idx::<Expr<'_>>(17) = Expr::Call(recv: Idx::<Expr<'_>>(16), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(18) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(19) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(17)) @None
+    Idx::<Expr<'_>>(20) = Expr::If(Idx::<Expr<'_>>(19), Idx::<Expr<'_>>(18), None) @None
+    Idx::<Expr<'_>>(21) = Expr::LocalRef(Idx::<Binding<'_>>(3)) @None
+    Idx::<Expr<'_>>(22) = Expr::Call(recv: Idx::<Expr<'_>>(21), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(23) = Expr::LocalRef(Idx::<Binding<'_>>(4)) @None
+    Idx::<Expr<'_>>(24) = Expr::Call(recv: Idx::<Expr<'_>>(23), method: "component1", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(25) = Expr::LocalRef(Idx::<Binding<'_>>(4)) @None
+    Idx::<Expr<'_>>(26) = Expr::Call(recv: Idx::<Expr<'_>>(25), method: "component2", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(27) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 918..919, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(28) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 921..923, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(29) = Expr::BinaryOp(Idx::<Expr<'_>>(27), Add, Idx::<Expr<'_>>(28)) @Some(CstPtr { range: 918..923, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(30) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(29)], type_args: []) @Some(CstPtr { range: 909..924, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(31) = Expr::Block(stmts: [Idx::<Stmt<'_>>(7), Idx::<Stmt<'_>>(8), Idx::<Stmt<'_>>(9), Idx::<Stmt<'_>>(10), Idx::<Stmt<'_>>(11)], tail: None, ) @None
+    Idx::<Expr<'_>>(32) = Expr::Loop(body: Idx::<Expr<'_>>(31), ) @None
+    Idx::<Expr<'_>>(33) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(12)], tail: None, ) @Some(CstPtr { range: 886..924, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(34) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 941..944, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(35) = Expr::Call(recv: Idx::<Expr<'_>>(34), method: "first", args: [], type_args: []) @Some(CstPtr { range: 941..952, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(36) = Expr::LocalRef(Idx::<Binding<'_>>(7)) @None
+    Idx::<Expr<'_>>(37) = Expr::Call(recv: Idx::<Expr<'_>>(36), method: "component1", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(38) = Expr::LocalRef(Idx::<Binding<'_>>(7)) @None
+    Idx::<Expr<'_>>(39) = Expr::Call(recv: Idx::<Expr<'_>>(38), method: "component2", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(40) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5), Idx::<Stmt<'_>>(13), Idx::<Stmt<'_>>(14), Idx::<Stmt<'_>>(15), Idx::<Stmt<'_>>(16)], tail: None, ) @Some(CstPtr { range: 832..954, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(40))
+}
+
+## Scopes (loops)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = For (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(2) = For (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(5), Idx::<Binding<'_>>(6)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(8), Idx::<Binding<'_>>(9)])
+}
+
+## HIR (literals)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 972..1007, kind: KT_PROPERTY_DECL })
+  ]
+  labels: [
+    Idx::<Label>(0) = "here"
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 972..1007, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 972..1007, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 1007..1029, kind: KT_CALLABLE_REF })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 1003..1005, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: Some(Idx::<Label>(0))) @Some(CstPtr { range: 991..1005, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 991..1005, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, label: Idx::<Label>(0), body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 990..1007, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::ClassRef(Type(Named { qualifier: [], name: Name("Array"), type_args: [Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }], qualifier_args: [], nullable: Unknown })) @Some(CstPtr { range: 1007..1029, kind: KT_CALLABLE_REF })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["kotlin"] }) @Some(CstPtr { range: 1029..1040, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::FieldAccess(Idx::<Expr<'_>>(5), "String") @Some(CstPtr { range: 1029..1047, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::ClassRef(Expr(Idx::<Expr<'_>>(6))) @Some(CstPtr { range: 1029..1054, kind: KT_CALLABLE_REF })
+    Idx::<Expr<'_>>(8) = Expr::FieldAccess(Idx::<Expr<'_>>(7), "java") @Some(CstPtr { range: 1029..1059, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: Some(Idx::<Expr<'_>>(8)), ) @Some(CstPtr { range: 970..1061, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(9))
+}
+
+## Scopes (literals)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## HIR (locals)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "count" @Some(CstPtr { range: 1077..1156, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(1) = "n" @Some(CstPtr { range: 1110..1116, kind: KT_PARAM })
+    Idx::<Binding<'_>>(2) = "n" @Some(CstPtr { range: 1181..1187, kind: KT_PARAM })
+    Idx::<Binding<'_>>(3) = "g" @Some(CstPtr { range: 1156..1206, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 1110..1116, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 1077..1156, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 1181..1187, kind: KT_PARAM })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 1156..1206, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(9)), mut: false) @Some(CstPtr { range: 1077..1156, kind: KT_FUN_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(13)), mut: false) @Some(CstPtr { range: 1156..1206, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 1129..1130, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 1133..1135, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Eq, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 1129..1135, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 1136..1138, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 1150..1151, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 1153..1155, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::BinaryOp(Idx::<Expr<'_>>(4), Sub, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 1150..1155, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Call(method: "count", args: [Idx::<Expr<'_>>(6)], type_args: []) @Some(CstPtr { range: 1143..1156, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::If(Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(3), Some(Idx::<Expr<'_>>(7))) @Some(CstPtr { range: 1124..1156, kind: KT_IF_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }), receiver_type: Some(Named { qualifier: [], name: Name("List"), type_args: [Named { qualifier: [], name: Name("T"), type_args: [], qualifier_args: [], nullable: NotNull }], qualifier_args: [], nullable: NotNull }), type_params: [TypeParam { name: Name("T"), bounds: [Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }], variance: Invariant, is_reified: false, annotations: [] }], body: Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 1077..1156, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(10) = Expr::Path(Path { segments: ["length"] }) @Some(CstPtr { range: 1195..1202, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 1204..1206, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::BinaryOp(Idx::<Expr<'_>>(10), Add, Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 1195..1206, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Lambda(params: [Idx::<Pat<'_>>(2)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }), receiver_type: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }), type_params: [], body: Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 1168..1206, kind: KT_ANONYMOUS_FUN_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 1075..1208, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(14))
+}
+
+## Scopes (locals)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(3)])
+}

@@ -598,7 +598,8 @@ fn type_decl_name(type_decl: &SyntaxNode) -> Option<String> {
 /// The simple (unqualified) name of a `CLASS_TYPE` — the identifier of its last
 /// `NAME_REF`, or a bare `IDENT` token.
 fn class_type_simple_name(class_type: &SyntaxNode) -> Option<String> {
-    if let vlie_def::TypeRef::Named { name, .. } = vlie_def::java_type_ref(class_type) {
+    if let vlie_def::TypeRef::Named { name, .. } = vlie_def::java_type_ref(class_type).unannotated()
+    {
         let s = name.as_str().to_string();
         if !s.is_empty() {
             return Some(s);
@@ -1163,7 +1164,7 @@ impl SemanticVisitor for SuperclassEnclosingInstanceVisitor {
             return;
         };
         let found = find_enclosing_instance(cx, node, outer, start_static);
-        let name = source_text(&type_node);
+        let name = vlie_parser::positioning::type_text(&type_node);
         let name = name.split('<').next().unwrap_or(&name).trim().to_string();
         let (kind, arg) = match found {
             EnclosingInstance::Missing => (DiagnosticKind::EnclosingInstanceRequired, name),

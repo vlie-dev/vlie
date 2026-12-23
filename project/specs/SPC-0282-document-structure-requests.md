@@ -73,7 +73,7 @@ flowchart LR
 
 `linked_label_ranges` binds a Java `break` or `continue`, and a Kotlin `break@label`, `continue@label`, `return@label` or `this@label`, to the nearest enclosing labeled statement or expression of that name (`REQ-9851`). The search follows lexical control-flow nesting, including labels inside initializers, compact constructors, accessors, anonymous functions and lambdas. A sibling label, a shadowed declaration and a jump across a Java lambda or method boundary belong to separate scopes; the nearest of several nested Kotlin labels of one name binds. A value expression that merely shares the label's name, as `x` in `return@x x`, is not a use. `this@label` links to a labeled lambda across the functions and classes between them, and a `this@` with no labeled lambda around it, which names a class or extension receiver, links nothing.
 
-Top-level statements of a Kotlin script are recovery tokens, not syntax nodes, so their labels bind by tokens: a declaration `name@` covers the braces of the loop or lambda after it, or the rest of the file without braces, and each `break@`, `continue@`, `return@` or `this@` use of that name binds to the innermost declaration whose scope holds it.
+Labels on the top-level statements of a Kotlin script bind the same way.
 
 The handler returns `LinkedEditingRanges` only when the declaration and at least one use share the same target. Other positions return `null`.
 

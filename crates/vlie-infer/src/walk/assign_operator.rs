@@ -150,15 +150,10 @@ fn extension_candidates<'db>(
     target_ty: Type<'db>,
     name: &str,
 ) -> Vec<Candidate<'db>> {
-    super::extension::extensions_in_scope(
-        ctx,
-        super::extension::scope_of(ctx, expr_id),
-        name,
-        &|candidate| super::extension::may_extend(ctx, candidate, target_ty),
-    )
-    .iter()
-    .filter_map(|resolved| super::extension::candidate(ctx, resolved))
-    .collect()
+    super::call::extensions_in_scope(ctx, expr_id, name, target_ty)
+        .iter()
+        .filter_map(|resolved| super::extension::candidate(ctx, resolved))
+        .collect()
 }
 
 /// Whether the value operator's `result` can be assigned back to a target of
@@ -200,19 +195,9 @@ fn built_in<'db>(
     use vlie_salsa::WellKnownType as W;
 
     let db = ctx.db;
-    if matches!(target_ty.kind(db), TypeKind::Primitive(_))
-        || [
-            W::KotlinInt,
-            W::KotlinLong,
-            W::KotlinShort,
-            W::KotlinByte,
-            W::KotlinDouble,
-            W::KotlinFloat,
-            W::KotlinChar,
-            W::KotlinString,
-        ]
-        .into_iter()
-        .any(|known| target_ty.is_bare(db, known))
+    if crate::kotlin_view::primitive_of(db, target_ty)
+        .is_some_and(|p| p != vlie_types::PrimitiveType::Boolean)
+        || target_ty.is_bare(db, W::KotlinString)
     {
         return Some(Some(CompoundAssignOperator::Value));
     }

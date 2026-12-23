@@ -1,0 +1,88 @@
+## Source
+// Code after a jump starts from the state the jump leaves in every body a
+// Kotlin file has, and in a loop whose `continue` goes to its next step.
+fun use(value: Int) {}
+
+class Initialized {
+    val done: Int = 1
+
+    init {
+        val local: Int
+        throw IllegalStateException()
+        use(local)
+ //     ^ K20003
+ //         ^ K21001
+    }
+}
+
+val top: Int
+    get() {
+        val local: Int
+        return 1
+        use(local)
+ //     ^ K20003
+ //         ^ K21001
+    }
+
+fun byDefault(a: Int = if (top > 0) { val x: Int; throw IllegalStateException(); use(x); 1 } else 2): Int = a
+ //                                                                              ^ K20003
+ //                                                                                  ^ K21001
+
+fun jumpingDefault(c: Boolean, a: Int = if (c) 1 else throw IllegalStateException()): Int {
+    val x: Int
+    return a
+    x = 1
+ // ^ K20003
+    x = 2
+ // ^ K21002
+}
+
+fun forLoop(xs: List<Int>) {
+    for (x in xs) {
+        val y: Int
+        continue
+        use(y)
+ //     ^ K20003
+ //         ^ K21001
+    }
+}
+
+fun doWhile(c: Boolean) {
+    val y: Int
+    do {
+        if (c) continue
+        break
+        use(y)
+ //     ^ K20003
+ //         ^ K21001
+    } while (c)
+}
+
+fun whenRange(n: Int): Int {
+    val y: Int
+    when (n) {
+        in 1..2 -> { y = 1; return 1 }
+        else -> { y = 2; return 2 }
+    }
+    y = 3
+ // ^ K20003
+ // ^ K21002
+    return y
+}
+
+## Diagnostics
+  (count: 14)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  11:9..11:19   "use(local)"
+K21001    KUninitializedVariable               Variable 'local' is read before it is assigned. Assign it on every path before this use.  11:13..11:18  "local"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  21:9..21:19   "use(local)"
+K21001    KUninitializedVariable               Variable 'local' is read before it is assigned. Assign it on every path before this use.  21:13..21:18  "local"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  26:82..26:88  "use(x)"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  26:86..26:87  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  33:5..33:10   "x = 1"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  35:5..35:10   "x = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  43:9..43:15   "use(y)"
+K21001    KUninitializedVariable               Variable 'y' is read before it is assigned. Assign it on every path before this use.  43:13..43:14  "y"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  54:9..54:15   "use(y)"
+K21001    KUninitializedVariable               Variable 'y' is read before it is assigned. Assign it on every path before this use.  54:13..54:14  "y"
+K21002    KValReassignment                     'y' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  66:5..66:10   "y = 3"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  66:5..66:10   "y = 3"

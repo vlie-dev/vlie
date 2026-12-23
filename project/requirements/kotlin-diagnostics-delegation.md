@@ -64,13 +64,14 @@ When a Kotlin expect class's supertype list contains a by delegation specifier, 
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/16-delegation/DelegateReturnTypeMismatchIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/LibraryDelegatesMeetTheContract.kt, tests/diagnostics/kotlin/16-delegation/LocalAndMemberDelegatesBothFireIndependently.kt, tests/diagnostics/kotlin/16-delegation/MissingGetValueIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/NoneApplicableGetValueIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/DelegateExtensionOperatorsCheckTheirReceiver.kt]
 
-When a local Kotlin delegated property's resolved delegate type has no getValue, or for a var no setValue, the type inference MUST report K16006 KDelegateOperatorMissing; when it has one that no call fits by arity, K16014 KDelegateOperatorNoneApplicable; and when its getValue returns a type the local's declared type can't hold, or its setValue returns other than Unit, K16015 KDelegateOperatorReturnTypeMismatch.
+When a local Kotlin delegated property's resolved delegate type has no getValue, or for a var no setValue, the type inference MUST report K16006 KDelegateOperatorMissing; when it has one that no call fits by arity, K16014 KDelegateOperatorNoneApplicable; and when the result of getValue isn't a subtype of the property's written type, K16015 KDelegateOperatorReturnTypeMismatch.
 
 ## REQ-6357
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/16-delegation/MemberDelegateMissingGetValueIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/MemberDelegateNoneApplicableGetValueIsFlagged.kt, tests/diagnostics/kotlin/16-delegation/MemberDelegateOfANestedClass.kt]
 
-When a member delegated property of a top-level Kotlin class has a resolved delegate type with no getValue, or for a var no setValue, the type inference MUST report K16007 KDelegatedPropertyMemberOperatorMissing; when it has one that no call fits by arity, K16016 KDelegatedPropertyMemberOperatorNoneApplicable; and when a setValue returns other than Unit, K16017 KDelegatedPropertyMemberOperatorReturnTypeMismatch.
+When a member delegated property of a Kotlin class at any nesting depth has a resolved delegate type with no getValue, or for a var no setValue, the type inference MUST report K16007 KDelegatedPropertyMemberOperatorMissing; when it has one that no call fits by arity, K16016 KDelegatedPropertyMemberOperatorNoneApplicable; and when the result of getValue isn't a subtype of the property's written type, K16017 KDelegatedPropertyMemberOperatorReturnTypeMismatch.

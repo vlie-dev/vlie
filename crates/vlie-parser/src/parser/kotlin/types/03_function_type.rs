@@ -5,67 +5,103 @@ pub(super) use super::*;
 
 // === Function Type ===
 
-/// Parse a function type: `(A, B) -> C` or `suspend (A, B) -> C` or `suspend Recv.(A) -> C`
-pub(crate) fn parse_function_type(p: &mut Parser, has_suspend: bool) -> CompletedMarker {
+/// Parse a function type from its first token: any `suspend` and
+/// `context(...)` prefixes, an optional receiver, the parameters and the
+/// return type.
+///
+/// `(A) -> B`, `suspend (A) -> B`, `A?.(B) -> C`, `context(A) suspend B.() -> C`
+pub(crate) fn parse_function_type(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
-    let saved_ctx = p.context_error_code;
-    if has_suspend {
-        p.bump(); // first `suspend` (IDENT)
-        // Emit error for any additional `suspend` modifiers (Kotlin allows at most one).
-        while p.at(SyntaxKind::IDENT)
-            && p.current_text() == "suspend"
-            && p.nth(1) != SyntaxKind::DOT
-            && p.nth(1) != SyntaxKind::SAFE_DOT
-        {
-            p.error_diagnostic(DiagnosticKind::KDuplicateSuspendModifier);
-            p.bump();
-        }
+    eat_suspend_modifiers(p);
+    if at_context_type_list(p) {
+        parse_context_type_list(p);
+        eat_suspend_modifiers(p);
     }
-    // Context receivers: `context(T, U) () -> R` or `suspend context(T) () -> R`
-    if p.at(SyntaxKind::IDENT) && p.current_text() == "context" && p.nth(1) == SyntaxKind::L_PAREN {
-        let ctx_m = p.start();
-        p.bump(); // context
-        p.with_disabled_newlines(|p| {
-            p.bump(); // (
-            if !p.at(SyntaxKind::R_PAREN) {
-                expect_type(p);
-                while p.eat(SyntaxKind::COMMA) {
-                    if p.at(SyntaxKind::R_PAREN) {
-                        break; // trailing comma
-                    }
-                    expect_type(p);
-                }
-            }
-            let inner_saved = p.context_error_code;
-            p.context_error_code = Some(DiagnosticKind::KExpectedRParen);
-            p.kt_expect(SyntaxKind::R_PAREN);
-            p.context_error_code = inner_saved;
-        });
-        ctx_m.complete(p, SyntaxKind::KT_CONTEXT_RECEIVER_LIST);
-        // After context receivers, there may be an additional `suspend` modifier
-        while p.at(SyntaxKind::IDENT)
-            && p.current_text() == "suspend"
-            && p.nth(1) != SyntaxKind::DOT
-            && p.nth(1) != SyntaxKind::SAFE_DOT
-        {
+    let has_receiver = !(p.at(SyntaxKind::L_PAREN) && looks_like_function_type(p));
+    if has_receiver && matches!(p.current(), SyntaxKind::IDENT | SyntaxKind::L_PAREN) {
+        let receiver = if p.at(SyntaxKind::L_PAREN) {
+            parse_paren_type(p)
+        } else {
+            parse_user_type(p)
+        };
+        split_safe_dot_nullable(p, receiver);
+        if p.at(SyntaxKind::DOT) {
             p.bump();
-        }
-    }
-    // Optional receiver type: `RecvType.(params) -> Ret`
-    if p.at(SyntaxKind::IDENT) {
-        // Receiver type with optional nullable markers, then DOT or SAFE_DOT.
-        if !parse_function_type_receiver(p) && p.at(SyntaxKind::L_PAREN) {
+        } else if p.at(SyntaxKind::L_PAREN) {
             p.error_diagnostic(DiagnosticKind::KExpectedDotBeforeFunType);
         }
     }
-    // Parameter list wrapped in KT_PARAM_LIST (matches PSI VALUE_PARAMETER_LIST)
-    parse_function_type_param_list(p);
-    // Arrow and return type
-    p.context_error_code = Some(DiagnosticKind::KExpectedArrow);
-    p.kt_expect(SyntaxKind::ARROW);
-    p.context_error_code = saved_ctx;
-    expect_type(p);
+    parse_function_type_signature(p);
     m.complete(p, SyntaxKind::KT_FUNCTION_TYPE)
+}
+
+/// Turn the parsed type `ty` into the receiver of a function type when `.(`
+/// or `?.(` follows it: `A.(B) -> C`.
+pub(crate) fn parse_receiver_function_type(p: &mut Parser, ty: CompletedMarker) -> CompletedMarker {
+    if !matches!(p.current(), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
+        || p.nth(1) != SyntaxKind::L_PAREN
+    {
+        return ty;
+    }
+    let receiver = split_safe_dot_nullable(p, ty);
+    let m = receiver.precede(p);
+    p.bump(); // .
+    parse_function_type_signature(p);
+    m.complete(p, SyntaxKind::KT_FUNCTION_TYPE)
+}
+
+/// Parse `(params) -> Ret`.
+pub(crate) fn parse_function_type_signature(p: &mut Parser) {
+    p.with_disabled_newlines(parse_function_type_param_list);
+    p.kt_expect_in(SyntaxKind::ARROW, DiagnosticKind::KExpectedArrow);
+    expect_type(p);
+}
+
+/// Consume the `suspend` modifiers of a function type and report each one past
+/// the first. `suspend.Foo` names a type.
+fn eat_suspend_modifiers(p: &mut Parser) {
+    let mut first = true;
+    while p.at(SyntaxKind::IDENT)
+        && p.current_text() == "suspend"
+        && !matches!(p.nth(1), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
+    {
+        if !first {
+            p.error_diagnostic(DiagnosticKind::KDuplicateSuspendModifier);
+        }
+        first = false;
+        p.bump();
+    }
+}
+
+/// Whether the parser is at the `context(...)` prefix of a function type.
+pub(crate) fn at_context_type_list(p: &Parser) -> bool {
+    p.at(SyntaxKind::IDENT) && p.current_text() == "context" && p.nth(1) == SyntaxKind::L_PAREN
+}
+
+/// Parse the `context(A, b: B)` prefix of a function type. Each entry is any
+/// type, or a `KT_PARAM` when it is named.
+fn parse_context_type_list(p: &mut Parser) {
+    let m = p.start();
+    p.bump(); // context
+    p.with_disabled_newlines(|p| {
+        p.bump(); // (
+        while !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
+            if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::COLON {
+                let param = p.start();
+                crate::parser::kotlin::declarations::kt_parse_name(p);
+                p.bump(); // :
+                expect_type(p);
+                param.complete(p, SyntaxKind::KT_PARAM);
+            } else {
+                expect_type(p);
+            }
+            if !p.eat(SyntaxKind::COMMA) {
+                break;
+            }
+        }
+        p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
+    });
+    m.complete(p, SyntaxKind::KT_CONTEXT_RECEIVER_LIST);
 }
 
 /// Parse function type parameter list `(A, B)` and wrap in `KT_PARAM_LIST`.

@@ -22,7 +22,7 @@ The word index MUST NOT omit a file that contains a reference to the queried nam
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/workspace_symbols/tests.rs]
+- tests: [crates/vlie-service/src/workspace_symbols.rs]
 
 Declaration-index search MUST be case-insensitive in exact, prefix, and fuzzy subsequence modes.
 
@@ -116,7 +116,7 @@ An annotation, a class literal, and a nested type reached through its owner are 
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
-- tests: [crates/vlie-service/src/hover/tests.rs, crates/vlie-service/src/navigation.rs, crates/vlie-service/src/references/tests.rs]
+- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/navigation.rs, crates/vlie-service/src/references.rs]
 
 Every name in an annotation's element values that resolves to a declaration MUST be found by references and rename and answered by go to definition and hover.
 
@@ -128,7 +128,7 @@ Expressions such as `@JsonDeserialize(builder = T.class)` and `include = JsonTyp
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/references/tests.rs]
+- tests: [crates/vlie-service/src/references.rs]
 
 Find references MUST limit its candidate files by the symbol's visibility: the declaring file for a private or local symbol, the package for a package-private one, the declaring compilation and compilations granted access through directed friend or refinement edges for a Kotlin `internal` one, and the workspace plus dependencies for a public or protected one.
 
@@ -148,7 +148,7 @@ Find references on a Kotlin property MUST search for the property name, its gett
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references/tests.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references.rs]
 
 Find references on an overridable member MUST include, recursively, references to its overrides and implementations.
 
@@ -179,7 +179,7 @@ Find references on a public symbol with a common name SHOULD complete in under 2
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
-- tests: [crates/vlie-service/src/hover/tests.rs]
+- tests: [crates/vlie-service/src/hover.rs]
 
 Hover on a local variable or parameter MUST show the declared or inferred binding type, except at a Kotlin use where a smart cast narrows it. There it MUST show the narrowed type.
 
@@ -192,7 +192,7 @@ Capture conversion changes the type of each use site, so hovering a use would ot
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
-- tests: [crates/vlie-service/src/workspace_symbols/tests.rs]
+- tests: [crates/vlie-service/src/workspace_symbols.rs]
 
 A workspace symbol whose name's capital letters match a query of capitals in order MUST rank above a symbol matched only by a case-insensitive prefix.
 
@@ -353,7 +353,7 @@ When a Java symbol is hovered from a Kotlin file, hover MUST render it in Kotlin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover/tests.rs]
+- tests: [crates/vlie-service/src/hover.rs]
 
 The hover range MUST cover the hovered name token only, not the whole qualified expression.
 
@@ -450,7 +450,7 @@ The server MUST serve lexical semantic tokens for an open file before name resol
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/src/references/tests.rs, crates/vlie-service/src/word_filter.rs]
+- tests: [crates/vlie-service/src/references.rs, crates/vlie-service/src/word_filter.rs]
 
 Find-references SHOULD narrow the files it resolves to those whose identifiers contain the target name before running semantic resolution on any of them.
 
@@ -470,7 +470,7 @@ Symbol indexes built for classpath archives MUST survive a server restart, so th
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/references/tests.rs, crates/vlie-service/src/text_search.rs, crates/vlie-service/src/usages.rs]
+- tests: [crates/vlie-service/src/references.rs, crates/vlie-service/src/text_search.rs, crates/vlie-service/src/usages.rs]
 
 Every result of find-references and go-to-definition MUST be confirmed by semantic resolution. Each package segment in a qualified name MUST refer to the full package prefix through that segment.
 
@@ -490,7 +490,7 @@ Symbol indexing SHOULD serve `workspace/symbol`, go-to-definition, and find-refe
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/workspace_symbols/tests.rs]
+- tests: [crates/vlie-service/src/workspace_symbols.rs]
 
 Workspace symbol search MUST support exact, prefix, fuzzy (edit distance up to 2), and camel-case subsequence matching, ranked by relevance.
 
@@ -500,7 +500,7 @@ Workspace symbol search MUST support exact, prefix, fuzzy (edit distance up to 2
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/workspace_symbols/tests.rs]
+- tests: [crates/vlie-service/src/workspace_symbols.rs]
 
 When a file changes, only the symbol index of its source root MUST be rebuilt, leaving library symbol indexes untouched.
 
@@ -510,7 +510,7 @@ When a file changes, only the symbol index of its source root MUST be rebuilt, l
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references/tests.rs, crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references.rs, crates/vlie-service/src/rename/tests.rs]
 
 Find-references on a method MUST include references to the methods it overrides and the methods that override it.
 

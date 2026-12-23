@@ -30,7 +30,7 @@ states:
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively emitted with `Counterpart::Kotlinc`, with 83 gold fixtures total:
+- **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively emitted with `Counterpart::Kotlinc`, with 86 gold fixtures total:
 - **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold fixture: `ReifiedWithoutInlineIsFlagged.kt`).
 - **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and `Counterpart::Kotlinc(&["REDUNDANT_PROJECTION"])` (11 gold fixtures).
 - **Emitting crates:**
@@ -87,13 +87,13 @@ Codes `K09001` through `K09017` have severity `Error`, and `K09018` has severity
 
 ### K09002 WrongNumberOfTypeArguments
 
-- Trigger: a written `KT_USER_TYPE` whose base resolves to a declaration supplies a type-argument count different from `type_params(db).len`; an unresolved head is skipped. (REQ-6002)
+- Trigger: a written `KT_USER_TYPE` whose base resolves to a declaration supplies a type-argument count different from `type_params(db).len`, each segment of a qualified type by itself; an unresolved head is skipped. (REQ-6002)
 - Message: `"{1} type argument(s) expected for '{0}'. Supply the correct number of type arguments."`
 - Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `WRONG_NUMBER_OF_TYPE_ARGUMENTS`, `NO_TYPE_ARGUMENTS_ON_RHS`, `OUTER_CLASS_ARGUMENTS_REQUIRED`, `TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED`.
 
 ### K09003 TypeArgumentsNotAllowed
 
-- Trigger: type arguments appear on a base that resolves to a classifier with empty `type_params`; type-parameter heads are not reported. (REQ-6003)
+- Trigger: type arguments appear on a base that resolves to a classifier with empty `type_params`; type-parameter heads are not reported. A qualified type is checked segment by segment, so `Outer<Int>.Nested` with a `Nested` that isn't `inner` reports the arguments of `Outer`. (REQ-6003)
 - Message: `"Type arguments are not allowed here. Remove the angle-bracket arguments."`
 - Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `TYPE_ARGUMENTS_NOT_ALLOWED`.
 
@@ -171,7 +171,7 @@ Codes `K09001` through `K09017` have severity `Error`, and `K09018` has severity
 
 ### K09016 TypeParameterNotAValue
 
-- Trigger: `type_parameter_misuse_diagnostics` finds a single-segment `Expr::Path` in a function body, bare or as the receiver of `.`, that matches the enclosing function's or class's type-parameter names while `refinements::resolve_local` finds no nearer local or parameter of that name. (REQ-6016)
+- Trigger: `type_parameter_misuse_diagnostics` finds a single-segment `Expr::Path` in a function body, bare or as the receiver of `.`, that matches the enclosing function's or class's type-parameter names while the name resolves to no value there, neither a nearer local or parameter nor a member. The operand of `T::class` is skipped when `T` is a `reified` type parameter of the function or of the property an accessor belongs to. (REQ-6016)
 - Message: `"Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration."`
 - Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `TYPE_PARAMETER_IS_NOT_AN_EXPRESSION`, `TYPE_PARAMETER_ON_LHS_OF_DOT`.
 

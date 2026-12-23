@@ -20,9 +20,10 @@ use super::super::lower_stmt_or_expr;
 use super::super::ptr_of;
 use super::super::{child_node, child_nodes, node_ident_range, node_ident_text};
 use super::lower_stmt_or_block;
+use crate::lower::annotations;
 use crate::scopes::ScopeKind;
 use crate::{
-    BinaryOp, Binding, CatchClause, Expr, ExprId, Literal, LiteralKind, Pat, Stmt, StmtId, UnaryOp,
+    BinaryOp, Binding, CatchClause, Expr, ExprId, Literal, LiteralKind, Pat, Stmt, StmtId,
 };
 
 pub(crate) fn lower_return_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
@@ -84,6 +85,7 @@ pub(crate) fn lower_try_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
             body,
             catches: catches.into_boxed_slice(),
             finally,
+            resource: None,
         },
         node,
     )
@@ -93,20 +95,25 @@ pub(crate) fn lower_try_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
 /// in, which no Java identifier can spell, so no source name resolves to it.
 const EXPRESSION_RESOURCE: &str = "<resource>";
 
-/// Lower `try (R r = init; ...) { body } catch (..) { .. } finally { .. }` to
-/// the translation JLS 14.20.3.2 gives (ADR-0534):
+/// Lower `try (R r = init; S s = ..) { body } catch (..) { .. } finally { .. }`
+/// to the translation JLS 14.20.3 gives (ADR-0534):
 ///
 /// ```text
 /// try {
-///     try { r = init; ...; body }
-///     finally { if (r != null) r.close(); ... }   // reverse order
+///     R r = init;
+///     try {
+///         S s = ..;
+///         try { body } finally { if (s != null) s.close(); }
+///     } finally { if (r != null) r.close(); }
 /// } catch (..) { .. } finally { .. }
 /// ```
 ///
-/// The outer `try` exists only when the statement has a `catch` or a
-/// `finally`. An expression resource, `try (ac)`, is held in a synthetic
-/// variable, as javac's `Lower` holds it, so it is closed like a declared
-/// one. Each close reports at its resource and is recorded in
+/// Each resource is closed whatever the ones after it do, and one whose
+/// initializer throws isn't. The inner `try`s name their resource, since
+/// what a close throws is suppressed while an exception is on its way
+/// (`Expr::Try::resource`). An expression resource, `try (ac)`, is held in a
+/// synthetic variable, as javac's `Lower` holds it, so it is closed like a
+/// declared one. Each close reports at its resource and is recorded in
 /// `BodySourceMap::resource_closes`.
 fn lower_try_with_resources<'db>(
     ctx: &mut LoweringCtx<'db>,
@@ -128,6 +135,7 @@ fn lower_try_with_resources<'db>(
     let mut resource_stmts: Vec<StmtId<'db>> = Vec::new();
 
     for resource in resource_list.children() {
+        annotations::lower_on_java(ctx, &resource);
         if !matches!(resource.kind(), SyntaxKind::LOCAL_VAR_DECL) {
             // An expression resource names an effectively final variable
             // (JLS 14.20.3); its value is held in a synthetic variable.
@@ -260,80 +268,30 @@ fn lower_try_with_resources<'db>(
     let original_body = child_node(node, SyntaxKind::BLOCK)
         .map(|b| lower_block(ctx, &b))
         .unwrap_or_else(|| ctx.absent_expr(node));
-    resource_stmts.push(ctx.alloc_stmt(Stmt::Expr(original_body), None));
-    let combined_body = ctx.alloc_expr(
-        Expr::Block {
-            stmts: resource_stmts.into_boxed_slice(),
-            tail: None,
-            label: None,
-        },
-        None,
-    );
 
-    // ── 3. Build finally block with close calls (reverse order) ───────────
-    let mut finally_stmts: Vec<StmtId<'db>> = Vec::new();
-    for res in resources.iter().rev() {
-        let local_ref = ctx.alloc_expr(Expr::LocalRef(res.binding), None);
-        let null_lit = ctx.alloc_expr(
-            Expr::Literal(Literal {
-                kind: LiteralKind::Null,
-            }),
-            None,
-        );
-        let ne_check = ctx.alloc_expr(
-            Expr::BinaryOp {
-                lhs: local_ref,
-                rhs: null_lit,
-                op: BinaryOp::Ne,
+    // ── 3. Wrap it per resource, the last one innermost ───────────────────
+    let mut inner = original_body;
+    for (res, declaration) in resources.iter().zip(resource_stmts).rev() {
+        let close = close_unless_null(ctx, res.binding, res.value, &res.site);
+        let guarded = ctx.alloc_expr(
+            Expr::Try {
+                body: inner,
+                catches: Box::new([]),
+                finally: Some(close),
+                resource: Some(res.binding),
             },
             None,
         );
-
-        let close_local = ctx.alloc_expr(Expr::LocalRef(res.binding), None);
-        let close_call = ctx.alloc_expr_reported_at(
-            Expr::Call {
-                receiver: Some(close_local),
-                method_name: SmolStr::new_inline("close"),
-                args: Box::new([]),
-                arg_names: Box::new([]),
-                type_args: Box::new([]),
-                outer: None,
-            },
-            &res.site,
-        );
-        let closes = match res.value {
-            None => crate::ResourceClose::Declared(res.binding),
-            Some(value) => crate::ResourceClose::Expression(value),
-        };
-        ctx.source_map.resource_closes.insert(close_call, closes);
-        let close_stmt = ctx.alloc_stmt(Stmt::Expr(close_call), None);
-        let close_block = ctx.alloc_expr(
+        let guarded = ctx.alloc_stmt(Stmt::Expr(guarded), None);
+        inner = ctx.alloc_expr(
             Expr::Block {
-                stmts: Box::new([close_stmt]),
+                stmts: Box::new([declaration, guarded]),
                 tail: None,
                 label: None,
             },
             None,
         );
-        let if_then = ctx.alloc_expr(
-            Expr::If {
-                condition: ne_check,
-                then_branch: close_block,
-                else_branch: None,
-            },
-            None,
-        );
-        finally_stmts.push(ctx.alloc_stmt(Stmt::Expr(if_then), None));
     }
-
-    let closes_body = ctx.alloc_expr(
-        Expr::Block {
-            stmts: finally_stmts.into_boxed_slice(),
-            tail: None,
-            label: None,
-        },
-        None,
-    );
     // The resources are in scope in the block and the closes only, not in
     // the statement's catches or finally (JLS 6.3).
     ctx.pop_scope(); // TryResource scope
@@ -348,31 +306,74 @@ fn lower_try_with_resources<'db>(
         .and_then(|f| child_node(&f, SyntaxKind::BLOCK))
         .map(|b| lower_block(ctx, &b));
 
-    let basic = Expr::Try {
-        body: combined_body,
-        catches: Box::new([]),
-        finally: Some(closes_body),
+    ctx.alloc_expr_with_ptr(
+        Expr::Try {
+            body: inner,
+            catches: catches.into_boxed_slice(),
+            finally,
+            resource: None,
+        },
+        node,
+    )
+}
+
+/// `if (resource != null) resource.close()`, which reports at `site`, the
+/// resource as written. `value` is the expression an expression resource
+/// names.
+fn close_unless_null<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    resource: crate::BindingId<'db>,
+    value: Option<ExprId<'db>>,
+    site: &SyntaxNode,
+) -> ExprId<'db> {
+    let held = ctx.alloc_expr(Expr::LocalRef(resource), None);
+    let null = ctx.alloc_expr(
+        Expr::Literal(Literal {
+            kind: LiteralKind::Null,
+        }),
+        None,
+    );
+    let open = ctx.alloc_expr(
+        Expr::BinaryOp {
+            lhs: held,
+            rhs: null,
+            op: BinaryOp::Ne,
+        },
+        None,
+    );
+    let receiver = ctx.alloc_expr(Expr::LocalRef(resource), None);
+    let close = ctx.alloc_expr_reported_at(
+        Expr::Call {
+            receiver: Some(receiver),
+            method_name: SmolStr::new_inline("close"),
+            args: Box::new([]),
+            arg_names: Box::new([]),
+            type_args: Box::new([]),
+            outer: None,
+        },
+        site,
+    );
+    let closes = match value {
+        None => crate::ResourceClose::Declared(resource),
+        Some(value) => crate::ResourceClose::Expression(value),
     };
-    if catches.is_empty() && finally.is_none() {
-        return ctx.alloc_expr_with_ptr(basic, node);
-    }
-    let basic = ctx.alloc_expr(basic, None);
-    let basic_stmt = ctx.alloc_stmt(Stmt::Expr(basic), None);
-    let outer_body = ctx.alloc_expr(
+    ctx.source_map.resource_closes.insert(close, closes);
+    let close = ctx.alloc_stmt(Stmt::Expr(close), None);
+    let then_branch = ctx.alloc_expr(
         Expr::Block {
-            stmts: Box::new([basic_stmt]),
+            stmts: Box::new([close]),
             tail: None,
             label: None,
         },
         None,
     );
-    ctx.alloc_expr_with_ptr(
-        Expr::Try {
-            body: outer_body,
-            catches: catches.into_boxed_slice(),
-            finally,
+    ctx.alloc_expr(
+        Expr::If {
+            condition: open,
+            then_branch,
+            else_branch: None,
         },
-        node,
+        None,
     )
 }
 
@@ -380,6 +381,7 @@ pub(crate) fn lower_catch_clause<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
 ) -> CatchClause<'db> {
+    annotations::lower_on_java(ctx, node);
     ctx.push_scope(ScopeKind::Catch);
     // A `CATCH_CLAUSE` has no `PARAM` wrapper: the caught type(s) and the
     // variable name are *direct* children — a `CLASS_TYPE` (or several, for a
@@ -456,8 +458,6 @@ pub(crate) fn lower_continue_stmt<'db>(
 }
 
 pub(crate) fn lower_assert_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    // assert cond [: msg] → if (!cond) throw new AssertionError(msg)
-    //
     // Positional raw walk, not `AssertStmt::condition()`/`detail()`: those filter
     // to `Expr`-castable children and skip an `ERROR` recovery node, so a
     // malformed condition (`assert <bad> : msg;`) would make the *message* slide
@@ -470,37 +470,10 @@ pub(crate) fn lower_assert_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
         .unwrap_or_else(|| ctx.absent_expr(node));
     let msg = children.next().map(|c| lower_expr(ctx, &c));
 
-    let not_cond = ctx.alloc_expr(
-        Expr::UnaryOp {
-            expr: cond,
-            op: UnaryOp::Not,
-        },
-        None,
-    );
-    let ae_type = TypeRef::Named {
-        qualifier: Box::new([]),
-        name: vlie_def::Name::new("AssertionError"),
-        type_args: Box::new([]),
-        qualifier_args: Box::default(),
-        nullable: vlie_types::Nullability::NotNull,
-    };
-    let args = msg.map(|m| vec![m]).unwrap_or_default();
-    let new_ae = ctx.alloc_expr(
-        Expr::New {
-            type_ref: ae_type,
-            args: args.into_boxed_slice(),
-            type_args: Box::new([]),
-            outer: None,
-            diamond: false,
-        },
-        None,
-    );
-    let throw_expr = ctx.alloc_expr(Expr::Throw(new_ae), None);
     ctx.alloc_expr_with_ptr(
-        Expr::If {
-            condition: not_cond,
-            then_branch: throw_expr,
-            else_branch: None,
+        Expr::Assert {
+            condition: cond,
+            message: msg,
         },
         node,
     )
@@ -563,14 +536,14 @@ pub(crate) fn lower_labeled_stmt<'db>(
         )
     });
     let prev_pending = if labels_a_loop {
-        ctx.pending_loop_label.replace(label_id)
+        ctx.pending_label.replace(label_id)
     } else {
-        ctx.pending_loop_label.take()
+        ctx.pending_label.take()
     };
     let inner = inner_node
         .map(|c| lower_stmt_or_expr(ctx, &c))
         .unwrap_or_else(|| ctx.absent_expr(node));
-    ctx.pending_loop_label = prev_pending;
+    ctx.pending_label = prev_pending;
 
     ctx.named_labels.pop();
 

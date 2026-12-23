@@ -11,7 +11,7 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_common::Language;
-use vlie_parser::{ParseMode, SyntaxNode};
+use vlie_parser::ParseMode;
 use vlie_salsa::Db;
 
 pub use vlie_formatter::imports::ImportLayout;
@@ -112,18 +112,10 @@ pub(crate) fn normalize_generated_edit(
     patched.push_str(&new_text);
     patched.push_str(suffix);
 
-    let green = match language {
-        Language::Java => vlie_parser::parse_java(&patched, ParseMode::Full)
-            .green()
-            .clone(),
-        Language::Kotlin | Language::KotlinScript => {
-            vlie_parser::parse_kotlin(&patched, ParseMode::Full)
-                .green()
-                .clone()
-        }
-        _ => return (range, new_text),
-    };
-    let root = SyntaxNode::new_root(green);
+    if language != Language::Java && !language.is_kotlin() {
+        return (range, new_text);
+    }
+    let root = vlie_parser::parse_text("", &patched, language, ParseMode::Full).cst();
     let Some(patched_end) = TextSize::try_from(start + new_text.len()).ok() else {
         return (range, new_text);
     };

@@ -80,6 +80,16 @@ pub(super) enum PostStep<'db> {
         then_branch: ExprId<'db>,
         else_branch: ExprId<'db>,
     },
+    /// An `assert`, once its message is typed.
+    AssertAfterMessage {
+        expr: ExprId<'db>,
+        message: ExprId<'db>,
+        /// The narrowings the condition makes when it holds.
+        holds: Box<[(NarrowTarget<'db>, Narrowing<'db>)]>,
+    },
+    /// A Kotlin `when` entry's guard, once it is typed and before the entry's
+    /// body is.
+    WhenGuard(ExprId<'db>),
     /// A `match` arm's result folded into the switch's, once the arm is typed,
     /// then the next arm.
     MatchArmDone {
@@ -118,6 +128,8 @@ pub(super) enum Step<'db> {
     /// Evaluate a statement: bind its pattern / drive its initializer, scheduling
     /// its child expressions.
     EvalStmt(StmtId<'db>),
+    /// Record the facts in force where a local class is declared.
+    DeclareClass(vlie_hir::InnerClass),
     /// Snapshot facts immediately before a conditional child starts.
     SaveRefinements,
     /// Push an expected-type frame for the duration of the next scheduled child.
@@ -155,6 +167,7 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             Step::PopReturnTarget => ctx.pop_return_target(),
             Step::PushYieldTarget(t) => ctx.push_yield_target(t),
             Step::PopYieldTarget => ctx.pop_yield_target(),
+            Step::DeclareClass(class) => super::class_facts::record(ctx, class),
             Step::SaveRefinements => ctx.refinements.save_top(),
             Step::Post(post) => run_post(ctx, post, &mut stack),
             // A synthesized desugar can reuse one `ExprId` as the child of two
@@ -219,6 +232,13 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             op,
             lhs_ty,
         } => super::flow::post_narrowing_rhs(ctx, expr, rhs, op, lhs_ty),
+        PostStep::AssertAfterMessage {
+            expr,
+            message,
+            holds,
+        } => {
+            super::flow::post_assert(ctx, expr, Some(message), &holds);
+        }
         PostStep::IfAfterThen {
             expr,
             then_branch,
@@ -230,6 +250,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             then_branch,
             else_branch,
         } => super::flow::post_if_else(ctx, expr, then_branch, else_branch),
+        PostStep::WhenGuard(guard) => super::flow::post_when_guard(ctx, guard),
         PostStep::MatchArmDone {
             expr,
             arm,

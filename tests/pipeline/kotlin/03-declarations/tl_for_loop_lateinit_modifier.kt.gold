@@ -111,28 +111,29 @@ Body {
     Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 34..44, kind: KT_PARAM })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(2)), mut: false) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(8)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(4)), mut: false) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(1)) @None
-    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(8)), mut: false) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["l"] }) @Some(CstPtr { range: 47..49, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 50..53, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "iterator", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(3) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
-    Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "next", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "hasNext", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(6) = Expr::Break(, value: None) @None
-    Idx::<Expr<'_>>(7) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(5)) @None
-    Idx::<Expr<'_>>(8) = Expr::If(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(6), None) @None
-    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @None
-    Idx::<Expr<'_>>(10) = Expr::Loop(body: Idx::<Expr<'_>>(9), ) @None
-    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 24..53, kind: KT_FOR_STMT })
-    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(11)), ) @Some(CstPtr { range: 22..55, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(2) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(4) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(5) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(3)) @None
+    Idx::<Expr<'_>>(6) = Expr::If(Idx::<Expr<'_>>(5), Idx::<Expr<'_>>(4), None) @None
+    Idx::<Expr<'_>>(7) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(8) = Expr::Call(recv: Idx::<Expr<'_>>(7), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 50..53, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @None
+    Idx::<Expr<'_>>(11) = Expr::Loop(body: Idx::<Expr<'_>>(10), ) @None
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 24..53, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(12)), ) @Some(CstPtr { range: 22..55, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(12))
+  body_expr: Some(Idx::<Expr<'_>>(13))
 }
 
 ## Scopes (f)
@@ -144,14 +145,15 @@ Scopes {
 
 ## Inference: f
   47..49      " l"                  Path                List<String>
-  50..53      " {}"                 Block               Unit
   <no range>  <?>                   Call                Iterator<String>
   <no range>  <?>                   LocalRef            Iterator<String>
-  <no range>  <?>                   Call                String
   <no range>  <?>                   Call                Boolean
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            Iterator<String>
+  <no range>  <?>                   Call                String
+  50..53      " {}"                 Block               Unit
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   Loop                Unit
   24..53      ""                    Block               Unit

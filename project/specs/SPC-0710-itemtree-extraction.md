@@ -2,7 +2,7 @@
 id: SPC-0710
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1371,
@@ -126,7 +126,7 @@ Declarations with their own syntax receive a `FileAstId`. Compiler-generated mem
 - `synthesize_record_members` supplies the canonical constructor only when no declared constructor has the canonical signature. It also supplies `private final` component fields and any missing `public` zero-argument component accessors. Each synthesized member uses the record's `FileAstId`.
 - **Java enums (`synthesize_enum_members`):** `public static E[] values` and `public static E valueOf(String)` (unless explicitly declared with matching signature) reuse the enum's `FileAstId`.
 - **Kotlin primary constructors (`collect_primary_constructor_properties`):** `val` and `var` primary-constructor parameters are synthesized as `MemberItem::Property` members reusing the class's `FileAstId`. Their default accessors leave `has_getter` and `has_setter` false. These flags describe explicit accessors.
-- Kotlin type-position annotations wrap the corresponding signature type in `TypeRef::Annotated`. Object and primitive array factories in annotation arguments contribute their elements.
+- Type-use annotations wrap the type they annotate in `TypeRef::Annotated`, in Java and Kotlin signatures alike: a type argument, bound, supertype, wildcard bound, thrown type, receiver, and each array dimension. An annotation inside a qualified Java name wraps the whole class type, and `outward` says how many classes out of the named one it stands on: 1 for `@A` in `@A Outer.@B Inner`, 0 for `@B`. An annotation among a Java declaration's modifiers stays on the declaration, as its `@Target` decides what it applies to (JLS 9.7.4). Readers of a type's shape go through `TypeRef::unannotated`. Object and primitive array factories in annotation arguments contribute their elements.
 
 Additional invariants and boundaries for synthesized members:
 

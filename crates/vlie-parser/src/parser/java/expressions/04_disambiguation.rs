@@ -291,7 +291,7 @@ fn skip_formal_lambda_params(p: &mut Parser) -> bool {
 }
 
 /// Skip `@Name(.Name)*` and its balanced argument list, if any.
-fn skip_annotation_speculative(p: &mut Parser) -> bool {
+pub(crate) fn skip_annotation_speculative(p: &mut Parser) -> bool {
     p.bump(); // @
     if !p.eat(SyntaxKind::IDENT) {
         return false;
@@ -351,265 +351,95 @@ pub(crate) fn looks_like_cast(p: &mut Parser) -> bool {
 /// Try to parse a type for cast disambiguation (speculative).
 /// Returns true if we consumed something that looks like a type.
 pub(crate) fn try_parse_type_for_cast(p: &mut Parser) -> bool {
-    // Skip leading annotations: (@A @B(x) Type)
-    while p.at(SyntaxKind::AT) {
-        p.bump(); // @
-        if !p.at(SyntaxKind::IDENT) {
-            return false;
-        }
-        p.bump(); // annotation name
-        // Skip qualified annotation name
-        while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-            p.bump();
-            p.bump();
-        }
-        // Skip annotation arguments
-        if p.at(SyntaxKind::L_PAREN) {
-            let mut depth = 1u32;
-            p.bump(); // (
-            while depth > 0 && !p.at_end() {
-                match p.current() {
-                    SyntaxKind::L_PAREN => {
-                        depth += 1;
-                        p.bump_any();
-                    }
-                    SyntaxKind::R_PAREN => {
-                        depth -= 1;
-                        if depth > 0 {
-                            p.bump_any();
-                        } else {
-                            p.bump();
-                        }
-                    }
-                    _ => {
-                        p.bump_any();
-                    }
-                }
-            }
-        }
+    if !skip_annotations_speculative(p) {
+        return false;
     }
-    // Must start with IDENT (class type) or primitive type
     if is_primitive_type_kw(p.current()) || p.at(SyntaxKind::VOID_KW) {
         p.bump(); // primitive/void keyword
-        // Skip annotated array dimensions: `int @A [] @B []`
-        loop {
-            // Skip annotations before `[]`
-            while p.at(SyntaxKind::AT) {
-                p.bump(); // @
-                if !p.at(SyntaxKind::IDENT) {
-                    return false;
-                }
-                p.bump(); // name
-                while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                    p.bump();
-                    p.bump();
-                }
-                if p.at(SyntaxKind::L_PAREN) {
-                    let mut d = 1u32;
-                    p.bump();
-                    while d > 0 && !p.at_end() {
-                        match p.current() {
-                            SyntaxKind::L_PAREN => {
-                                d += 1;
-                                p.bump_any();
-                            }
-                            SyntaxKind::R_PAREN => {
-                                d -= 1;
-                                if d > 0 {
-                                    p.bump_any();
-                                } else {
-                                    p.bump();
-                                }
-                            }
-                            _ => {
-                                p.bump_any();
-                            }
-                        }
-                    }
-                }
-            }
-            if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-                p.bump();
-                p.bump();
-            } else {
-                break;
-            }
-        }
+        return skip_dimensions_speculative(p);
+    }
+    if !skip_class_type_speculative(p) {
+        return false;
+    }
+    if !skip_dimensions_speculative(p) {
+        // A malformed annotation after the type is the cast parser's to report.
         return true;
     }
-    if !p.at(SyntaxKind::IDENT) {
-        return false;
-    }
-    p.bump(); // first ident
 
-    // Qualified: a.b.C or a. @Anno b.C
-    while p.at(SyntaxKind::DOT) && (p.nth(1) == SyntaxKind::IDENT || p.nth(1) == SyntaxKind::AT) {
-        p.bump(); // .
-        // Skip annotations between dot and ident
-        while p.at(SyntaxKind::AT) {
-            p.bump(); // @
-            if !p.at(SyntaxKind::IDENT) {
-                return false;
-            }
-            p.bump(); // annotation name
-            while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump();
-                p.bump();
-            }
-            if p.at(SyntaxKind::L_PAREN) {
-                let mut depth = 1u32;
-                p.bump();
-                while depth > 0 && !p.at_end() {
-                    match p.current() {
-                        SyntaxKind::L_PAREN => {
-                            depth += 1;
-                            p.bump_any();
-                        }
-                        SyntaxKind::R_PAREN => {
-                            depth -= 1;
-                            if depth > 0 {
-                                p.bump_any();
-                            } else {
-                                p.bump();
-                            }
-                        }
-                        _ => {
-                            p.bump_any();
-                        }
-                    }
-                }
-            }
-        }
-        if p.at(SyntaxKind::IDENT) {
-            p.bump(); // ident
-        }
-        if p.at(SyntaxKind::LT) && !skip_type_args_speculative(p) {
-            return false;
-        }
-    }
-
-    // Optional type args <...>
-    if p.at(SyntaxKind::LT) && !skip_type_args_speculative(p) {
-        return false;
-    }
-
-    // After type args, may have qualified inner types: `Outer<T>.Inner<U>`
-    while p.at(SyntaxKind::DOT) && (p.nth(1) == SyntaxKind::IDENT || p.nth(1) == SyntaxKind::AT) {
-        p.bump(); // .
-        // Skip annotations between dot and ident
-        while p.at(SyntaxKind::AT) {
-            p.bump(); // @
-            if !p.at(SyntaxKind::IDENT) {
-                return false;
-            }
-            p.bump(); // annotation name
-            while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump();
-                p.bump();
-            }
-            if p.at(SyntaxKind::L_PAREN) {
-                let mut depth = 1u32;
-                p.bump();
-                while depth > 0 && !p.at_end() {
-                    match p.current() {
-                        SyntaxKind::L_PAREN => {
-                            depth += 1;
-                            p.bump_any();
-                        }
-                        SyntaxKind::R_PAREN => {
-                            depth -= 1;
-                            if depth > 0 {
-                                p.bump_any();
-                            } else {
-                                p.bump();
-                            }
-                        }
-                        _ => {
-                            p.bump_any();
-                        }
-                    }
-                }
-            }
-        }
-        if p.at(SyntaxKind::IDENT) {
-            p.bump(); // ident
-        }
-        if p.at(SyntaxKind::LT) && !skip_type_args_speculative(p) {
-            return false;
-        }
-    }
-
-    // Optional array dimensions (possibly annotated): `String @A []`
-    loop {
-        // Skip annotations before []
-        let had_at = p.at(SyntaxKind::AT);
-        while p.at(SyntaxKind::AT) {
-            p.bump(); // @
-            if !p.at(SyntaxKind::IDENT) {
-                return had_at;
-            } // malformed
-            p.bump();
-            while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump();
-                p.bump();
-            }
-            if p.at(SyntaxKind::L_PAREN) {
-                let mut d = 1u32;
-                p.bump();
-                while d > 0 && !p.at_end() {
-                    match p.current() {
-                        SyntaxKind::L_PAREN => {
-                            d += 1;
-                            p.bump_any();
-                        }
-                        SyntaxKind::R_PAREN => {
-                            d -= 1;
-                            if d > 0 {
-                                p.bump_any();
-                            } else {
-                                p.bump();
-                            }
-                        }
-                        _ => {
-                            p.bump_any();
-                        }
-                    }
-                }
-            }
-        }
-        if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-            p.bump();
-            p.bump();
-        } else {
-            break;
-        }
-    }
-
-    // Intersection type: & Type & Type ...
+    // Intersection type: & Type & Type ..., each component annotated or not.
     while p.at(SyntaxKind::AMP) {
         p.bump(); // &
+        let annotated = p.at(SyntaxKind::AT);
+        if !skip_annotations_speculative(p) {
+            return false;
+        }
         if !p.at(SyntaxKind::IDENT) {
-            // Invalid intersection member — skip it so looks_like_cast can still route to
-            // parse_cast, where the J01063 diagnostic will be emitted.
-            if p.at(SyntaxKind::AT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump(); // @
-                p.bump(); // annotation name
-            } else if !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
+            // Not a class type. Skip it so looks_like_cast can still route to
+            // parse_cast, which reports it; after an annotation only a
+            // primitive type is left for it to read.
+            let skips = if annotated {
+                is_primitive_type_kw(p.current())
+            } else {
+                !p.at(SyntaxKind::R_PAREN) && !p.at_end()
+            };
+            if skips {
                 p.bump_any();
             }
             break;
         }
-        p.bump();
-        while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-            p.bump();
-            p.bump();
-        }
-        if p.at(SyntaxKind::LT) && !skip_type_args_speculative(p) {
+        if !skip_class_type_speculative(p) {
             return false;
         }
     }
 
     true
+}
+
+/// Skip the annotations at the current token, if any. False when one has no
+/// name.
+pub(crate) fn skip_annotations_speculative(p: &mut Parser) -> bool {
+    while p.at(SyntaxKind::AT) {
+        if !skip_annotation_speculative(p) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Skip a class type, each segment annotated or not and with type arguments
+/// or not: `a.b.C`, `Outer<T>.@A Inner<U>` (JLS 4.3).
+fn skip_class_type_speculative(p: &mut Parser) -> bool {
+    if !p.eat(SyntaxKind::IDENT) {
+        return false;
+    }
+    loop {
+        if p.at(SyntaxKind::LT) && !skip_type_args_speculative(p) {
+            return false;
+        }
+        if !p.at(SyntaxKind::DOT) || !matches!(p.nth(1), SyntaxKind::IDENT | SyntaxKind::AT) {
+            return true;
+        }
+        p.bump(); // .
+        if !skip_annotations_speculative(p) {
+            return false;
+        }
+        p.eat(SyntaxKind::IDENT);
+    }
+}
+
+/// Skip array dimensions, annotated or not: `@A [] @B []`. False when an
+/// annotation among them has no name.
+fn skip_dimensions_speculative(p: &mut Parser) -> bool {
+    loop {
+        if !skip_annotations_speculative(p) {
+            return false;
+        }
+        if !p.at(SyntaxKind::L_BRACKET) || p.nth(1) != SyntaxKind::R_BRACKET {
+            return true;
+        }
+        p.bump();
+        p.bump();
+    }
 }
 
 /// Skip a type argument list speculatively. Returns true on success.

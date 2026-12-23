@@ -1,0 +1,18 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=b034397265e1e302 UNRESOLVED_REFERENCE@9:5 UNRESOLVED_REFERENCE@10:5
+// ===== file: a.kt =====
+// A star import of a class leaves its instance members out.
+package lib
+class C { fun inst(): Int = 1; val prop = 2 }
+// ===== file: b.kt =====
+package user
+import lib.C.*
+fun use() {
+    inst() //~ K06004
+    prop //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K06004    KUnresolvedReference                 Unresolved reference 'inst'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  10:5..10:11   "inst()"
+K06004    KUnresolvedReference                 Unresolved reference 'prop'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  11:5..11:9    "prop"

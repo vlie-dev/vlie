@@ -360,7 +360,7 @@ fn canonical_type_node(cx: &SemanticContext<'_>, node: &SyntaxNode) -> Option<St
                     format!("{}.{}", fqn.package, joined.join("$"))
                 }
             } else {
-                match &type_ref {
+                match type_ref.unannotated() {
                     vlie_def::TypeRef::Named {
                         qualifier, name, ..
                     } if qualifier.is_empty()
@@ -861,7 +861,7 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
             let permitted = vlie_def::java_type_ref(&ty);
             let vlie_def::TypeRef::Named {
                 name, qualifier, ..
-            } = &permitted
+            } = permitted.unannotated()
             else {
                 continue;
             };

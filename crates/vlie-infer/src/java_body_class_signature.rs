@@ -339,7 +339,7 @@ impl<'db> Pass<'_, 'db> {
 fn written_names(type_ref: &TypeRef) -> Option<Vec<&str>> {
     let TypeRef::Named {
         qualifier, name, ..
-    } = type_ref
+    } = type_ref.unannotated()
     else {
         return None;
     };

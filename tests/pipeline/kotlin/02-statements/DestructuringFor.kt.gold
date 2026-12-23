@@ -379,85 +379,97 @@ Body {
   bindings: [
     Idx::<Binding<'_>>(0) = "sources" @Some(CstPtr { range: 93..114, kind: KT_PARAM })
     Idx::<Binding<'_>>(1) = "$iter" @None
-    Idx::<Binding<'_>>(2) = "first" @Some(CstPtr { range: 128..133, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Binding<'_>>(3) = "third" @Some(CstPtr { range: 145..157, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Binding<'_>>(4) = "$iter" @None
-    Idx::<Binding<'_>>(5) = "number" @Some(CstPtr { range: 220..243, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Binding<'_>>(6) = "text" @Some(CstPtr { range: 244..262, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(2) = "$destructured" @None
+    Idx::<Binding<'_>>(3) = "first" @Some(CstPtr { range: 128..133, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(4) = "third" @Some(CstPtr { range: 145..157, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(5) = "$iter" @None
+    Idx::<Binding<'_>>(6) = "$destructured" @None
+    Idx::<Binding<'_>>(7) = "number" @Some(CstPtr { range: 220..243, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(8) = "text" @Some(CstPtr { range: 244..262, kind: KT_DESTRUCTURING_COMPONENT })
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 93..114, kind: KT_PARAM })
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @None
-    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 128..133, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 145..157, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @None
-    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 220..243, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Pat<'_>>(6) = Pat::Bind(Idx::<Binding<'_>>(6)) @Some(CstPtr { range: 244..262, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @None
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 128..133, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 145..157, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @None
+    Idx::<Pat<'_>>(6) = Pat::Bind(Idx::<Binding<'_>>(6)) @None
+    Idx::<Pat<'_>>(7) = Pat::Bind(Idx::<Binding<'_>>(7)) @Some(CstPtr { range: 220..243, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(8) = Pat::Bind(Idx::<Binding<'_>>(8)) @Some(CstPtr { range: 244..262, kind: KT_DESTRUCTURING_COMPONENT })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(6)), mut: false) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(12)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(13)), mut: false) @Some(CstPtr { range: 128..133, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Named { qualifier: [], name: Name("Long"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(14)), mut: false) @Some(CstPtr { range: 145..157, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(5)) @None
-    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(16)) @None
-    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(17)) @Some(CstPtr { range: 117..209, kind: KT_FOR_STMT })
-    Idx::<Stmt<'_>>(7) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(25)), mut: false) @None
-    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(31)) @None
-    Idx::<Stmt<'_>>(9) = Stmt::Let(pat: Idx::<Pat<'_>>(5), type_ref: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(32)), mut: false) @Some(CstPtr { range: 220..243, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Stmt<'_>>(10) = Stmt::Let(pat: Idx::<Pat<'_>>(6), init: Some(Idx::<Expr<'_>>(33)), mut: false) @Some(CstPtr { range: 244..262, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Stmt<'_>>(11) = Stmt::Expr(Idx::<Expr<'_>>(24)) @None
-    Idx::<Stmt<'_>>(12) = Stmt::Expr(Idx::<Expr<'_>>(35)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(8)), mut: false) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(10)), mut: false) @Some(CstPtr { range: 128..133, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Named { qualifier: [], name: Name("Long"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(12)), mut: false) @Some(CstPtr { range: 145..157, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(17)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(19)) @None
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(20)) @Some(CstPtr { range: 117..209, kind: KT_FOR_STMT })
+    Idx::<Stmt<'_>>(8) = Stmt::Let(pat: Idx::<Pat<'_>>(5), init: Some(Idx::<Expr<'_>>(22)), mut: false) @None
+    Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(27)) @None
+    Idx::<Stmt<'_>>(10) = Stmt::Let(pat: Idx::<Pat<'_>>(6), init: Some(Idx::<Expr<'_>>(29)), mut: false) @None
+    Idx::<Stmt<'_>>(11) = Stmt::Let(pat: Idx::<Pat<'_>>(7), type_ref: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(31)), mut: false) @Some(CstPtr { range: 220..243, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(12) = Stmt::Let(pat: Idx::<Pat<'_>>(8), init: Some(Idx::<Expr<'_>>(33)), mut: false) @Some(CstPtr { range: 244..262, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(13) = Stmt::Expr(Idx::<Expr<'_>>(39)) @None
+    Idx::<Stmt<'_>>(14) = Stmt::Expr(Idx::<Expr<'_>>(41)) @None
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["sources"] }) @Some(CstPtr { range: 161..169, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["first"] }) @Some(CstPtr { range: 189..194, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["third"] }) @Some(CstPtr { range: 196..202, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Add, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 189..202, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(3)], type_args: []) @Some(CstPtr { range: 172..203, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(4)), ) @Some(CstPtr { range: 170..209, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(6) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(2) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(4) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(5) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(3)) @None
+    Idx::<Expr<'_>>(6) = Expr::If(Idx::<Expr<'_>>(5), Idx::<Expr<'_>>(4), None) @None
     Idx::<Expr<'_>>(7) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
     Idx::<Expr<'_>>(8) = Expr::Call(recv: Idx::<Expr<'_>>(7), method: "next", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(9) = Expr::Call(recv: Idx::<Expr<'_>>(7), method: "hasNext", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(10) = Expr::Break(, value: None) @None
-    Idx::<Expr<'_>>(11) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(9)) @None
-    Idx::<Expr<'_>>(12) = Expr::If(Idx::<Expr<'_>>(11), Idx::<Expr<'_>>(10), None) @None
-    Idx::<Expr<'_>>(13) = Expr::Call(recv: Idx::<Expr<'_>>(8), method: "component1", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(14) = Expr::Call(recv: Idx::<Expr<'_>>(8), method: "component3", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @None
-    Idx::<Expr<'_>>(16) = Expr::Loop(body: Idx::<Expr<'_>>(15), ) @None
-    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 117..209, kind: KT_FOR_STMT })
-    Idx::<Expr<'_>>(18) = Expr::Path(Path { segments: ["sources"] }) @Some(CstPtr { range: 266..274, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(19) = Expr::Path(Path { segments: ["number"] }) @Some(CstPtr { range: 294..300, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(20) = Expr::Path(Path { segments: ["text"] }) @Some(CstPtr { range: 302..307, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(21) = Expr::FieldAccess(Idx::<Expr<'_>>(20), "length") @Some(CstPtr { range: 302..314, kind: KT_DOT_EXPR })
-    Idx::<Expr<'_>>(22) = Expr::BinaryOp(Idx::<Expr<'_>>(19), Add, Idx::<Expr<'_>>(21)) @Some(CstPtr { range: 294..314, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(23) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(22)], type_args: []) @Some(CstPtr { range: 277..315, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(24) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(23)), ) @Some(CstPtr { range: 275..321, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(25) = Expr::Call(recv: Idx::<Expr<'_>>(18), method: "iterator", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(26) = Expr::LocalRef(Idx::<Binding<'_>>(4)) @None
-    Idx::<Expr<'_>>(27) = Expr::Call(recv: Idx::<Expr<'_>>(26), method: "next", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(28) = Expr::Call(recv: Idx::<Expr<'_>>(26), method: "hasNext", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(29) = Expr::Break(, value: None) @None
-    Idx::<Expr<'_>>(30) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(28)) @None
-    Idx::<Expr<'_>>(31) = Expr::If(Idx::<Expr<'_>>(30), Idx::<Expr<'_>>(29), None) @None
-    Idx::<Expr<'_>>(32) = Expr::FieldAccess(Idx::<Expr<'_>>(27), "first") @None
-    Idx::<Expr<'_>>(33) = Expr::FieldAccess(Idx::<Expr<'_>>(27), "second") @None
-    Idx::<Expr<'_>>(34) = Expr::Block(stmts: [Idx::<Stmt<'_>>(8), Idx::<Stmt<'_>>(9), Idx::<Stmt<'_>>(10), Idx::<Stmt<'_>>(11)], tail: None, ) @None
-    Idx::<Expr<'_>>(35) = Expr::Loop(body: Idx::<Expr<'_>>(34), ) @None
-    Idx::<Expr<'_>>(36) = Expr::Block(stmts: [Idx::<Stmt<'_>>(7), Idx::<Stmt<'_>>(12)], tail: None, ) @Some(CstPtr { range: 209..321, kind: KT_FOR_STMT })
-    Idx::<Expr<'_>>(37) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6)], tail: Some(Idx::<Expr<'_>>(36)), ) @Some(CstPtr { range: 115..323, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(9) = Expr::LocalRef(Idx::<Binding<'_>>(2)) @None
+    Idx::<Expr<'_>>(10) = Expr::Call(recv: Idx::<Expr<'_>>(9), method: "component1", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(11) = Expr::LocalRef(Idx::<Binding<'_>>(2)) @None
+    Idx::<Expr<'_>>(12) = Expr::Call(recv: Idx::<Expr<'_>>(11), method: "component3", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(13) = Expr::Path(Path { segments: ["first"] }) @Some(CstPtr { range: 189..194, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(14) = Expr::Path(Path { segments: ["third"] }) @Some(CstPtr { range: 196..202, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::BinaryOp(Idx::<Expr<'_>>(13), Add, Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 189..202, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(15)], type_args: []) @Some(CstPtr { range: 172..203, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(16)), ) @Some(CstPtr { range: 170..209, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(18) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(5)], tail: None, ) @None
+    Idx::<Expr<'_>>(19) = Expr::Loop(body: Idx::<Expr<'_>>(18), ) @None
+    Idx::<Expr<'_>>(20) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(6)], tail: None, ) @Some(CstPtr { range: 117..209, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(21) = Expr::Path(Path { segments: ["sources"] }) @Some(CstPtr { range: 266..274, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(22) = Expr::Call(recv: Idx::<Expr<'_>>(21), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(23) = Expr::LocalRef(Idx::<Binding<'_>>(5)) @None
+    Idx::<Expr<'_>>(24) = Expr::Call(recv: Idx::<Expr<'_>>(23), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(25) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(26) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(24)) @None
+    Idx::<Expr<'_>>(27) = Expr::If(Idx::<Expr<'_>>(26), Idx::<Expr<'_>>(25), None) @None
+    Idx::<Expr<'_>>(28) = Expr::LocalRef(Idx::<Binding<'_>>(5)) @None
+    Idx::<Expr<'_>>(29) = Expr::Call(recv: Idx::<Expr<'_>>(28), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(30) = Expr::LocalRef(Idx::<Binding<'_>>(6)) @None
+    Idx::<Expr<'_>>(31) = Expr::FieldAccess(Idx::<Expr<'_>>(30), "first") @None
+    Idx::<Expr<'_>>(32) = Expr::LocalRef(Idx::<Binding<'_>>(6)) @None
+    Idx::<Expr<'_>>(33) = Expr::FieldAccess(Idx::<Expr<'_>>(32), "second") @None
+    Idx::<Expr<'_>>(34) = Expr::Path(Path { segments: ["number"] }) @Some(CstPtr { range: 294..300, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(35) = Expr::Path(Path { segments: ["text"] }) @Some(CstPtr { range: 302..307, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(36) = Expr::FieldAccess(Idx::<Expr<'_>>(35), "length") @Some(CstPtr { range: 302..314, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(37) = Expr::BinaryOp(Idx::<Expr<'_>>(34), Add, Idx::<Expr<'_>>(36)) @Some(CstPtr { range: 294..314, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(38) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(37)], type_args: []) @Some(CstPtr { range: 277..315, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(39) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(38)), ) @Some(CstPtr { range: 275..321, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(40) = Expr::Block(stmts: [Idx::<Stmt<'_>>(9), Idx::<Stmt<'_>>(10), Idx::<Stmt<'_>>(11), Idx::<Stmt<'_>>(12), Idx::<Stmt<'_>>(13)], tail: None, ) @None
+    Idx::<Expr<'_>>(41) = Expr::Loop(body: Idx::<Expr<'_>>(40), ) @None
+    Idx::<Expr<'_>>(42) = Expr::Block(stmts: [Idx::<Stmt<'_>>(8), Idx::<Stmt<'_>>(14)], tail: None, ) @Some(CstPtr { range: 209..321, kind: KT_FOR_STMT })
+    Idx::<Expr<'_>>(43) = Expr::Block(stmts: [Idx::<Stmt<'_>>(7)], tail: Some(Idx::<Expr<'_>>(42)), ) @Some(CstPtr { range: 115..323, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(37))
+  body_expr: Some(Idx::<Expr<'_>>(43))
 }
 
 ## Scopes (destructuringFor)
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
-  Idx::<ScopeData<'_>>(1) = For (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(2), Idx::<Binding<'_>>(3)])
-  Idx::<ScopeData<'_>>(2) = For (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(5), Idx::<Binding<'_>>(6)])
+  Idx::<ScopeData<'_>>(1) = For (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(3), Idx::<Binding<'_>>(4)])
+  Idx::<ScopeData<'_>>(2) = For (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(7), Idx::<Binding<'_>>(8)])
 }
 
 ## Inference: Source.<init>
@@ -465,39 +477,45 @@ Scopes {
 
 ## Inference: destructuringFor
   161..169    " sources"            Path                List<Source>
+  <no range>  <?>                   Call                Iterator<Source>
+  <no range>  <?>                   LocalRef            Iterator<Source>
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            Iterator<Source>
+  <no range>  <?>                   Call                Source
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   Call                Long
   189..194    "first"               Path                Int
   196..202    " third"              Path                Long
   189..202    "first + third"       BinaryOp            Long
   172..203    ""                    Call                Unit
   170..209    " {"                  Block               Unit
-  <no range>  <?>                   Call                Iterator<Source>
-  <no range>  <?>                   LocalRef            Iterator<Source>
-  <no range>  <?>                   Call                Source
-  <no range>  <?>                   Call                Boolean
-  <no range>  <?>                   Break               Nothing
-  <no range>  <?>                   UnaryOp             Boolean
-  <no range>  <?>                   If                  Unit
-  <no range>  <?>                   Call                Int
-  <no range>  <?>                   Call                Long
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   Loop                Unit
   117..209    ""                    Block               Unit
   266..274    " sources"            Path                List<Source>
+  <no range>  <?>                   Call                Iterator<Source>
+  <no range>  <?>                   LocalRef            Iterator<Source>
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            Iterator<Source>
+  <no range>  <?>                   Call                Source
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         String
   294..300    "number"              Path                Int
   302..307    " text"               Path                String
   302..314    " text.length"        FieldAccess         Int
   294..314    "number + text.length"  BinaryOp            Int
   277..315    ""                    Call                Unit
   275..321    " {"                  Block               Unit
-  <no range>  <?>                   Call                Iterator<Source>
-  <no range>  <?>                   LocalRef            Iterator<Source>
-  <no range>  <?>                   Call                Source
-  <no range>  <?>                   Call                Boolean
-  <no range>  <?>                   Break               Nothing
-  <no range>  <?>                   UnaryOp             Boolean
-  <no range>  <?>                   If                  Unit
-  <no range>  <?>                   FieldAccess         Int
-  <no range>  <?>                   FieldAccess         String
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   Loop                Unit
   209..321    ""                    Block               Unit

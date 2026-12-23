@@ -188,7 +188,7 @@ KT_SOURCE_FILE
               KT_BLOCK
                 WHITESPACE " "
                 L_BRACE "{"
-                KT_BINARY_EXPR
+                KT_ASSIGNMENT_STMT
                   KT_NAME_EXPR
                     KT_NAME_REF
                       WHITESPACE " "
@@ -230,7 +230,7 @@ Body {
     Idx::<Expr<'_>>(5) = Expr::If(Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(4), None) @Some(CstPtr { range: 75..94, kind: KT_IF_EXPR })
     Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["c"] }) @Some(CstPtr { range: 108..110, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 112..114, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(8) = Expr::Assign(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 108..114, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Assign(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 108..114, kind: KT_ASSIGNMENT_STMT })
     Idx::<Expr<'_>>(9) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(8)), ) @Some(CstPtr { range: 106..116, kind: KT_BLOCK })
     Idx::<Expr<'_>>(10) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(0), guard: None, body: Idx::<Expr<'_>>(1), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(5), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(9), falls_through: false }]) @Some(CstPtr { range: 31..118, kind: KT_WHEN_EXPR })
     Idx::<Expr<'_>>(11) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 21..118, kind: KT_FUN_DECL })

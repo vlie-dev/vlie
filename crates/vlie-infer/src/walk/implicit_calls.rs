@@ -32,6 +32,11 @@ pub(crate) fn record_implicit_return_calls(ctx: &mut InferenceContext<'_>) {
         .call_resolutions
         .iter()
         .filter_map(|(call, resolved)| Some((call, (*resolved)?)))
+        .chain(
+            ctx.invoked_operators
+                .iter()
+                .map(|(&call, &invoke)| (call, invoke)),
+        )
         .collect();
     // The call a `?.` guards is lowered without a source node of its own,
     // so the whole safe call stands for it.
@@ -245,6 +250,7 @@ fn local_uses<'db>(
                         .contains_key(&binding)
                         .then_some(Use::Read(binding))?
                 }
+                Expr::LocalRef(binding) if locals.contains_key(binding) => Use::Read(*binding),
                 Expr::MethodRef {
                     receiver: None,
                     type_ref: None,

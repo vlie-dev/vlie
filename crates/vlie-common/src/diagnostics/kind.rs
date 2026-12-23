@@ -416,6 +416,8 @@ diagnostics! {
     KEmptyCallArgument = "K01069" => kotlinc["SYNTAX"], "call argument is empty";
     KEmptyParenthesizedExpression = "K01070" => kotlinc["SYNTAX"], "parenthesized expression is empty";
     KExpressionBodyIsDeclaration = "K01071" => kotlinc["EXPRESSION_EXPECTED"], "expression expected, but a declaration was found";
+    KSpaceBeforeLabel = "K01072" => kotlinc["SYNTAX"], "A label reference must follow its keyword directly, as in 'return@label'. Remove the space or comment before '@'.";
+    KMissingStatementSeparator = "K01073" => kotlinc["SYNTAX"], "Two statements or declarations on one line need a ';' between them. Add ';', or start a new line.";
 
     // Kotlin Syntax — syntax-analysis syntactic-shape rules
     KSuperIsNotAnExpression = "K01064" => kotlinc["SUPER_IS_NOT_AN_EXPRESSION"], "'super' cannot be used as a value. Only member access such as 'super.member' is allowed.";
@@ -453,9 +455,9 @@ diagnostics! {
     KMultipleLabelsForbidden = "K19007" => kotlinc["MULTIPLE_LABELS_ARE_FORBIDDEN"], "Multiple labels on a single statement are forbidden. Keep at most one label.";
     KReturnInFunctionWithExpressionBody = "K20002" => kotlinc["RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY", "RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY_AND_IMPLICIT_TYPE"], "An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.";
     KNotALoopLabel = "K19005" => kotlinc["NOT_A_LOOP_LABEL"], "This label does not name a loop. Label the loop you intend to break or continue, or remove the label.";
-    /// A `return@label` targets an explicit label attached to a loop, which can
-    /// never denote a function frame.
-    KNotAFunctionLabel = "K19006" => kotlinc["NOT_A_FUNCTION_LABEL"], "This label names a loop, not a function, so it cannot be a 'return' target. Use a plain 'return', or label a function literal instead.";
+    /// A `return@label` targets an explicit label attached to a loop, a call or
+    /// another expression that is never a function frame.
+    KNotAFunctionLabel = "K19006" => kotlinc["NOT_A_FUNCTION_LABEL"], "This label does not name a function, so it cannot be a 'return' target. Use a plain 'return', or label a function literal instead.";
 
     // Kotlin Resolution — semantic-analysis structural subset
     KUnresolvedTypeRef = "K06001" => kotlinc["UNRESOLVED_REFERENCE"], "Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name.";
@@ -466,7 +468,7 @@ diagnostics! {
     KEnumEntryAsType = "K06003" => kotlinc["ENUM_ENTRY_AS_TYPE"], "Use of an enum entry name as a type is prohibited. Use the enum type '{0}' instead.";
     /// A use-site name, callee, or member reference resolves to no candidate
     /// during the inference walk.
-    KUnresolvedReference = "K06004" => kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING"], "Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.";
+    KUnresolvedReference = "K06004" => kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION"], "Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.";
     /// A classifier (class/interface/enum) name is used in value position where a
     /// value is required.
     KResolutionToClassifier = "K06005" => kotlinc["RESOLUTION_TO_CLASSIFIER"], "Resolution to the classifier '{0}' is not appropriate here. Use a value, a constructor call '{0}(...)', or the companion object.";
@@ -621,7 +623,7 @@ diagnostics! {
     // Kotlin Visibility & access — semantic-analysis
     KExposedVisibility = "K04001" => kotlinc["EXPOSED_FUNCTION_RETURN_TYPE", "EXPOSED_PROPERTY_TYPE", "EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR", "EXPOSED_PARAMETER_TYPE", "EXPOSED_RECEIVER_TYPE", "EXPOSED_SUPER_CLASS", "EXPOSED_SUPER_INTERFACE", "EXPOSED_TYPEALIAS_EXPANDED_TYPE", "EXPOSED_TYPE_PARAMETER_BOUND"], "'{0}' exposes the {1} type '{2}', which is less visible than '{0}' itself. Widen '{2}', or reduce the visibility of '{0}'.";
     KInvisibleReference = "K04002" => kotlinc["INVISIBLE_REFERENCE"], "Cannot access '{0}': it is {1} in '{2}'. Widen its visibility, or move the access into scope.";
-    KInvisibleSetter = "K04003" => kotlinc["INVISIBLE_SETTER"], "Cannot assign to '{0}': its setter is private in '{1}'. Widen the setter visibility, or assign within '{1}'.";
+    KInvisibleSetter = "K04003" => kotlinc["INVISIBLE_SETTER"], "Cannot assign to '{0}': its setter is {1} in '{2}'. Widen the setter visibility, or assign where the setter is visible.";
     /// A bare or imported type reference resolves but its own access modifier
     /// (not a member's) forbids use from the call site — the Kotlin twin of
     /// Java's `InaccessibleType`.
@@ -711,19 +713,18 @@ diagnostics! {
     /// A class delegation specifier (`by`) appears in an `expect class`
     /// (`IMPLEMENTATION_BY_DELEGATION_IN_EXPECT_CLASS`).
     KDelegationInExpectClass = "K16005" => kotlinc["IMPLEMENTATION_BY_DELEGATION_IN_EXPECT_CLASS"], "An 'expect class' cannot implement a supertype by delegation. Remove the 'by' clause delegating to '{0}'.";
-    /// A local delegated property's delegate lacks a `getValue` or `setValue`
+    /// The delegate of a local or top-level property lacks a `getValue` or `setValue`
     /// convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`). Model
     /// by-product of inference, scoped to function-body delegated properties;
     /// [`Self::KDelegatedPropertyMemberOperatorMissing`] is the class-level
     /// counterpart.
-    KDelegateOperatorMissing = "K16006" => kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"], "The delegate of this local property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one.";
-    /// A local delegated property's delegate has a `getValue` or `setValue`
+    KDelegateOperatorMissing = "K16006" => kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"], "The delegate of this property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one.";
+    /// The delegate of a local or top-level property has a `getValue` or `setValue`
     /// that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`).
-    KDelegateOperatorNoneApplicable = "K16014" => kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"], "No '{0}' function of the delegate of this local property applies to the property access. Change its parameters to accept the receiver and the property.";
-    /// A local delegated property's `getValue` returns a type the declared one
-    /// can't hold, or its `setValue` a type other than `Unit`
-    /// (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`).
-    KDelegateOperatorReturnTypeMismatch = "K16015" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The '{0}' function of the delegate of this local property returns '{1}', but it must return '{2}'. Change its return type to '{2}'.";
+    KDelegateOperatorNoneApplicable = "K16014" => kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"], "No '{0}' function of the delegate of this property applies to the property access. Change its parameters to accept the receiver and the property.";
+    /// The `getValue` of a local or top-level delegated property returns a type that isn't a subtype
+    /// of the property's (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`).
+    KDelegateOperatorReturnTypeMismatch = "K16015" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The 'getValue' function of the delegate of this property returns '{0}', but the property's type is '{1}'. Change one of the two types.";
     /// A class-level delegated property's delegate lacks a `getValue` or
     /// `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`):
     /// the member-property generalization of
@@ -733,9 +734,9 @@ diagnostics! {
     /// A class-level delegated property's delegate has a `getValue` or
     /// `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`).
     KDelegatedPropertyMemberOperatorNoneApplicable = "K16016" => kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"], "No '{0}' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property.";
-    /// A class-level delegated property's `setValue` returns a type other than
-    /// `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`).
-    KDelegatedPropertyMemberOperatorReturnTypeMismatch = "K16017" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The '{0}' function of the delegate of this class-level property returns '{1}', but it must return '{2}'. Change its return type to '{2}'.";
+    /// A class-level delegated property's `getValue` returns a type that isn't a subtype
+    /// of the property's (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`).
+    KDelegatedPropertyMemberOperatorReturnTypeMismatch = "K16017" => kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"], "The 'getValue' function of the delegate of this class-level property returns '{0}', but the property's type is '{1}'. Change one of the two types.";
 
     // Kotlin Operators & conventions — semantic-analysis subset
     /// A compound-assignment convention operator (`plusAssign`, …) declares a
@@ -1218,6 +1219,18 @@ diagnostics! {
     /// `@JvmStatic` or `@JvmField` on a member of an interface's companion
     /// object appears below its minimum target version (1.3).
     KJvmAnnotationInInterfaceCompanionBelowMinVersion = "K27012" => kotlinc["JVM_STATIC_NOT_IN_OBJECT_OR_CLASS_COMPANION", "INAPPLICABLE_JVM_FIELD"], "'@JvmStatic' and '@JvmField' on a member of an interface companion object require Kotlin 1.3+. Set 'languageVersion' to 1.3 or higher, or remove the annotation.";
+    /// A `break` or `continue` crosses an inline lambda below its minimum
+    /// target version (2.2) without its opt-in.
+    KBreakContinueInInlineLambdaBelowMinVersion = "K27013" => kotlinc["UNSUPPORTED_FEATURE"], "A 'break' or 'continue' out of an inline lambda requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the loop.";
+    /// An explicit backing field (`field = ...`) appears below its minimum
+    /// target version (2.4) without its opt-in.
+    KExplicitBackingFieldBelowMinVersion = "K27014" => kotlinc["UNSUPPORTED_FEATURE"], "An explicit backing field requires Kotlin 2.4+. Set 'languageVersion' to 2.4 or higher, or declare a separate private property.";
+    /// A `typealias` in a function body, an experimental feature.
+    KLocalTypeAliasNotEnabled = "K27015" => kotlinc["UNSUPPORTED_FEATURE"], "Local type aliases are experimental. Enable them with '-Xlocal-type-aliases', or move the typealias to the top level.";
+    /// A collection literal outside an annotation, an experimental feature.
+    KCollectionLiteralNotEnabled = "K27016" => kotlinc["UNSUPPORTED_FEATURE", "UNSUPPORTED"], "Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'.";
+    /// A `contract [...]` clause, an experimental feature.
+    KContractSyntaxNotEnabled = "K27017" => kotlinc["UNSUPPORTED_FEATURE"], "The 'contract [...]' clause is experimental. Enable it with '-XXLanguage:+ContractSyntaxV2', or call 'contract { ... }' in the body.";
 
     // Kotlin Exceptions — inference by-product
     /// A `throw` operand or `catch` parameter type that is not a subtype of

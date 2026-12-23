@@ -10,9 +10,9 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt, tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt]
 
 When a named Kotlin type reference in a type position is not an in-scope type parameter or same-file type and resolves to no declaration, the semantic analysis MUST report K06001 UnresolvedTypeRef.
 
@@ -20,10 +20,11 @@ When a named Kotlin type reference in a type position is not an in-scope type pa
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/ReturnLabelTargets.kt, crates/vlie-parser/src/ast/kotlin/labels.rs]
 
-When a Kotlin labeled return names a label that matches no explicit or implicit label in scope up to the enclosing function, and every such label can be named, the semantic analysis MUST report K06002 UnresolvedLabel.
+When a Kotlin labeled return names a label that matches no explicit label, no implicit label of a function literal or an anonymous function and no name of a function around it, the semantic analysis MUST report K06002 UnresolvedLabel. A function literal or an anonymous function with an explicit label has no implicit one.
 
 ## REQ-5853
 
@@ -69,7 +70,7 @@ When a Kotlin nested class is reached, as a reference or a constructor call, thr
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/QualifiedCallBesideSameNamedValueIsClean.kt, tests/diagnostics/kotlin/06-resolution/LocalExtensionFunctionsTakeTheirReceiver.kt, tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoFunction.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/InvokeNonCallableLocalVal.kt, tests/diagnostics/kotlin/06-resolution/UncallableLocalHidesNoFunctionIsClean.kt, tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/QualifiedCallBesideSameNamedValueIsClean.kt, tests/diagnostics/kotlin/06-resolution/LocalExtensionFunctionsTakeTheirReceiver.kt, tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoFunction.kt]
 
 When a Kotlin call's callee is a value whose fully known type is neither a function type nor reachable by any invoke member or extension, the type inference MUST report K06007 FunctionExpected.
 
@@ -79,6 +80,7 @@ When a Kotlin call's callee is a value whose fully known type is neither a funct
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt]
 
 When two or more Kotlin overload candidates are applicable to a call's inferred argument types and none is more specific by subtyping, the type inference MUST report K06008 OverloadResolutionAmbiguity.
 

@@ -1,0 +1,19 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=fb188168b10fc9d9 ELSE_MISPLACED_IN_WHEN@11:5
+fun describe(value: Any, short: Boolean): String = when (value) {
+    is String -> "text"
+    else if short -> "other"
+    is Int -> "number"
+    else -> "a value of another type"
+}
+
+fun twoElse(value: Any): String = when (value) {
+    is String -> "text"
+    else -> "other" //~ K22003 else-before-another-entry
+    else -> "again" //~ K22002 second-else
+}
+
+## Diagnostics
+  (count: 2)
+K22003    KElseBranchNotLast                   An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it.  11:5..11:20   "else -> "other""
+K22002    KMultipleElseBranches                A 'when' can have at most one 'else' branch. Remove the extra 'else'.  12:5..12:20   "else -> "again""

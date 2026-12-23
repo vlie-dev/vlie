@@ -557,8 +557,16 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/ci-bins/vlie-corpus"
           if [ ! -f tests/.cache/check-corpus/hikaricp/.vlie/project.json ]; then
-            mise install maven
-            "$RUNNER_TEMP/ci-bins/vlie-corpus" check-corpus --project hikaricp --prepare
+            # Maven downloads every plugin and dependency here, so a network
+            # fault gets two more attempts. One that lasts still fails the job.
+            for attempt in 1 2 3; do
+              if mise install maven &&
+                "$RUNNER_TEMP/ci-bins/vlie-corpus" check-corpus --project hikaricp --prepare; then
+                break
+              fi
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              sleep "$((attempt * 15))"
+            done
           fi
       - name: Check jobs invariance
         run: |

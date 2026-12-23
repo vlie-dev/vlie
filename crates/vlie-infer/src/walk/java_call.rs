@@ -93,7 +93,7 @@ pub(super) fn polymorphic_result<'db>(
         return declared;
     }
     if ctx.bwsm.body.statement_exprs.contains(&call) {
-        return InferTy::Resolved(Type::new_unit(ctx.db));
+        return InferTy::Resolved(ctx.unit_type());
     }
     match ctx.polymorphic_cast_targets.get(&call) {
         Some(&target) => InferTy::Resolved(super::overload::erasure(ctx, target)),
@@ -1427,7 +1427,7 @@ fn finish_lambda<'db>(
     if generic {
         ctx.lambda_inference_sites.insert(lambda, call);
     }
-    if matches!(ret.kind(ctx.db), TypeKind::Unit)
+    if crate::kotlin_view::is_unit(ctx.db, ret)
         || ret.has_error(ctx.db)
         || super::call::type_contains_any_postponed(ctx, ret)
     {

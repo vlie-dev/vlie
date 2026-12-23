@@ -2,7 +2,7 @@
 id: SPC-1160
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-4450,
@@ -275,6 +275,7 @@ Each rule condition has a fixture (`REQ-9433`). A near miss is a condition the r
 | `J07002` | `interface-member-class`                                            | near miss: a class nested in an interface is implicitly static                                                                                                                                                                                                                                                  |
 | `J07002` | `annotation-member-class`                                           | near miss: a class nested in an annotation interface is implicitly static                                                                                                                                                                                                                                       |
 | `J07002` | `qualified-creation-of-a-static-member-sharing-an-inner-class-name` | near miss: a static method creates `Other.Cleanup`, a static member of another class, while an enclosing class declares an inner `Cleanup`; the created type is resolved, never matched by its simple name                                                                                                      |
+| `J07002` | `annotated-inner-class`                                             | a static method creates an inner class whose name is annotated, `new @A Inner()`; the message names the class without the annotation                                                                                                                                                                            |
 | `J07003` | `unrelated-class`                                                   | `Other.this` names a class that doesn't enclose the expression                                                                                                                                                                                                                                                  |
 | `J07003` | `unrelated-super`                                                   | `Other.super` names a class outside the lexical chain                                                                                                                                                                                                                                                           |
 | `J07003` | `invalid-interface-super`                                           | a static method uses `I.super` with a direct superinterface, an enclosing interface or a local interface                                                                                                                                                                                                        |

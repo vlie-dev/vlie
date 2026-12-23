@@ -15,7 +15,7 @@
 
 use vlie_hir::{BinaryOp, ExprId, UnaryOp};
 use vlie_resolve::ConventionName;
-use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
+use vlie_types::{InferTy, PrimitiveType, Type, TypeKind};
 
 use crate::context::InferenceContext;
 
@@ -103,10 +103,10 @@ pub(super) fn infer_operator_call<'db>(
             arg_tys: &arg_tys,
             type_args: &[],
         };
-        let receiver = super::call::kotlin_value_type(ctx, &receiver_ty);
+        let receiver = super::overload::arg_type(ctx, &receiver_ty);
         let known = !arg_tys.iter().any(|arg| is_unknown(ctx.db, arg));
         known
-            .then(|| super::call::type_applicable_call(ctx, &call, receiver))
+            .then(|| super::invoke::operator_call(ctx, &call, receiver))
             .flatten()
             .or_else(|| Some(ctx.error_ty()))
     } else {
@@ -146,11 +146,12 @@ fn is_unknown<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
 fn is_built_in_operand<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
     matches!(ty, InferTy::Resolved(ty) if is_string(db, *ty))
         || number(db, ty).is_some()
-        || unsigned_class(db, ty).is_some()
+        || is_unsigned(db, ty)
 }
 
 /// Whether the call of `convention` on `receiver` with the argument `arg` is
-/// one the walk types itself ([`built_in_arithmetic`], [`built_in_sign`]):
+/// one the walk types itself ([`super::flow::binary_op_combine`],
+/// [`built_in_sign`]):
 /// a concatenation, arithmetic on two numbers of the same signedness, or on
 /// a `Char`, the sign of a number, and the negation of a `Boolean`. A member
 /// wins over an extension, so no declaration in scope changes its meaning.
@@ -175,7 +176,7 @@ fn is_built_in<'db>(
                     _ => false,
                 },
                 left if is_arithmetic(left) => is_arithmetic(right),
-                _ => unsigned_class(db, receiver).is_some() && unsigned_class(db, arg).is_some(),
+                _ => is_unsigned(db, receiver) && is_unsigned(db, arg),
             }
         }
         (C::UnaryPlus | C::UnaryMinus, _) => is_arithmetic(left),
@@ -185,7 +186,7 @@ fn is_built_in<'db>(
 }
 
 /// Whether `ty` is `kotlin.String` or `java.lang.String`.
-fn is_string<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
+pub(super) fn is_string<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
     let TypeKind::Applied { base, .. } = ty.kind(db) else {
         return false;
     };
@@ -193,74 +194,14 @@ fn is_string<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
         || vlie_def::kotlin_builtin_type_id(db, "String") == Some(*base)
 }
 
-/// The type of the Kotlin arithmetic operator `op` on operands with no
-/// convention call of their own: the result the built-in number classes
-/// declare it with, so `Int + Long` is a `Long`, `Byte + Byte` an `Int` and
-/// `Char - Char` an `Int` (Kotlin specification, "Built-in integer types"
-/// and the members of `kotlin.Int` and its siblings). `String` for a
-/// concatenation, whose left operand may be null, and the left operand's
-/// type for any other operands.
-pub(super) fn built_in_arithmetic<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    lhs: InferTy<'db>,
-    rhs: InferTy<'db>,
-    op: BinaryOp,
-) -> InferTy<'db> {
-    if let Some(literal) = super::flow::literal_arithmetic(&lhs, &rhs) {
-        return literal;
-    }
-    if let InferTy::Resolved(left) = lhs
-        && is_string(db, left)
-    {
-        let kind = left.kind(db).clone();
-        return InferTy::Resolved(Type::new(db, kind, Nullability::NotNull));
-    }
-    if let (Some(left), Some(right)) = (unsigned_class(db, &lhs), unsigned_class(db, &rhs)) {
-        let wide = if left == "ULong" || right == "ULong" {
-            "ULong"
-        } else {
-            "UInt"
-        };
-        return if left == wide {
-            lhs
-        } else if right == wide {
-            rhs
-        } else {
-            vlie_def::resolve_type_id(db, "kotlin", wide).map_or(lhs, |base| {
-                InferTy::Resolved(Type::new(
-                    db,
-                    TypeKind::Applied {
-                        base,
-                        args: Box::new([]),
-                        outer: None,
-                    },
-                    Nullability::NotNull,
-                ))
-            })
-        };
-    }
-    let (Some(left), Some(right)) = (number(db, &lhs), number(db, &rhs)) else {
-        return lhs;
-    };
-    let result = match (left, right) {
-        (PrimitiveType::Char, PrimitiveType::Char) if op == BinaryOp::Sub => PrimitiveType::Int,
-        (PrimitiveType::Char | PrimitiveType::Boolean, _)
-        | (_, PrimitiveType::Char | PrimitiveType::Boolean) => return lhs,
-        _ => crate::subtype_checker::primitives::binary_numeric_promotion(left, right),
-    };
-    match (&lhs, &rhs) {
-        (InferTy::Resolved(_), _) if left == result => lhs,
-        (_, InferTy::Resolved(_)) if right == result => rhs,
-        _ => kotlin_number(db, result),
-    }
-}
-
 /// The type of the Kotlin prefix `+` or `-` on the built-in operand `ty`:
 /// `Int` for a `Byte` or a `Short`, as `kotlin.Byte.unaryMinus` declares,
 /// and the operand's own type otherwise.
-pub(super) fn built_in_sign<'db>(db: &'db dyn vlie_salsa::Db, ty: InferTy<'db>) -> InferTy<'db> {
-    match number(db, &ty) {
-        Some(PrimitiveType::Byte | PrimitiveType::Short) => kotlin_number(db, PrimitiveType::Int),
+pub(super) fn built_in_sign<'db>(ctx: &InferenceContext<'db>, ty: InferTy<'db>) -> InferTy<'db> {
+    match number(ctx.db, &ty) {
+        Some(PrimitiveType::Byte | PrimitiveType::Short) => {
+            InferTy::Resolved(ctx.value_type(PrimitiveType::Int))
+        }
         _ => ty,
     }
 }
@@ -274,21 +215,7 @@ fn number<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> Option<Primiti
     })
 }
 
-/// The name of the unsigned integer class `ty` is.
-fn unsigned_class<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> Option<&'static str> {
-    let InferTy::Resolved(ty) = ty else {
-        return None;
-    };
-    let TypeKind::Applied { base, .. } = ty.kind(db) else {
-        return None;
-    };
-    ["UByte", "UShort", "UInt", "ULong"]
-        .into_iter()
-        .find(|name| vlie_def::resolve_type_id(db, "kotlin", name) == Some(*base))
-}
-
-/// The Kotlin class of the number type `primitive`.
-fn kotlin_number<'db>(db: &'db dyn vlie_salsa::Db, primitive: PrimitiveType) -> InferTy<'db> {
-    let ty = Type::new_primitive(db, primitive);
-    InferTy::Resolved(crate::kotlin_view::kotlin_class_of_primitive(db, ty).unwrap_or(ty))
+/// Whether `ty` is an unsigned integer class.
+fn is_unsigned<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
+    matches!(ty, InferTy::Resolved(ty) if crate::kotlin_view::unsigned_name(db, *ty).is_some())
 }

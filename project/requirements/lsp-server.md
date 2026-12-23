@@ -210,7 +210,7 @@ An empty origin range prevents editors from accurately underlining the active sy
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/library/tests.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-service/src/references/tests.rs, crates/vlie-service/src/completion.rs]
+- tests: [crates/vlie-service/src/library/tests.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-service/src/references.rs, crates/vlie-service/src/completion.rs]
 
 The service and LSP layers MUST scope symbol resolution, navigation, hover, completion, and references strictly to the enclosing compilation's module and classpath view without leaking symbols across unrelated modules.
 
@@ -432,7 +432,7 @@ An earlier lexer requirement names UTF-16 as the only boundary encoding, which c
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor/tests.rs]
+- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor.rs]
 
 The LSP server MUST answer `-32802 ServerCancelled` only for a request the 3.18 specification lets a server cancel: a document or workspace diagnostic pull, or a semantic tokens request from a client that declares `serverCancelSupport`.
 
@@ -556,13 +556,13 @@ When the client cancels a server-initiated work-done progress through `window/wo
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/partial.rs, crates/vlie-service/src/references.rs]
 
 When a references, workspace symbol, call hierarchy or workspace diagnostic request carries a `partialResultToken`, the LSP server MUST report its results through `$/progress` as they are found, all of them before the response, and return an empty final result.
 
-These four requests search the whole workspace, so the first results can reach the user long before the last. The 3.18 specification requires the final response to be empty when partial results were sent.
+These four requests search the whole workspace, so the first results can reach the user long before the last. The 3.18 specification requires the final response to be empty when partial results were sent. A client stops listening on the token once the response arrives, so a result sent after it is lost.
 
 ## REQ-9828
 
@@ -1333,9 +1333,9 @@ javac reads those JVM types from the class file, so reading Kotlin's own types i
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt, tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt, tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt, tests/diagnostics/kotlin/06-resolution/InheritedJavaGetterByBareNameIsClean.kt]
 
-In a Kotlin file, a property read `r.name` through an instance receiver MUST resolve to the Java getter Kotlin exposes as `name` when the type of `r` declares no member named `name` and a Java class declares the getter. Kotlin maps `getName()` to `name`, `getURL()` to `url`, `getHTMLText()` to `htmlText`, and `isOpen()` to `isOpen`, and treats only an instance method with no parameters, no type parameters of its own, and a non-`void` return type as a getter, so a type-qualified `J.name` with a static `getName()`, `m.orDefault` on a `HashMap`, and `b.generic` with `<T> T getGeneric()` stay unresolved. A getter that overrides a member of a mapped type whose Kotlin type declares it as a function, such as `ArrayList.isEmpty()` overriding `Collection.isEmpty()`, MUST NOT be exposed as a property, while a Kotlin override of a Java getter preserves the property.
+In a Kotlin file, a property read `r.name` through an instance receiver, or a bare `name` through an implicit one, MUST resolve to the Java getter Kotlin exposes as `name` when the type of `r` declares no member named `name` and a Java class declares the getter. Kotlin maps `getName()` to `name`, `getURL()` to `url`, `getHTMLText()` to `htmlText`, and `isOpen()` to `isOpen`, and treats only an instance method with no parameters, no type parameters of its own, and a non-`void` return type as a getter, so a type-qualified `J.name` with a static `getName()`, `m.orDefault` on a `HashMap`, and `b.generic` with `<T> T getGeneric()` stay unresolved. A getter that overrides a member of a mapped type whose Kotlin type declares it as a function, such as `ArrayList.isEmpty()` overriding `Collection.isEmpty()`, MUST NOT be exposed as a property, while a Kotlin override of a Java getter preserves the property.
 
 kotlinc exposes Java getters as synthetic properties, so without this rule go-to-definition, hover, find references, and rename miss every such read, and reading a Java source class's getter from Kotlin triggers a false K06004 error.
 

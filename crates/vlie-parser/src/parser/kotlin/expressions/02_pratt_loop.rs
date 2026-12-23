@@ -14,13 +14,7 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
         p.depth_exceeded(DiagnosticKind::KInternalLimit);
         return None;
     };
-    let Some(mut lhs) = parse_prefix(p) else {
-        // Primary expression failed — set context code for source-file-level recovery.
-        if p.context_error_code.is_none() {
-            p.context_error_code = Some(DiagnosticKind::KUnexpectedInPrimaryExpression);
-        }
-        return None;
-    };
+    let mut lhs = parse_prefix(p)?;
 
     // Postfix suffixes: navigation, call, index, trailing lambda, ++, --, !!
     lhs = parse_postfix_suffixes(p, lhs);
@@ -30,7 +24,6 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
             break;
         }
 
-        // Check newline boundary BEFORE operator — the core Kotlin rule
         if p.interrupted_with_newline() {
             break;
         }
@@ -62,7 +55,6 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
                         let em = p.start();
                         p.error_diagnostic(type_error_code);
                         em.complete(p, SyntaxKind::ERROR);
-                        p.context_error_code = Some(type_error_code);
                     }
                     let node_kind = if is_as {
                         SyntaxKind::KT_AS_EXPR
@@ -83,7 +75,6 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
                         let em = p.start();
                         p.error_diagnostic(DiagnosticKind::KUnexpectedInCheckExpression);
                         em.complete(p, SyntaxKind::ERROR);
-                        p.context_error_code = Some(DiagnosticKind::KUnexpectedInCheckExpression);
                     }
                     lhs = m.complete(p, SyntaxKind::KT_IN_EXPR);
                 }
@@ -93,7 +84,6 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
                         let em = p.start();
                         p.error_diagnostic(DiagnosticKind::KUnexpectedInElvisExpression);
                         em.complete(p, SyntaxKind::ERROR);
-                        p.context_error_code = Some(DiagnosticKind::KUnexpectedInElvisExpression);
                     }
                     lhs = m.complete(p, SyntaxKind::KT_ELVIS_EXPR);
                 }
@@ -103,7 +93,6 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
                         let em = p.start();
                         p.error_diagnostic(DiagnosticKind::KUnexpectedInExpression);
                         em.complete(p, SyntaxKind::ERROR);
-                        p.context_error_code = Some(DiagnosticKind::KUnexpectedInExpression);
                     }
                     lhs = m.complete(p, SyntaxKind::KT_INFIX_EXPR);
                 }
@@ -113,7 +102,6 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
                         let em = p.start();
                         p.error_diagnostic(DiagnosticKind::KUnexpectedInRangeExpression);
                         em.complete(p, SyntaxKind::ERROR);
-                        p.context_error_code = Some(DiagnosticKind::KUnexpectedInRangeExpression);
                     }
                     lhs = m.complete(p, SyntaxKind::KT_RANGE_EXPR);
                 }

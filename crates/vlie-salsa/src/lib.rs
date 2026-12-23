@@ -48,7 +48,7 @@ pub use salsa::Cancelled;
 pub use test_db::TestDb;
 pub use vfs_bridge::{VfsChange, apply_vfs_changes};
 pub use vlie_common::alloc_stats;
-pub use vlie_common::{Category, ContentHash, FileId, Language, Severity};
+pub use vlie_common::{Category, ContentHash, FileId, JvmString, Language, Severity};
 pub use well_known::{WellKnownAnnotation, WellKnownType};
 
 /// Database trait for the Vlie platform.

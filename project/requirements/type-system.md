@@ -551,6 +551,7 @@ Comparing two types for equality SHOULD take constant time regardless of the typ
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-def/src/decl_provider/kotlin_builtins.rs]
 
 When no kotlin-stdlib JAR is on the classpath, Kotlin core types such as `Int`, `String`, and `Any` MUST still resolve with their supertype chains.
 
@@ -563,3 +564,15 @@ When no kotlin-stdlib JAR is on the classpath, Kotlin core types such as `Int`, 
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs, crates/vlie-infer/src/infer/java.rs, tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentIsClean.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentAgainstVarianceIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/DeclaredOutVarianceInfersCommonSupertypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/DeclaredInVarianceInfersCommonSubtypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceContradictionIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceOfMappedCollectionArgumentIsClean.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceOfMappedCollectionArgumentAgainstVarianceIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceOfMappedCollectionsInfersCommonSupertypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceOfJavaListResultsInfersCommonSupertypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/ProjectedArgumentAtDeclaredVarianceInfersItsArgument.kt, tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_kotlin_declared_variance.java, tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_kotlin_declared_variance_negative.java]
 
 Nominal generic subtyping and unification MUST honor a type parameter's declaration-site variance.
+
+## REQ-6910
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/JavaMembersOfMappedTypes.kt, tests/diagnostics/kotlin/08-type-compatibility/BuiltinsAreJavaSerializable.kt]
+
+In a JVM or Android compilation, a mapped Kotlin type MUST show Kotlin the members of its Java class that kotlinc shows, such as `java.util.Map.computeIfAbsent` on a `MutableMap` and `java.util.Collection.stream` on a `Collection`, and no other member the Kotlin type doesn't declare, such as `String.getBytes` or `removeIf` on a read-only `List`. A Kotlin builtin class whose JVM class implements `java.io.Serializable`, and `java.lang.Cloneable` for an array, MUST be a subtype of it.
+
+The Kotlin declaration of a mapped type lists neither, so everyday calls of the Java collections API would be reported as unresolved.

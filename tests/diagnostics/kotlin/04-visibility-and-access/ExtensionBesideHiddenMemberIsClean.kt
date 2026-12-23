@@ -1,0 +1,41 @@
+//! expect: none
+//! verdict: kotlinc 2.4.20 accept h=293e58934e3e39c2
+// A read takes the extension property in scope before a member that it can't
+// reach. A subclass has no private member of its superclass, even in the body
+// of that class, and the type of such a member isn't read: `seed` depends on
+// `size`.
+open class Base(start: Int) {
+    private val seed = start + size(null!!)
+    protected val shared = 1
+
+    private fun local() = 1
+
+    fun size(derived: Derived) = derived.seed.length
+
+    fun called(derived: Derived): Int = derived.local().length
+
+    fun own(base: Base): Int = base.seed + base.local()
+}
+
+class Derived(start: Int) : Base(start)
+
+val Base.seed: String
+    get() = "seed"
+
+var Base.shared: String
+    get() = "shared"
+    set(value) {}
+
+fun Base.local(): String = "local"
+
+fun written(base: Base): Int = base.seed.length + base.shared.length
+
+fun Base.bare(): Int = seed.length + shared.length
+
+fun assigned(base: Base) {
+    base.shared = "text"
+    with(base) {
+        shared = "text"
+        shared.length
+    }
+}

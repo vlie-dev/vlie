@@ -62,7 +62,7 @@ KtFunDecl =
   KtModifierList? KtContextReceiverList? 'fun' KtTypeParamList? KtReceiverType? KtName KtParamList KtType? KtTypeConstraintList? ('contract' '[' KtExpr* ']')? KtBlock? KtExpr?
 
 KtPropertyDecl =
-  KtModifierList? KtContextReceiverList? ('val' | 'var') KtReceiverType? KtName KtType? KtPropertyDelegate? KtGetter? KtSetter? KtBackingField*
+  KtModifierList? KtContextReceiverList? ('val' | 'var') KtTypeParamList? KtReceiverType? (KtName | KtDestructuringDecl) KtType? KtTypeConstraintList? KtExpr? KtPropertyDelegate? KtGetter? KtSetter? KtBackingField*
 
 KtTypealiasDecl =
   KtModifierList? 'typealias' KtName KtTypeParamList? KtType
@@ -219,10 +219,10 @@ KtNameExpr =
   KtNameRef
 
 KtThisExpr =
-  KtLabel?
+  ('@' KtNameRef)?
 
 KtSuperExpr =
-  KtLabel? KtType?
+  ('<' KtType '>')? ('@' KtNameRef)?
 
 KtStringTemplateExpr =
   'string_content'

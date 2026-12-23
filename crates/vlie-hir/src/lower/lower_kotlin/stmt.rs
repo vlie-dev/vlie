@@ -8,6 +8,7 @@ use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
+use vlie_parser::ast::kotlin::labels::{ReturnTarget, return_target};
 use vlie_parser::ast::kotlin::{
     HasBlock, HasParam, KtCatchClause, KtDestructuringDecl, KtForStmt, KtTryExpr, KtWhenEntry,
     KtWhenExpr,
@@ -15,14 +16,14 @@ use vlie_parser::ast::kotlin::{
 
 use super::super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};
 use super::expr::lower_expr;
-use super::kind::{is_kt_assign_op, is_kt_type, kt_compound_assign_op, kt_type_ref};
+use super::kind::{is_kt_type, kt_compound_assign_op, kt_type_ref};
 use super::{
-    lower_kt_block, lower_kt_block_contents_then, lower_kt_destructuring_component,
+    Destructured, lower_kt_block, lower_kt_block_contents_then, lower_kt_destructuring_component,
     lower_kt_property_decl, lower_kt_property_decl_destructuring, lower_param, lower_stmt_or_expr,
 };
 use crate::{
-    Binding, CatchClause, Expr, ExprId, Literal, LiteralKind, MatchArm, Pat, PatId, Path, Stmt,
-    StmtId, UnaryOp,
+    Binding, CatchClause, Expr, ExprId, Literal, LiteralKind, MatchArm, Pat, PatId, Stmt, StmtId,
+    UnaryOp,
 };
 
 /// Allocate an empty `Expr::Block` with no source pointer, used as the HIR body for
@@ -39,9 +40,9 @@ pub(super) fn empty_block<'db>(ctx: &mut LoweringCtx<'db>) -> ExprId<'db> {
 }
 
 /// The loop's own exit test `if (!cond) break`, recorded in
-/// `Body::loop_condition_tests`: the statement a `while`, a `do`-`while` and
-/// a `for` leave their [`Expr::Loop`] through.
-fn break_unless<'db>(ctx: &mut LoweringCtx<'db>, cond: ExprId<'db>) -> StmtId<'db> {
+/// `Body::loop_condition_tests`: what a `while`, a `do`-`while` and a `for`
+/// leave their [`Expr::Loop`] through.
+fn break_unless<'db>(ctx: &mut LoweringCtx<'db>, cond: ExprId<'db>) -> ExprId<'db> {
     let break_expr = ctx.alloc_expr(
         Expr::Break {
             label: None,
@@ -65,7 +66,7 @@ fn break_unless<'db>(ctx: &mut LoweringCtx<'db>, cond: ExprId<'db>) -> StmtId<'d
         None,
     );
     ctx.loop_condition_tests.push(if_break);
-    ctx.alloc_stmt(Stmt::Expr(if_break), None)
+    if_break
 }
 
 pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
@@ -75,9 +76,10 @@ pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
     // `if (!cond) break` shape `lower_kt_while_stmt` uses, so the CFG has the
     // edge that leaves the loop when the iterator is exhausted and the code
     // after the loop is reachable. Both steps read the `$iter` binding, so
-    // `collection` is evaluated once, before the loop.
+    // `collection` is evaluated once, before the loop. A destructured element
+    // is bound the same way, for its components to read.
     // Claim an enclosing `label@` for this loop before its body is lowered.
-    let loop_label = ctx.pending_loop_label.take();
+    let loop_label = ctx.pending_label.take();
     let param_node = KtForStmt::cast(node.clone()).and_then(|f| f.param());
     let destr_node = param_node
         .as_ref()
@@ -93,31 +95,6 @@ pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
         .map(|c| lower_expr(ctx, c))
         .unwrap_or_else(|| ctx.absent_expr(node));
 
-    ctx.loop_depth += 1;
-    ctx.push_scope(crate::scopes::ScopeKind::For);
-    let body_node = node
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_BLOCK)
-        .or_else(|| {
-            // Single-statement body without braces: second non-KT_PARAM child (first is iterable).
-            node.children()
-                .filter(|c| c.kind() != SyntaxKind::KT_PARAM)
-                .nth(1)
-        });
-    let body = if let Some(b) = body_node {
-        match b.kind() {
-            SyntaxKind::KT_BLOCK => lower_kt_block(ctx, &b),
-            _ => lower_stmt_or_expr(ctx, &b),
-        }
-    } else {
-        // No body node — `for (x in xs);` case (see `empty_block` for rationale).
-        empty_block(ctx)
-    };
-    ctx.loop_depth -= 1;
-    // For scope stays open: the loop variable binding (allocated below, from
-    // `param_node`/`destr_node`) must land in it, not the enclosing scope.
-
-    // iterator() call — shared across all paths.
     let iter_call = ctx.alloc_expr(
         Expr::Call {
             receiver: Some(iterable),
@@ -133,32 +110,11 @@ pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
     // lookup finds, so a source `` `$iter` `` still names its own local; each
     // step reads the binding and reports at the iterable, the source text it
     // stands for.
-    let iter_binding = ctx.alloc_synthetic_binding(Binding {
-        name: SmolStr::new_inline("$iter"),
-        is_mutable: false,
-        annotations: Box::new([]),
-    });
-    let iter_pat = ctx.alloc_pat(
-        Pat::Bind {
-            binding: iter_binding,
-            subpat: None,
-        },
-        None,
-    );
-    let let_iter = ctx.alloc_stmt(
-        Stmt::Let {
-            pat: iter_pat,
-            type_ref: None,
-            initializer: Some(iter_call),
-            delegate: None,
-            is_mutable: false,
-        },
-        None,
-    );
-    let iter_ref = ctx.alloc_expr(Expr::LocalRef(iter_binding), None);
+    let (iter_binding, let_iter) = ctx.alloc_synthetic_let("$iter", iter_call);
     let step_call = |ctx: &mut LoweringCtx<'db>, name: &'static str| {
+        let iterator = ctx.alloc_expr(Expr::LocalRef(iter_binding), None);
         let call = Expr::Call {
-            receiver: Some(iter_ref),
+            receiver: Some(iterator),
             method_name: SmolStr::new_inline(name),
             args: Box::new([]),
             arg_names: Box::new([]),
@@ -170,49 +126,67 @@ pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
             None => ctx.alloc_expr(call, None),
         }
     };
-    // $iter.next() — shared receiver for all component accesses when destructuring.
-    let next_call = step_call(ctx, "next");
     let has_next_call = step_call(ctx, "hasNext");
-    let exit_test = break_unless(ctx, has_next_call);
+    let test = break_unless(ctx, has_next_call);
+    let mut loop_stmts: Vec<StmtId<'db>> = vec![ctx.alloc_stmt(Stmt::Expr(test), None)];
+    let next_call = step_call(ctx, "next");
 
-    let loop_inner_stmts = if let Some(destr) = destr_node {
+    // The loop variable is declared before the body, which sees it.
+    ctx.push_scope(crate::scopes::ScopeKind::For);
+    if let Some(destr) = destr_node {
         // Destructuring for-parameter: for ([a, b] in xs) or for ((val a = x, val b = y) in xs).
-        let mut comp_stmts: Vec<StmtId<'db>> = vec![exit_test];
+        let (binding, let_value) = ctx.alloc_synthetic_let("$destructured", next_call);
+        loop_stmts.push(let_value);
+        let value = Destructured {
+            binding,
+            site: iterable_node.clone(),
+        };
         for (i, comp) in destr.destructuring_components().enumerate() {
             lower_kt_destructuring_component(
                 ctx,
                 comp.syntax(),
-                Some(next_call),
+                Some(&value),
                 i,
                 false,
-                &mut comp_stmts,
+                &mut loop_stmts,
             );
         }
-        let body_stmt = ctx.alloc_stmt(Stmt::Expr(body), None);
-        comp_stmts.push(body_stmt);
-        comp_stmts
     } else {
-        // Simple for-parameter: for (x in xs).
+        let type_ref = param_node
+            .as_ref()
+            .and_then(|p| p.syntax().children().find(|c| is_kt_type(c.kind())))
+            .map(|t| kt_type_ref(&t));
         let param = param_node
             .map(|p| lower_param(ctx, p.syntax()))
             .unwrap_or_else(|| ctx.absent_pat(node));
-        let let_x = ctx.alloc_stmt(
+        loop_stmts.push(ctx.alloc_stmt(
             Stmt::Let {
                 pat: param,
-                type_ref: None,
+                type_ref,
                 initializer: Some(next_call),
                 delegate: None,
                 is_mutable: false,
             },
             None,
-        );
-        let body_stmt = ctx.alloc_stmt(Stmt::Expr(body), None);
-        vec![exit_test, let_x, body_stmt]
-    };
+        ));
+    }
+
+    ctx.loop_depth += 1;
+    // A body without braces is the second child after the loop variable, the
+    // first being the iterable.
+    let body = node
+        .children()
+        .filter(|c| c.kind() != SyntaxKind::KT_PARAM)
+        .nth(1)
+        .map(|b| lower_stmt_or_block(ctx, &b))
+        // `for (x in xs);` has no body node (see `empty_block`).
+        .unwrap_or_else(|| empty_block(ctx));
+    ctx.loop_depth -= 1;
+    loop_stmts.push(ctx.alloc_stmt(Stmt::Expr(body), None));
 
     let loop_body = ctx.alloc_expr(
         Expr::Block {
-            stmts: loop_inner_stmts.into_boxed_slice(),
+            stmts: loop_stmts.into_boxed_slice(),
             tail: None,
             label: None,
         },
@@ -221,6 +195,7 @@ pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
     let loop_expr = ctx.alloc_expr(
         Expr::Loop {
             body: loop_body,
+            step: None,
             label: loop_label,
         },
         None,
@@ -244,7 +219,7 @@ pub(super) fn lower_kt_while_stmt<'db>(
     node: &SyntaxNode,
 ) -> ExprId<'db> {
     // Claim an enclosing `label@` for this loop before its body is lowered.
-    let loop_label = ctx.pending_loop_label.take();
+    let loop_label = ctx.pending_label.take();
     let mut children = node.children();
     let cond = children
         .next()
@@ -259,7 +234,8 @@ pub(super) fn lower_kt_while_stmt<'db>(
         .unwrap_or_else(|| empty_block(ctx));
     ctx.loop_depth -= 1;
 
-    let if_stmt = break_unless(ctx, cond);
+    let test = break_unless(ctx, cond);
+    let if_stmt = ctx.alloc_stmt(Stmt::Expr(test), None);
     let body_stmt = ctx.alloc_stmt(Stmt::Expr(body_inner), None);
     let loop_block = ctx.alloc_expr(
         Expr::Block {
@@ -272,6 +248,7 @@ pub(super) fn lower_kt_while_stmt<'db>(
     ctx.alloc_expr_with_ptr(
         Expr::Loop {
             body: loop_block,
+            step: None,
             label: loop_label,
         },
         node,
@@ -283,7 +260,7 @@ pub(super) fn lower_kt_do_while_stmt<'db>(
     node: &SyntaxNode,
 ) -> ExprId<'db> {
     // Claim an enclosing `label@` for this loop before its body is lowered.
-    let loop_label = ctx.pending_loop_label.take();
+    let loop_label = ctx.pending_label.take();
     // `do while (cond);` has no body node — parse_control_body skips `;`
     // without producing one, so the only child present is the condition.
     let mut children: Vec<SyntaxNode> = node.children().collect();
@@ -322,28 +299,15 @@ pub(super) fn lower_kt_do_while_stmt<'db>(
         }
     };
 
-    let body_stmt = ctx.alloc_stmt(Stmt::Expr(body_inner), None);
-    let if_stmt = break_unless(ctx, cond);
-    let loop_block = ctx.alloc_expr(
-        Expr::Block {
-            stmts: Box::new([body_stmt, if_stmt]),
-            tail: None,
-            label: None,
-        },
-        None,
-    );
-    // See `Body::do_while_loops`: this loop's `body` puts the condition test
-    // *after* the body (unlike `while`'s), so the CFG builder needs to know
-    // to give `continue` a target distinct from the loop header.
-    let loop_expr = ctx.alloc_expr_with_ptr(
+    let test = break_unless(ctx, cond);
+    ctx.alloc_expr_with_ptr(
         Expr::Loop {
-            body: loop_block,
+            body: body_inner,
+            step: Some(test),
             label: loop_label,
         },
         node,
-    );
-    ctx.do_while_loops.push(loop_expr);
-    loop_expr
+    )
 }
 
 pub(super) fn lower_kt_assignment_stmt<'db>(
@@ -355,22 +319,19 @@ pub(super) fn lower_kt_assignment_stmt<'db>(
         .next()
         .map(|c| lower_expr(ctx, &c))
         .unwrap_or_else(|| ctx.absent_expr(node));
-    let op_token = node.children_with_tokens().find_map(|it| match it {
-        rowan::NodeOrToken::Token(t) if is_kt_assign_op(t.kind()) => Some(t.kind()),
-        _ => None,
-    });
     let value = children
         .next()
         .map(|c| lower_expr(ctx, &c))
         .unwrap_or_else(|| ctx.absent_expr(node));
-
-    if let Some(op_kind) = op_token {
-        // op_kind was gated by is_kt_assign_op, so kt_compound_assign_op is always Some.
-        let op = kt_compound_assign_op(op_kind).expect("invariant: op_kind passes is_kt_assign_op");
-        ctx.alloc_expr_with_ptr(Expr::CompoundAssign { target, value, op }, node)
-    } else {
-        ctx.alloc_expr_with_ptr(Expr::Assign { target, value }, node)
-    }
+    let compound = node
+        .children_with_tokens()
+        .filter_map(|it| it.into_token())
+        .find_map(|t| kt_compound_assign_op(t.kind()));
+    let expr = match compound {
+        Some(op) => Expr::CompoundAssign { target, value, op },
+        None => Expr::Assign { target, value },
+    };
+    ctx.alloc_expr_with_ptr(expr, node)
 }
 
 pub(super) fn lower_kt_if_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
@@ -428,43 +389,22 @@ pub(super) fn lower_kt_when_expr<'db>(
         .as_ref()
         .is_some_and(|s| child_node(s, SyntaxKind::KT_DESTRUCTURING_DECL).is_some());
 
-    let let_stmts: Vec<StmtId<'db>> = match subject.as_ref() {
-        Some(s) if s.kind() == SyntaxKind::KT_PROPERTY_DECL => {
-            let mut stmts = Vec::new();
+    let declares_subject = subject
+        .as_ref()
+        .is_some_and(|s| s.kind() == SyntaxKind::KT_PROPERTY_DECL);
+    let mut let_stmts: Vec<StmtId<'db>> = Vec::new();
+    let scrutinee = match &subject {
+        Some(s) if declares_subject => {
             if is_destructuring {
-                lower_kt_property_decl_destructuring(ctx, s, &mut stmts);
+                lower_kt_property_decl_destructuring(ctx, s, &mut let_stmts);
+                subject_true(ctx)
             } else {
-                lower_kt_property_decl(ctx, s, &mut stmts);
+                let binding = lower_kt_property_decl(ctx, s, &mut let_stmts);
+                ctx.alloc_expr_reported_at(Expr::LocalRef(binding), s)
             }
-            stmts
         }
-        _ => Vec::new(),
-    };
-
-    let scrutinee = if is_destructuring {
-        ctx.alloc_expr(
-            Expr::Literal(Literal {
-                kind: LiteralKind::Bool(true),
-            }),
-            None,
-        )
-    } else if let Some(s) = subject.as_ref().filter(|_| !let_stmts.is_empty()) {
-        let name = node_ident_text(s).unwrap_or_else(|| SmolStr::new_inline("_"));
-        ctx.alloc_expr(
-            Expr::Path(Path {
-                segments: Box::new([name]),
-            }),
-            None,
-        )
-    } else if let Some(s) = &subject {
-        lower_expr(ctx, s)
-    } else {
-        ctx.alloc_expr(
-            Expr::Literal(Literal {
-                kind: LiteralKind::Bool(true),
-            }),
-            None,
-        )
+        Some(s) => lower_expr(ctx, s),
+        None => subject_true(ctx),
     };
 
     let arms: Vec<MatchArm<'db>> = match kt_when.as_ref() {
@@ -479,10 +419,7 @@ pub(super) fn lower_kt_when_expr<'db>(
         Expr::Match {
             scrutinee,
             arms: arms.into_boxed_slice(),
-            // Kotlin `when` expression/statement position is refined when the
-            // Kotlin reachability theme lands; the Java-only switch-expression
-            // flow diagnostics gate on `is_java_file`, so `false` is sound here.
-            is_expression: false,
+            is_expression: is_used_as_expression(node),
         },
         node,
     );
@@ -490,6 +427,7 @@ pub(super) fn lower_kt_when_expr<'db>(
     let result = if let_stmts.is_empty() {
         match_expr
     } else {
+        ctx.pop_scope(); // The subject declaration's own scope
         ctx.alloc_expr(
             Expr::Block {
                 stmts: let_stmts.into_boxed_slice(),
@@ -501,6 +439,65 @@ pub(super) fn lower_kt_when_expr<'db>(
     };
     ctx.pop_scope(); // When scope
     result
+}
+
+/// The `true` a `when` with no subject value compares its conditions with.
+fn subject_true<'db>(ctx: &mut LoweringCtx<'db>) -> ExprId<'db> {
+    ctx.alloc_expr(
+        Expr::Literal(Literal {
+            kind: LiteralKind::Bool(true),
+        }),
+        None,
+    )
+}
+
+/// Whether the value of `node`, an expression with branches, is used. The
+/// last statement of a lambda's block or of a branch is that block's value,
+/// so it is used when the lambda's or the branching expression's value is.
+fn is_used_as_expression(node: &SyntaxNode) -> bool {
+    let mut value = node.clone();
+    while let Some(parent) = value.parent() {
+        match parent.kind() {
+            SyntaxKind::KT_BLOCK => {
+                let is_last = parent.children().last().as_ref() == Some(&value);
+                let holder = parent.parent();
+                match holder.map(|h| h.kind()) {
+                    _ if !is_last => return false,
+                    Some(SyntaxKind::KT_LAMBDA_EXPR) => return true,
+                    Some(
+                        SyntaxKind::KT_IF_EXPR
+                        | SyntaxKind::KT_WHEN_ENTRY
+                        | SyntaxKind::KT_TRY_EXPR
+                        | SyntaxKind::KT_CATCH_CLAUSE,
+                    ) => {}
+                    _ => return false,
+                }
+            }
+            // The condition of an `if` is its first child.
+            SyntaxKind::KT_IF_EXPR if parent.children().next().as_ref() == Some(&value) => {
+                return true;
+            }
+            // A loop's body is its last child, and a `do`-`while`'s its first.
+            SyntaxKind::KT_FOR_STMT | SyntaxKind::KT_WHILE_STMT => {
+                return parent.children().last().as_ref() != Some(&value);
+            }
+            SyntaxKind::KT_DO_WHILE_STMT => {
+                return parent.children().last().as_ref() == Some(&value);
+            }
+            SyntaxKind::KT_IF_EXPR
+            | SyntaxKind::KT_WHEN_ENTRY
+            | SyntaxKind::KT_WHEN_EXPR
+            | SyntaxKind::KT_TRY_EXPR
+            | SyntaxKind::KT_CATCH_CLAUSE
+            | SyntaxKind::KT_LABELED_EXPR
+            | SyntaxKind::KT_ANNOTATED_EXPR
+            | SyntaxKind::KT_PAREN_EXPR => {}
+            SyntaxKind::KT_SOURCE_FILE => return false,
+            _ => return true,
+        }
+        value = parent;
+    }
+    false
 }
 
 fn lower_kt_when_entry<'db>(
@@ -621,6 +618,7 @@ pub(super) fn lower_kt_try_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
             body,
             catches: catches.into_boxed_slice(),
             finally,
+            resource: None,
         },
         node,
     )
@@ -628,15 +626,16 @@ pub(super) fn lower_kt_try_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
 
 fn lower_kt_catch_clause<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> CatchClause<'db> {
     ctx.push_scope(crate::scopes::ScopeKind::Catch);
-    // The parameter, `name: Type`, sits in the clause's parameter list.
-    let param = node
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
-        .and_then(|list| list.children().find(|c| c.kind() == SyntaxKind::KT_PARAM));
-    let param = param.as_ref().unwrap_or(node);
-    let name = node_ident_text(param).unwrap_or_else(|| SmolStr::new_inline("_"));
+    // The parameter is in a list of its own, `(e: Exception)`.
+    let param = child_node(node, SyntaxKind::KT_PARAM_LIST)
+        .and_then(|list| child_node(&list, SyntaxKind::KT_PARAM));
+    let name = param
+        .as_ref()
+        .and_then(node_ident_text)
+        .unwrap_or_else(|| SmolStr::new_inline("_"));
     let exception_types: Box<[TypeRef]> = param
-        .children()
+        .iter()
+        .flat_map(|param| param.children())
         .filter(|c| is_kt_type(c.kind()))
         .map(|t| kt_type_ref(&t))
         .collect::<Vec<_>>()
@@ -648,8 +647,8 @@ fn lower_kt_catch_clause<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> 
             is_mutable: false,
             annotations: Box::new([]),
         },
-        Some(ptr_of(node)),
-        node_ident_range(param),
+        Some(ptr_of(param.as_ref().unwrap_or(node))),
+        param.as_ref().and_then(node_ident_range),
     );
     let body = KtCatchClause::cast(node.clone())
         .and_then(|c| c.block())
@@ -698,18 +697,19 @@ pub(super) fn lower_kt_jump_expr<'db>(
     // Optional label after @ for return@label, break@label, continue@label.
     let label_name = child_node(node, SyntaxKind::KT_LABEL).and_then(|l| node_ident_text(&l));
     let label = label_name.as_deref().and_then(|n| ctx.resolve_label(n));
-    let _ptr = ptr_of(node);
 
-    // For unresolved label names (`return@forEach` where `forEach` is an inline function name
-    // rather than an explicit `label@ { }` marker): lower with label=None and record the
-    // intended name in BodySourceMap.unresolved_jump_labels so type inference can resolve it
-    // against the inline call site. No synthetic label ID is allocated — that would pollute
-    // the labels arena with names that have no corresponding declaration in the CST.
-    let unresolved_label_name = if label_name.is_some() && label.is_none() {
-        label_name.as_deref().map(SmolStr::new)
-    } else {
-        None
-    };
+    // A label with no `label@` in scope names a function: `return@f` in `f`
+    // is a plain `return`, and `return@forEach` leaves the lambda given to
+    // `forEach`, which inference finds by the name kept here. No label is
+    // allocated for a name that nothing in the source declares.
+    let unresolved_label_name = label_name.filter(|name| {
+        label.is_none()
+            && !matches!(
+                return_target(node, name),
+                ReturnTarget::Function(function)
+                    if function.kind() != SyntaxKind::KT_LAMBDA_EXPR
+            )
+    });
 
     match kw {
         Some(SyntaxKind::KT_RETURN_KW) => {
@@ -774,21 +774,30 @@ pub(super) fn lower_kt_labeled_expr<'db>(
     let inner_node = node
         .children()
         .find(|c| !matches!(c.kind(), SyntaxKind::KT_LABEL | SyntaxKind::KT_NAME));
-    // `label@ for (…) …` labels the loop, the target of `break@label` and
-    // `continue@label`, so the label goes to the loop's lowering, which takes
-    // it. Offered only when the labeled expression is the loop itself, as
-    // `lower_labeled_stmt` does for Java.
-    let labels_a_loop = inner_node.as_ref().is_some_and(|n| {
-        matches!(
-            n.kind(),
-            SyntaxKind::KT_FOR_STMT | SyntaxKind::KT_WHILE_STMT | SyntaxKind::KT_DO_WHILE_STMT
-        )
+    // The label belongs to the loop, the target of `break@label` and
+    // `continue@label`, or to the function literal, the target of
+    // `return@label`, so it goes to that expression's lowering, which takes
+    // it. Offered only when that is what is labeled, as `lower_labeled_stmt`
+    // does for Java.
+    let takes_label = inner_node.as_ref().is_some_and(|labeled| {
+        let annotated = std::iter::successors(Some(labeled.clone()), |n| {
+            (n.kind() == SyntaxKind::KT_ANNOTATED_EXPR)
+                .then(|| n.children().last())
+                .flatten()
+        });
+        annotated.last().is_some_and(|n| {
+            matches!(
+                n.kind(),
+                SyntaxKind::KT_FOR_STMT
+                    | SyntaxKind::KT_WHILE_STMT
+                    | SyntaxKind::KT_DO_WHILE_STMT
+                    | SyntaxKind::KT_LAMBDA_EXPR
+                    | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                    | SyntaxKind::KT_FUN_DECL
+            )
+        })
     });
-    let prev_pending = if labels_a_loop {
-        ctx.pending_loop_label.replace(label_id)
-    } else {
-        ctx.pending_loop_label.take()
-    };
+    let prev_pending = std::mem::replace(&mut ctx.pending_label, takes_label.then_some(label_id));
     let inner = inner_node
         .map(|c| {
             // Label on a property declaration (e.g. `L@ val fn = {}`) is syntactically
@@ -796,26 +805,12 @@ pub(super) fn lower_kt_labeled_expr<'db>(
             if c.kind() == SyntaxKind::KT_PROPERTY_DECL {
                 lower_kt_property_initializer_expr(ctx, &c).unwrap_or_else(|| ctx.absent_expr(node))
             } else {
-                if matches!(
-                    c.kind(),
-                    SyntaxKind::KT_FOR_STMT
-                        | SyntaxKind::KT_WHILE_STMT
-                        | SyntaxKind::KT_DO_WHILE_STMT
-                ) {
-                    ctx.pending_loop_label = Some(label_id);
-                }
                 lower_stmt_or_expr(ctx, &c)
             }
         })
         .unwrap_or_else(|| ctx.absent_expr(node));
-    ctx.pending_loop_label = prev_pending;
-
+    ctx.pending_label = prev_pending;
     ctx.named_labels.pop();
-    let mut target_expr = inner;
-    while let Expr::Annotated { expr, .. } = &ctx.exprs[target_expr] {
-        target_expr = *expr;
-    }
-    ctx.source_map.labeled_exprs.insert(target_expr, label_id);
     inner
 }
 

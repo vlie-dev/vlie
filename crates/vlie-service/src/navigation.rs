@@ -141,7 +141,10 @@ fn in_annotation<'db>(
                 let annotation = holder.parent()?;
                 let owner = resolve_segments(db, file, &annotation_name(&annotation), &enclosing)?;
                 let element = type_decl(db, view_of(db, file), owner)
-                    .members_by_name(db, &vlie_def::Name::new(token.text()))
+                    .members_by_name(
+                        db,
+                        &vlie_def::Name::new(vlie_parser::identifier_name(token.text())),
+                    )
                     .iter()
                     .find(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))?
                     .member_index;
@@ -192,7 +195,10 @@ fn imported_member<'db>(
     let view = view_of(db, file);
     let decl = type_decl(db, view, owner);
     let found = decl
-        .members_by_name(db, &vlie_def::Name::new(token.text()))
+        .members_by_name(
+            db,
+            &vlie_def::Name::new(vlie_parser::identifier_name(token.text())),
+        )
         .first()?;
     let symbol = crate::symbol::member_symbol(owner, found);
     Some(crate::symbol::declared_symbol(db, view, &symbol))
@@ -245,7 +251,7 @@ fn class_type_parameter<'db>(
     }
     for scope in token.parent_ancestors() {
         let Some(index) = type_parameters(&scope)
-            .position(|p| header_name(&p).is_some_and(|name| name.text() == token.text()))
+            .position(|p| header_name(&p).is_some_and(|name| same_name(&name, token)))
         else {
             continue;
         };
@@ -278,23 +284,26 @@ pub(crate) fn identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<Synta
         .or_else(|| at.left_biased().filter(|t| t.kind() == SyntaxKind::IDENT))
 }
 
+/// Whether the identifier `token` spells `name`, in backticks or not.
+pub(crate) fn names(token: &SyntaxToken, name: &str) -> bool {
+    vlie_parser::identifier_name(token.text()) == name
+}
+
+/// Whether two identifiers spell one name.
+pub(crate) fn same_name(a: &SyntaxToken, b: &SyntaxToken) -> bool {
+    names(a, vlie_parser::identifier_name(b.text()))
+}
+
 /// Every inferable body of `file`, which every request that reads what a
-/// name resolves to searches: its functions and constructors at any depth,
-/// a Java method's anonymous and local class members, its Java field
-/// initializers, its Kotlin property initializers and `init` blocks, which the
-/// classes' initialization bodies hold, its Kotlin parameters' default values and
-/// property accessors, and its Java annotations' element values (ADR-0766).
+/// name resolves to searches: its functions, constructors, property values,
+/// accessors and class initializations at any depth, those of the anonymous
+/// and local classes a body declares, its Java field initializers and its
+/// annotations' element values (ADR-0766).
 pub(crate) fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<FunctionLoc<'db>> {
-    let mut seen = rustc_hash::FxHashSet::default();
-    vlie_hir::all_file_functions(db, file)
-        .into_iter()
-        .chain(vlie_hir::file_functions(db, file))
-        .chain(vlie_hir::file_field_initializers(db, file))
-        .chain(vlie_hir::file_kotlin_initializers(db, file))
-        .chain(vlie_hir::file_kotlin_declaration_values(db, file))
-        .chain(vlie_hir::file_annotation_bodies(db, file))
-        .filter(|func| !vlie_hir::is_kotlin_init_block(db, *func) && seen.insert(*func))
-        .collect()
+    let mut out = vlie_hir::file_functions(db, file);
+    out.extend(vlie_hir::file_field_initializers(db, file));
+    out.extend(vlie_hir::file_annotation_bodies(db, file));
+    out
 }
 
 /// The local variable or parameter whose own name `token` is.
@@ -314,7 +323,7 @@ fn local_declared_here<'db>(
             .binding_names
             .iter()
             .find(|(binding, name)| {
-                name.contains_range(range) && body.body.bindings[*binding].name == token.text()
+                name.contains_range(range) && names(token, &body.body.bindings[*binding].name)
             })
         {
             return Some(DefKind::Local {
@@ -324,7 +333,7 @@ fn local_declared_here<'db>(
         }
         for (binding, ptr) in body.source_map.binding_map_back.iter() {
             let Some(ptr) = ptr else { continue };
-            if !ptr.range.contains_range(range) || body.body.bindings[binding].name != token.text()
+            if !ptr.range.contains_range(range) || !names(token, &body.body.bindings[binding].name)
             {
                 continue;
             }
@@ -477,7 +486,7 @@ fn header_parameter_declared_here<'db>(
     let owner = source_type(db, file, &class)?;
     let members = type_decl(db, symbol_view(db, file), owner).members(db);
     let member = members.iter().find(|m| {
-        m.name.as_str() == token.text()
+        names(token, m.name.as_str())
             && matches!(
                 m.kind,
                 vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::Property { .. }
@@ -809,7 +818,7 @@ pub(crate) fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
                             .find(|t| {
                                 t.kind() == SyntaxKind::IDENT
                                     && around.contains_range(t.text_range())
-                                    && t.text() == body.body.bindings[*binding].name.as_str()
+                                    && names(t, &body.body.bindings[*binding].name)
                             })
                     })
                     .map_or(around, |t| t.text_range());
@@ -891,7 +900,7 @@ pub(crate) fn header_parameter(
         return None;
     }
     header_parameters(&node)
-        .find(|p| header_name(p).is_some_and(|name| name.text() == found.name.as_str()))
+        .find(|p| header_name(p).is_some_and(|name| names(&name, found.name.as_str())))
 }
 
 /// The parameters a class header lists, in order: a record's components or
@@ -1155,9 +1164,9 @@ pub(crate) fn resolve_segments<'db>(
     let type_ref = TypeRef::Named {
         qualifier: qualifier
             .iter()
-            .map(|t| vlie_def::Name::new(t.text()))
+            .map(|t| vlie_def::Name::new(vlie_parser::identifier_name(t.text())))
             .collect(),
-        name: vlie_def::Name::new(name.text()),
+        name: vlie_def::Name::new(vlie_parser::identifier_name(name.text())),
         type_args: Box::new([]),
         qualifier_args: Box::new([]),
         // Nullability plays no part in resolving a name.
@@ -1728,6 +1737,43 @@ pub(crate) mod tests {
                     assert_eq!((t.file, t.focus_range.start()), declared, "{use_at:?}");
                 }
                 other => panic!("{use_at:?}: {other:?}"),
+            }
+        }
+    }
+
+    /// REQ-1332, REQ-6891: a name in an annotation's value has a definition,
+    /// wherever the annotation is: on a member, a parameter or a local, in a
+    /// local class and on an expression.
+    #[test]
+    fn names_in_annotation_values_have_a_definition() {
+        let java = "@interface A { int value(); }\nclass C {\n  static final int N = 1;\n  \
+                    @A(N) void f() {\n    final int m = 2;\n    @A(m) int a = 0;\n    \
+                    class L { @A(N) int g; @A(m) void h(@A(N) int p) {} }\n  }\n}";
+        let kotlin = "annotation class A(val v: Int)\nconst val N = 1\n\
+                      @A(N) class C<@A(N) T>(@A(N) val p: Int) {\n  \
+                      @A(N) val q: Int\n    @A(N) get() = 1\n  \
+                      @A(v = N) fun f(@A(N) x: Int) {\n    @A(N) val l = 1\n    \
+                      class L { @A(N) fun h() {}\n @A(N) val i = 1 }\n    @A(N) l\n  }\n}\n\
+                      @A(N) typealias T = Int\n";
+        for (text, (db, file), name) in [
+            (java, TestDb::single_java(java), "N"),
+            (java, TestDb::single_java(java), "m"),
+            (kotlin, TestDb::single_kotlin(kotlin), "N"),
+        ] {
+            let declared = at(text, &format!("{name} = "), 0);
+            let close = format!("{name})");
+            let uses: Vec<TextSize> = text
+                .match_indices(&close)
+                .map(|(i, _)| TextSize::from(i as u32))
+                .collect();
+            assert!(uses.len() >= 2);
+            for use_at in uses {
+                match &definition(db.db(), file, use_at)[..] {
+                    [Destination::Workspace(t)] => {
+                        assert_eq!(t.focus_range.start(), declared, "{name} at {use_at:?}");
+                    }
+                    other => panic!("{name} at {use_at:?}: {other:?}"),
+                }
             }
         }
     }

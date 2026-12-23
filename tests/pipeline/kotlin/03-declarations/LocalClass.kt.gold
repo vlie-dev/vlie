@@ -7,8 +7,7 @@ fun test(): String {
 }
 
 ## Diagnostics
-  (count: 1)
-K06004    KUnresolvedReference                 Unresolved reference 'Local'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:12..5:23    "Local("OK")"
+  (count: 0)
 
 ## Lexer
 KT_FUN_KW                    3  "fun"
@@ -170,6 +169,9 @@ Body {
     Idx::<Expr<'_>>(5) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(4)), ) @Some(CstPtr { range: 18..120, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(5))
+  local_classes: [
+    [0] "Local" methods: [greet]
+  ]
 }
 
 ## Scopes (test)
@@ -181,7 +183,7 @@ Scopes {
 ## Inference: test
   <no range>  <?>                   Literal             String
   105..109    "\"OK\""              StringConcat        String
-  98..110     " Local(\"OK\")"      Call                <error>
+  98..110     " Local(\"OK\")"      Call                Local
   98..118     " Local(\"OK\").greet()"  Call                <error>
   87..118     ""                    Return              Nothing
   18..120     " {"                  Block               Nothing

@@ -3,10 +3,8 @@
 
 //! K19008 — KDuplicateLabel (warning: Kotlin only warns on nested same-named labels)
 //! K19004 — KUndefinedLabel / K19005 — KNotALoopLabel (for `break@`/`continue@`,
-//!          which bind only to explicit loop labels; `return@` and label ambiguity
-//!          still need the symbol table, see issue #232)
-//! K19006 — KNotAFunctionLabel (for `return@` to an explicit loop label — the sound
-//!          structural subset; the implicit-lambda-label case stays reserved, #232)
+//!          which bind only to explicit loop labels)
+//! K19006 — KNotAFunctionLabel (for `return@` to a label that no function has)
 //!
 //! Label structure in the Kotlin CST:
 //!
@@ -27,41 +25,18 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
 use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::ast::kotlin::labels::{ReturnTarget, defined_label, return_target, used_label};
 use crate::parser::SyntaxNode;
 
-/// Extract the label use from a `KT_LABEL` node (the IDENT child, skipping `@`).
+/// The name a `KT_LABEL` uses, and the label's range with its `@`.
 fn label_use(label: &SyntaxNode) -> Option<(SmolStr, rowan::TextRange)> {
-    // The name lives in a KT_NAME_REF wrapper; fall back to a direct IDENT token.
-    let scope = label
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_NAME_REF)
-        .unwrap_or_else(|| label.clone());
-    scope.children_with_tokens().find_map(|e| {
-        let tok = e.into_token()?;
-        if tok.kind() == SyntaxKind::IDENT {
-            Some((SmolStr::new(tok.text()), label.text_range()))
-        } else {
-            None
-        }
-    })
+    Some((used_label(label)?, label.text_range()))
 }
 
-/// Extract the label name from a `KT_LABELED_EXPR` definition site.
-/// The label name is the first direct `IDENT` token child.
+/// The label a `KT_LABELED_EXPR` defines, and the range of its name.
 fn label_definition(node: &SyntaxNode) -> Option<(SmolStr, rowan::TextRange)> {
-    // The name lives in a KT_NAME wrapper; fall back to a direct IDENT token.
-    let scope = node
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_NAME)
-        .unwrap_or_else(|| node.clone());
-    scope.children_with_tokens().find_map(|e| {
-        let tok = e.into_token()?;
-        if tok.kind() == SyntaxKind::IDENT {
-            Some((SmolStr::new(tok.text()), tok.text_range()))
-        } else {
-            None
-        }
-    })
+    let range = node.first_child_or_token()?.text_range();
+    Some((defined_label(node)?, range))
 }
 
 /// Is this node a scope boundary that labels cannot cross?
@@ -130,7 +105,7 @@ impl SyntaxCheck for DuplicateLabel {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -184,7 +159,7 @@ impl SyntaxCheck for LoopLabelTarget {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -241,18 +216,9 @@ impl SyntaxCheck for LoopLabelTarget {
 
 /// K19006 `NotAFunctionLabel` for `return@`.
 ///
-/// A `return@X` transfers control out of a function frame, so its label must name
-/// a function literal or an anonymous function — never a loop. This check fires the
-/// sound structural subset: when `X` is an **explicit** `label@` attached to a
-/// `for` / `while` / `do-while` loop, `return@X` is unambiguously illegal, exactly
-/// mirroring [`LoopLabelTarget`]'s `break`/`continue` handling.
-///
-/// It stays silent whenever the nearest enclosing `label@` of the referenced name
-/// is *not* a loop (a labeled lambda `X@{ … }` is a legal non-local-return target)
-/// and whenever no explicit `label@` binds the name at all — a bare `return@run`
-/// may resolve to an *implicit* lambda label, which needs the symbol table and
-/// stays reserved for the resolution layer (issue #232). No false positive results
-/// from either case.
+/// A `return@X` leaves a function, so its label must name one: a loop or a
+/// call that carries `X@` is no target. A label that names nothing at all is
+/// K06002, which the resolution checks report.
 pub(super) struct ReturnLabelTarget;
 
 impl SyntaxCheck for ReturnLabelTarget {
@@ -265,7 +231,7 @@ impl SyntaxCheck for ReturnLabelTarget {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -292,25 +258,8 @@ impl SyntaxCheck for ReturnLabelTarget {
             return;
         };
 
-        // Nearest enclosing `label@` of this name, up to the function boundary a
-        // non-local return may still cross out of (a plain `fun` or anonymous
-        // function frame). Lambdas are *not* boundaries here: `return@outer` may
-        // legally leave an enclosing lambda, so its label can bind above one.
-        for anc in node.ancestors() {
-            if is_function_scope(anc.kind()) {
-                break;
-            }
-            if anc.kind() == SyntaxKind::KT_LABELED_EXPR
-                && let Some((def_name, _)) = label_definition(&anc)
-                && def_name == name
-            {
-                if labeled_construct_is_loop(&anc) {
-                    out.push(Diagnostic::new(DiagnosticKind::KNotAFunctionLabel, range));
-                }
-                // The nearest explicit binding decides; a non-loop target (a
-                // labeled lambda) is a legal return site and is left alone.
-                break;
-            }
+        if return_target(node, &name) == ReturnTarget::NotAFunction {
+            out.push(Diagnostic::new(DiagnosticKind::KNotAFunctionLabel, range));
         }
     }
 }

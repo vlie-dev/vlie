@@ -223,10 +223,9 @@ Body {
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("BufferedReader"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 119..164, kind: DECLARATOR })
     Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 167..196, kind: RETURN_STMT })
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(12)) @None
-    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
-    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(16)) @Some(CstPtr { range: 91..206, kind: TRY_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(16)) @Some(CstPtr { range: 91..206, kind: TRY_STMT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["path"] }) @Some(CstPtr { range: 158..162, kind: NAME_EXPR })
@@ -236,17 +235,17 @@ Body {
     Idx::<Expr<'_>>(4) = Expr::Call(recv: Idx::<Expr<'_>>(3), method: "read", args: [], type_args: []) @Some(CstPtr { range: 186..195, kind: CALL_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 167..196, kind: RETURN_STMT })
     Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 165..206, kind: BLOCK })
-    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(2)], tail: None, ) @None
-    Idx::<Expr<'_>>(8) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
-    Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: Null }) @None
-    Idx::<Expr<'_>>(10) = Expr::BinaryOp(Idx::<Expr<'_>>(8), Ne, Idx::<Expr<'_>>(9)) @None
-    Idx::<Expr<'_>>(11) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
-    Idx::<Expr<'_>>(12) = Expr::Call(recv: Idx::<Expr<'_>>(11), method: "close", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @None
-    Idx::<Expr<'_>>(14) = Expr::If(Idx::<Expr<'_>>(10), Idx::<Expr<'_>>(13), None) @None
-    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @None
-    Idx::<Expr<'_>>(16) = Expr::Try(Idx::<Expr<'_>>(7), [], Some(Idx::<Expr<'_>>(15))) @Some(CstPtr { range: 91..206, kind: TRY_STMT })
-    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 89..212, kind: BLOCK })
+    Idx::<Expr<'_>>(7) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: Null }) @None
+    Idx::<Expr<'_>>(9) = Expr::BinaryOp(Idx::<Expr<'_>>(7), Ne, Idx::<Expr<'_>>(8)) @None
+    Idx::<Expr<'_>>(10) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(11) = Expr::Call(recv: Idx::<Expr<'_>>(10), method: "close", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(13) = Expr::If(Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(12), None) @None
+    Idx::<Expr<'_>>(14) = Expr::Try(Idx::<Expr<'_>>(6), [], Some(Idx::<Expr<'_>>(13)), resource: Idx::<Binding<'_>>(1)) @None
+    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(3)], tail: None, ) @None
+    Idx::<Expr<'_>>(16) = Expr::Try(Idx::<Expr<'_>>(15), [], None) @Some(CstPtr { range: 91..206, kind: TRY_STMT })
+    Idx::<Expr<'_>>(17) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 89..212, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(17))
 }
@@ -268,7 +267,6 @@ Scopes {
   186..195    " r.read()"           Call                Int
   167..196    ""                    Return              Nothing
   165..206    " {"                  Block               Unit
-  <no range>  <?>                   Block               Unit
   <no range>  <?>                   LocalRef            BufferedReader!
   <no range>  <?>                   Literal             Nothing!
   <no range>  <?>                   BinaryOp            Boolean
@@ -276,6 +274,7 @@ Scopes {
   <no range>  <?>                   Call                Unit
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Try                 Unit
   <no range>  <?>                   Block               Unit
   91..206     ""                    Try                 Unit
   89..212     " {"                  Block               Unit

@@ -194,12 +194,12 @@ KT_SOURCE_FILE
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 20..32, kind: KT_PARAM })
-    Idx::<Binding<'_>>(1) = "f" @Some(CstPtr { range: 9..119, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 9..119, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 20..32, kind: KT_PARAM })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 20..32, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..119, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 20..32, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..119, kind: KT_FUN_DECL })
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(13)), mut: false) @Some(CstPtr { range: 9..119, kind: KT_FUN_DECL })
@@ -228,24 +228,24 @@ Body {
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
-  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
-  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
   Idx::<ScopeData<'_>>(3) = Lambda (parent: Idx::<ScopeData<'_>>(2), bindings: [])
   Idx::<ScopeData<'_>>(4) = Lambda (parent: Idx::<ScopeData<'_>>(2), bindings: [])
 }
 
 ## Inference: f
   43..49      ""                    Path                List<Int>
-  63..66      " it"                 Path                <error>
+  63..66      " it"                 Path                Int
   68..70      " 0"                  Literal             Int
   63..70      " it > 0"             BinaryOp            Boolean
   63..70      " it > 0"             Block               Boolean
-  61..72      " { it > 0 }"         Lambda              () -> Boolean
+  61..72      " { it > 0 }"         Lambda              (Int) -> Boolean
   43..72      ""                    Call                List<Int>
-  83..86      " it"                 Path                <error>
+  83..86      " it"                 Path                Int
   83..97      " it.toString()"      Call                String
   83..97      " it.toString()"      Block               String
-  81..99      " { it.toString() }"  Lambda              () -> String
+  81..99      " { it.toString() }"  Lambda              (Int) -> String
   43..99      ""                    Call                List<String>
   43..119     ""                    Call                String
   9..119      ""                    Lambda              (List<Int>) -> String

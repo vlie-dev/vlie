@@ -54,6 +54,7 @@ pub fn fixture_language(path: &Path) -> Option<Language> {
     match path.extension().and_then(|e| e.to_str()) {
         Some("java") => Some(Language::Java),
         Some("kt") => Some(Language::Kotlin),
+        Some("kts") => Some(Language::KotlinScript),
         _ => None,
     }
 }

@@ -54,5 +54,5 @@ fun provided() {
 
 ## Diagnostics
   (count: 2)
-K16014    KDelegateOperatorNoneApplicable      No 'getValue' function of the delegate of this local property applies to the property access. Change its parameters to accept the receiver and the property.  26:19..26:22  "C()"
-K16015    KDelegateOperatorReturnTypeMismatch  The 'getValue' function of the delegate of this local property returns 'String', but it must return 'Int'. Change its return type to 'Int'.  28:19..28:22  "A()"
+K16014    KDelegateOperatorNoneApplicable      No 'getValue' function of the delegate of this property applies to the property access. Change its parameters to accept the receiver and the property.  26:19..26:22  "C()"
+K16015    KDelegateOperatorReturnTypeMismatch  The 'getValue' function of the delegate of this property returns 'String', but the property's type is 'Int'. Change one of the two types.  28:19..28:22  "A()"

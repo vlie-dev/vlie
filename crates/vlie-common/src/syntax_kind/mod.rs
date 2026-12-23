@@ -158,6 +158,10 @@ pub enum SyntaxKind {
     SYMBOL_LIT = 0x0113,
     /// Clojure keyword literal (`:foo`, `::foo`).
     KEYWORD_LIT = 0x0114,
+    /// Kotlin unsigned integer literal without a long marker (`42u`, `0xFFU`).
+    UINT_LITERAL = 0x0116,
+    /// Kotlin unsigned long literal (`42uL`, `0xFFUL`).
+    ULONG_LITERAL = 0x0117,
 
     // =========================================================================
     // 0x0200–0x02FF: Identifiers, delimiters, structural

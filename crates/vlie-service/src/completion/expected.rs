@@ -146,12 +146,6 @@ pub(super) fn expected_from_cursor<'db>(
             {
                 return boolean();
             }
-            KT_BINARY_EXPR if node.children_with_tokens().any(|t| t.kind() == EQ) => {
-                return expression_type(
-                    access,
-                    cursor.written_range(node.first_child()?.text_range())?,
-                );
-            }
             ASSIGN_EXPR | KT_ASSIGNMENT_STMT => {
                 return expression_type(
                     access,

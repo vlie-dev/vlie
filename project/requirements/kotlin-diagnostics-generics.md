@@ -30,11 +30,11 @@ When a written Kotlin type whose base resolves supplies a number of type argumen
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/OuterClassTypeArguments.kt]
 
-When Kotlin type arguments are written on a base that resolves to a non-generic classifier, the semantic analysis MUST report K09003 TypeArgumentsNotAllowed.
+When Kotlin type arguments are written on a base that resolves to a non-generic classifier, the semantic analysis MUST report K09003 TypeArgumentsNotAllowed. It MUST also report type arguments of an outer class written before a nested class that isn't `inner`.
 
 ## REQ-6004
 
@@ -160,11 +160,11 @@ When an extension function or property in a Kotlin companion object has the oute
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/ClassTypeParameterUsedInMethodBodyIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterUsedAsArgumentIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterUsedAsReceiverIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/ClassTypeParameterUsedInMethodBodyIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterUsedAsArgumentIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterUsedAsReceiverIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedClassLiteral.kt]
 
-When a bare name in a Kotlin function body, alone or as a dot receiver, names an enclosing type parameter and no nearer local or parameter, the type inference MUST report K09016 TypeParameterNotAValue.
+When a bare name in a Kotlin function body, alone or as a dot receiver, names an enclosing type parameter and no nearer local or parameter, the type inference MUST report K09016 TypeParameterNotAValue. `T::class` of a `reified` type parameter MUST NOT be reported.
 
 ## REQ-6017
 

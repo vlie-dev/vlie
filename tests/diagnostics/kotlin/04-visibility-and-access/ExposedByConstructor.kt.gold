@@ -1,0 +1,25 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=909c677beecb9bde EXPOSED_PARAMETER_TYPE@5:25 EXPOSED_PARAMETER_TYPE@6:23 EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR@8:58 EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR@11:21 EXPOSED_PARAMETER_TYPE@14:17
+private class Hidden
+internal class Module
+
+class PublicConstructor(hidden: Hidden) //~ K04001 public-constructor
+class PrivateProperty(private val hidden: Hidden) //~ K04001 the-parameter-is-public
+class PrivateConstructor private constructor(hidden: Hidden)
+class PrivateConstructorProperty private constructor(val hidden: Hidden) //~ K04001 the-property-is-public
+class PrivateEverything private constructor(private val hidden: Hidden)
+sealed class Sealed(hidden: Hidden, module: Module)
+enum class Mode(val module: Module?) { ON(null) } //~ K04001 enum-property
+
+class Secondary {
+    constructor(hidden: Hidden) //~ K04001 secondary-constructor
+    private constructor(hidden: Hidden, count: Int)
+}
+
+## Diagnostics
+  (count: 5)
+K04001    KExposedVisibility                   'PublicConstructor' exposes the constructor parameter type 'Hidden', which is less visible than 'PublicConstructor' itself. Widen 'Hidden', or reduce the visibility of 'PublicConstructor'.  5:33..5:39    "Hidden"
+K04001    KExposedVisibility                   'PrivateProperty' exposes the constructor parameter type 'Hidden', which is less visible than 'PrivateProperty' itself. Widen 'Hidden', or reduce the visibility of 'PrivateProperty'.  6:43..6:49    "Hidden"
+K04001    KExposedVisibility                   'PrivateConstructorProperty' exposes the property type 'Hidden', which is less visible than 'PrivateConstructorProperty' itself. Widen 'Hidden', or reduce the visibility of 'PrivateConstructorProperty'.  8:66..8:72    "Hidden"
+K04001    KExposedVisibility                   'Mode' exposes the property type 'Module', which is less visible than 'Mode' itself. Widen 'Module', or reduce the visibility of 'Mode'.  11:29..11:35  "Module"
+K04001    KExposedVisibility                   'Secondary' exposes the constructor parameter type 'Hidden', which is less visible than 'Secondary' itself. Widen 'Hidden', or reduce the visibility of 'Secondary'.  14:25..14:31  "Hidden"

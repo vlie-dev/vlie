@@ -12,7 +12,8 @@ use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 
 use crate::source_map::KotlinSites;
-use crate::{Body, BodySourceMap, Expr};
+use crate::source_map::LocalClassScope;
+use crate::{Body, BodySourceMap, Expr, ExprId};
 
 /// The Kotlin sites of `body`, read from `root`, the syntax tree of its file.
 pub(crate) fn record<'db>(
@@ -27,6 +28,14 @@ pub(crate) fn record<'db>(
             .get(id)
             .and_then(|p| p.as_ref())
             .and_then(|p| p.to_node(root))
+    };
+    let template_of = |id| {
+        let ptr = source_map.expr_map_back.get(id)?.as_ref()?;
+        let within =
+            ptr.kind == SyntaxKind::STRING_REF && root.text_range().contains_range(ptr.range);
+        within
+            .then(|| root.covering_element(ptr.range).into_token()?.parent())
+            .flatten()
     };
     let mut context_parameters = ContextParameters::default();
     let mut implicit_lambdas = ImplicitLambdas::default();
@@ -46,22 +55,39 @@ pub(crate) fn record<'db>(
         let [name] = &*path.segments else {
             continue;
         };
-        let Some(node) = node_of(id) else {
+        // `"$name"` is a token of its template, no part of a dotted name.
+        let written = node_of(id);
+        let Some(node) = written.clone().or_else(|| template_of(id)) else {
             continue;
         };
-        if in_qualifier_position(&node) {
-            sites.qualifier_names.insert(id);
+        if let Some(node) = &written {
+            if in_qualifier_position(node) {
+                sites.qualifier_names.insert(id);
+            }
+            if let Some(names) = dotted_names(node) {
+                sites.dotted_names.insert(id, names);
+            }
         }
-        if name.as_str() == "it" && implicit_lambdas.around(&node) {
-            sites.implicit_it.insert(id);
+        if name.as_str() == "it"
+            && let Some(first) = implicit_lambdas.first_use(&node, id)
+        {
+            sites.implicit_it.insert(id, first);
         }
         if context_parameters.names(&node, name.as_str()) {
             sites.context_parameter_names.insert(id);
         }
-        if let Some(names) = dotted_names(&node) {
-            sites.dotted_names.insert(id, names);
-        }
     }
+    sites.local_classes = body
+        .local_classes
+        .iter()
+        .map(|class| {
+            let node = class.declaration_site.to_node(root)?;
+            Some(LocalClassScope {
+                declared: node.text_range(),
+                block: node.parent()?.text_range(),
+            })
+        })
+        .collect();
     sites
 }
 
@@ -85,27 +111,26 @@ fn in_qualifier_position(node: &SyntaxNode) -> bool {
     false
 }
 
-/// Whether each lambda declares no parameter list, which gives it the
-/// implicit parameter `it`, read once per lambda: a lambda's children are
-/// read for its first `it`, not again for each.
+/// The first `it` of each lambda that declares no parameter list, which
+/// gives it the implicit parameter `it`, and `None` for a lambda that
+/// declares one, read once per lambda: a lambda's children are read for its
+/// first `it`, not again for each.
 #[derive(Default)]
-struct ImplicitLambdas {
-    implicit: FxHashMap<SyntaxNode, bool>,
+struct ImplicitLambdas<'db> {
+    first: FxHashMap<SyntaxNode, Option<ExprId<'db>>>,
 }
 
-impl ImplicitLambdas {
-    /// Whether the nearest lambda around `node` declares no parameter list.
-    fn around(&mut self, node: &SyntaxNode) -> bool {
-        let Some(lambda) = node
+impl<'db> ImplicitLambdas<'db> {
+    /// The first `it` of the nearest lambda around `node`, the name `id`,
+    /// when that lambda declares no parameter list.
+    fn first_use(&mut self, node: &SyntaxNode, id: ExprId<'db>) -> Option<ExprId<'db>> {
+        let lambda = node
             .ancestors()
-            .find(|a| a.kind() == SyntaxKind::KT_LAMBDA_EXPR)
-        else {
-            return false;
-        };
+            .find(|a| a.kind() == SyntaxKind::KT_LAMBDA_EXPR)?;
         *self
-            .implicit
+            .first
             .entry(lambda)
-            .or_insert_with_key(declares_no_parameter_list)
+            .or_insert_with_key(|lambda| declares_no_parameter_list(lambda).then_some(id))
     }
 }
 
@@ -171,12 +196,12 @@ fn first_ident(node: &SyntaxNode) -> Option<SmolStr> {
             .children_with_tokens()
             .filter_map(|c| c.into_token())
             .find(|t| t.kind() == SyntaxKind::IDENT)
-            .map(|t| SmolStr::new(t.text()));
+            .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())));
     }
     node.children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(t.text()))
+        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
 }
 
 /// The names of the dotted chain the name `node` heads as a `.`'s receiver,
@@ -215,5 +240,8 @@ fn segment_ident(node: &SyntaxNode) -> Option<(SmolStr, TextRange)> {
         .children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)?;
-    Some((SmolStr::new(token.text()), token.text_range()))
+    Some((
+        SmolStr::new(vlie_parser::identifier_name(token.text())),
+        token.text_range(),
+    ))
 }

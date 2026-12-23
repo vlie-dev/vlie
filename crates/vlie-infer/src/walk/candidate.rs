@@ -224,10 +224,63 @@ impl<'db> Candidate<'db> {
         ))
     }
 
-    /// A Kotlin assignment operator is a member of the target or an
-    /// extension found in scope. For an extension, resolve its receiver as
-    /// the first parameter so both operands constrain the same generic types.
-    pub(super) fn assignment_operator(
+    /// The extension function `name`, with its receiver as the first
+    /// parameter. `None` for anything else.
+    pub(super) fn extension_function(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+    ) -> Option<Self> {
+        let (file, index) = match *name {
+            ResolvedName::TopLevelFn { file, item_index } => (file, item_index),
+            ResolvedName::Member {
+                owner,
+                member_index,
+            } if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) => match owner.origin(ctx.db) {
+                DeclOrigin::Source(file) => (file, member_index),
+                DeclOrigin::Bytecode => {
+                    let receiver = ctx.type_decl(owner).kotlin_receiver_type(member_index)?;
+                    let declared = Declared::member(ctx, owner, member_index, Some(&receiver))?;
+                    return Some(Self::from_declared(ctx, name, Site::Declared, declared));
+                }
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let tree = ctx.declarations(ctx.db.lookup_file(file)?);
+        let vlie_def::Item::Function(function) = tree.items.get(index as usize)? else {
+            return None;
+        };
+        function.receiver_type.as_ref()?;
+        let declared = Declared::top_level(ctx, file, index, true)?;
+        Some(Self::from_declared(ctx, name, Site::Declared, declared))
+    }
+
+    /// The extension property `name` as a function of its receiver, the
+    /// candidate's one parameter, that gives the property's type. `None` for
+    /// anything else.
+    pub(super) fn extension_property(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+    ) -> Option<Self> {
+        let (ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        }) = *name
+        else {
+            return None;
+        };
+        let declared = Declared::extension_property(ctx, owner, member_index)?;
+        Some(Self::from_declared(ctx, name, Site::Declared, declared))
+    }
+
+    /// A Kotlin operator function is a member of the type it applies to or
+    /// an extension found in scope. For an extension, resolve its receiver as
+    /// the first parameter so every operand constrains the same generic types.
+    pub(super) fn operator_function(
         ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
         receiver: Option<Receiver<'db>>,
@@ -248,10 +301,17 @@ impl<'db> Candidate<'db> {
                 let facade = ctx.type_decl(owner).is_kotlin_file_facade(ctx.db);
                 match owner.origin(ctx.db) {
                     DeclOrigin::Source(file) => (file, member_index, (!facade).then_some(owner)),
-                    // Class files expose the receiver as a JVM parameter. The
-                    // operator flag isn't always available for compiled Kotlin.
+                    // Kotlin metadata keeps the receiver apart from the value
+                    // parameters; without it, the receiver is the first JVM
+                    // parameter already. The operator flag isn't always
+                    // available for compiled Kotlin.
                     DeclOrigin::Bytecode if facade == receiver.is_none() => {
-                        return Self::of(ctx, name, site);
+                        let extended = facade
+                            .then(|| ctx.type_decl(owner).kotlin_receiver_type(member_index))
+                            .flatten();
+                        let declared =
+                            Declared::member(ctx, owner, member_index, extended.as_ref())?;
+                        return Some(Self::from_declared(ctx, name, site, declared));
                     }
                     _ => return None,
                 }
@@ -432,6 +492,51 @@ impl<'db> Candidate<'db> {
             type_arg_fit: TypeArgFit::Fits,
             called_on: None,
         }
+    }
+
+    /// The value `name` of the function type `ty`, whose call invokes it: an
+    /// extension function type takes its receiver as the first argument.
+    /// `None` when `ty` is no function type.
+    pub(super) fn function_value(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+        ty: Type<'db>,
+    ) -> Option<Self> {
+        let TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            ..
+        } = ty.kind(ctx.db)
+        else {
+            return None;
+        };
+        let mut params: Vec<Type<'db>> = receiver.iter().chain(params.iter()).copied().collect();
+        // A `vararg` parameter is listed by the type of each argument.
+        let vararg = match name {
+            ResolvedName::Local(binding) => super::call::local_vararg(ctx, *binding)
+                .map(|index| index + usize::from(receiver.is_some())),
+            _ => None,
+        };
+        if let Some(param) = vararg.and_then(|index| params.get_mut(index)) {
+            *param = crate::kotlin_view::array_element(ctx.db, ctx.view, *param).unwrap_or(*param);
+        }
+        Some(Self {
+            name: name.clone(),
+            method_name: SmolStr::new_static("invoke"),
+            type_params: None,
+            varargs: vararg.is_some_and(|index| index + 1 == params.len()),
+            params,
+            result: CandidateResult::declared(*ret),
+            polymorphic_signature: false,
+            throws: Vec::new(),
+            thrown: Vec::new(),
+            accessible: true,
+            is_abstract: false,
+            cls_subst: None,
+            type_arg_fit: TypeArgFit::Fits,
+            called_on: None,
+        })
     }
 
     /// Whether the method declares type parameters of its own and isn't
@@ -711,7 +816,7 @@ impl<'db> Declared<'db> {
         };
         let result = match &signature.ret {
             Some(r) => resolve(r),
-            None if signature.constructor => Type::new_unit(ctx.db),
+            None if signature.constructor => ctx.unit_type(),
             // A class file's member always states its return type, `void`
             // included, so one without came from Kotlin `@Metadata` alone, an
             // `@InlineOnly` function with no method to read: unknown.
@@ -722,11 +827,18 @@ impl<'db> Declared<'db> {
             None if signature.expression_body => {
                 let result = expression_body_result(ctx, owner, member_index)
                     .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db)));
-                return Some(Self::finish(&signature, method_owner, &resolve, result));
+                return Some(Self::finish(
+                    ctx,
+                    &signature,
+                    method_owner,
+                    &resolve,
+                    result,
+                ));
             }
-            None => Type::new_unit(ctx.db),
+            None => ctx.unit_type(),
         };
         Some(Self::finish(
+            ctx,
             &signature,
             method_owner,
             &resolve,
@@ -775,7 +887,7 @@ impl<'db> Declared<'db> {
                 }
                 None => resolve_type_ref_impl(ctx.db, &fim, r),
             };
-            crate::context::canonicalize_type_in_view(ctx.db, ctx.view, declared)
+            crate::as_viewed(ctx.db, ctx.view, sf, declared)
         };
         let result = match &signature.ret {
             Some(r) => CandidateResult::declared(resolve(r)),
@@ -788,13 +900,125 @@ impl<'db> Declared<'db> {
                 );
                 CandidateResult::inferred(ctx, sf, callee)
             }
-            None => CandidateResult::declared(Type::new_unit(ctx.db)),
+            None => CandidateResult::declared(ctx.unit_type()),
         };
-        Some(Self::finish(&signature, method_owner, &resolve, result))
+        Some(Self::finish(
+            ctx,
+            &signature,
+            method_owner,
+            &resolve,
+            result,
+        ))
+    }
+
+    /// The extension property at `member_index` of `owner`, a class or a
+    /// file's facade, its receiver as a parameter.
+    fn extension_property(
+        ctx: &InferenceContext<'db>,
+        owner: TypeId<'db>,
+        member_index: u32,
+    ) -> Option<Self> {
+        let decl = ctx.type_decl(owner);
+        let source = super::extension_property::source_property(ctx, owner, member_index);
+        let (receiver, ty, type_params) = match &source {
+            Some((.., property)) => (
+                property.receiver_type.clone()?,
+                property.type_ref.clone(),
+                property
+                    .type_params
+                    .iter()
+                    .map(|p| (p.name.to_string(), p.bounds.clone()))
+                    .collect(),
+            ),
+            None => (
+                decl.kotlin_receiver_type(member_index)?,
+                Some(decl.kotlin_return_type(member_index)?),
+                decl.kotlin_type_parameters(member_index)?
+                    .into_iter()
+                    .map(|p| (p.name.to_string(), p.bounds))
+                    .collect::<Vec<_>>(),
+            ),
+        };
+        let signature = DeclaredSignature {
+            name: decl.member(ctx.db, member_index)?.name.to_string(),
+            params: vec![receiver],
+            type_params,
+            varargs: false,
+            polymorphic_signature: false,
+            ret: ty,
+            throws: Vec::new(),
+            constructor: false,
+            expression_body: false,
+        };
+        let imports = source
+            .as_ref()
+            .map(|(file, ..)| vlie_resolve::file_import_map(ctx.db, *file));
+        let imports = imports.as_deref().unwrap_or(ctx.fim());
+        let own_owner = (!signature.type_params.is_empty()).then(|| match &source {
+            Some((file, loc, index, _)) => vlie_def::source_method_type_param_owner(
+                ctx.db,
+                file.file_id(ctx.db),
+                loc,
+                *index,
+                &signature.name,
+            ),
+            None => vlie_def::method_type_param_owner(
+                ctx.db,
+                ctx.file,
+                owner,
+                member_index,
+                &signature.name,
+            ),
+        });
+        let names: Vec<(&str, u16)> = signature
+            .type_params
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| (name.as_str(), i as u16))
+            .collect();
+        let class = (!decl.is_kotlin_file_facade(ctx.db)).then_some(owner);
+        let class_params = class
+            .map(|class| vlie_hir::class_type_params(ctx.db, ctx.view, class))
+            .unwrap_or_default();
+        let class_names: Vec<(&str, u16)> = class_params
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.name.as_str(), i as u16))
+            .collect();
+        let resolve = |r: &TypeRef| {
+            let ty = match own_owner {
+                Some(own) => resolve_type_ref_with_type_params(
+                    ctx.db,
+                    imports,
+                    r,
+                    &names,
+                    own,
+                    class.map(|class| (class_names.as_slice(), class)),
+                ),
+                None => resolve_type_ref_with_owner(ctx.db, imports, r, class),
+            };
+            crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
+        };
+        let result = match (&signature.ret, &source) {
+            (Some(ty), _) => resolve(ty),
+            (None, Some((file, loc, index, property))) => {
+                super::property::inferred_property_type(ctx, *file, loc, *index, property)
+                    .unwrap_or_else(|| Type::new_error(ctx.db))
+            }
+            (None, None) => Type::new_error(ctx.db),
+        };
+        Some(Self::finish(
+            ctx,
+            &signature,
+            own_owner,
+            &resolve,
+            CandidateResult::declared(result),
+        ))
     }
 
     /// The declaration of `signature`, its types resolved by `resolve`.
     fn finish(
+        ctx: &InferenceContext<'db>,
         signature: &DeclaredSignature,
         method_owner: Option<TypeId<'db>>,
         resolve: &dyn Fn(&TypeRef) -> Type<'db>,
@@ -823,10 +1047,21 @@ impl<'db> Declared<'db> {
                 .collect(),
             rigid_params: None,
         });
+        // Kotlin reads a variable-arity parameter's array as an array class,
+        // where a call takes it apart into its elements.
+        let mut params: Vec<Type<'db>> = signature.params.iter().map(resolve).collect();
+        if signature.varargs
+            && let (Some(TypeRef::Array { .. }), Some(last)) = (
+                signature.params.last().map(TypeRef::unannotated),
+                params.last_mut(),
+            )
+        {
+            *last = crate::kotlin_view::vararg_array(ctx.db, ctx.view, *last);
+        }
         Declared {
             method_name: SmolStr::new(&signature.name),
             type_params,
-            params: signature.params.iter().map(resolve).collect(),
+            params,
             result,
             varargs: signature.varargs,
             polymorphic_signature: signature.polymorphic_signature,
@@ -858,7 +1093,7 @@ fn throws_type_params(signature: &DeclaredSignature) -> Vec<u16> {
     let named: Vec<&str> = signature
         .throws
         .iter()
-        .filter_map(|t| match t {
+        .filter_map(|t| match t.unannotated() {
             TypeRef::Named {
                 qualifier,
                 name,

@@ -214,7 +214,7 @@ Body {
     Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 72..73, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Cast(Idx::<Expr<'_>>(2), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, safe: false) @Some(CstPtr { range: 72..83, kind: KT_AS_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Call(method: "a", args: [Idx::<Expr<'_>>(3)], type_args: []) @Some(CstPtr { range: 69..84, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["result"] }) @None
+    Idx::<Expr<'_>>(5) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
     Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: String("Any.invoke(String)") }) @None
     Idx::<Expr<'_>>(7) = Expr::StringConcat([Idx::<Expr<'_>>(6)]) @Some(CstPtr { range: 87..116, kind: KT_STRING_TEMPLATE_EXPR })
     Idx::<Expr<'_>>(8) = Expr::Literal(Literal { kind: String("OK") }) @None
@@ -243,7 +243,7 @@ Scopes {
   72..73      "a"                   Path                Any
   72..83      "a as String"         Cast                String
   69..84      " a(a as String)"     Call                <error>
-  <no range>  <?>                   Path                <error>
+  <no range>  <?>                   LocalRef            <error>
   <no range>  <?>                   Literal             String
   87..116     ""                    StringConcat        String
   <no range>  <?>                   Literal             String

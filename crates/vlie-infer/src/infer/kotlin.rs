@@ -19,18 +19,22 @@
 //! §18.4's steps: `ResultTypeResolver` also takes the common supertype of the
 //! lower bounds before the upper bounds. Its `TypeVariableDirectionCalculator`,
 //! which resolves a variable occurring only contravariantly in the return type
-//! from its upper bounds first, is not modeled. Integer literal types are
-//! approximated to `Int` by the walker before they reach the engine, and there
-//! are no captured types to approximate yet.
+//! from its upper bounds first, is not modeled. A variable an integer literal
+//! type instantiates is approximated when it is resolved, and there are no
+//! captured types to approximate yet.
 
 use std::cmp::Reverse;
 
 use vlie_salsa::Db;
-use vlie_types::{InferVarId, Type};
+use vlie_salsa::WellKnownType;
+use vlie_types::{InferVarId, Nullability, Type, TypeKind};
 
 use super::bounds::{Bound, BoundSource};
 use super::java::{JavaPolicy, Lang, reduce_with, resolve_with};
-use super::{Constraint, InferVar, InferencePolicy, InferenceSession, Resolution, StepSet};
+use super::{Constraint, InferVar, InferencePolicy, InferenceSession, Rel, Resolution, StepSet};
+use crate::kotlin_view;
+use crate::subtype_checker::integer_literal::default_type;
+use crate::subtype_checker::integer_literal::is_integer_type;
 
 /// K2 inference policy.
 pub(crate) struct KotlinPolicy;
@@ -52,6 +56,50 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         c: Constraint<'db>,
         out: &mut Vec<(InferVarId, Bound<'db>)>,
     ) -> bool {
+        // An untyped constant is comparable with whatever it turns out to be,
+        // so `T : Comparable<T>` leaves `mx(1, 2)` a `Long` where one is
+        // expected. To any other class or array it
+        // is an `Int`.
+        if let TypeKind::IntegerLiteral(constant) = c.lhs.kind(db) {
+            if let TypeKind::Applied { base, args, .. } = c.rhs.kind(db)
+                && base.is(db, WellKnownType::KotlinComparable)
+                && let [arg] = &**args
+            {
+                return arg.inner().is_none_or(|compared| {
+                    let rhs = compared;
+                    self.reduce(db, sess, Constraint { rhs, ..c }, out)
+                });
+            }
+            // A class file's `vararg other: T` is a Java array of `T`.
+            if !sess.is_ground(db, c.rhs) && !matches!(c.rhs.kind(db), TypeKind::InferVar { .. }) {
+                let lhs = default_type(db, sess.view, *constant);
+                return self.reduce(db, sess, Constraint { lhs, ..c }, out);
+            }
+        }
+        // A `T` that can hold null is an `α?` exactly where `T & Any` is an
+        // `α`.
+        if matches!(c.rhs.kind(db), TypeKind::InferVar { .. })
+            && c.rhs.nullability(db) == Nullability::Nullable
+            && matches!(c.lhs.kind(db), TypeKind::TypeParam { .. })
+        {
+            let lhs = kotlin_view::non_null(db, sess.view, c.lhs);
+            return reduce_with(self, Lang::Kotlin, db, sess, Constraint { lhs, ..c }, out);
+        }
+        // `T & Any` is a type exactly where `T` is that type made nullable.
+        if let TypeKind::Intersection(parts) = c.lhs.kind(db)
+            && let [variable, any] = &**parts
+            && any.is_bare(db, WellKnownType::KotlinAny)
+            && matches!(variable.kind(db), TypeKind::InferVar { .. })
+        {
+            let lhs = *variable;
+            let rhs = crate::context::nullable_type(db, c.rhs);
+            let rel = if c.rel == Rel::Equal {
+                Rel::Subtype
+            } else {
+                c.rel
+            };
+            return self.reduce(db, sess, Constraint { lhs, rhs, rel, ..c }, out);
+        }
         reduce_with(self, Lang::Kotlin, db, sess, c, out)
     }
 
@@ -98,12 +146,35 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         var: &InferVar<'db>,
         steps: StepSet,
     ) -> Resolution<'db> {
-        resolve_with(Lang::Kotlin, db, sess, var, steps)
+        match resolve_with(Lang::Kotlin, db, sess, var, steps) {
+            Resolution::Solved(t) => Resolution::Solved(settled_literal(db, sess, var, t)),
+            unsolved => unsolved,
+        }
     }
 
     fn approximate(&self, _db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
         t
     }
+}
+
+/// `solution`, with an integer literal type settled as K2 approximates one:
+/// the integer type an upper bound of `var` names, `Long` for `val x: Long =
+/// id(1)`, and otherwise its default type.
+fn settled_literal<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    var: &InferVar<'db>,
+    solution: Type<'db>,
+) -> Type<'db> {
+    let TypeKind::IntegerLiteral(constant) = solution.kind(db) else {
+        return solution;
+    };
+    var.bounds
+        .upper
+        .iter()
+        .map(|b| Type::new(db, b.ty.kind(db).clone(), Nullability::NotNull))
+        .find(|t| is_integer_type(db, *t, constant.unsigned))
+        .unwrap_or_else(|| default_type(db, sess.view, *constant))
 }
 
 #[cfg(test)]

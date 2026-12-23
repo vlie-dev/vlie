@@ -78,7 +78,7 @@ fn read_nullabilities(source: &str, fn_name: &str) -> Vec<Nullability> {
     db.seal_workspace();
     let db = db.db();
     let tree = vlie_def::queries::item_tree(db, file);
-    let func = vlie_hir::all_file_functions(db, file)
+    let func = vlie_hir::file_functions(db, file)
         .into_iter()
         .find(|f| {
             f.function_item(db, tree)

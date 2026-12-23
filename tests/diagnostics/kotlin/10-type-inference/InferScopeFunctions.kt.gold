@@ -1,4 +1,6 @@
 ## Source
+//! expect: none
+//! verdict: kotlinc 2.4.20 accept h=75a32b2ae80601ee
 // User-defined scope-function equivalents to test receiver-lambda type inference.
 
 fun <T, R> T.myLet(block: (T) -> R): R = block(this)
@@ -16,15 +18,11 @@ fun useAlso(s: String): String {
 
 fun useRun(s: String): Int {
     return s.myRun { length }
-                  // ^^^^^^ K06004
 }
 
 fun useApply(s: String): String {
     return s.myApply { println(length) }
-                            // ^^^^^^ K06004
-}
+          }
 
 ## Diagnostics
-  (count: 2)
-K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  17:22..17:28  "length"
-K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  22:32..22:38  "length"
+  (count: 0)

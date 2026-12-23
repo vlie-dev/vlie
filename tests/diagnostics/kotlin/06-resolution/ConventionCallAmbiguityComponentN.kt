@@ -1,14 +1,14 @@
-interface HasComponentsA {
-    operator fun component1(): Int
-    operator fun component2(): Int
-}
-interface HasComponentsB {
-    operator fun component1(): String
-    operator fun component2(): String
-}
-interface BothComponents : HasComponentsA, HasComponentsB
+//! verdict: kotlinc 2.4.20 reject h=ad86d0d7ea192647 COMPONENT_FUNCTION_AMBIGUITY@12:18
+interface Left
+interface Right
+interface Both : Left, Right
 
-fun use(x: BothComponents) {
+operator fun Left.component1(): Int = 1
+operator fun Left.component2(): Int = 2
+operator fun Right.component1(): String = "1"
+operator fun Right.component2(): String = "2"
+
+fun use(x: Both) {
     val (a, b) = x
               // ^ K06015
               // ^ K06015

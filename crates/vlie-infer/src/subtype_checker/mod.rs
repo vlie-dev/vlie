@@ -17,6 +17,8 @@
 //! ```
 
 mod functional;
+mod functions;
+pub(crate) mod integer_literal;
 pub mod lub;
 pub(crate) mod primitives;
 #[cfg(test)]
@@ -72,9 +74,14 @@ pub(crate) fn variance_owner<'db>(
     }
 }
 
-use self::primitives::{
-    boxed_type, can_widen_primitive, is_boxed_class, is_kotlin_builtin_primitive_class,
-};
+/// Whether `class` is a Kotlin builtin whose JVM class is `Serializable`.
+fn is_serializable_builtin<'db>(db: &'db dyn Db, class: vlie_salsa::TypeId<'db>) -> bool {
+    let fqn = class.fqn_ref(db);
+    matches!(&fqn.class_path[..], [name] if vlie_def::is_serializable_builtin(&fqn.package, name))
+}
+
+pub(crate) use self::functions::{function_class, reflected_function_class};
+use self::primitives::{boxed_type, can_widen_primitive, is_boxed_class};
 use crate::supertypes;
 
 /// Subtype, assignability, and LUB checker.
@@ -341,11 +348,17 @@ impl<'db> SubtypeChecker<'db> {
             return sub_null.is_assignable_to(sup_null);
         }
 
-        // Rule 3b: Kotlin bottom — a declared `Nothing` resolves to
+        // Rule 3a: Kotlin bottom — a declared `Nothing` resolves to
         // `Applied{kotlin.Nothing}`, the same type `Never` is, so
         // `val i: Int = error("")` type-checks. `Nothing?` holds `null`.
         if sub.is_bare(self.db, WellKnownType::KotlinNothing) {
             return sub_null.is_assignable_to(sup_null);
+        }
+
+        // Rule 3b: a Kotlin integer constant is each integer type that holds
+        // it, and otherwise what its default type is.
+        if let TypeKind::IntegerLiteral(constant) = sub_kind {
+            return self.check_integer_literal_subtype(*constant, sup);
         }
 
         // Rule 4: Top — T <: Object for all non-primitive reference types.
@@ -368,28 +381,17 @@ impl<'db> SubtypeChecker<'db> {
         // `kotlin.Any` builtin at all, so without this `val x: Any = Foo()`
         // reported a type mismatch. Unlike Rule 4, nullability counts:
         // `String?` is an `Any?`, not an `Any`.
+        // So is a type variable whose bounds hold null.
         if sup.is_bare(self.db, WellKnownType::KotlinAny) {
-            return sub_null.is_assignable_to(sup_null);
+            return sub_null.is_assignable_to(sup_null)
+                && (sub_null != Nullability::NotNull
+                    || sup_null != Nullability::NotNull
+                    || !crate::kotlin_view::holds_null(self.db, self.view, sub));
         }
 
         // Rule 5: Nullability — check nullability compatibility
         if !sub_null.is_assignable_to(sup_null) {
             return false;
-        }
-
-        // Rule 5b: Unit representation bridge — `TypeKind::Unit` (the built-in
-        // kind used for inferred block/lambda-return values) and
-        // `Applied{kotlin.Unit}` (produced when a `TypeRef` named `Unit` is
-        // resolved, e.g. a declared `() -> Unit` function-type return) denote the
-        // same type but have no interned identity in common. Without this bridge
-        // every declared-vs-inferred `Unit` comparison spuriously fails — e.g.
-        // matching a `{ }` lambda argument's inferred `() -> Unit` against a
-        // `b: () -> Unit` parameter's declared type.
-        if (matches!(sub_kind, TypeKind::Unit) && sup.is_bare(self.db, WellKnownType::KotlinUnit))
-            || (sub.is_bare(self.db, WellKnownType::KotlinUnit)
-                && matches!(sup_kind, TypeKind::Unit))
-        {
-            return true;
         }
 
         // Remaining rules dispatch on kind
@@ -533,7 +535,14 @@ impl<'db> SubtypeChecker<'db> {
             // the SAM-converting `Supplier<? extends R>` sibling (the
             // correct target) never even got compared, binding `R` to the
             // lambda's own closure type instead of its return type.
-            (TypeKind::Function { .. }, TypeKind::TypeParam { .. }) => false,
+            //
+            // A Kotlin function type is a class type like any other, a
+            // `Function1<A, B>`, so a value of one is a `T`.
+            (TypeKind::Function { .. }, TypeKind::TypeParam { .. })
+                if !crate::kotlin_view::is_kotlin(self.view) =>
+            {
+                false
+            }
             (_, TypeKind::TypeParam { .. }) => self.check_type_param_mirror(sub, sup),
 
             // Rule 10: Intersection — Intersection([A,B]) <: A, T <: Intersection iff T <: all.
@@ -564,6 +573,12 @@ impl<'db> SubtypeChecker<'db> {
             // Rule 11: Function types — contravariant params, covariant return
             (TypeKind::Function { .. }, TypeKind::Function { .. }) => {
                 self.check_function_subtype(sub_kind, sup_kind)
+            }
+            (TypeKind::Function { .. }, TypeKind::Applied { .. }) => {
+                self.check_function_against_class(sub, sup)
+            }
+            (TypeKind::Applied { .. }, TypeKind::Function { .. }) => {
+                self.check_class_against_function(sub, sup)
             }
 
             // Rule 12: Flexible — Flexible(L,U) <: T iff L <: T; T <: Flexible(L,U) iff T <: U
@@ -730,7 +745,47 @@ impl<'db> SubtypeChecker<'db> {
             }
         }
 
-        false
+        self.is_java_interface_of_builtin(a_base, &chain, b_base)
+    }
+
+    /// Whether `target` is `java.io.Serializable` or `Cloneable` and the
+    /// Kotlin class `class`, or one of its `supertypes`, is a builtin whose
+    /// JVM class implements it: `String` and every array are `Serializable`,
+    /// and an array is `Cloneable` too.
+    fn is_java_interface_of_builtin(
+        &self,
+        class: TypeId<'db>,
+        supertypes: &[Type<'db>],
+        target: TypeId<'db>,
+    ) -> bool {
+        let target = target.fqn_ref(self.db);
+        let [target_name] = &target.class_path[..] else {
+            return false;
+        };
+        let arrays_only = match (target.package.as_str(), target_name.as_str()) {
+            ("java.io", "Serializable") => false,
+            ("java.lang" | "kotlin", "Cloneable") => true,
+            _ => return false,
+        };
+        if !crate::kotlin_view::is_kotlin(self.view)
+            || !self.view.target_platform(self.db).uses_jvm()
+        {
+            return false;
+        }
+        std::iter::once(class)
+            .chain(supertypes.iter().filter_map(|ty| match ty.kind(self.db) {
+                TypeKind::Applied { base, .. } => Some(*base),
+                _ => None,
+            }))
+            .any(|class| {
+                is_serializable_builtin(self.db, class)
+                    && (!arrays_only
+                        || class
+                            .fqn_ref(self.db)
+                            .class_path
+                            .last()
+                            .is_some_and(|name| name.ends_with("Array")))
+            })
     }
 
     /// Check that type arguments are compatible per variance rules.
@@ -1136,6 +1191,17 @@ impl<'db> SubtypeChecker<'db> {
         if let (TypeKind::Array(a_elem), TypeKind::Array(b_elem)) = (&a_kind, &b_kind) {
             return self.invariant_arg_compatible(*a_elem, *b_elem);
         }
+        // Kotlin's `(String) -> Int` is the class `Function1<String, Int>`,
+        // whichever way either side writes it.
+        if (matches!(a_kind, TypeKind::Function { .. })
+            || matches!(b_kind, TypeKind::Function { .. }))
+            && crate::kotlin_view::is_kotlin(self.view)
+        {
+            let class = |ty: Type<'db>| functions::function_class(self.db, self.view, ty);
+            let (a_class, b_class) = (class(a), class(b));
+            return (a_class.is_some() || b_class.is_some())
+                && self.invariant_arg_compatible(a_class.unwrap_or(a), b_class.unwrap_or(b));
+        }
         a_kind == b_kind
     }
 
@@ -1291,62 +1357,6 @@ impl<'db> SubtypeChecker<'db> {
         })
     }
 
-    // ── Function types (Rule 11) ──────────────────────────────────────
-
-    fn check_function_subtype(
-        &mut self,
-        sub_kind: &TypeKind<'db>,
-        sup_kind: &TypeKind<'db>,
-    ) -> bool {
-        let TypeKind::Function {
-            receiver: sub_recv,
-            params: sub_params,
-            ret: sub_ret,
-            suspend: sub_suspend,
-        } = sub_kind
-        else {
-            return false;
-        };
-        let TypeKind::Function {
-            receiver: sup_recv,
-            params: sup_params,
-            ret: sup_ret,
-            suspend: sup_suspend,
-        } = sup_kind
-        else {
-            return false;
-        };
-
-        // Suspend modifier must match
-        if sub_suspend != sup_suspend {
-            return false;
-        }
-
-        // Receiver: contravariant (sub's receiver must be a supertype of sup's)
-        match (sub_recv, sup_recv) {
-            (Some(sr), Some(sup_r)) => {
-                if !self.check_subtype(*sup_r, *sr) {
-                    return false;
-                }
-            }
-            (None, Some(_)) => return false, // sub has no receiver, sup does
-            _ => {}
-        }
-
-        // Parameters: contravariant (must match in arity, then each param is contravariant)
-        if sub_params.len() != sup_params.len() {
-            return false;
-        }
-        for (sp, sup_p) in sub_params.iter().zip(sup_params.iter()) {
-            if !self.check_subtype(*sup_p, *sp) {
-                return false;
-            }
-        }
-
-        // Return type: covariant
-        self.check_subtype(*sub_ret, *sup_ret)
-    }
-
     // ── Assignability ─────────────────────────────────────────────────
 
     fn check_assignable(&mut self, source: Type<'db>, target: Type<'db>) -> bool {
@@ -1461,24 +1471,6 @@ impl<'db> SubtypeChecker<'db> {
             return true;
         }
 
-        // 4b. Kotlin builtin identity: a JVM primitive and the Kotlin class it
-        // denotes are the same type (`kotlin.Int` ≡ `int`, etc.). A Kotlin
-        // parameter/property `x: Int` resolves to `Applied { kotlin.Int }` while an
-        // integer literal produces `Primitive(Int)`; bridge both directions. Keyed on
-        // the `kotlin.*` fqn, so Java types are unaffected.
-        if let TypeKind::Primitive(src_p) = &src_kind
-            && let TypeKind::Applied { base, .. } = &tgt_kind
-            && is_kotlin_builtin_primitive_class(*src_p, base, self.db)
-        {
-            return true;
-        }
-        if let TypeKind::Primitive(tgt_p) = &tgt_kind
-            && let TypeKind::Applied { base, .. } = &src_kind
-            && is_kotlin_builtin_primitive_class(*tgt_p, base, self.db)
-        {
-            return true;
-        }
-
         // 5. Platform coercion: Unknown(T) → NotNull(T) (warn: possible NPE).
         // Java's null type is `Never` with the platform nullability, which is
         // its identity rather than a platform reading: read as not-null, it
@@ -1520,9 +1512,12 @@ impl<'db> SubtypeChecker<'db> {
             }
         }
 
-        // 7. SAM conversion: Function type → functional interface (structural)
+        // 7. SAM conversion: Function type → functional interface
+        // (structural). A Kotlin function class isn't one: the function type
+        // is that class, which subtyping compared.
         if let TypeKind::Function { params, .. } = &src_kind
             && let TypeKind::Applied { base, .. } = &tgt_kind
+            && !functions::is_function_class(self.db, *base)
         {
             // A method-reference/lambda value's own concrete parameter count
             // must match the target SAM's single abstract method — without

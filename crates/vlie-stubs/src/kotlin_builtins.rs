@@ -398,31 +398,69 @@ pub fn parse_builtins_classes(bytes: &[u8]) -> Vec<ClassStub> {
         .unwrap_or_default()
 }
 
-/// The highest arity of the `kotlin.FunctionN` and
-/// `kotlin.coroutines.SuspendFunctionN` classes Vlie synthesizes, which
-/// covers the 23-and-up arities the JVM has no `FunctionN` interface for.
+/// The highest arity of the function classes Vlie synthesizes, which covers
+/// the 23-and-up arities the JVM has no `FunctionN` interface for.
 pub(crate) const MAX_SYNTHETIC_FUNCTION_ARITY: usize = 32;
 
-/// Kotlin's function classes, which kotlinc synthesizes rather than reads:
-/// `kotlin.FunctionN<P1, …, PN, R>` and
-/// `kotlin.coroutines.SuspendFunctionN`, each an interface extending
-/// `kotlin.Function<R>` with one `operator fun invoke`.
-pub(crate) fn synthetic_function_classes() -> Vec<ClassStub> {
-    let mut out = Vec::with_capacity(2 * (MAX_SYNTHETIC_FUNCTION_ARITY + 1));
-    for arity in 0..=MAX_SYNTHETIC_FUNCTION_ARITY {
-        out.push(function_class("kotlin", "Function", arity, false));
-        out.push(function_class(
-            "kotlin.coroutines",
-            "SuspendFunction",
-            arity,
-            true,
-        ));
-    }
-    out
+/// A family of Kotlin's function classes, one class for each arity.
+struct FunctionFamily {
+    package: &'static str,
+    /// The class's name without its arity.
+    name: &'static str,
+    suspend: bool,
+    /// The supertype `Name<R>` every arity has.
+    base: &'static str,
+    /// The family whose class of the same arity and arguments each class
+    /// extends as well, which declares `invoke`.
+    extends: Option<&'static str>,
 }
 
-fn function_class(package: &str, base: &str, arity: usize, suspend: bool) -> ClassStub {
-    let fqn = format_smolstr!("{package}.{base}{arity}");
+const FUNCTION_FAMILIES: [FunctionFamily; 4] = [
+    FunctionFamily {
+        package: "kotlin",
+        name: "Function",
+        suspend: false,
+        base: "kotlin.Function",
+        extends: None,
+    },
+    FunctionFamily {
+        package: "kotlin.coroutines",
+        name: "SuspendFunction",
+        suspend: true,
+        base: "kotlin.Function",
+        extends: None,
+    },
+    FunctionFamily {
+        package: "kotlin.reflect",
+        name: "KFunction",
+        suspend: false,
+        base: "kotlin.reflect.KFunction",
+        extends: Some("kotlin.Function"),
+    },
+    FunctionFamily {
+        package: "kotlin.reflect",
+        name: "KSuspendFunction",
+        suspend: true,
+        base: "kotlin.reflect.KFunction",
+        extends: Some("kotlin.coroutines.SuspendFunction"),
+    },
+];
+
+/// Kotlin's function classes, which kotlinc synthesizes rather than reads:
+/// `kotlin.FunctionN<P1, …, PN, R>` and `kotlin.coroutines.SuspendFunctionN`,
+/// each an interface extending `kotlin.Function<R>` with one
+/// `operator fun invoke`, and the types of callable references,
+/// `kotlin.reflect.KFunctionN` and `kotlin.reflect.KSuspendFunctionN`, each
+/// extending `kotlin.reflect.KFunction<R>` and the function class of its
+/// arity.
+pub(crate) fn synthetic_function_classes() -> Vec<ClassStub> {
+    (0..=MAX_SYNTHETIC_FUNCTION_ARITY)
+        .flat_map(|arity| FUNCTION_FAMILIES.map(|family| function_class(&family, arity)))
+        .collect()
+}
+
+fn function_class(family: &FunctionFamily, arity: usize) -> ClassStub {
+    let fqn = format_smolstr!("{}.{}{arity}", family.package, family.name);
     let mut type_parameters: Vec<KotlinTypeParameter> = (1..=arity)
         .map(|i| KotlinTypeParameter {
             id: i as u32 - 1,
@@ -448,20 +486,28 @@ fn function_class(package: &str, base: &str, arity: usize, suspend: bool) -> Cla
         },
         ..KotlinType::class("")
     };
-    let ret = param_type(&type_parameters[arity]);
-    let function_r = KotlinType {
-        arguments: vec![KotlinTypeProjection::Type {
-            variance: KotlinVariance::Out,
-            ty: ret.clone(),
-        }],
-        ..KotlinType::class("kotlin.Function")
+    let supertype = |class: &str, arguments: &[KotlinTypeParameter]| KotlinType {
+        arguments: arguments
+            .iter()
+            .map(|p| KotlinTypeProjection::Type {
+                variance: KotlinVariance::Invariant,
+                ty: param_type(p),
+            })
+            .collect(),
+        ..KotlinType::class(class)
     };
-    let invoke = KotlinFunction {
+    let mut supertypes = vec![supertype(family.base, &type_parameters[arity..])];
+    supertypes.extend(
+        family
+            .extends
+            .map(|name| supertype(&format!("{name}{arity}"), &type_parameters)),
+    );
+    let invoke = || KotlinFunction {
         name: SmolStr::new("invoke"),
         visibility: KotlinVisibility::Public,
         modality: KotlinModality::Abstract,
         member_kind: KotlinMemberKind::Declaration,
-        modifiers: KotlinModifiers::OPERATOR.with(KotlinModifiers::SUSPEND, suspend),
+        modifiers: KotlinModifiers::OPERATOR.with(KotlinModifiers::SUSPEND, family.suspend),
         type_parameters: Vec::new(),
         receiver: None,
         context_receivers: Vec::new(),
@@ -478,7 +524,7 @@ fn function_class(package: &str, base: &str, arity: usize, suspend: bool) -> Cla
                 annotations: Vec::new(),
             })
             .collect(),
-        return_type: ret,
+        return_type: param_type(&type_parameters[arity]),
         contract: None,
         jvm_signature: None,
         annotations: Vec::new(),
@@ -488,7 +534,7 @@ fn function_class(package: &str, base: &str, arity: usize, suspend: bool) -> Cla
         visibility: KotlinVisibility::Public,
         modality: KotlinModality::Abstract,
         type_parameters: type_parameters.clone(),
-        supertypes: vec![function_r.clone()],
+        supertypes: supertypes.clone(),
         is_fun: false,
         annotations: Vec::<KotlinAnnotation>::new(),
         ..KotlinClassInfo::default()
@@ -499,9 +545,12 @@ fn function_class(package: &str, base: &str, arity: usize, suspend: bool) -> Cla
         visibility: Visibility::Public,
         modality: Modality::Abstract,
         type_params: erased_type_params(&type_parameters),
-        interfaces: vec![erased_type_ref(&function_r)],
+        interfaces: supertypes.iter().map(erased_type_ref).collect(),
         members: crate::kotlin_metadata::fragment_members(
-            vec![invoke],
+            match family.extends {
+                Some(_) => Vec::new(),
+                None => vec![invoke()],
+            },
             Vec::new(),
             Vec::new(),
             false,
@@ -871,5 +920,36 @@ mod tests {
             .function()
             .unwrap();
         assert!(f.modifiers.contains(KotlinModifiers::SUSPEND));
+    }
+
+    #[test]
+    fn a_callable_reference_type_is_the_function_class_of_its_arity() {
+        let classes = synthetic_function_classes();
+        let supertypes = |name| -> Vec<_> {
+            let info = class(&classes, name).kotlin_info.as_ref().unwrap();
+            let name_of = |ty: &KotlinType| match &ty.classifier {
+                KotlinClassifier::Class(name) => name.to_string(),
+                other => panic!("no class: {other:?}"),
+            };
+            info.supertypes
+                .iter()
+                .map(|ty| (name_of(ty), ty.arguments.len()))
+                .collect()
+        };
+        let named = |name: &str, arguments| (name.to_string(), arguments);
+        assert_eq!(
+            supertypes("kotlin.reflect.KFunction2"),
+            [
+                named("kotlin.reflect.KFunction", 1),
+                named("kotlin.Function2", 3)
+            ]
+        );
+        assert_eq!(
+            supertypes("kotlin.reflect.KSuspendFunction0"),
+            [
+                named("kotlin.reflect.KFunction", 1),
+                named("kotlin.coroutines.SuspendFunction0", 1)
+            ]
+        );
     }
 }

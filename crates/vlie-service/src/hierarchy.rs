@@ -345,7 +345,7 @@ fn workspace_typealiases(db: &dyn Db) -> Arc<[(SmolStr, SmolStr)]> {
         };
         for item in vlie_def::queries::item_tree(db, source).items.iter() {
             if let vlie_def::Item::TypeAlias(alias) = item
-                && let vlie_def::TypeRef::Named { name, .. } = &alias.aliased_type
+                && let vlie_def::TypeRef::Named { name, .. } = alias.aliased_type.unannotated()
             {
                 aliases.push((
                     SmolStr::new(alias.name.as_str()),
@@ -707,12 +707,15 @@ mod tests {
             .into_iter()
             .filter_map(|t| type_item(db.db(), t))
             .collect();
-        // The objects in `direct` and in the property `h`. The one through
-        // `Handler` joins once Kotlin expands a typealias (#59); the file
-        // that spells the alias is read already.
+        // The object in `h`, the one in `direct` and the one that names
+        // `Callback` through `Handler`.
         assert_eq!(
             names(subs),
-            ["<anonymous Callback>", "<anonymous Callback>"]
+            [
+                "<anonymous Callback>",
+                "<anonymous Callback>",
+                "<anonymous Handler>"
+            ]
         );
         assert_eq!(
             spellings_through_aliases(db.db(), "Callback".into()),

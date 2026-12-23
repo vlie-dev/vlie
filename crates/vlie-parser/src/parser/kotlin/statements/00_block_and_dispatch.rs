@@ -60,8 +60,91 @@ pub(crate) fn parse_statements(p: &mut Parser) -> bool {
         }
         parse_statement(p);
         had_content = true;
+        recover_missing_separator(p);
     }
     had_content
+}
+
+/// Report a statement that starts on the line where the one before it ends,
+/// with no `;` between them. As in kotlinc, a keyword starts the next
+/// statement, and anything else is skipped up to the end of the line.
+/// A token that starts no statement is left to the statement's own error.
+fn recover_missing_separator(p: &mut Parser) {
+    if p.has_newline_before_nth(0) || !(starts_declaration(p) || starts_expression_statement(p)) {
+        return;
+    }
+    p.error_diagnostic(DiagnosticKind::KMissingStatementSeparator);
+    if !(p.at(SyntaxKind::AT) || starts_operand(p)) {
+        return;
+    }
+    let start = p.current_pos();
+    p.skip_to_recovery_point(|p| {
+        p.current_pos() != start
+            && (p.has_newline_before_nth(0)
+                || matches!(
+                    p.current(),
+                    SyntaxKind::SEMICOLON | SyntaxKind::L_BRACE | SyntaxKind::R_BRACE
+                ))
+    });
+}
+
+/// Whether the current token is a keyword that starts a declaration, or the
+/// `@` of an annotation before one.
+pub(crate) fn starts_declaration(p: &Parser) -> bool {
+    matches!(
+        p.current(),
+        SyntaxKind::KT_VAL_KW
+            | SyntaxKind::KT_VAR_KW
+            | SyntaxKind::KT_FUN_KW
+            | SyntaxKind::KT_CLASS_KW
+            | SyntaxKind::KT_INTERFACE_KW
+            | SyntaxKind::KT_OBJECT_KW
+            | SyntaxKind::KT_TYPEALIAS_KW
+            | SyntaxKind::AT
+    )
+}
+
+/// Whether the current token can start an expression that no expression before
+/// it takes in: a name, a literal, a parenthesis, or an expression's keyword.
+fn starts_expression_statement(p: &Parser) -> bool {
+    starts_operand(p)
+        || matches!(
+            p.current(),
+            SyntaxKind::KT_IF_KW
+                | SyntaxKind::KT_WHEN_KW
+                | SyntaxKind::KT_TRY_KW
+                | SyntaxKind::KT_FOR_KW
+                | SyntaxKind::KT_WHILE_KW
+                | SyntaxKind::KT_DO_KW
+                | SyntaxKind::KT_RETURN_KW
+                | SyntaxKind::KT_THROW_KW
+                | SyntaxKind::KT_BREAK_KW
+                | SyntaxKind::KT_CONTINUE_KW
+                | SyntaxKind::KT_THIS_KW
+                | SyntaxKind::KT_SUPER_KW
+                | SyntaxKind::KT_NULL_KW
+                | SyntaxKind::KT_TRUE_KW
+                | SyntaxKind::KT_FALSE_KW
+        )
+}
+
+/// Whether the current token starts an operand with no keyword: a name, a
+/// literal or a parenthesis.
+fn starts_operand(p: &Parser) -> bool {
+    matches!(
+        p.current(),
+        SyntaxKind::IDENT
+            | SyntaxKind::INT_LITERAL
+            | SyntaxKind::LONG_LITERAL
+            | SyntaxKind::UINT_LITERAL
+            | SyntaxKind::ULONG_LITERAL
+            | SyntaxKind::FLOAT_LITERAL
+            | SyntaxKind::DOUBLE_LITERAL
+            | SyntaxKind::CHAR_LITERAL
+            | SyntaxKind::STRING_LITERAL
+            | SyntaxKind::STRING_TEMPLATE_START
+            | SyntaxKind::L_PAREN
+    )
 }
 
 /// Parse a single statement.
@@ -101,13 +184,13 @@ pub(crate) fn parse_statement(p: &mut Parser) {
             // `fun name(` or `fun <T> name(` = function declaration
             if p.nth(1) == SyntaxKind::L_PAREN {
                 // fun() — anonymous function expression
-                parse_expr_or_assignment(p);
+                expressions::parse_expr(p);
             } else if p.nth(1) == SyntaxKind::IDENT
                 && (p.nth(2) == SyntaxKind::DOT || p.nth(2) == SyntaxKind::SAFE_DOT)
                 && p.nth(3) == SyntaxKind::L_PAREN
             {
                 // fun Type.() — anonymous function expression with simple receiver
-                parse_expr_or_assignment(p);
+                expressions::parse_expr(p);
             } else {
                 declarations::parse_declaration(p);
             }
@@ -117,7 +200,7 @@ pub(crate) fn parse_statement(p: &mut Parser) {
             if p.nth(1) == SyntaxKind::IDENT {
                 declarations::parse_declaration(p);
             } else {
-                parse_expr_or_assignment(p);
+                expressions::parse_expr(p);
             }
         }
         SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET if is_full_form_destructuring_start(p) => {
@@ -128,13 +211,13 @@ pub(crate) fn parse_statement(p: &mut Parser) {
             // Exception: `@Ann object: Any() {}` is an annotated object literal, not a declaration.
             // Declaration would be `@Ann object Name { }` (object followed by an IDENT name).
             if annotations_followed_by_unnamed_object(p) {
-                parse_expr_or_assignment(p);
+                expressions::parse_expr(p);
             } else {
                 // Try as declaration first.
                 let cp = p.checkpoint();
                 if !declarations::parse_declaration(p) {
                     p.rollback(cp);
-                    parse_expr_or_assignment(p);
+                    expressions::parse_expr(p);
                 }
             }
         }
@@ -145,15 +228,15 @@ pub(crate) fn parse_statement(p: &mut Parser) {
                 let cp = p.checkpoint();
                 if !declarations::parse_declaration(p) {
                     p.rollback(cp);
-                    parse_expr_or_assignment(p);
+                    expressions::parse_expr(p);
                 }
             } else {
-                parse_expr_or_assignment(p);
+                expressions::parse_expr(p);
             }
         }
         _ => {
             if expressions::is_expr_start(p.current()) {
-                parse_expr_or_assignment(p);
+                expressions::parse_expr(p);
             } else {
                 // Error recovery: skip token. Use context_error_code if set (e.g. K01039 for if body).
                 p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInStatement);
@@ -180,7 +263,7 @@ pub(crate) fn annotations_followed_by_unnamed_object(p: &Parser) -> bool {
 
 /// Returns the lookahead offset just past the annotations that start at `offset`.
 /// Each is `@ [target:] ([...] | Name[<...>](.Name[<...>])* [(balanced)])`.
-fn skip_annotations(p: &Parser, mut offset: usize) -> usize {
+pub(crate) fn skip_annotations(p: &Parser, mut offset: usize) -> usize {
     while p.nth(offset) == SyntaxKind::AT {
         offset += 1; // skip @
         // Optional use-site target: `@property:Name` or `@property:[A B]`
@@ -279,33 +362,4 @@ pub(crate) fn is_declaration_start(p: &mut Parser) -> bool {
         "context" if p.nth(1) == SyntaxKind::L_PAREN => true,
         _ => false,
     }
-}
-
-/// Parse expression, then check if it's followed by assignment operator.
-pub(crate) fn parse_expr_or_assignment(p: &mut Parser) {
-    let m = p.start();
-    expressions::parse_expr(p);
-
-    if is_assignment_op(p.current()) {
-        // This is an assignment statement
-        p.bump(); // assignment operator
-        expressions::parse_required_expr(p);
-        m.complete(p, SyntaxKind::KT_ASSIGNMENT_STMT);
-    } else {
-        // Expression statement — no wrapper node needed, abandon marker
-        m.abandon(p);
-    }
-}
-
-/// Check if token is an assignment operator.
-pub(crate) fn is_assignment_op(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::EQ
-            | SyntaxKind::PLUS_EQ
-            | SyntaxKind::MINUS_EQ
-            | SyntaxKind::STAR_EQ
-            | SyntaxKind::SLASH_EQ
-            | SyntaxKind::PERCENT_EQ
-    )
 }

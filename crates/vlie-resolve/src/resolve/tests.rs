@@ -106,7 +106,6 @@ fn resolve_path<'db>(
 /// local is in scope, falling back to the root scope.
 fn innermost_block_scope<'db>(bws: &vlie_hir::BodyWithSourceMap<'db>) -> ScopeIdx<'db> {
     bws.scopes
-        .scopes
         .iter()
         .rfind(|(_, s)| matches!(s.kind, ScopeKind::Block | ScopeKind::Declaration))
         .map(|(idx, _)| idx)
@@ -630,6 +629,62 @@ fn resolve_path_type_dot_static_member() {
     }
 }
 
+/// The members and types a qualified name in a Kotlin function names, as
+/// `Owner.member` or a class name.
+fn kotlin_path(source: &str, segments: &[&str]) -> Vec<String> {
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_kotlin(source);
+    db.seal_workspace();
+    let func = vlie_hir::file_functions(db.db(), sf)[0];
+    let bws = function_body(db.db(), func);
+    let map = file_import_map(db.db(), sf);
+    let path = Path {
+        segments: segments.iter().map(SmolStr::new).collect(),
+    };
+    let class = |id: vlie_salsa::TypeId<'_>| id.fqn(db.db()).class_path.join(".");
+    match resolve_path(db.db(), &map, func, &bws, bws.scopes.root, &path) {
+        PathResolution::Resolved(names) => names
+            .iter()
+            .map(|name| match name {
+                ResolvedName::Type(id) => class(*id),
+                ResolvedName::Member {
+                    owner,
+                    member_index,
+                } => {
+                    let decl = vlie_def::type_decl(db.db(), *owner);
+                    let member = decl.member(db.db(), *member_index).unwrap();
+                    format!("{}.{}", class(*owner), member.name.as_str())
+                }
+                other => format!("{other:?}"),
+            })
+            .collect(),
+        other => vec![format!("{other:?}")],
+    }
+}
+
+#[test]
+fn resolve_path_reaches_nested_types_and_companions() {
+    let source = "fun use() {}\n\
+        class A { val inst = 1; class N { object D { val v = 1 } }\n\
+            companion object { val c = 1; fun f() = 1; fun f(x: Int) = 2 } }\n\
+        enum class E { ONE }\n\
+        fun A(x: Int) = 1\n";
+    assert_eq!(kotlin_path(source, &["A", "N"]), ["A.N"]);
+    assert_eq!(kotlin_path(source, &["A", "N", "D", "v"]), ["A.N.D.v"]);
+    assert_eq!(kotlin_path(source, &["A", "c"]), ["A.Companion.c"]);
+    assert_eq!(
+        kotlin_path(source, &["A", "Companion", "c"]),
+        ["A.Companion.c"]
+    );
+    assert_eq!(
+        kotlin_path(source, &["A", "f"]),
+        ["A.Companion.f", "A.Companion.f"]
+    );
+    assert_eq!(kotlin_path(source, &["E", "ONE"]), ["E.ONE"]);
+    // An instance member takes an instance, not the class's name.
+    assert_eq!(kotlin_path(source, &["A", "inst"]), ["Unresolved"]);
+}
+
 #[test]
 fn resolve_path_value_dot_field_needs_inference() {
     let (mut db, sf) =
@@ -787,6 +842,29 @@ fn visible_names_local_shadows_enclosing_member() {
         matches!(alphas[0].kind, CompletionCandidateKind::Local(_)),
         "alpha should be local, not member"
     );
+}
+
+#[test]
+fn visible_names_include_what_an_extension_receiver_inherits() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        "fun Dog.f() { val y = 1 }\n\
+         interface Named { val title: String }\n\
+         open class Animal { val legs = 4\n private val hidden = 1\n fun eat() {} }\n\
+         class Dog : Animal(), Named { override val title = \"\"\n val tail = 1\n \
+         private val secret = 1 }",
+    );
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bws = function_body(db.db(), func);
+    let scope = innermost_block_scope(&bws);
+    let result = visible_names_at(db.db(), func, scope, Namespace::Value, None);
+    let named = |name: &str| result.iter().filter(|c| c.name == name).count();
+    for name in ["tail", "legs", "eat", "title"] {
+        assert_eq!(named(name), 1, "{name} in {result:?}");
+    }
+    for name in ["hidden", "secret"] {
+        assert_eq!(named(name), 0, "{name} in {result:?}");
+    }
 }
 
 #[test]

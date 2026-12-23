@@ -68,6 +68,22 @@ pub fn source_text(node: &SyntaxNode) -> String {
         .collect()
 }
 
+/// The type `node` writes as a message names it: its tokens joined as
+/// [`source_text`] joins them, the annotations on it and inside it left out,
+/// so `Outer.@A Inner` is named `Outer.Inner`.
+pub fn type_text(node: &SyntaxNode) -> String {
+    node.descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| !t.kind().is_trivia())
+        .filter(|t| {
+            !t.parent_ancestors()
+                .take_while(|a| a != node)
+                .any(|a| a.kind() == SyntaxKind::ANNOTATION)
+        })
+        .map(|t| t.text().to_string())
+        .collect()
+}
+
 /// The text of `node` from its first significant token to its last, as a
 /// message shows a type or a name: the trivia around it left out, the
 /// spacing inside it kept.

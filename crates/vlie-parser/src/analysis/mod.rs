@@ -726,7 +726,7 @@ fn walk_iterative(
 pub fn builtin_syntax_checks(language: Language) -> &'static [Box<dyn SyntaxCheck>] {
     match language {
         Language::Java => java::all_checks(),
-        Language::Kotlin => kotlin::all_checks(),
+        Language::Kotlin | Language::KotlinScript => kotlin::all_checks(),
         _ => &[],
     }
 }

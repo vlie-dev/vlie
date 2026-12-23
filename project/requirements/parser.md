@@ -148,7 +148,7 @@ When a newline precedes the next Kotlin token outside `()`, `[]`, and `<>` and t
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
 - tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs, tests/pipeline/kotlin/02-statements/nl_leading_and_and_continues.kt, tests/pipeline/kotlin/02-statements/nl_trailing_dot_continues.kt, tests/pipeline/kotlin/02-statements/nl_plus_breaks_statement.kt]
 
@@ -747,6 +747,7 @@ Every parser diagnostic code MUST carry a clear, actionable message.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs, tests/pipeline/kotlin/02-statements/nl_paren_disables_newline_significance.kt, tests/pipeline/kotlin/02-statements/nl_bracket_disables_newline_significance.kt]
 
 Inside parentheses and brackets, the Kotlin parser MUST NOT treat a newline as a statement terminator.
 
@@ -796,6 +797,7 @@ The Kotlin parser MUST build expression trees that respect all 14 Kotlin operato
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs, tests/pipeline/kotlin/02-statements/nl_dot_after_newline_continues.kt, tests/pipeline/kotlin/02-statements/nl_safe_dot_after_newline_continues.kt]
 
 The Kotlin parser MUST chain the navigation suffixes `.` and `?.` across newlines, and not `::`, which kotlinc 2.4.20 parses after a newline as a new callable reference.
 
@@ -805,6 +807,7 @@ The Kotlin parser MUST chain the navigation suffixes `.` and `?.` across newline
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/pipeline/kotlin/02-statements/nl_trailing_lambda_next_line_breaks.kt]
 
 The Kotlin parser MUST attach a trailing lambda to a call only when the lambda starts on the same line as the call.
 
@@ -814,6 +817,7 @@ The Kotlin parser MUST attach a trailing lambda to a call only when the lambda s
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/pipeline/kotlin/01-expressions/expr_infix_call.kt, tests/pipeline/kotlin/03-declarations/tl_property_named_set_followed_by_infix_call.kt]
 
 The Kotlin parser MUST distinguish an infix function call such as `a foo b` from the start of a new statement.
 
@@ -921,11 +925,11 @@ The Kotlin parser MUST parse type aliases, secondary constructors, and `init` bl
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/src/parser/kotlin/mod.rs, tests/diagnostics/kotlin/01-syntax/BracketAnnotatedExpressions.kt]
 
-The Kotlin parser MUST parse the full Kotlin modifier and annotation set, including annotation use-site targets.
+The Kotlin parser MUST parse the full Kotlin modifier and annotation set, including annotation use-site targets and bracketed annotation lists, on declarations and on expressions.
 
 ## REQ-8111
 
@@ -981,10 +985,11 @@ The Kotlin parser MUST assemble simple `$name` and complex `${expr}` interpolati
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs]
 
-Inside a `${ }` interpolation, the Kotlin parser MUST NOT treat a newline as significant.
+Inside a `${ }` interpolation, the Kotlin parser MUST treat a newline as the code around the string does: as significant outside parentheses and brackets, and as whitespace inside them.
 
 ## REQ-8117
 
@@ -1460,6 +1465,16 @@ Because `rowan::SyntaxKind` is a public tuple struct, safe code can supply any `
 When a method or constructor body is left open by a missing `}`, the parser MUST end the body at the next token that can start only a class member, report the missing closing brace at that point, and parse each subsequent member as a member of the enclosing class.
 
 Without this recovery, an unclosed brace while editing absorbs every following member into the method body, breaking outline, completion, and navigation for the rest of the class.
+
+## REQ-5627
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-testsuite/tests/layers.rs, crates/vlie-parser/src/parser/kotlin/mod.rs, tests/diagnostics/kotlin/01-syntax/ScriptStatementsAreClean.kt, tests/diagnostics/kotlin/01-syntax/ScriptSyntaxErrors.kt, tests/layers/cst/kotlin/ScriptStatements.kts]
+
+The parser MUST accept statements and expressions beside declarations at the top level of a Kotlin script, and the syntax analysis MUST apply every Kotlin check to a script.
 
 ## REQ-9011
 

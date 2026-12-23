@@ -83,6 +83,23 @@ pub enum InnerMember {
     /// The default constructor of a local class that declares no
     /// constructor (JLS 8.8.9), whose body is the one `super()` call.
     DefaultConstructor,
+    /// The initialization of a Kotlin class or object expression, as
+    /// [`BodyOwner::ClassInit`] is of a class outside a body.
+    ClassInit,
+    /// The initializer or delegate of a Kotlin property, by its
+    /// document-order position among the class body's properties.
+    Property(u32),
+    /// An accessor with a body of the Kotlin property at that position.
+    Accessor {
+        /// The property's position.
+        property: u32,
+        /// Whether it is the setter.
+        setter: bool,
+    },
+    /// The values of the annotations on what the class declares that is no
+    /// body of its own: a Kotlin primary constructor and property, a Java
+    /// record component and enum constant.
+    Annotations,
 }
 
 /// What a body the item tree addresses belongs to, within the class or
@@ -109,15 +126,15 @@ pub enum BodyOwner {
     /// declares it, so it has an owner of its own and its address never
     /// names a member's body.
     ClassInit,
-    /// The default values a Kotlin function's or constructor's
-    /// parameters write, of member `index` of the class, with the
-    /// parameters as the body's parameters. A top-level function is member
-    /// 0 of itself.
-    ParameterDefaults(u32),
-    /// The bodies of the accessors a Kotlin property writes, member `index`
-    /// of the class, with a setter's parameter as the body's parameter. A
-    /// top-level property is member 0 of itself.
-    Accessors(u32),
+    /// An accessor with a body of the Kotlin property that is member
+    /// `property` of the class. The property's own initializer or delegate is
+    /// the body of the member. A top-level property is member 0 of itself.
+    Accessor {
+        /// The property's member index.
+        property: u32,
+        /// Whether it is the setter.
+        setter: bool,
+    },
 }
 
 /// The declarations whose annotations an annotation body holds (ADR-0766).
@@ -127,12 +144,14 @@ pub enum BodyOwner {
 pub enum Annotated {
     /// Member `index` of the class, with its parameters' annotations and an
     /// annotation interface element's default value; in the file's scope,
-    /// top-level type `index`. A type's own annotations resolve in the
-    /// scope around it (JLS 6.3), so a member type's are a member's.
+    /// top-level declaration `index`, a Java type or any Kotlin item. A
+    /// type's own annotations resolve in the scope around it (JLS 6.3), so a
+    /// member type's are a member's.
     Member(u32),
     /// The components a record's header declares, in the record's scope.
     RecordComponents,
-    /// The package declaration's, in the file's scope.
+    /// The Java package declaration's or the Kotlin file's own (`@file:`),
+    /// in the file's scope.
     Package,
 }
 

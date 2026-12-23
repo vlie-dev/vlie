@@ -20,7 +20,9 @@ use vlie_common::{Diagnostic, DiagnosticKind, JavacStage};
 use vlie_salsa::{Db, Language, SourceFile};
 
 use crate::analysis::{ParentMap, builtin_syntax_checks, run_enabled_checks};
-use crate::{ParseMode, SyntaxNode as ParserSyntaxNode, parse_java_at, parse_kotlin};
+use crate::{
+    ParseMode, SyntaxNode as ParserSyntaxNode, parse_java_at, parse_kotlin, parse_kotlin_script,
+};
 
 /// Result of a parse query: a green tree plus parser diagnostics.
 ///
@@ -69,20 +71,25 @@ fn run_parser(path: &str, content: &str, language: Language, mode: ParseMode) ->
         ParseMode::Diet => crate::counters::DIET_PARSES.incr(),
     }
     vlie_common::phase_spans::phase_span(AnalysisPhase::Parsing, || {
-        parse_with(path, content, language, mode)
+        parse_text(path, content, language, mode)
     })
 }
 
-/// Parses `content` of the file at `path`. A Java file named `module-info.java`
-/// takes the module entry point, in either mode (REQ-9002).
-fn parse_with(path: &str, content: &str, language: Language, mode: ParseMode) -> ParseResult {
+/// Parses `content` of the file at `path`, outside any database. A Java file
+/// named `module-info.java` takes the module entry point, in either mode
+/// (REQ-9002). A language Vlie has no parser for gives [`ParseResult::empty`].
+pub fn parse_text(path: &str, content: &str, language: Language, mode: ParseMode) -> ParseResult {
     match language {
         Language::Java => {
             let parse = parse_java_at(path, content, mode);
             ParseResult::new(parse.green().clone(), parse.errors().into())
         }
-        Language::Kotlin | Language::KotlinScript => {
+        Language::Kotlin => {
             let parse = parse_kotlin(content, mode);
+            ParseResult::new(parse.green().clone(), parse.errors().into())
+        }
+        Language::KotlinScript => {
+            let parse = parse_kotlin_script(content, mode);
             ParseResult::new(parse.green().clone(), parse.errors().into())
         }
         Language::Unknown | Language::Scala | Language::Groovy | Language::Clojure => {

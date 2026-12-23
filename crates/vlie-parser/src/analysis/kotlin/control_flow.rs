@@ -73,7 +73,7 @@ impl SyntaxCheck for ControlFlowCheck {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -146,7 +146,7 @@ impl SyntaxCheck for BreakOutsideLoop {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -200,7 +200,7 @@ impl SyntaxCheck for ContinueOutsideLoop {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -254,7 +254,7 @@ impl SyntaxCheck for ReturnOutsideFunction {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(

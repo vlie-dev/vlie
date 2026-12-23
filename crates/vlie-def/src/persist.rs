@@ -232,7 +232,10 @@ impl PerFileIndex for ItemTreeIndex {
     /// default.
     /// 16: persist a checked rkyv archive for mapped reads.
     /// 17: preserve structured Kotlin type-use annotations and accessors.
-    const FORMAT_VERSION: u32 = 17;
+    /// 18: a Java type keeps its type-use annotations, and an annotated type
+    /// records which class of a qualified name they stand on.
+    /// 19: a Kotlin property keeps its explicit backing field.
+    const FORMAT_VERSION: u32 = 19;
     type Value = ItemTree;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {

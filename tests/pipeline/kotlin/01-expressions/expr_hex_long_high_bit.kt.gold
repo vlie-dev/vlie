@@ -5,8 +5,10 @@ val b = 0xFFFFFFFFFFFFFFFFL
 }
 
 ## Diagnostics
-  (count: 1)
+  (count: 3)
 K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  2:13..2:16    "val"
+K00016    KIntegerOverflow                     integer number too large                            2:21..2:40    "0x8000000000000000L"
+K00016    KIntegerOverflow                     integer number too large                            3:9..3:28     "0xFFFFFFFFFFFFFFFFL"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

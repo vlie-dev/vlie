@@ -22,7 +22,7 @@ states:
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 10 (`K11001`–`K11010`), 9 `Error` (`K11001`–`K11009`) and 1 `Warning` (`K11010`, `REQ-9200`), all actively emitted, all with `Counterpart::Kotlinc`, with 29 gold fixtures total.
+- **Descriptors in `kind.rs`:** 10 (`K11001`–`K11010`), 9 `Error` (`K11001`–`K11009`) and 1 `Warning` (`K11010`, `REQ-9200`), all actively emitted, all with `Counterpart::Kotlinc`, with gold fixtures under `tests/diagnostics/kotlin/11-call-application/`.
 - **Emitting crates:**
 - `vlie-infer` (`walk/call.rs`, `walk/overload.rs`): `K11001`–`K11009`.
 - `vlie-cfg` (`flow_diagnostics.rs`): `K11010`.
@@ -96,7 +96,7 @@ Theme `11` covers applying a Kotlin call to its arguments: wrong argument count,
 
 ### K11007 MixingNamedAndPositionalArguments
 
-- Trigger: `diagnose_kt_named_arguments` always flags a positional argument following the first named argument in the call, emitted at the positional argument. (REQ-6107)
+- Trigger: `diagnose_kt_named_arguments` finds a positional argument inside the parentheses after a named argument that isn't in its own parameter's position: `f(a = 1, 2)` binds `2` to the second parameter, and `f(b = 1, 2)` is reported. With several candidates it reports only an order that each candidate with known parameter names rejects. A lambda after the parentheses binds the last parameter and is never reported. (REQ-6107)
 - Message: `"A positional argument cannot follow a named argument in the call to '{0}'. Move it before the named arguments, or name it."`
 - Emission: inference (`crates/vlie-infer/src/walk/overload.rs`); FIR `MIXING_NAMED_AND_POSITIONAL_ARGUMENTS`.
 

@@ -15,6 +15,7 @@ use vlie_types::{Nullability, Type, TypeArg, TypeFlags, TypeKind};
 use crate::context::{resolve_type_ref_with_type_params, substitute_owner_type_params};
 use crate::subtype_checker::SubtypeChecker;
 
+mod java_enhancements;
 mod overrides;
 mod signatures;
 pub(crate) use overrides::inherited_returns_compatible;
@@ -585,14 +586,21 @@ pub(crate) fn declared_signature<'db>(
             let source_result = kotlin
                 .then(|| decl.kotlin_return_type(member_index))
                 .flatten();
+            let mut params = source_params
+                .unwrap_or_else(|| decl.member_param_type_refs(db, member_index).into_vec());
+            let mut ret = (!constructor)
+                .then(|| source_result.or_else(|| decl.member_type_ref(db, member_index)))
+                .flatten();
+            if kotlin {
+                java_enhancements::enhance(db, owner, member.name.as_str(), &mut params, &mut ret);
+            }
             Some(DeclaredSignature {
                 name: if constructor {
                     String::from(vlie_def::CONSTRUCTOR_NAME)
                 } else {
                     member.name.to_string()
                 },
-                params: source_params
-                    .unwrap_or_else(|| decl.member_param_type_refs(db, member_index).into_vec()),
+                params,
                 type_params: source_bounds
                     .or_else(|| {
                         decl.member_generic_signature(db, member_index)
@@ -606,9 +614,7 @@ pub(crate) fn declared_signature<'db>(
                     .unwrap_or_default(),
                 varargs: member.modifiers.contains(Modifiers::VARARG),
                 polymorphic_signature: decl.member_polymorphic_signature(db, member_index),
-                ret: (!constructor)
-                    .then(|| source_result.or_else(|| decl.member_type_ref(db, member_index)))
-                    .flatten(),
+                ret,
                 throws: decl
                     .member_throws(db, member_index)
                     .map(|t| t.into_vec())
@@ -705,7 +711,7 @@ impl<'db> Eraser<'_, 'db> {
     /// The erasure of `r` by name. A method type variable erases to its
     /// leftmost bound, `depth` stopping a bound cycle only broken code has.
     fn erase_ref(&self, r: &TypeRef, depth: u8) -> Option<String> {
-        match r {
+        match r.unannotated() {
             TypeRef::Primitive(p) => Some(format!("{p:?}")),
             TypeRef::Array { element } => Some(format!("{}[]", self.erase_ref(element, depth)?)),
             TypeRef::TypeVariable { name, .. } => self.erase_variable(name.as_str(), depth)?,

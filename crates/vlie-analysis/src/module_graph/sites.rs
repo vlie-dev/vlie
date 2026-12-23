@@ -257,9 +257,10 @@ pub(super) fn collect_visibility_sites<'db>(
                 {
                     continue;
                 }
+                let type_ref = vlie_def::java_type_ref(&node);
                 let vlie_def::TypeRef::Named {
                     qualifier, name, ..
-                } = vlie_def::java_type_ref(&node)
+                } = type_ref.unannotated()
                 else {
                     continue;
                 };

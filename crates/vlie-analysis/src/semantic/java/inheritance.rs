@@ -885,7 +885,7 @@ impl SemanticVisitor for AbstractMethodNotImplementedVisitor {
 
     fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         for anonymous in anonymous_classes(cx) {
-            let base = match &anonymous.base_type {
+            let base = match anonymous.base_type.unannotated() {
                 TypeRef::Named { name, .. } => name.as_str().to_owned(),
                 _ => String::new(),
             };
@@ -1065,7 +1065,7 @@ impl SemanticVisitor for InheritsGenericWithDifferentArgsVisitor {
 
 /// `type_ref` as Java source writes it, for a message.
 fn type_ref_text(type_ref: &TypeRef) -> String {
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Named {
             qualifier,
             name,
@@ -1109,7 +1109,7 @@ fn resolved_type_key(
     type_ref: &TypeRef,
     vars: &[&str],
 ) -> Option<String> {
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Named {
             qualifier,
             name,
@@ -1167,7 +1167,7 @@ fn conflicting_parameterizations<'db>(
                 continue;
             };
             if let Some((_, _, previous)) = keyed.iter().find(|(b, k, _)| *b == base && *k != key) {
-                let print = |r: &TypeRef| match r {
+                let print = |r: &TypeRef| match r.unannotated() {
                     TypeRef::Named { type_args, .. } => {
                         let args: Vec<String> = type_args.iter().map(type_ref_text).collect();
                         format!("<{}>", args.join(","))

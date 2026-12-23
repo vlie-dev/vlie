@@ -24,7 +24,7 @@ states:
 
 ## Status
 
-- **Implemented codes:** 19 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`K13001`–`K13019`), all `Error` and `Counterpart::Kotlinc`. All 19 are actively emitted and covered by 64 gold fixtures under `tests/diagnostics/kotlin/13-overriding-and-inheritance/`.
+- **Implemented codes:** 19 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`K13001`–`K13019`), all `Error` and `Counterpart::Kotlinc`. All 19 are actively emitted and covered by gold fixtures under `tests/diagnostics/kotlin/13-overriding-and-inheritance/`.
 - **Emitting crates:** `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs` for `K13001`–`K13010`, `K13012`–`K13019`) and `vlie-parser` (`crates/vlie-parser/src/analysis/kotlin/function.rs` for `K13011`).
 
 ## Scope
@@ -137,7 +137,7 @@ Every descriptor in theme `13` has severity `Error`.
 
 ### K13006 InheritedMemberConflict
 
-- **Trigger:** `KotlinInheritedMemberConflictCheck` finds two unrelated direct supertypes (neither in the other's supertype closure) that each directly declare a concrete member with the same key (function name and arity, or property name) when the class declares no member with that key. It stays silent on any opaque supertype, on `by` interface delegation, and when the class overrides the member. (REQ-6206)
+- **Trigger:** `KotlinInheritedMemberConflictCheck` finds two unrelated direct supertypes (neither in the other's supertype closure) that each directly declare a concrete member with the same key (function name and arity, or property name; an interface property without a getter is abstract) when the class declares no member with that key. It stays silent on any opaque supertype, on `by` interface delegation, and when the class overrides the member. (REQ-6206)
 - **Message:** `"Class '{0}' inherits conflicting members named '{1}' from unrelated supertypes. Override '{1}' to disambiguate."`
 - **Compiler reference:** `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN", "CANNOT_OVERRIDE_INVISIBLE_MEMBER"]`.
 

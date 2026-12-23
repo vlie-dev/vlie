@@ -1,43 +1,90 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! A Java declaration's type as Kotlin reads it (SPC-0530).
+//! The value types of each language, and a Java declaration's type as
+//! Kotlin reads it (SPC-0500, SPC-0530).
 //!
-//! kotlinc reads a Java member's JVM primitive as the Kotlin class that
-//! stands for it, so a Kotlin call on an `int` a Java method returns selects
-//! a member of `kotlin.Int`, as `counter.count().plus(1)` does. Java has no
-//! such reading: javac reports a member selected on a primitive.
+//! `int` and `void` are types only Java has. Kotlin's `Int` and `Unit` are
+//! classes with members and supertypes, and kotlinc reads a Java member's
+//! JVM primitive as the Kotlin class that stands for it, `void` as `Unit`
+//! and an array as the array class. A class view says which language reads,
+//! so every type made for a reader is made here from the reader's view.
 
-use vlie_salsa::Db;
-use vlie_types::{PrimitiveType, Type, TypeArg, TypeKind};
+use vlie_def::{ClassViewKey, SourceView};
+use vlie_salsa::{Db, WellKnownType};
+use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
-/// The Kotlin class Kotlin reads the JVM primitive `ty` as, `kotlin.Int` for
-/// `int`, with `ty`'s nullability; `None` for a type that is no primitive,
-/// or when the Kotlin standard library isn't on the class path.
-pub(crate) fn kotlin_class_of_primitive<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<Type<'db>> {
-    let TypeKind::Primitive(primitive) = ty.kind(db) else {
-        return None;
-    };
-    let name = match primitive {
-        PrimitiveType::Boolean => "Boolean",
-        PrimitiveType::Byte => "Byte",
-        PrimitiveType::Short => "Short",
-        PrimitiveType::Int => "Int",
-        PrimitiveType::Long => "Long",
-        PrimitiveType::Float => "Float",
-        PrimitiveType::Double => "Double",
-        PrimitiveType::Char => "Char",
-    };
-    let base = vlie_def::resolve_type_id(db, "kotlin", name)?;
-    Some(Type::new(
+/// Whether `view` reads types as Kotlin does.
+pub(crate) fn is_kotlin(view: ClassViewKey<'_>) -> bool {
+    view.source_view() == SourceView::Declared
+}
+
+/// The type of a `primitive` value to `view`'s reader: `int` to Java and
+/// `kotlin.Int` to Kotlin.
+pub(crate) fn value_type<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    primitive: PrimitiveType,
+) -> Type<'db> {
+    if is_kotlin(view)
+        && let Some(class) = kotlin_class(db, view, primitive.kotlin_name(), Box::default())
+    {
+        return class;
+    }
+    Type::new_primitive(db, primitive)
+}
+
+/// The type of what yields no value to `view`'s reader: `void` to Java and
+/// `kotlin.Unit` to Kotlin.
+pub(crate) fn unit_type<'db>(db: &'db dyn Db, view: ClassViewKey<'db>) -> Type<'db> {
+    if is_kotlin(view)
+        && let Some(unit) = kotlin_class(db, view, "Unit", Box::default())
+    {
+        return unit;
+    }
+    Type::new_unit(db)
+}
+
+/// The non-null class every class type of `view`'s reader is a subtype of:
+/// `java.lang.Object` to Java and `kotlin.Any` to Kotlin.
+pub(crate) fn top_class<'db>(db: &'db dyn Db, view: ClassViewKey<'db>) -> Type<'db> {
+    if is_kotlin(view)
+        && let Some(any) = kotlin_class(db, view, "Any", Box::default())
+    {
+        return any;
+    }
+    let base =
+        vlie_def::resolve_type_id_in_view(db, view, "java.lang", "Object").unwrap_or_else(|| {
+            vlie_salsa::TypeId::new(
+                db,
+                vlie_salsa::DeclOrigin::Error,
+                vlie_salsa::FqName::from_segments("java.lang", &["Object"]),
+            )
+        });
+    Type::new(
         db,
         TypeKind::Applied {
             base,
-            args: Box::new([]),
+            args: Box::default(),
             outer: None,
         },
-        ty.nullability(db),
-    ))
+        Nullability::NotNull,
+    )
+}
+
+/// The primitive whose values `ty` holds: Java's `int` or Kotlin's
+/// `kotlin.Int`, and not `kotlin.Int?` or `java.lang.Integer`, which the JVM
+/// boxes.
+pub(crate) fn primitive_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<PrimitiveType> {
+    match ty.kind(db) {
+        TypeKind::Primitive(primitive) => Some(*primitive),
+        TypeKind::Applied { base, args, .. }
+            if args.is_empty() && ty.nullability(db) != Nullability::Nullable =>
+        {
+            kotlin_primitive_class(db, *base)
+        }
+        _ => None,
+    }
 }
 
 /// The JVM primitive the Kotlin class `ty` stands for, `int` for
@@ -46,65 +93,372 @@ pub(crate) fn primitive_of_kotlin_class<'db>(
     db: &'db dyn Db,
     ty: Type<'db>,
 ) -> Option<PrimitiveType> {
-    use vlie_salsa::WellKnownType as W;
-    let TypeKind::Applied { base, .. } = ty.kind(db) else {
-        return None;
-    };
-    [
-        (W::KotlinBoolean, PrimitiveType::Boolean),
-        (W::KotlinByte, PrimitiveType::Byte),
-        (W::KotlinShort, PrimitiveType::Short),
-        (W::KotlinInt, PrimitiveType::Int),
-        (W::KotlinLong, PrimitiveType::Long),
-        (W::KotlinFloat, PrimitiveType::Float),
-        (W::KotlinDouble, PrimitiveType::Double),
-        (W::KotlinChar, PrimitiveType::Char),
-    ]
-    .into_iter()
-    .find_map(|(class, primitive)| base.is(db, class).then_some(primitive))
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => kotlin_primitive_class(db, *base),
+        _ => None,
+    }
 }
 
-/// Returns the element supplied by a spread of a Kotlin or JVM array.
-pub(crate) fn spread_element<'db>(db: &'db dyn Db, array: Type<'db>) -> Option<Type<'db>> {
-    match array.kind(db) {
-        TypeKind::Array(element) => {
-            Some(kotlin_class_of_primitive(db, *element).unwrap_or(*element))
+/// The primitive the Kotlin class `class` stands for.
+pub(crate) fn kotlin_primitive_class<'db>(
+    db: &'db dyn Db,
+    class: vlie_salsa::TypeId<'db>,
+) -> Option<PrimitiveType> {
+    let fqn = class.fqn_ref(db);
+    match &fqn.class_path[..] {
+        [name] if fqn.package.as_str() == "kotlin" => PrimitiveType::from_kotlin_name(name),
+        _ => None,
+    }
+}
+
+/// Whether `ty` is the type of what yields no value: Java's `void` or
+/// Kotlin's `Unit`.
+pub(crate) fn is_unit<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    matches!(ty.kind(db), TypeKind::Unit)
+        || ty.nullability(db) != Nullability::Nullable && ty.is_bare(db, WellKnownType::KotlinUnit)
+}
+
+/// `ty` as Kotlin reads it where the outermost type is one only Java has or
+/// a class that stands for one Kotlin class: `java.lang.String` is
+/// `kotlin.String` and `java.lang.Integer` is `kotlin.Int`. A collection
+/// interface stays as it is, since `java.util.List` stands for both `List`
+/// and `MutableList`. `element` gives what a part of `ty` is read as.
+pub(crate) fn java_type_for_kotlin<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+    element: impl Fn(Type<'db>) -> Type<'db>,
+) -> Option<Type<'db>> {
+    let nullability = ty.nullability(db);
+    match ty.kind(db) {
+        TypeKind::Primitive(primitive) => Some(value_type(db, view, *primitive)),
+        TypeKind::Unit => Some(unit_type(db, view)),
+        TypeKind::Array(of) => {
+            let array = match of.kind(db) {
+                TypeKind::Primitive(primitive) => {
+                    let name = primitive.kotlin_array_class_name();
+                    let simple = name.strip_prefix("kotlin.").unwrap_or(name);
+                    kotlin_class(db, view, simple, Box::default())
+                }
+                _ => {
+                    let element = Box::new([TypeArg::Invariant(element(*of))]);
+                    kotlin_class(db, view, "Array", element)
+                }
+            }?;
+            Some(Type::new(db, array.kind(db).clone(), nullability))
         }
-        TypeKind::Applied { base, args, .. } => {
-            let fqn = base.fqn(db);
-            if fqn.package.as_str() != "kotlin" || fqn.class_path.len() != 1 {
-                return None;
-            }
-            if fqn.class_path[0].as_str() == "Array" {
-                return match args.as_ref() {
-                    [TypeArg::Invariant(element) | TypeArg::Covariant(element)] => Some(*element),
-                    _ => None,
-                };
-            }
-            let primitive = primitive_of_kotlin_array_class(db, array)?;
-            kotlin_class_of_primitive(db, Type::new_primitive(db, primitive))
+        TypeKind::Applied {
+            base,
+            args,
+            outer: None,
+        } => {
+            let class = mapped_class(db, *base)?;
+            let args = args
+                .iter()
+                .map(|arg| match arg {
+                    TypeArg::Invariant(t) => TypeArg::Invariant(element(*t)),
+                    TypeArg::Covariant(t) => TypeArg::Covariant(element(*t)),
+                    TypeArg::Contravariant(t) => TypeArg::Contravariant(element(*t)),
+                    TypeArg::Star => TypeArg::Star,
+                })
+                .collect();
+            let class = kotlin_class(db, view, class, args)?;
+            Some(Type::new(db, class.kind(db).clone(), nullability))
         }
         _ => None,
     }
 }
 
-/// The JVM primitive whose Kotlin specialized array class `ty` is,
-/// `int` for `kotlin.IntArray`; `None` for any other type.
-pub(crate) fn primitive_of_kotlin_array_class<'db>(
-    db: &'db dyn Db,
-    ty: Type<'db>,
-) -> Option<PrimitiveType> {
-    use PrimitiveType::{Boolean, Byte, Char, Double, Float, Int, Long, Short};
-    let TypeKind::Applied { base, .. } = ty.kind(db) else {
+/// The simple name of the one class of the package `kotlin` that the class
+/// `java` stands for to Kotlin.
+fn mapped_class<'db>(db: &'db dyn Db, java: vlie_salsa::TypeId<'db>) -> Option<&'static str> {
+    let fqn = java.fqn_ref(db);
+    let [name] = &fqn.class_path[..] else {
         return None;
     };
-    let fqn = base.fqn(db);
-    if fqn.package.as_str() != "kotlin" || fqn.class_path.len() != 1 {
+    if !fqn.package.starts_with("java.lang") {
         return None;
     }
-    [Boolean, Byte, Short, Int, Long, Float, Double, Char]
-        .into_iter()
-        .find(|p| {
-            p.kotlin_array_class_name().strip_prefix("kotlin.") == Some(fqn.class_path[0].as_str())
-        })
+    let name = format!("{}.{name}", fqn.package);
+    if let Some(primitive) = PrimitiveType::from_boxed_class_name(&name) {
+        return Some(primitive.kotlin_name());
+    }
+    vlie_def::kotlin_mapped_name(&name)?
+        .strip_prefix("kotlin.")
+        .filter(|simple| !simple.contains('.'))
+}
+
+/// The Kotlin class that the class `java` is as well to `view`'s reader when
+/// that is Kotlin and `java` is a mapped type it reads by its members: a
+/// `java.util.List` is a `MutableList`. `None` when no library declares it.
+/// `java.lang.Object` has none, since every type is an `Any`.
+pub(crate) fn kotlin_side<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    java: vlie_salsa::TypeId<'db>,
+) -> Option<vlie_salsa::TypeId<'db>> {
+    let fqn = java.fqn_ref(db);
+    let [name] = &fqn.class_path[..] else {
+        return None;
+    };
+    if !is_kotlin(view) || !fqn.package.starts_with("java.") || name == "Object" {
+        return None;
+    }
+    let mapped = vlie_def::kotlin_inherited_name(&format!("{}.{name}", fqn.package))?;
+    let (package, name) = mapped.rsplit_once('.')?;
+    vlie_def::resolve_type_id_in_view(db, view, package, name)
+}
+
+/// The array a Kotlin function reads its `vararg` parameter as, whose
+/// arguments are each an `element`: `IntArray` for `Int` and
+/// `Array<out String>` for `String`.
+pub(crate) fn vararg_parameter<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    element: Type<'db>,
+) -> Type<'db> {
+    let array = match (primitive_of(db, element), unsigned_name(db, element)) {
+        (Some(primitive), _) => {
+            let name = primitive.kotlin_array_class_name();
+            let simple = name.strip_prefix("kotlin.").unwrap_or(name);
+            kotlin_class(db, view, simple, Box::default())
+        }
+        (None, Some(name)) => kotlin_class(db, view, &format!("{name}Array"), Box::default()),
+        (None, None) => kotlin_class(db, view, "Array", Box::new([TypeArg::Covariant(element)])),
+    };
+    array.unwrap_or_else(|| Type::new_error(db))
+}
+
+/// The name of the unsigned integer class `ty` is.
+pub(crate) fn unsigned_name<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<&'static str> {
+    if ty.nullability(db) == Nullability::Nullable {
+        return None;
+    }
+    [
+        (WellKnownType::KotlinUByte, "UByte"),
+        (WellKnownType::KotlinUShort, "UShort"),
+        (WellKnownType::KotlinUInt, "UInt"),
+        (WellKnownType::KotlinULong, "ULong"),
+    ]
+    .into_iter()
+    .find_map(|(class, name)| ty.is_bare(db, class).then_some(name))
+}
+
+/// `ty` with null left out, as `ty!!` is: Kotlin's `T & Any` for a type
+/// variable whose bounds hold null.
+pub(crate) fn non_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> Type<'db> {
+    let non_null = Type::new(db, ty.kind(db).clone(), Nullability::NotNull);
+    if holds_null(db, view, non_null) {
+        definitely_non_null(db, view, non_null)
+    } else {
+        non_null
+    }
+}
+
+/// Kotlin's `ty & Any`.
+pub(crate) fn definitely_non_null<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    let non_null = Type::new(db, ty.kind(db).clone(), Nullability::NotNull);
+    let parts = Box::new([non_null, top_class(db, view)]);
+    Type::new(db, TypeKind::Intersection(parts), Nullability::NotNull)
+}
+
+/// Whether `ty`, written without a `?`, is a Kotlin type variable that can
+/// still hold null, because each of its bounds can: an unbounded `T` is
+/// bounded by `Any?`. A variable whose bounds aren't known isn't.
+pub(crate) fn holds_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
+    /// How many variables, each the bound of the one before, are followed.
+    const LONGEST_CHAIN: usize = 16;
+
+    if !is_kotlin(view) {
+        return false;
+    }
+    let mut work = vec![(ty, 0)];
+    while let Some((ty, depth)) = work.pop() {
+        if ty.nullability(db) == Nullability::Nullable {
+            continue;
+        }
+        let TypeKind::TypeParam { owner, index } = ty.kind(db) else {
+            return false;
+        };
+        if depth > LONGEST_CHAIN {
+            return false;
+        }
+        let Some(bounds) =
+            crate::declared_bounds::declared_bounds_as_written(db, view, *owner, *index)
+        else {
+            return false;
+        };
+        work.extend(bounds.into_iter().map(|bound| (bound, depth + 1)));
+    }
+    true
+}
+
+/// What an arithmetic operator function gives for two unsigned integers:
+/// `ULong` where one is a `ULong`, and `UInt` otherwise. `None` where one
+/// isn't unsigned.
+pub(crate) fn unsigned_arithmetic_result<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    a: Type<'db>,
+    b: Type<'db>,
+) -> Option<Type<'db>> {
+    let (a, b) = (unsigned_name(db, a)?, unsigned_name(db, b)?);
+    let result = if a == "ULong" || b == "ULong" {
+        "ULong"
+    } else {
+        "UInt"
+    };
+    Some(builtin(db, view, result))
+}
+
+/// Whether kotlinc takes a parameter of the number type `a` over one of the
+/// unrelated number type `b`, whatever the nullability of either: an `Int`
+/// over any other integer and a `Short` over a `Byte`, the unsigned types
+/// alike, and a `Double` over a `Float`. Nothing decides between a `Long` and
+/// a `Short`.
+pub(crate) fn is_preferred_number<'db>(db: &'db dyn Db, a: Type<'db>, b: Type<'db>) -> bool {
+    use PrimitiveType::{Byte, Double, Float, Int, Long, Short};
+    let bare = |t: Type<'db>| t.with_nullability_stripped(db);
+    let (a, b) = (bare(a), bare(b));
+    match (primitive_of(db, a), primitive_of(db, b)) {
+        (Some(Int), Some(Long | Short | Byte))
+        | (Some(Short), Some(Byte))
+        | (Some(Double), Some(Float)) => true,
+        _ => matches!(
+            (unsigned_name(db, a), unsigned_name(db, b)),
+            (Some("UInt"), Some("ULong" | "UShort" | "UByte")) | (Some("UShort"), Some("UByte"))
+        ),
+    }
+}
+
+/// The element a spread of the array `array` supplies: that of a Kotlin or a
+/// Java array.
+pub(crate) fn array_element<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    array: Type<'db>,
+) -> Option<Type<'db>> {
+    match array.kind(db) {
+        TypeKind::Array(element) => Some(*element),
+        TypeKind::Applied { base, args, .. } => {
+            let fqn = base.fqn_ref(db);
+            let [name] = &fqn.class_path[..] else {
+                return None;
+            };
+            if fqn.package.as_str() != "kotlin" {
+                return None;
+            }
+            let element = name.strip_suffix("Array")?;
+            if element.is_empty() {
+                return match args.as_ref() {
+                    [TypeArg::Invariant(element) | TypeArg::Covariant(element)] => Some(*element),
+                    _ => None,
+                };
+            }
+            if let Some(primitive) = PrimitiveType::from_kotlin_name(element) {
+                return Some(value_type(db, view, primitive));
+            }
+            matches!(element, "UByte" | "UShort" | "UInt" | "ULong")
+                .then(|| builtin(db, view, element))
+        }
+        _ => None,
+    }
+}
+
+/// The variable-arity parameter type `array` as inference reads one, the
+/// array of its element.
+pub(crate) fn vararg_array<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    array: Type<'db>,
+) -> Type<'db> {
+    match array_element(db, view, array) {
+        Some(element) => Type::new(db, TypeKind::Array(element), array.nullability(db)),
+        None => array,
+    }
+}
+
+/// The non-null class of the Kotlin builtin type `name`, which takes no type
+/// arguments, as `view` reads it.
+pub(crate) fn builtin<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, name: &str) -> Type<'db> {
+    kotlin_class(db, view, name, Box::default()).unwrap_or_else(|| Type::new_error(db))
+}
+
+/// The non-null class of the Kotlin builtin type `name` applied to `args`, as
+/// `view` reads it.
+pub(crate) fn kotlin_class<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    name: &str,
+    args: Box<[TypeArg<'db>]>,
+) -> Option<Type<'db>> {
+    let base = vlie_def::kotlin_builtin_type_id_in_view(db, view, name)?;
+    Some(Type::new(
+        db,
+        TypeKind::Applied {
+            base,
+            args,
+            outer: None,
+        },
+        Nullability::NotNull,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    /// The views a Java file's and a Kotlin file's reader takes.
+    fn views(db: &TestDb, java: vlie_salsa::SourceFile) -> [ClassViewKey<'_>; 2] {
+        let java = ClassViewKey::of_file(db.db(), java.file_id(db.db()));
+        [java, ClassViewKey::POOL]
+    }
+
+    #[test]
+    fn a_value_type_is_a_primitive_to_java_and_a_class_to_kotlin() {
+        let (db, java) = TestDb::single_java("class A { }");
+        let [java, kotlin] = views(&db, java);
+        let db = db.db();
+        assert_eq!(
+            value_type(db, java, PrimitiveType::Int),
+            Type::new_primitive(db, PrimitiveType::Int)
+        );
+        assert_eq!(unit_type(db, java), Type::new_unit(db));
+        let int = value_type(db, kotlin, PrimitiveType::Int);
+        assert!(int.is_bare(db, WellKnownType::KotlinInt));
+        assert!(unit_type(db, kotlin).is_bare(db, WellKnownType::KotlinUnit));
+        assert_eq!(primitive_of(db, int), Some(PrimitiveType::Int));
+        assert_eq!(
+            primitive_of(db, crate::context::nullable_type(db, int)),
+            None
+        );
+    }
+
+    #[test]
+    fn kotlin_reads_a_java_array_as_an_array_class() {
+        let (db, _) = TestDb::single_java("class A { }");
+        let db = db.db();
+        let view = ClassViewKey::POOL;
+        let int = Type::new_primitive(db, PrimitiveType::Int);
+        let row = Type::new(db, TypeKind::Array(int), Nullability::Unknown);
+        let grid = Type::new(db, TypeKind::Array(row), Nullability::Unknown);
+        let read = |ty| crate::platform_reading::canonicalize_type_in_view(db, view, ty);
+
+        let row = read(row);
+        assert!(matches!(row.kind(db), TypeKind::Applied { base, args, .. }
+            if base.fqn(db).class_path[..] == ["IntArray"] && args.is_empty()));
+        assert_eq!(row.nullability(db), Nullability::Unknown);
+        assert_eq!(
+            array_element(db, view, row),
+            Some(value_type(db, view, PrimitiveType::Int))
+        );
+        assert_eq!(array_element(db, view, read(grid)), Some(row));
+        assert!(!read(grid).has_java_type(db));
+    }
 }

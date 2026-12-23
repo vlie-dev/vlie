@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use la_arena::Arena;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
@@ -17,8 +16,8 @@ use crate::source_map::CstPtr;
 use crate::{Body, BodySites, BodySourceMap, BodyWithSourceMap, FunctionLoc, PatId};
 
 use super::ctx::LoweringCtx;
-use super::lower_kotlin::declaration_values::DeclarationValues;
-use super::{lower_java, lower_kotlin};
+use super::inner::lower_inner_member;
+use super::{annotations, lower_java, lower_kotlin};
 use vlie_def::declaration_node as find_cst_node_by_ast_id;
 
 /// Called from the `function_body` Salsa tracked query in `lib.rs`.
@@ -86,6 +85,11 @@ fn lower_impl<'db>(
 
     let member_idx = match func.owner(db) {
         crate::BodyOwner::Member(index) => index as usize,
+        crate::BodyOwner::Accessor { setter, .. } => {
+            let property = func.property_item(db, &tree)?;
+            let decl = find_cst_node_by_ast_id(&cst_root, property.ast_id, language)?;
+            return lower_accessor(db, func, &decl, setter);
+        }
         // An annotation body outside an inner class went to
         // `lower_annotation_body` above, so no such owner reaches here.
         crate::BodyOwner::Annotations(_) => return None,
@@ -94,26 +98,6 @@ fn lower_impl<'db>(
         }
         crate::BodyOwner::ClassInit => {
             return lower_class_init(db, func, language, &cst_root, &tree, item_loc);
-        }
-        crate::BodyOwner::ParameterDefaults(index) => {
-            return lower_declaration_values(
-                db,
-                func,
-                language,
-                (&cst_root, &tree, item_loc),
-                index,
-                DeclarationValues::ParameterDefaults,
-            );
-        }
-        crate::BodyOwner::Accessors(index) => {
-            return lower_declaration_values(
-                db,
-                func,
-                language,
-                (&cst_root, &tree, item_loc),
-                index,
-                DeclarationValues::Accessors,
-            );
         }
     };
     let member = if item_loc.nesting.is_empty() {
@@ -132,7 +116,7 @@ fn lower_impl<'db>(
     let (func_ast_id, has_expression_body) = match (member, top_item) {
         (Some(member), _) => member_ast_id(member)?,
         (None, Item::Function(f)) => (f.ast_id, f.has_expression_body),
-        (None, Item::Property(p)) if p.has_initializer => (p.ast_id, true),
+        (None, Item::Property(p)) if p.has_value() => (p.ast_id, true),
         (None, _) => return None,
     };
 
@@ -173,33 +157,77 @@ fn lower_impl<'db>(
             (p, b)
         }
         Language::Kotlin | Language::KotlinScript => {
-            let p = lower_kotlin::lower_params(&mut ctx, &func_node);
-            let b = lower_kotlin::lower_function_body(&mut ctx, &func_node, has_expression_body);
-            (p, b)
+            let class = vlie_def::navigate_class_item(&tree, item_loc);
+            lower_kotlin_member(&mut ctx, &func_node, has_expression_body, class, || {
+                find_cst_node_by_ast_id(&cst_root, class?.ast_id, language)
+            })
         }
         _ => (Box::new([]) as Box<[PatId<'db>]>, None),
     };
 
-    let scopes = ctx.take_scopes();
-    Some(Arc::new(BodyWithSourceMap {
-        body: Body {
-            exprs: ctx.exprs,
-            pats: ctx.pats,
-            stmts: ctx.stmts,
-            bindings: ctx.bindings,
-            labels: ctx.labels,
-            params,
-            body_expr,
-            anonymous_classes: ctx.anonymous_classes.into_boxed_slice(),
-            local_classes: ctx.local_classes.into_boxed_slice(),
-            for_update_exprs: ctx.for_update_exprs.into_boxed_slice(),
-            loop_condition_tests: ctx.loop_condition_tests.into_boxed_slice(),
-            do_while_loops: ctx.do_while_loops.into_boxed_slice(),
-            statement_exprs: ctx.statement_exprs.into_boxed_slice(),
-        },
-        source_map: ctx.source_map,
-        scopes,
-    }))
+    Some(Arc::new(ctx.finish(params, body_expr)))
+}
+
+/// Lower the Kotlin declaration `node`, a function, a property with a value,
+/// a secondary constructor or an enum entry, which `class` declares when it
+/// is a member. `class_node` finds the class's own declaration, whose primary
+/// constructor's parameters a property's initializer sees.
+pub(super) fn lower_kotlin_member<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    has_expression_body: bool,
+    class: Option<&vlie_def::ClassItem>,
+    class_node: impl FnOnce() -> Option<SyntaxNode>,
+) -> (Box<[PatId<'db>]>, Option<crate::ExprId<'db>>) {
+    use lower_kotlin::members;
+    let class_name = class.and_then(|c| c.name.as_ref()).map(|n| n.as_str());
+    match node.kind() {
+        SyntaxKind::KT_PROPERTY_DECL => {
+            let params = class_node()
+                .map(|class| members::lower_primary_constructor_params(ctx, &class))
+                .unwrap_or_default();
+            // The constructor's own body evaluates its defaults.
+            ctx.param_defaults.clear();
+            (params, members::lower_property_value(ctx, node))
+        }
+        SyntaxKind::KT_ENUM_ENTRY => {
+            let entry = members::lower_enum_entry(ctx, node, class_name.unwrap_or_default());
+            (Box::new([]), Some(entry))
+        }
+        SyntaxKind::KT_SECONDARY_CONSTRUCTOR => {
+            let params = lower_kotlin::lower_params(ctx, node);
+            // Without a primary constructor the header names the superclass
+            // as it names an interface, with no arguments.
+            let superclass =
+                class.and_then(|c| c.superclass.as_ref().or_else(|| c.interfaces.first()));
+            let body = members::lower_secondary_constructor(ctx, node, class_name, superclass);
+            (params, body)
+        }
+        _ => {
+            let params = lower_kotlin::lower_params(ctx, node);
+            let body = lower_kotlin::lower_function_body(ctx, node, has_expression_body);
+            (params, body)
+        }
+    }
+}
+
+/// Lower the getter, or the setter when `setter`, of the property `decl`.
+/// `None` when it writes no implementation.
+pub(super) fn lower_accessor<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    func: FunctionLoc<'db>,
+    decl: &SyntaxNode,
+    setter: bool,
+) -> Option<Arc<BodyWithSourceMap<'db>>> {
+    let kind = if setter {
+        SyntaxKind::KT_SETTER
+    } else {
+        SyntaxKind::KT_GETTER
+    };
+    let accessor = decl.children().find(|c| c.kind() == kind)?;
+    let mut ctx = LoweringCtx::new(db, func);
+    let (params, body_expr) = lower_kotlin::members::lower_accessor(&mut ctx, decl, &accessor);
+    Some(Arc::new(ctx.finish(params, body_expr)))
 }
 
 /// Lower the implicit default constructor of the Java class `item_loc`
@@ -222,30 +250,11 @@ fn lower_default_constructor<'db>(
     let class_node = find_cst_node_by_ast_id(cst_root, class.ast_id, language)?;
     let mut ctx = LoweringCtx::new(db, func);
     let body_expr = lower_java::lower_default_constructor(&mut ctx, &class_node);
-    let scopes = ctx.take_scopes();
-    Some(Arc::new(BodyWithSourceMap {
-        body: Body {
-            exprs: ctx.exprs,
-            pats: ctx.pats,
-            stmts: ctx.stmts,
-            bindings: ctx.bindings,
-            labels: ctx.labels,
-            params: Box::new([]),
-            body_expr,
-            anonymous_classes: ctx.anonymous_classes.into_boxed_slice(),
-            local_classes: ctx.local_classes.into_boxed_slice(),
-            for_update_exprs: ctx.for_update_exprs.into_boxed_slice(),
-            loop_condition_tests: ctx.loop_condition_tests.into_boxed_slice(),
-            do_while_loops: ctx.do_while_loops.into_boxed_slice(),
-            statement_exprs: ctx.statement_exprs.into_boxed_slice(),
-        },
-        source_map: ctx.source_map,
-        scopes,
-    }))
+    Some(Arc::new(ctx.finish(Box::new([]), body_expr)))
 }
 
 /// Lower the element values of the annotations `annotated` writes, in the
-/// Java file of `func`, into one block of their own (ADR-0766): each value
+/// file of `func`, into one block of their own (ADR-0766): each value
 /// an expression statement, a nested annotation's values and an array's
 /// elements each one too. A field declaration that declares several
 /// variables gives its annotations to its first variable's body alone.
@@ -256,25 +265,37 @@ fn lower_annotation_body<'db>(
 ) -> Option<Arc<BodyWithSourceMap<'db>>> {
     let source_file = db.lookup_file(func.file(db))?;
     if source_file.language(db) != Language::Java {
-        return None;
+        let root = full_cst(db, source_file).cst();
+        // The annotations on the file are its own children.
+        let decl = match annotated {
+            crate::Annotated::Package => root,
+            _ => crate::bodies::annotation_sites(db, source_file, &root)
+                .into_iter()
+                .find(|(site, _)| *site == func)
+                .map(|(_, decl)| decl)?,
+        };
+        let written = annotations::on_kotlin(&decl);
+        let mut ctx = LoweringCtx::new(db, func);
+        let body_expr = annotations::lower_annotation_values(&mut ctx, &written, &[]);
+        return Some(Arc::new(ctx.finish(Box::new([]), body_expr)));
     }
     let cst_root = full_cst(db, source_file).cst();
     let tree = item_tree(db, source_file);
     let node_of = |ast_id| find_cst_node_by_ast_id(&cst_root, ast_id, Language::Java);
-    let mut annotations: Vec<SyntaxNode> = Vec::new();
+    let mut written: Vec<SyntaxNode> = Vec::new();
     let mut defaults: Vec<SyntaxNode> = Vec::new();
     match annotated {
         crate::Annotated::Package => {
             let package = cst_root
                 .children()
                 .find(|c| c.kind() == SyntaxKind::PACKAGE_DECL)?;
-            annotations.extend(annotations_on(&package));
+            written.extend(annotations::on_java(&package));
         }
         crate::Annotated::Member(index) if func.in_file_scope(db) => {
             let Some(Item::Class(class)) = tree.items.get(index as usize) else {
                 return None;
             };
-            annotations.extend(annotations_on(&node_of(class.ast_id)?));
+            written.extend(annotations::on_java(&node_of(class.ast_id)?));
         }
         crate::Annotated::Member(index) => {
             let class = vlie_def::navigate_class_item(tree, func.item_loc(db)?)?;
@@ -287,116 +308,50 @@ fn lower_annotation_body<'db>(
                 return None;
             }
             let node = node_of(ast_id)?;
-            let first_variable = match member {
-                MemberItem::Field(field) => node
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::DECLARATOR)
-                    .and_then(|d| super::util::node_ident_text(&d))
-                    .is_none_or(|first| first == field.name.as_str()),
+            let owned = match member {
+                MemberItem::Field(field) => {
+                    annotations::owns_field_annotations(&node, field.name.as_str())
+                }
                 _ => true,
             };
-            if first_variable {
-                annotations.extend(annotations_on(&node));
-            }
             if matches!(
                 node.kind(),
                 SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL
             ) {
-                annotations.extend(
-                    node.children()
-                        .filter(|c| c.kind() == SyntaxKind::PARAM_LIST)
-                        .flat_map(|list| list.children())
-                        .filter(|p| p.kind() == SyntaxKind::PARAM)
-                        .flat_map(|p| annotations_on(&p)),
-                );
+                written.extend(annotations::on_java_method(&node));
                 defaults.extend(
                     node.children_with_tokens()
                         .skip_while(|e| e.kind() != SyntaxKind::DEFAULT_KW)
                         .filter_map(|e| e.into_node()),
                 );
+            } else if owned {
+                written.extend(annotations::on_java(&node));
             }
         }
         crate::Annotated::RecordComponents => {
             let class = vlie_def::navigate_class_item(tree, func.item_loc(db)?)?;
             let node = node_of(class.ast_id)?;
-            annotations.extend(
+            written.extend(
                 // The header's component list is a child of the record.
                 node.children()
                     .flat_map(|list| list.children())
                     .filter(|c| c.kind() == SyntaxKind::RECORD_COMPONENT)
-                    .flat_map(|c| annotations_on(&c)),
+                    .flat_map(|c| annotations::on_java(&c)),
             );
         }
     }
     let mut ctx = LoweringCtx::new(db, func);
-    let body_expr = lower_java::lower_annotation_values(&mut ctx, &annotations, &defaults);
-    let scopes = ctx.take_scopes();
-    Some(Arc::new(BodyWithSourceMap {
-        body: Body {
-            exprs: ctx.exprs,
-            pats: ctx.pats,
-            stmts: ctx.stmts,
-            bindings: ctx.bindings,
-            labels: ctx.labels,
-            params: Box::new([]),
-            body_expr,
-            anonymous_classes: ctx.anonymous_classes.into_boxed_slice(),
-            local_classes: ctx.local_classes.into_boxed_slice(),
-            for_update_exprs: ctx.for_update_exprs.into_boxed_slice(),
-            loop_condition_tests: ctx.loop_condition_tests.into_boxed_slice(),
-            do_while_loops: ctx.do_while_loops.into_boxed_slice(),
-            statement_exprs: ctx.statement_exprs.into_boxed_slice(),
-        },
-        source_map: ctx.source_map,
-        scopes,
-    }))
-}
-
-/// The annotations written on the declaration `node`, directly or in its
-/// modifier list, in source order. An annotation after `default` is an
-/// element's default value, which isn't written on the element.
-fn annotations_on(node: &SyntaxNode) -> Vec<SyntaxNode> {
-    node.children_with_tokens()
-        .take_while(|e| e.kind() != SyntaxKind::DEFAULT_KW)
-        .filter_map(|e| e.into_node())
-        .flat_map(|c| match c.kind() {
-            SyntaxKind::ANNOTATION => vec![c],
-            SyntaxKind::MODIFIER_LIST => c
-                .children()
-                .filter(|a| a.kind() == SyntaxKind::ANNOTATION)
-                .collect(),
-            _ => Vec::new(),
-        })
-        .collect()
-}
-
-/// Lower the default values or the accessors a Kotlin declaration writes,
-/// the body of a [`crate::BodyOwner::ParameterDefaults`] or
-/// [`crate::BodyOwner::Accessors`] address; `None`, for the empty body, in a
-/// Java file.
-fn lower_declaration_values<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    func: FunctionLoc<'db>,
-    language: Language,
-    (cst_root, tree, item_loc): (&SyntaxNode, &vlie_def::ItemTree, &vlie_def::ItemLoc),
-    index: u32,
-    values: DeclarationValues,
-) -> Option<Arc<BodyWithSourceMap<'db>>> {
-    if !matches!(language, Language::Kotlin | Language::KotlinScript) {
-        return None;
-    }
-    let ctx = LoweringCtx::new(db, func);
-    lower_kotlin::declaration_values::lower(ctx, cst_root, tree, item_loc, index, values)
+    let body_expr = annotations::lower_annotation_values(&mut ctx, &written, &defaults);
+    Some(Arc::new(ctx.finish(Box::new([]), body_expr)))
 }
 
 /// Lower the initialization body of a Kotlin class, the body of a
-/// [`crate::BodyOwner::ClassInit`] address: its property declarations and
-/// `init` blocks, in source order, as a single synthetic block, with the
-/// primary-constructor parameters as the body's params so initializers and
-/// `init` blocks can reference them.
+/// [`crate::BodyOwner::ClassInit`] address: what creating an instance runs
+/// ([`lower_kotlin::members::lower_class_init`]), as a single synthetic
+/// block, with the primary constructor's parameters as the body's.
 ///
 /// `None`, for the empty fallback body, when the class node can't be
-/// located, the class has no body, or the file is not Kotlin.
+/// located or the file is not Kotlin.
 fn lower_class_init<'db>(
     db: &'db dyn vlie_salsa::Db,
     func: FunctionLoc<'db>,
@@ -421,36 +376,9 @@ fn lower_class_init<'db>(
     let class_node = find_cst_node_by_ast_id(cst_root, class_item.ast_id, language)?;
 
     let mut ctx = LoweringCtx::new(db, func);
-
-    let params: Box<[PatId<'db>]> = primary_ctor_params(&class_node)
-        .iter()
-        .map(|p| lower_kotlin::lower_param(&mut ctx, p))
-        .collect::<Vec<_>>()
-        .into_boxed_slice();
-
-    let body_expr =
-        kt_class_body(&class_node).map(|body| lower_kotlin::lower_class_init_body(&mut ctx, &body));
-
-    let scopes = ctx.take_scopes();
-    Some(Arc::new(BodyWithSourceMap {
-        body: Body {
-            exprs: ctx.exprs,
-            pats: ctx.pats,
-            stmts: ctx.stmts,
-            bindings: ctx.bindings,
-            labels: ctx.labels,
-            params,
-            body_expr,
-            anonymous_classes: ctx.anonymous_classes.into_boxed_slice(),
-            local_classes: ctx.local_classes.into_boxed_slice(),
-            for_update_exprs: ctx.for_update_exprs.into_boxed_slice(),
-            loop_condition_tests: ctx.loop_condition_tests.into_boxed_slice(),
-            do_while_loops: ctx.do_while_loops.into_boxed_slice(),
-            statement_exprs: ctx.statement_exprs.into_boxed_slice(),
-        },
-        source_map: ctx.source_map,
-        scopes,
-    }))
+    let params = lower_kotlin::members::lower_primary_constructor_params(&mut ctx, &class_node);
+    let body_expr = lower_kotlin::members::lower_class_init(&mut ctx, &class_node);
+    Some(Arc::new(ctx.finish(params, body_expr)))
 }
 
 /// A Java class's field-initialization body (JLS 16.9) and the facts its
@@ -675,27 +603,8 @@ fn lower_field_init_body<'db>(
     let mut ctx = LoweringCtx::new(db, scope);
     let lowered = lower_java::lower_field_init(&mut ctx, class_body, kind, ctor, plugin, overrides);
     let body_expr = lowered.body?;
-    let scopes = ctx.take_scopes();
     Some(FieldInitBody {
-        body: BodyWithSourceMap {
-            body: Body {
-                exprs: ctx.exprs,
-                pats: ctx.pats,
-                stmts: ctx.stmts,
-                bindings: ctx.bindings,
-                labels: ctx.labels,
-                params: Box::new([]),
-                body_expr: Some(body_expr),
-                anonymous_classes: ctx.anonymous_classes.into_boxed_slice(),
-                local_classes: ctx.local_classes.into_boxed_slice(),
-                for_update_exprs: ctx.for_update_exprs.into_boxed_slice(),
-                loop_condition_tests: ctx.loop_condition_tests.into_boxed_slice(),
-                do_while_loops: ctx.do_while_loops.into_boxed_slice(),
-                statement_exprs: ctx.statement_exprs.into_boxed_slice(),
-            },
-            source_map: ctx.source_map,
-            scopes,
-        },
+        body: ctx.finish(Box::new([]), Some(body_expr)),
         fields: lowered.fields.into_boxed_slice(),
         delegates: lowered.delegates,
         end: lowered.end,
@@ -704,70 +613,15 @@ fn lower_field_init_body<'db>(
     })
 }
 
-/// The `KT_CLASS_BODY` of a class declaration node, if present.
-fn kt_class_body(class_node: &SyntaxNode) -> Option<SyntaxNode> {
-    class_node
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_CLASS_BODY)
-}
-
-/// The primary-constructor parameters (`KT_CLASS_PARAM`) of a class node — either
-/// a direct `KT_CLASS_PARAM_LIST` child or one nested under a
-/// `KT_PRIMARY_CONSTRUCTOR`. Empty when the class has no primary constructor.
-fn primary_ctor_params(class_node: &SyntaxNode) -> Vec<SyntaxNode> {
-    let param_list = class_node
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM_LIST)
-        .or_else(|| {
-            class_node
-                .children()
-                .find(|c| c.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
-                .and_then(|pc| {
-                    pc.children()
-                        .find(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM_LIST)
-                })
-        });
-    param_list
-        .map(|pl| {
-            pl.children()
-                .filter(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 fn empty_body_with_source_map<'db>() -> Arc<BodyWithSourceMap<'db>> {
     // Produced when the function node can't be located in the full-parse CST
     // (e.g., diet/full CST mismatch caused by a parser bug).
     // body_expr = None signals no body could be produced.
     Arc::new(BodyWithSourceMap {
-        body: Body {
-            exprs: Arena::new(),
-            pats: Arena::new(),
-            stmts: Arena::new(),
-            bindings: Arena::new(),
-            labels: Arena::new(),
-            params: Box::new([]),
-            body_expr: None,
-            anonymous_classes: Box::new([]),
-            local_classes: Box::new([]),
-            for_update_exprs: Box::new([]),
-            loop_condition_tests: Box::new([]),
-            do_while_loops: Box::new([]),
-            statement_exprs: Box::new([]),
-        },
+        body: Body::default(),
         source_map: BodySourceMap::default(),
         scopes: BodyScopes::empty(),
     })
-}
-
-/// The function whose body declares the class `func` is a member of: `func`
-/// without the last step of its path.
-pub fn declaring_function<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    func: FunctionLoc<'db>,
-) -> FunctionLoc<'db> {
-    func.parent(db)
 }
 
 /// Whether `func` is the default constructor of a Java class (JLS 8.8.9):
@@ -810,7 +664,7 @@ pub fn is_initializer(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool {
 /// an enum it allows (`Attr.visitNewClass`).
 pub fn is_enum_constant(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool {
     if func.inner_step(db).is_some() {
-        return false;
+        return super::inner::is_inner_enum_constant(db, func);
     }
     let Some(source_file) = db.lookup_file(func.file(db)) else {
         return false;
@@ -819,225 +673,6 @@ pub fn is_enum_constant(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool 
     func.item_loc(db)
         .and_then(|loc| vlie_def::class_member(tree, loc, func.member(db)?))
         .is_some_and(|member| matches!(member, MemberItem::EnumConstant(_)))
-}
-
-/// The record of method `method_idx` of the class `class` declared in `body`.
-pub fn inner_method_info<'a>(
-    body: &'a Body<'_>,
-    class: crate::InnerClass,
-    method_idx: u32,
-) -> Option<&'a crate::AnonMethodInfo> {
-    let (methods, _) = inner_class_members(body, class)?;
-    methods.get(method_idx as usize)
-}
-
-/// The methods and other bodies of the class `class` declared in `body`.
-fn inner_class_members<'a>(
-    body: &'a Body<'_>,
-    class: crate::InnerClass,
-) -> Option<(&'a [crate::AnonMethodInfo], &'a crate::InnerBodies)> {
-    match class {
-        crate::InnerClass::Anonymous(i) => {
-            let info = body.anonymous_classes.get(i as usize)?;
-            Some((&info.methods, &info.bodies))
-        }
-        crate::InnerClass::Local(i) => {
-            let info = body.local_classes.get(i as usize)?;
-            Some((&info.methods, &info.bodies))
-        }
-    }
-}
-
-/// The declaration of the anonymous- or local-class method or constructor
-/// `func` names, read from its own declaration the way the item tree reads a
-/// member, or `None` when `func` names no such member.
-pub fn inner_member_item<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    func: FunctionLoc<'db>,
-) -> Option<vlie_def::MemberItem> {
-    let class = func.inner_class(db)?;
-    let method_idx = func.inner_method_index(db)?;
-    let file_id = func.file(db);
-    let parent = crate::function_body(db, declaring_function(db, func));
-    let method_info = inner_method_info(&parent.body, class, method_idx)?;
-    let source_file = db.lookup_file(file_id)?;
-    let language = source_file.language(db);
-    let cst_root = full_cst(db, source_file).cst();
-    let node = find_cst_node_by_ptr(&cst_root, &method_info.cst_ptr)?;
-    if node.kind() == SyntaxKind::CONSTRUCTOR_DECL {
-        return vlie_def::java_constructor_item_from_node(file_id, &node)
-            .map(vlie_def::MemberItem::Constructor);
-    }
-    vlie_def::method_item_from_node(file_id, &node, language).map(vlie_def::MemberItem::Method)
-}
-
-/// [`inner_member_item`] when it is a method, which a constructor isn't.
-pub fn anonymous_method_item<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    func: FunctionLoc<'db>,
-) -> Option<vlie_def::FunctionItem> {
-    match inner_member_item(db, func)? {
-        vlie_def::MemberItem::Method(f) => Some(f),
-        _ => None,
-    }
-}
-
-/// The declaration of the field of a Java anonymous or local class whose
-/// initializer `func` is, read from its own declaration the way the item
-/// tree reads a member field, or `None` when `func` is no such body.
-pub fn inner_field_item(
-    db: &dyn vlie_salsa::Db,
-    func: FunctionLoc<'_>,
-) -> Option<vlie_def::FieldItem> {
-    let step = func.inner_step(db)?;
-    let crate::InnerMember::Field(index) = step.member else {
-        return None;
-    };
-    let parent = crate::function_body(db, declaring_function(db, func));
-    let (_, bodies) = inner_class_members(&parent.body, step.class)?;
-    let field = bodies.fields.get(index as usize)?;
-    let source_file = db.lookup_file(func.file(db))?;
-    let cst_root = full_cst(db, source_file).cst();
-    let node = find_cst_node_by_ptr(&cst_root, &field.cst_ptr)?;
-    vlie_def::java_field_items_from_node(func.file(db), &node)
-        .into_iter()
-        .find(|item| item.name.as_str() == field.name.as_str())
-}
-
-/// Whether `func` is the initializer of a static field or a static
-/// initializer block of a Java anonymous or local class, a local interface's
-/// fields being implicitly static (JLS 9.3). `false` for any other body.
-pub fn is_static_inner_member(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool {
-    let Some(step) = func.inner_step(db) else {
-        return false;
-    };
-    let parent = crate::function_body(db, declaring_function(db, func));
-    let Some((_, bodies)) = inner_class_members(&parent.body, step.class) else {
-        return false;
-    };
-    let ptr = match step.member {
-        crate::InnerMember::Method(_) | crate::InnerMember::DefaultConstructor => return false,
-        crate::InnerMember::Field(index) => match bodies.fields.get(index as usize) {
-            Some(field) => &field.cst_ptr,
-            None => return false,
-        },
-        crate::InnerMember::Initializer(index) => match bodies.initializers.get(index as usize) {
-            Some(ptr) => ptr,
-            None => return false,
-        },
-    };
-    let in_interface = match step.class {
-        crate::InnerClass::Local(i) => parent
-            .body
-            .local_classes
-            .get(i as usize)
-            .is_some_and(|info| info.declaration_site.kind == SyntaxKind::INTERFACE_DECL),
-        crate::InnerClass::Anonymous(_) => false,
-    };
-    if in_interface && matches!(step.member, crate::InnerMember::Field(_)) {
-        return true;
-    }
-    let Some(source_file) = db.lookup_file(func.file(db)) else {
-        return false;
-    };
-    let cst_root = full_cst(db, source_file).cst();
-    let Some(node) = find_cst_node_by_ptr(&cst_root, ptr) else {
-        return false;
-    };
-    let has_static = |n: &SyntaxNode| {
-        n.children_with_tokens()
-            .any(|e| e.kind() == SyntaxKind::STATIC_KW)
-    };
-    has_static(&node)
-        || node
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
-            .any(|m| has_static(&m))
-}
-
-/// Lower the member `step` names of a class declared in the body of `func`'s
-/// parent: a method's body, a field's initializer or an initializer block,
-/// each read from the node the parent's lowering recorded.
-fn lower_inner_member<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    func: FunctionLoc<'db>,
-    step: crate::InnerStep,
-) -> Option<Arc<BodyWithSourceMap<'db>>> {
-    let file_id = func.file(db);
-    let parent = crate::function_body(db, declaring_function(db, func));
-    let (methods, bodies) = inner_class_members(&parent.body, step.class)?;
-
-    let source_file = db.lookup_file(file_id)?;
-    let language = source_file.language(db);
-    let cst_root = full_cst(db, source_file).cst();
-
-    let mut ctx = LoweringCtx::new(db, func);
-    let (params, body_expr) = match (step.member, language) {
-        (crate::InnerMember::Method(index), _) => {
-            let method_info = methods.get(index as usize)?;
-            let method_node = find_cst_node_by_ptr(&cst_root, &method_info.cst_ptr)?;
-            match language {
-                Language::Java => {
-                    let p = lower_java::lower_params(&mut ctx, &method_node);
-                    let b = lower_java::lower_function_body(&mut ctx, &method_node);
-                    (p, b)
-                }
-                Language::Kotlin | Language::KotlinScript => {
-                    let p = lower_kotlin::lower_params(&mut ctx, &method_node);
-                    let b = lower_kotlin::lower_function_body(
-                        &mut ctx,
-                        &method_node,
-                        method_info.has_expression_body,
-                    );
-                    (p, b)
-                }
-                _ => (Box::new([]) as Box<[PatId<'db>]>, None),
-            }
-        }
-        (crate::InnerMember::Field(index), Language::Java) => {
-            let field = bodies.fields.get(index as usize)?;
-            let field_node = find_cst_node_by_ptr(&cst_root, &field.cst_ptr)?;
-            let b = lower_java::lower_field_initializer(&mut ctx, &field_node, &field.name);
-            (Box::new([]) as Box<[PatId<'db>]>, b)
-        }
-        (crate::InnerMember::Initializer(index), Language::Java) => {
-            let ptr = bodies.initializers.get(index as usize)?;
-            let node = find_cst_node_by_ptr(&cst_root, ptr)?;
-            let b = lower_java::lower_function_body(&mut ctx, &node);
-            (Box::new([]) as Box<[PatId<'db>]>, b)
-        }
-        (crate::InnerMember::DefaultConstructor, Language::Java) => {
-            let crate::InnerClass::Local(index) = step.class else {
-                return None;
-            };
-            let class = parent.body.local_classes.get(index as usize)?;
-            let class_node = find_cst_node_by_ptr(&cst_root, &class.declaration_site)?;
-            let b = lower_java::lower_default_constructor(&mut ctx, &class_node);
-            (Box::new([]) as Box<[PatId<'db>]>, b)
-        }
-        _ => return None,
-    };
-
-    let scopes = ctx.take_scopes();
-    Some(Arc::new(BodyWithSourceMap {
-        body: Body {
-            exprs: ctx.exprs,
-            pats: ctx.pats,
-            stmts: ctx.stmts,
-            bindings: ctx.bindings,
-            labels: ctx.labels,
-            params,
-            body_expr,
-            anonymous_classes: ctx.anonymous_classes.into_boxed_slice(),
-            local_classes: ctx.local_classes.into_boxed_slice(),
-            for_update_exprs: ctx.for_update_exprs.into_boxed_slice(),
-            loop_condition_tests: ctx.loop_condition_tests.into_boxed_slice(),
-            do_while_loops: ctx.do_while_loops.into_boxed_slice(),
-            statement_exprs: ctx.statement_exprs.into_boxed_slice(),
-        },
-        source_map: ctx.source_map,
-        scopes,
-    }))
 }
 
 /// Find the CST node whose kind and text range match `ptr`, searching the subtree
@@ -1064,7 +699,7 @@ fn member_ast_id(member: &MemberItem) -> Option<(FileAstId, bool)> {
         MemberItem::Method(f) => Some((f.ast_id, f.has_expression_body)),
         MemberItem::Constructor(c) => Some((c.ast_id, false)),
         MemberItem::Field(f) => Some((f.ast_id, false)),
-        MemberItem::Property(p) if p.has_initializer => Some((p.ast_id, true)),
+        MemberItem::Property(p) if p.has_value() => Some((p.ast_id, true)),
         MemberItem::Initializer(i) => Some((i.ast_id, false)),
         MemberItem::EnumConstant(c) => Some((c.ast_id, false)),
         _ => None,

@@ -1034,6 +1034,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 body,
                 catches,
                 finally,
+                ..
             } => {
                 let body = *body;
                 let catches = catches.clone();
@@ -1528,6 +1529,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 body,
                 catches,
                 finally,
+                ..
             } => {
                 let (body, catches, finally) = (*body, catches.clone(), *finally);
                 let caught: Vec<TypeId<'db>> = catches
@@ -1578,6 +1580,7 @@ fn push_children<'db>(
         | Expr::This { .. }
         | Expr::Super { .. }
         | Expr::ClassLiteral(_)
+        | Expr::ClassRef(_)
         | Expr::Foreign(_)
         | Expr::Continue { .. }
         | Expr::MethodRef { receiver: None, .. } => {}
@@ -1661,7 +1664,15 @@ fn push_children<'db>(
             out.push(then_branch);
             out.extend(else_branch);
         }
-        Expr::Loop { body: b, .. } => out.push(b),
+        Expr::Loop { body: b, step, .. } => {
+            out.push(b);
+            out.extend(step);
+        }
+        Expr::Assert { condition, message } => {
+            out.push(condition);
+            out.extend(message);
+        }
+        Expr::ForEach { source, .. } => out.push(source),
         Expr::Block { stmts, tail, .. } => {
             for s in stmts.iter() {
                 match &body.stmts[*s] {

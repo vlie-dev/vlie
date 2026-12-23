@@ -32,11 +32,18 @@ const KOTLIN_CLASSIFIER_KINDS: &[SyntaxKind] = &[
 /// declaration nodes they visit.
 #[derive(Default)]
 struct KotlinNameBucket {
-    seen: FxHashMap<(u32, String), usize>,
+    /// `(enclosing scope offset, name, what else tells it apart) → count`.
+    seen: FxHashMap<(u32, String, String), usize>,
 }
 
 impl KotlinNameBucket {
-    fn record(&mut self, node: &SyntaxNode, kind: DiagnosticKind, out: &mut Vec<Diagnostic>) {
+    fn record(
+        &mut self,
+        node: &SyntaxNode,
+        distinction: String,
+        kind: DiagnosticKind,
+        out: &mut Vec<Diagnostic>,
+    ) {
         let Some(name_node) = kotlin_name_node(node) else {
             return;
         };
@@ -47,7 +54,10 @@ impl KotlinNameBucket {
             .parent()
             .map(|p| u32::from(p.text_range().start()))
             .unwrap_or(0);
-        let count = self.seen.entry((scope, name.clone())).or_insert(0);
+        let count = self
+            .seen
+            .entry((scope, name.clone(), distinction))
+            .or_insert(0);
         *count += 1;
         if *count >= 2 {
             out.push(Diagnostic::with_args(
@@ -60,8 +70,9 @@ impl KotlinNameBucket {
 }
 
 /// K05001 — two property declarations in one scope share a simple name
-/// (`val item = 1; val item = 2`). Functions are excluded: same-named functions
-/// are governed by overload resolution, not redeclaration.
+/// (`val item = 1; val item = 2`), an extension receiver and context
+/// parameters. Functions are excluded: same-named functions are governed by
+/// overload resolution, not redeclaration.
 pub struct KotlinRedeclarationCheck;
 
 impl SemanticCheck for KotlinRedeclarationCheck {
@@ -86,8 +97,15 @@ impl SemanticVisitor for KotlinRedeclarationVisitor {
         &[SyntaxKind::KT_PROPERTY_DECL]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        self.0.record(node, DiagnosticKind::KRedeclaration, out);
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if is_hidden_by_deprecation(node) {
+            return;
+        }
+        // A receiver that doesn't resolve is never taken for another's.
+        if let Some(inputs) = receiver_and_context_key(node, cx) {
+            self.0
+                .record(node, inputs, DiagnosticKind::KRedeclaration, out);
+        }
     }
 }
 
@@ -118,15 +136,20 @@ impl SemanticVisitor for KotlinClassifierRedeclarationVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        self.0
-            .record(node, DiagnosticKind::KClassifierRedeclaration, out);
+        self.0.record(
+            node,
+            String::new(),
+            DiagnosticKind::KClassifierRedeclaration,
+            out,
+        );
     }
 }
 
 // ── K05003 KConflictingOverloads ──────────────────────────────────────────────
 
 /// K05003 — two function declarations in one scope share a name and an identical
-/// parameter-type signature.
+/// parameter-type signature, extension receiver and context parameters
+/// included.
 ///
 /// Sound subset: the signature key is built only from *resolved* declared types —
 /// each parameter (and extension receiver) type is resolved to its canonical
@@ -168,6 +191,9 @@ impl SemanticVisitor for KotlinConflictingOverloadsVisitor {
         let Some(name) = ident_text(&name_node) else {
             return;
         };
+        if is_hidden_by_deprecation(node) {
+            return;
+        }
         let Some(sig) = overload_signature_key(node, cx) else {
             return; // an unresolved / type-parameter signature is never compared
         };
@@ -187,22 +213,35 @@ impl SemanticVisitor for KotlinConflictingOverloadsVisitor {
     }
 }
 
+/// Whether `node` is annotated `@Deprecated(level = DeprecationLevel.HIDDEN)`,
+/// which leaves its name free for another declaration.
+fn is_hidden_by_deprecation(node: &SyntaxNode) -> bool {
+    node.children()
+        .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
+        .flat_map(|list| list.children())
+        .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
+        .any(|annotation| {
+            let names = annotation
+                .descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .filter(|t| t.kind() == SyntaxKind::IDENT);
+            let mut deprecated = false;
+            for name in names {
+                match name.text() {
+                    "Deprecated" => deprecated = true,
+                    "HIDDEN" if deprecated => return true,
+                    _ => {}
+                }
+            }
+            false
+        })
+}
+
 /// Build a canonical signature key for a function, or `None` if any part fails to
 /// resolve (so the function is excluded from overload comparison).
 fn overload_signature_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
-    let mut key = String::new();
-
-    // Extension receiver, if any, is part of the signature.
-    if let Some(recv) = node
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_RECEIVER_TYPE)
-    {
-        let ty = recv.children().find(|c| is_kt_type_node(c.kind()))?;
-        key.push_str("recv:");
-        key.push_str(&type_node_key(&ty, cx)?);
-        key.push('|');
-    }
-
+    let mut key = type_parameters_key(node);
+    key.push_str(&receiver_and_context_key(node, cx)?);
     key.push('(');
     for list in node
         .children()
@@ -218,6 +257,52 @@ fn overload_signature_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option
         }
     }
     key.push(')');
+    Some(key)
+}
+
+/// The part of a function's signature its type parameters make, which is
+/// their number: `fun <T> f()` and `fun f()` are two overloads, and two
+/// functions whose bounds alone differ conflict.
+fn type_parameters_key(node: &SyntaxNode) -> String {
+    let count = node
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
+        .flat_map(|list| list.children())
+        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM)
+        .count();
+    format!("<{count}>")
+}
+
+/// The part of a declaration's signature its context parameters and its
+/// extension receiver make, or `None` if any of their types fails to
+/// resolve. Empty for a declaration with neither.
+fn receiver_and_context_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
+    let mut key = String::new();
+    let in_parameter_list = node
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
+        .flat_map(|list| list.children());
+    let context = node
+        .children()
+        .chain(in_parameter_list)
+        .filter(|c| c.kind() == SyntaxKind::KT_CONTEXT_RECEIVER_LIST)
+        .flat_map(|list| list.children())
+        .filter(|c| c.kind() == SyntaxKind::KT_PARAM);
+    for param in context {
+        let ty = param.children().find(|c| is_kt_type_node(c.kind()))?;
+        key.push_str("context:");
+        key.push_str(&type_node_key(&ty, cx)?);
+        key.push('|');
+    }
+    if let Some(recv) = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::KT_RECEIVER_TYPE)
+    {
+        let ty = recv.children().find(|c| is_kt_type_node(c.kind()))?;
+        key.push_str("recv:");
+        key.push_str(&type_node_key(&ty, cx)?);
+        key.push('|');
+    }
     Some(key)
 }
 

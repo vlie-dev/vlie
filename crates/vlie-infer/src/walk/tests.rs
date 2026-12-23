@@ -2892,10 +2892,8 @@ fn generic_top_level_call_infers_return_type() {
         .find(|(_, e)| matches!(e, vlie_hir::Expr::Call { .. }))
         .and_then(|(id, _)| result.expr_types.get(id));
     assert!(
-        matches!(
-            call_ty.map(|t| t.kind(db.db()).clone()),
-            Some(TypeKind::Primitive(vlie_types::PrimitiveType::Int))
-        ),
+        call_ty.is_some_and(|t| crate::kotlin_view::primitive_of(db.db(), t)
+            == Some(vlie_types::PrimitiveType::Int)),
         "id(5) must infer Int, got {:?}",
         call_ty.map(|t| t.kind(db.db()))
     );

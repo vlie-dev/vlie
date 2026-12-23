@@ -1304,7 +1304,7 @@ fn constant(value: &api::FieldConstant) -> Constant {
         F::Long(v) => Constant::Long(*v),
         F::Float(v) => Constant::Float(*v),
         F::Double(v) => Constant::Double(*v),
-        F::String(v) => Constant::String(v.clone()),
+        F::String(v) => Constant::String(v.clone().into()),
     }
 }
 

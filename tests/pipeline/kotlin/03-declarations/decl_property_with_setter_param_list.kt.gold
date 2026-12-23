@@ -55,7 +55,7 @@ KT_SOURCE_FILE
       KT_BLOCK
         WHITESPACE " "
         L_BRACE "{"
-        KT_BINARY_EXPR
+        KT_ASSIGNMENT_STMT
           KT_NAME_EXPR
             KT_NAME_REF
               WHITESPACE " "

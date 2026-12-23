@@ -356,27 +356,28 @@ Body {
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 142..146, kind: IDENT })
     Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 165..166, kind: IDENT })
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(4)), mut: false) @Some(CstPtr { range: 180..181, kind: IDENT })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 180..181, kind: IDENT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
     Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "component1", args: [], type_args: []) @None
     Idx::<Expr<'_>>(2) = Expr::LocalRef(Idx::<Binding<'_>>(2)) @None
     Idx::<Expr<'_>>(3) = Expr::FieldAccess(Idx::<Expr<'_>>(2), "left") @None
-    Idx::<Expr<'_>>(4) = Expr::FieldAccess(Idx::<Expr<'_>>(2), "right") @None
-    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["left"] }) @Some(CstPtr { range: 210..214, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 216..218, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(7) = Expr::BinaryOp(Idx::<Expr<'_>>(5), Add, Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 210..218, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(8) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 220..222, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(9) = Expr::FieldAccess(Idx::<Expr<'_>>(8), "length") @Some(CstPtr { range: 220..229, kind: KT_DOT_EXPR })
-    Idx::<Expr<'_>>(10) = Expr::BinaryOp(Idx::<Expr<'_>>(7), Add, Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 210..229, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(11) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(10)], type_args: []) @Some(CstPtr { range: 193..230, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: Some(Idx::<Expr<'_>>(11)), ) @Some(CstPtr { range: 193..230, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(13) = Expr::Lambda(params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(2)], param_types: [None, None], return_type: None, body: Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 138..236, kind: KT_LAMBDA_EXPR })
-    Idx::<Expr<'_>>(14) = Expr::Call(method: "consume", args: [Idx::<Expr<'_>>(13)], type_args: []) @Some(CstPtr { range: 126..236, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(14)), ) @Some(CstPtr { range: 124..238, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::LocalRef(Idx::<Binding<'_>>(2)) @None
+    Idx::<Expr<'_>>(5) = Expr::FieldAccess(Idx::<Expr<'_>>(4), "right") @None
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["left"] }) @Some(CstPtr { range: 210..214, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 216..218, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::BinaryOp(Idx::<Expr<'_>>(6), Add, Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 210..218, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 220..222, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::FieldAccess(Idx::<Expr<'_>>(9), "length") @Some(CstPtr { range: 220..229, kind: KT_DOT_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::BinaryOp(Idx::<Expr<'_>>(8), Add, Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 210..229, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(11)], type_args: []) @Some(CstPtr { range: 193..230, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: Some(Idx::<Expr<'_>>(12)), ) @Some(CstPtr { range: 193..230, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(14) = Expr::Lambda(params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(2)], param_types: [None, None], return_type: None, body: Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 138..236, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::Call(method: "consume", args: [Idx::<Expr<'_>>(14)], type_args: []) @Some(CstPtr { range: 126..236, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(16) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(15)), ) @Some(CstPtr { range: 124..238, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(15))
+  body_expr: Some(Idx::<Expr<'_>>(16))
 }
 
 ## Scopes (destructuringLambda)
@@ -397,6 +398,7 @@ Scopes {
   <no range>  <?>                   Call                Int
   <no range>  <?>                   LocalRef            Pair2
   <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   LocalRef            Pair2
   <no range>  <?>                   FieldAccess         String
   210..214    "left"                Path                Int
   216..218    " a"                  Path                Int

@@ -277,27 +277,26 @@ Body {
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("var"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: false) @Some(CstPtr { range: 29..40, kind: DECLARATOR })
     Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 43..51, kind: EXPR_STMT })
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
-    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
-    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 20..53, kind: TRY_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(8)) @None
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 20..53, kind: TRY_STMT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Call(method: "open", args: [], type_args: []) @Some(CstPtr { range: 33..40, kind: CALL_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["r"] }) @Some(CstPtr { range: 48..49, kind: NAME_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Call(method: "use", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 43..50, kind: CALL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 41..53, kind: BLOCK })
-    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(2)], tail: None, ) @None
-    Idx::<Expr<'_>>(5) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
-    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Null }) @None
-    Idx::<Expr<'_>>(7) = Expr::BinaryOp(Idx::<Expr<'_>>(5), Ne, Idx::<Expr<'_>>(6)) @None
-    Idx::<Expr<'_>>(8) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
-    Idx::<Expr<'_>>(9) = Expr::Call(recv: Idx::<Expr<'_>>(8), method: "close", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @None
-    Idx::<Expr<'_>>(11) = Expr::If(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(10), None) @None
-    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @None
-    Idx::<Expr<'_>>(13) = Expr::Try(Idx::<Expr<'_>>(4), [], Some(Idx::<Expr<'_>>(12))) @Some(CstPtr { range: 20..53, kind: TRY_STMT })
-    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 18..55, kind: BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Null }) @None
+    Idx::<Expr<'_>>(6) = Expr::BinaryOp(Idx::<Expr<'_>>(4), Ne, Idx::<Expr<'_>>(5)) @None
+    Idx::<Expr<'_>>(7) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(8) = Expr::Call(recv: Idx::<Expr<'_>>(7), method: "close", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(10) = Expr::If(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(9), None) @None
+    Idx::<Expr<'_>>(11) = Expr::Try(Idx::<Expr<'_>>(3), [], Some(Idx::<Expr<'_>>(10)), resource: Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(3)], tail: None, ) @None
+    Idx::<Expr<'_>>(13) = Expr::Try(Idx::<Expr<'_>>(12), [], None) @Some(CstPtr { range: 20..53, kind: TRY_STMT })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 18..55, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(14))
 }
@@ -359,7 +358,6 @@ Scopes {
   48..49      "r"                   Path                R!
   43..50      " use(r)"             Call                Unit
   41..53      " { use(r); }"        Block               Unit
-  <no range>  <?>                   Block               Unit
   <no range>  <?>                   LocalRef            R!
   <no range>  <?>                   Literal             Nothing!
   <no range>  <?>                   BinaryOp            Boolean
@@ -367,6 +365,7 @@ Scopes {
   <no range>  <?>                   Call                Unit
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Try                 Unit
   <no range>  <?>                   Block               Unit
   20..53      " try (var r = open()) { use(r); }"  Try                 Unit
   18..55      " { try (var r = open()) { use(r); } }"  Block               Unit

@@ -2,7 +2,7 @@
 id: SPC-1040
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-6873,
@@ -356,6 +356,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J01001` | `import-before-declaration`                            | an import's name is followed by a class, an annotated class or another import with no `;`, which read as declarations of their own                                                                                              |
 | `J01001` | `annotation-after-import-name`                         | an import's name is followed by an annotation, which reads as the modifiers of a declaration                                                                                                                                    |
 | `J01001` | `parenthesized-operand-before-arrow`                   | a variable's initializer is a parenthesized literal, string or operator expression followed by `->`, which javac reads as no lambda                                                                                             |
+| `J01001` | `annotated-type-in-statement`                          | near miss: a local, an enhanced `for` variable and a cast whose qualified, generic or array type carries annotations inside it, as `Outer<T>.@A Inner x`                                                                        |
 | `J01002` | `parameter-list`                                       | a method parameter list runs into the body's `{`                                                                                                                                                                                |
 | `J01002` | `if-condition`                                         | an `if` condition runs into the body's `{`                                                                                                                                                                                      |
 | `J01002` | `parenthesized-expression`                             | a parenthesized expression ends at `;`                                                                                                                                                                                          |

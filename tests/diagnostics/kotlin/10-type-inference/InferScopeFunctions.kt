@@ -1,3 +1,5 @@
+//! expect: none
+//! verdict: kotlinc 2.4.20 accept h=75a32b2ae80601ee
 // User-defined scope-function equivalents to test receiver-lambda type inference.
 
 fun <T, R> T.myLet(block: (T) -> R): R = block(this)
@@ -15,10 +17,8 @@ fun useAlso(s: String): String {
 
 fun useRun(s: String): Int {
     return s.myRun { length }
-                  // ^^^^^^ K06004
 }
 
 fun useApply(s: String): String {
     return s.myApply { println(length) }
-                            // ^^^^^^ K06004
-}
+          }

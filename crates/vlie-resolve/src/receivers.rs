@@ -21,27 +21,19 @@
 //!   Simple named types can be resolved via `file_import_map` and
 //!   `workspace_type_index`.
 //!
-//! ## What is NOT statically resolvable
+//!   A receiver type that is a type parameter stands for its bounds.
 //!
-//! Lambda/scope-function receivers (e.g. `with(obj) { … }` introducing `this: T`
-//! where `T` is the inferred type of `obj`) require type inference
-//! to determine the receiver type. These are left unimplemented here; the lambda
-//! scope's `implicit_receivers` list remains empty until the body-walk framework lands.
-//! See book Gaps section.
+//! The receiver of a function literal (`with(obj) { … }`) is the type
+//! inference gives it, so `vlie-infer` searches those receivers itself.
 //!
 //! ## DSL marker restriction
 //!
-//! When an inner receiver type has an annotation whose annotation *class* is itself
-//! annotated with `@DslMarker`, any outer receiver sharing the same DSL-marker
-//! annotation name is hidden (accessible only via explicit `this@label`). This
-//! prevents unintended access across DSL builder scopes.
-//!
-//! The check is implemented at the annotation-name level: two receivers clash if
-//! they share any annotation name that exists as an `AnnotationDecl` in the workspace
-//! and that annotation class is itself annotated with `@kotlin.DslMarker` or
-//! `@DslMarker`. For annotation classes outside the workspace (e.g. Kotlin stdlib),
-//! the check degrades gracefully: an unresolvable annotation name is not treated
-//! as a DSL marker, producing false negatives rather than false positives.
+//! An annotation class annotated with `@kotlin.DslMarker` is a DSL marker. A
+//! receiver whose type carries one, itself or through a supertype, hides
+//! every receiver further out that carries the same one. Those are reached
+//! only through an explicit `this@label` (REQ-2526).
+
+use std::sync::Arc;
 
 use smallvec::SmallVec;
 use smol_str::SmolStr;
@@ -57,9 +49,8 @@ use crate::types::StarImportSource;
 /// Static receivers in lexical order. The extension function introduces a
 /// receiver inside the dispatch receiver's class scope (REQ-2524).
 ///
-/// For non-root scopes (lambda bodies) this returns empty — those receivers require
-/// type inference. Callers must also check `ScopeData::implicit_receivers` on each
-/// scope for any receivers that may eventually be populated by lowering.
+/// They are the function scope's. The receiver of a function literal inside
+/// it is the type inference gives it, which `vlie-infer` searches first.
 pub fn compute_static_receivers<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
@@ -67,9 +58,7 @@ pub fn compute_static_receivers<'db>(
 ) -> SmallVec<[ImplicitReceiver<'db>; 2]> {
     let mut receivers: SmallVec<[ImplicitReceiver<'db>; 2]> = SmallVec::new();
 
-    if let Some(extension) = compute_extension_receiver(db, file_import_map, func) {
-        receivers.push(extension);
-    }
+    receivers.extend(compute_extension_receivers(db, file_import_map, func));
     if let Some(dispatch) = compute_dispatch_receiver(db, func) {
         receivers.push(dispatch);
     }
@@ -77,10 +66,9 @@ pub fn compute_static_receivers<'db>(
     receivers
 }
 
-/// The implicit receivers in force at `scope` of `bws`, in the order a
-/// simple name searches them: the receivers of each scope from `scope` out
-/// to the root, inner before outer, with `static_receivers`, the ones
-/// [`compute_static_receivers`] gives for the body, after the root's own.
+/// The receivers of `static_receivers`, the ones [`compute_static_receivers`]
+/// gives for the body, in force at `scope` of `bws`, in the order a simple
+/// name searches them.
 ///
 /// An outer receiver that shares a DSL marker with an inner receiver in
 /// force is hidden and left out (it is reachable only as `this@label`).
@@ -90,37 +78,29 @@ pub fn compute_static_receivers<'db>(
 /// at the first receiver declaring its name reads no others.
 pub(crate) fn receivers_in_force<'a, 'db>(
     db: &'db dyn Db,
-    file_import_map: &'a FileImportMap<'db>,
+    from: vlie_salsa::FileId,
     bws: &'a BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     static_receivers: &'a [ImplicitReceiver<'db>],
 ) -> impl Iterator<Item = &'a ImplicitReceiver<'db>> + 'a {
-    let scopes = &bws.scopes;
-    let root = scopes.root;
-    let receivers_of = move |at: ScopeIdx<'db>| {
-        scopes
-            .get(at)
-            .into_iter()
-            .flat_map(|data| data.implicit_receivers.iter())
-    };
-    let inner = scopes
-        .receiver_scopes(scope)
-        .filter(move |&at| at != root)
-        .flat_map(receivers_of);
-    let at_root = scopes
-        .encloses(root, scope)
-        .then(|| receivers_of(root).chain(static_receivers))
+    let in_body = bws.scopes.encloses(bws.scopes.root, scope);
+    let file = db.lookup_file(from);
+    let mut seen_markers: SmallVec<[TypeId<'db>; 4]> = SmallVec::new();
+    in_body
+        .then_some(static_receivers)
         .into_iter()
-        .flatten();
-    let mut seen_markers: SmallVec<[SmolStr; 4]> = SmallVec::new();
-    inner.chain(at_root).filter(move |receiver| {
-        let markers = dsl_markers_of(db, receiver.type_id, file_import_map);
-        if !seen_markers.is_empty() && markers.iter().any(|m| seen_markers.contains(m)) {
-            return false;
-        }
-        seen_markers.extend(markers);
-        true
-    })
+        .flatten()
+        .filter(move |receiver| {
+            let Some(file) = file else {
+                return true;
+            };
+            let markers = dsl_markers_of(db, file, receiver.type_id);
+            if !seen_markers.is_empty() && markers.iter().any(|m| seen_markers.contains(m)) {
+                return false;
+            }
+            seen_markers.extend(markers.iter().copied());
+            true
+        })
 }
 
 /// Class dispatch receiver for the root Function scope, if applicable.
@@ -164,34 +144,102 @@ fn compute_dispatch_receiver<'db>(
     })
 }
 
-///
-/// Resolves the `receiver_type` in the function's item-tree entry to a `TypeId`
-/// using the file's import map. Returns `None` when:
-/// - the function has no receiver type (not an extension function)
-/// - the receiver `TypeRef` is not a simple named type (generics, primitives,
-///   function types — these need type inference to resolve)
-/// - the named type cannot be found in the workspace index
-fn compute_extension_receiver<'db>(
+/// The receivers of an extension function's or property's body. One whose
+/// receiver type names a class has that class, and one whose receiver type
+/// is a type parameter has the class of each of the parameter's bounds, in
+/// their order. Empty when the declaration is no extension or its receiver
+/// type names no class, as a function type.
+fn compute_extension_receivers<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
-) -> Option<ImplicitReceiver<'db>> {
-    let receiver_type_ref = find_receiver_type_ref(db, func)?;
-    let type_id = resolve_type_ref_to_id(db, file_import_map, &receiver_type_ref)?;
-    Some(ImplicitReceiver {
-        type_id,
-        label: None,
-        kind: ImplicitReceiverKind::Extension,
-    })
+) -> SmallVec<[ImplicitReceiver<'db>; 1]> {
+    let Some((receiver, type_params)) = extension_receiver_of(db, func) else {
+        return SmallVec::new();
+    };
+    let mut types = SmallVec::<[TypeId<'db>; 1]>::new();
+    add_receiver_classes(
+        db,
+        file_import_map,
+        &receiver,
+        &type_params,
+        &mut Vec::new(),
+        &mut types,
+    );
+    types
+        .into_iter()
+        .map(|type_id| ImplicitReceiver {
+            type_id,
+            label: None,
+            kind: ImplicitReceiverKind::Extension,
+        })
+        .collect()
 }
 
-/// The receiver type of the extension function or property, a top-level one
-/// or a class's member, whose body, default values or accessors `func` is.
-fn find_receiver_type_ref<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<TypeRef> {
+/// Add the classes `receiver` has the members of to `out`: its own, or those
+/// of its bounds when it names one of `type_params`, which may name another.
+fn add_receiver_classes<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    receiver: &TypeRef,
+    type_params: &[vlie_def::TypeParam],
+    visited: &mut Vec<Name>,
+    out: &mut SmallVec<[TypeId<'db>; 1]>,
+) {
+    let mut receiver = receiver;
+    while let TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) = receiver {
+        receiver = inner;
+    }
+    if let TypeRef::Named {
+        qualifier, name, ..
+    } = receiver
+        && qualifier.is_empty()
+        && let Some(param) = type_params.iter().find(|p| p.name == *name)
+    {
+        if visited.contains(name) {
+            return;
+        }
+        visited.push(name.clone());
+        for bound in param.bounds.iter() {
+            add_receiver_classes(db, file_import_map, bound, type_params, visited, out);
+        }
+        return;
+    }
+    if let Some(class) = resolve_type_ref_to_id(db, file_import_map, receiver)
+        && !out.contains(&class)
+    {
+        out.push(class);
+    }
+}
+
+/// The receiver type an extension function or property declares, with the
+/// type parameters in scope of it: its own and those of the classes around
+/// it, innermost first.
+fn extension_receiver_of<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Option<(TypeRef, Vec<vlie_def::TypeParam>)> {
+    let loc = func.item_loc(db)?;
     let source_file = db.lookup_file(func.file(db))?;
     let tree = vlie_def::queries::item_tree(db, source_file);
-    let (_, receiver) = func.extension(db, tree)?;
-    Some(receiver.clone())
+
+    let (receiver, own) = if let Some(property) = func.property_item(db, tree) {
+        (&property.receiver_type, &property.type_params)
+    } else {
+        let function = func.function_item(db, tree)?;
+        (&function.receiver_type, &function.type_params)
+    };
+    let mut type_params = own.to_vec();
+    for depth in (0..=loc.nesting.len()).rev() {
+        let outer = vlie_def::ItemLoc {
+            top_level: loc.top_level,
+            nesting: loc.nesting[..depth].into(),
+        };
+        if let Some(class) = vlie_def::navigate_class_item(tree, &outer) {
+            type_params.extend(class.type_params.iter().cloned());
+        }
+    }
+    Some((receiver.clone()?, type_params))
 }
 
 /// Resolve a `TypeRef` written *inside* a class, honouring JLS 6.4.1 and
@@ -242,6 +290,16 @@ fn resolve_in_class_scope<'db>(
     enclosing_class_path: &[smol_str::SmolStr],
     visiting: &mut Vec<VisitingTypeVar<'db>>,
 ) -> Option<TypeId<'db>> {
+    let type_ref = type_ref.unannotated();
+    if file_import_map.language.is_kotlin() && !enclosing_class_path.is_empty() {
+        let class = class_on_path(db, file_import_map, enclosing_class_path);
+        let enclosing = vlie_def::class_and_enclosing(db, class);
+        if let Some(aliased) =
+            vlie_def::expand_enclosing_type_alias(db, file_import_map.file, &enclosing, type_ref)
+        {
+            return resolve_type_ref_to_id(db, file_import_map, &aliased);
+        }
+    }
     if let TypeRef::Named {
         qualifier, name, ..
     } = type_ref
@@ -494,7 +552,7 @@ fn innermost_class_scope_name<'db>(
 
 /// The source class of `file_import_map`'s file whose class path is
 /// `class_path`.
-fn class_on_path<'db>(
+pub fn class_on_path<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     class_path: &[smol_str::SmolStr],
@@ -578,7 +636,7 @@ fn bound_type_var<'db, 'a>(
 ) -> Option<(VisitingTypeVar<'db>, TypeVarScope<'a>, Box<[TypeRef]>)> {
     let TypeRef::Named {
         qualifier, name, ..
-    } = bound
+    } = bound.unannotated()
     else {
         return None;
     };
@@ -842,14 +900,18 @@ pub fn enclosing_member_type_is_ambiguous<'db>(
 
 /// Resolve a `TypeRef` to a `TypeId` using the file import map and workspace index.
 ///
-/// Only handles `TypeRef::Named` with a simple or qualified name. All other variants
-/// (primitives, arrays, function types, wildcards) return `None` — these need type
+/// A name resolves to its class and a function type to the `FunctionN` it is.
+/// All other variants (primitives, arrays, wildcards) return `None` — these need type
 /// inference to produce a `TypeId`.
 pub fn resolve_type_ref_to_id<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     type_ref: &TypeRef,
 ) -> Option<TypeId<'db>> {
+    if let Some(TypeRef::Named { name, .. }) = type_ref.function_class() {
+        return vlie_def::kotlin_builtin_type_id_from(db, file_import_map.file, name.as_str());
+    }
+    let type_ref = type_ref.unannotated();
     let TypeRef::Named {
         qualifier, name, ..
     } = type_ref
@@ -860,6 +922,10 @@ pub fn resolve_type_ref_to_id<'db>(
     let name_str = name.as_str();
     if name_str.is_empty() {
         return None;
+    }
+
+    if let Some(aliased) = vlie_def::expand_type_alias(db, file_import_map.file, type_ref) {
+        return resolve_type_ref_to_id(db, file_import_map, &aliased);
     }
 
     // Qualified path: `qualifier.Name` — try as package + class name directly
@@ -946,12 +1012,12 @@ pub fn resolve_type_ref_to_id<'db>(
     // name still wins) but **before** the default star imports — otherwise
     // Kotlin's implicit `java.lang.*` star would resolve `String` to
     // `java.lang.String`, splitting its identity from the `kotlin.String` a
-    // literal is typed to. `kotlin_builtin_type_id` itself prefers the real
+    // literal is typed to. The lookup itself prefers the real
     // classpath declaration and falls back to the hand-modeled stand-in only
     // when no kotlin-stdlib is present, so this ordering no longer costs a
     // Kotlin file its core types' members.
-    if file_import_map.language == vlie_common::Language::Kotlin
-        && let Some(id) = vlie_def::kotlin_builtin_type_id(db, name_str)
+    if file_import_map.language.is_kotlin()
+        && let Some(id) = vlie_def::kotlin_builtin_type_id_from(db, file_import_map.file, name_str)
     {
         return Some(id);
     }
@@ -1074,63 +1140,96 @@ pub fn on_demand_types<'db>(
     found
 }
 
-/// Returns the set of DSL-marker annotation names present on `type_id`.
+/// The DSL markers of `type_id`: the annotation classes on it or on one of
+/// its supertypes that are themselves annotated with `@kotlin.DslMarker`.
+/// Two receivers clash when they share one.
 ///
-/// A "DSL-marker annotation" is an annotation whose annotation *class* is itself
-/// annotated with `@kotlin.DslMarker` or `@DslMarker`. This function:
-///
-/// 1. Gets all annotation names on `type_id` via `DeclProvider::annotations`.
-/// 2. For each annotation name, looks up the annotation class in the workspace.
-/// 3. Checks whether that class has a `@kotlin.DslMarker` or `@DslMarker` annotation.
-///
-/// Annotation classes not found in the workspace are skipped (false negatives rather
-/// than false positives).
+/// An annotation resolves in the file that declares the annotated class. A
+/// class file names its annotations by their qualified names, and `from`,
+/// the file the receivers are in, reads it. An annotation class nothing
+/// declares is no marker.
+#[salsa::tracked(returns(clone))]
 pub fn dsl_markers_of<'db>(
     db: &'db dyn Db,
+    from: vlie_salsa::SourceFile,
     type_id: TypeId<'db>,
-    file_import_map: &FileImportMap<'db>,
-) -> SmallVec<[SmolStr; 2]> {
-    let decl = vlie_def::type_decl(db, type_id);
-    let annotations = decl.annotations(db);
-    let mut markers: SmallVec<[SmolStr; 2]> = SmallVec::new();
-
-    for ann in annotations.iter() {
-        let ann_name = ann.name.as_str();
-        // Resolve the annotation class using the same import-map logic used for TypeRefs.
-        let ann_type_ref = TypeRef::Named {
-            qualifier: ann
-                .qualifier
-                .as_deref()
-                .map(|q| q.to_vec().into_boxed_slice())
-                .unwrap_or_default(),
-            name: Name::new(ann_name),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
-        };
-        let Some(ann_type_id) = resolve_type_ref_to_id(db, file_import_map, &ann_type_ref) else {
-            continue;
-        };
-
-        // Check whether this annotation class itself has @DslMarker.
-        let ann_decl = vlie_def::type_decl(db, ann_type_id);
-        let meta_annotations = ann_decl.annotations(db);
-        let is_dsl_marker_annotated = meta_annotations.iter().any(|meta| {
-            matches!(meta.name.as_str(), "DslMarker")
-                || meta
-                    .qualifier
-                    .as_deref()
-                    .map(|q| q.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(".") == "kotlin")
-                    .unwrap_or(false)
-                    && meta.name.as_str() == "DslMarker"
-        });
-
-        if is_dsl_marker_annotated {
-            markers.push(SmolStr::new(ann_name));
+) -> Arc<[TypeId<'db>]> {
+    let mut markers = Vec::new();
+    let mut visited = vec![type_id];
+    let mut next = 0;
+    while let Some(&class) = visited.get(next) {
+        next += 1;
+        let decl = vlie_def::type_decl_from(db, from.file_id(db), class);
+        let scope = declaring_file(db, class).unwrap_or(from);
+        for annotation in decl.annotations(db).iter() {
+            if let Some(marker) = annotation_class(db, scope, annotation)
+                && !markers.contains(&marker)
+                && is_dsl_marker(db, from, marker)
+            {
+                markers.push(marker);
+            }
+        }
+        for supertype in decl
+            .superclass(db)
+            .into_iter()
+            .chain(decl.interfaces(db).iter().copied())
+        {
+            if !visited.contains(&supertype) {
+                visited.push(supertype);
+            }
         }
     }
+    markers.into()
+}
 
-    markers
+/// Whether the annotation class `annotation` is itself annotated with
+/// `@kotlin.DslMarker`, whatever name its file writes for that.
+fn is_dsl_marker<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::SourceFile,
+    annotation: TypeId<'db>,
+) -> bool {
+    let scope = declaring_file(db, annotation).unwrap_or(from);
+    vlie_def::type_decl_from(db, from.file_id(db), annotation)
+        .annotations(db)
+        .iter()
+        .any(|meta| match annotation_class(db, scope, meta) {
+            Some(class) => {
+                let fqn = class.fqn(db);
+                fqn.package == "kotlin" && matches!(&*fqn.class_path, [name] if name == "DslMarker")
+            }
+            // Without a standard library the name is all there is.
+            None => {
+                meta.simple_name_is("DslMarker")
+                    && meta.qualifier.as_deref().is_none_or(
+                        |qualifier| matches!(qualifier, [package] if package.as_str() == "kotlin"),
+                    )
+            }
+        })
+}
+
+/// The class `annotation`, written in or read for the file `scope`, names.
+fn annotation_class<'db>(
+    db: &'db dyn Db,
+    scope: vlie_salsa::SourceFile,
+    annotation: &vlie_def::Annotation,
+) -> Option<TypeId<'db>> {
+    let written = TypeRef::Named {
+        qualifier: annotation.qualifier.clone().unwrap_or_default(),
+        name: annotation.name.clone(),
+        type_args: Box::default(),
+        qualifier_args: Box::default(),
+        nullable: vlie_types::Nullability::NotNull,
+    };
+    resolve_type_ref_to_id(db, &crate::file_import_map(db, scope), &written)
+}
+
+/// The source file that declares `class`.
+fn declaring_file(db: &dyn Db, class: TypeId<'_>) -> Option<vlie_salsa::SourceFile> {
+    match class.origin(db) {
+        DeclOrigin::Source(file) => db.lookup_file(file),
+        _ => None,
+    }
 }
 
 fn member_modifiers(member: &MemberItem) -> Modifiers {
@@ -1468,25 +1567,25 @@ mod tests {
         db.seal_workspace();
         let index = vlie_def::workspace_type_index(db.db());
         let type_id = index.lookup("", "Plain")[0];
-        let map = file_import_map(db.db(), sf);
-        let markers = dsl_markers_of(db.db(), type_id, &map);
-        assert!(markers.is_empty());
+        assert!(dsl_markers_of(db.db(), sf, type_id).is_empty());
     }
 
     #[test]
-    fn markers_overlap_empty_when_no_inner_markers_is_false() {
-        let (mut db, sf) = TestDb::single_kotlin("class Outer");
+    fn a_class_has_the_dsl_markers_of_its_supertypes() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "@DslMarker annotation class Html\n\
+             @Html open class Tag\n\
+             class Div : Tag()\n\
+             annotation class Other\n\
+             @Other class Plain",
+        );
         db.seal_workspace();
         let index = vlie_def::workspace_type_index(db.db());
-        let type_id = index.lookup("", "Outer")[0];
-        let map = file_import_map(db.db(), sf);
-        let markers = dsl_markers_of(db.db(), type_id, &map);
-        // With no inner markers, the overlap check is trivially false.
-        assert!(
-            !markers
-                .iter()
-                .any(|m| (&[] as &[SmolStr]).iter().any(|im| im == m))
-        );
+        let class = |name: &str| index.lookup("", name)[0];
+        let markers = |name: &str| dsl_markers_of(db.db(), sf, class(name));
+        assert_eq!(*markers("Tag"), [class("Html")]);
+        assert_eq!(*markers("Div"), [class("Html")]);
+        assert!(markers("Plain").is_empty(), "@Other is no DSL marker");
     }
 
     #[test]

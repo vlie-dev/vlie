@@ -105,7 +105,7 @@ Body {
     Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(0)), ) @Some(CstPtr { range: 31..34, kind: KT_BLOCK })
     Idx::<Expr<'_>>(2) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 29..36, kind: KT_LAMBDA_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Call(method: "lazy", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 24..36, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["y"] }) @None
+    Idx::<Expr<'_>>(4) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
     Idx::<Expr<'_>>(5) = Expr::Match(Idx::<Expr<'_>>(4), []) @Some(CstPtr { range: 9..41, kind: KT_WHEN_EXPR })
     Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(5)), ) @None
     Idx::<Expr<'_>>(7) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(6)), ) @Some(CstPtr { range: 7..43, kind: KT_BLOCK })
@@ -127,7 +127,7 @@ Scopes {
   31..34      " 42"                 Block               Int
   29..36      " { 42 }"             Lambda              () -> Int
   24..36      " lazy { 42 }"        Call                Lazy<Int>
-  <no range>  <?>                   Path                <error>
+  <no range>  <?>                   LocalRef            Int
   9..41       " when (val y by lazy { 42 }) { }"  Match               Unit
   <no range>  <?>                   Block               Unit
   7..43       " { when (val y by lazy { 42 }) { } }"  Block               Unit

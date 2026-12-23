@@ -32,7 +32,7 @@ pub struct FileTypes {
 }
 
 impl FileTypes {
-    fn package(tree: &crate::ItemTree) -> SmolStr {
+    pub(crate) fn package(tree: &crate::ItemTree) -> SmolStr {
         tree.package
             .as_ref()
             .map(|p| {
@@ -366,10 +366,17 @@ fn visible_declarations<'db>(
     // kotlinc resolves no `BoxKt` from Kotlin (SPC-0600).
     let named_by_kotlin: SmallVec<[TypeId<'db>; 1]>;
     let candidates = if is_kotlin_file(db, from) {
-        named_by_kotlin = candidates
+        let named: SmallVec<[TypeId<'db>; 1]> = candidates
             .iter()
             .copied()
             .filter(|&tid| !is_kotlin_source_facade(db, tid))
+            .collect();
+        // An internal class of a module this one is no friend of counts only
+        // where nothing else has the name: it then resolves, and what uses it
+        // reports the access.
+        let readable: SmallVec<[TypeId<'db>; 1]> = named
+            .iter()
+            .copied()
             .filter(|&tid| match tid.origin(db) {
                 DeclOrigin::Source(owner) => {
                     vlie_salsa::can_read_internal(db, from, owner)
@@ -378,6 +385,7 @@ fn visible_declarations<'db>(
                 _ => true,
             })
             .collect();
+        named_by_kotlin = if readable.is_empty() { named } else { readable };
         &named_by_kotlin[..]
     } else {
         candidates
@@ -1946,8 +1954,28 @@ fn classpath_kotlin_facades<'db>(
         .collect()
 }
 
+/// The Kotlin file facades `package` holds on the classpath that `view`
+/// reads, in classpath order.
+pub(crate) fn classpath_facades<'db>(
+    db: &'db dyn Db,
+    package: vlie_salsa::Name<'db>,
+    view: ClassViewKey<'db>,
+) -> impl Iterator<Item = TypeId<'db>> + use<'db> {
+    classpath_kotlin_facades(db, package)
+        .iter()
+        .filter_map(move |fqn| {
+            let (jvm_package, simple) = fqn.rsplit_once('.').unwrap_or(("", fqn.as_str()));
+            let tid = classpath_type_id(db, jvm_package, simple)?;
+            class_copy_in(db, view, tid)?;
+            type_decl_in(db, view, tid)
+                .is_kotlin_file_facade(db)
+                .then_some(tid)
+        })
+}
+
 /// The public static members of the Kotlin file facades `package` holds on
-/// the classpath, stably sorted by name to keep overloads in declaration order.
+/// the classpath, stably sorted by Kotlin name to keep overloads in
+/// declaration order.
 ///
 /// Built once per package and compilation view, with binary search by name.
 /// The candidates are the classes the archives' `.kotlin_module` files name
@@ -1961,27 +1989,22 @@ fn classpath_facade_members<'db>(
     package: vlie_salsa::Name<'db>,
     view: ClassViewKey<'db>,
 ) -> Box<[(Box<str>, TypeId<'db>, u32)]> {
-    let candidates = classpath_kotlin_facades(db, package);
     let mut members = Vec::new();
-    for fqn in candidates.iter() {
-        let (jvm_package, simple) = fqn.rsplit_once('.').unwrap_or(("", fqn.as_str()));
-        let Some(tid) = classpath_type_id(db, jvm_package, simple) else {
-            continue;
-        };
-        if class_copy_in(db, view, tid).is_none() {
-            continue;
-        }
+    for tid in classpath_facades(db, package, view) {
         let decl = type_decl_in(db, view, tid);
-        if !decl.is_kotlin_file_facade(db) {
-            continue;
-        }
         for m in decl.members(db).iter() {
             if (m.visibility == crate::Visibility::Public
                 || (m.visibility == crate::Visibility::Internal
                     && is_friend_archive(db, view, tid)))
                 && m.modifiers.contains(crate::Modifiers::STATIC)
             {
-                members.push((Box::<str>::from(m.name.as_str()), tid, m.member_index));
+                // Kotlin code names a function as its source does, whatever
+                // JVM name `@JvmName` gives it: `sum` and not `sumOfInt`.
+                let name = decl
+                    .kotlin_member(m.member_index)
+                    .and_then(|member| member.function())
+                    .map_or(m.name.as_str(), |function| function.name.as_str());
+                members.push((Box::<str>::from(name), tid, m.member_index));
             }
         }
     }
@@ -2215,17 +2238,12 @@ pub fn auxiliary_class_file(db: &dyn Db, type_id: TypeId<'_>) -> Option<FileId> 
 pub fn type_decl<'db>(db: &'db dyn Db, type_id: TypeId<'db>) -> Arc<TypeDecl> {
     let origin = type_id.origin(db);
 
-    // Kotlin builtin types (`kotlin.Int`, `kotlin.String`, …) get a synthetic decl
-    // so their subtype chain resolves without a stdlib JAR. They are interned with
-    // `DeclOrigin::Error` in the `kotlin` package.
-    if matches!(origin, DeclOrigin::Error) {
-        let fqn = type_id.fqn(db);
-        if fqn.package.as_str() == "kotlin"
-            && let Some(name) = fqn.class_path.last()
-            && crate::decl_provider::is_kotlin_builtin(name.as_str())
-        {
-            return Arc::new(TypeDecl::kotlin_builtin(name.clone()));
-        }
+    // A Kotlin builtin type no library declares has the declaration Vlie
+    // models, so its subtype chain resolves without a standard library.
+    if matches!(origin, DeclOrigin::Error)
+        && let Some(builtin) = crate::decl_provider::builtin_of(type_id.fqn_ref(db))
+    {
+        return Arc::new(TypeDecl::kotlin_builtin(builtin));
     }
 
     // A library class without a file that looks: the pool's first copy
@@ -2343,8 +2361,11 @@ pub struct SourceTopLevel<'db> {
     pub item_index: u32,
     /// A function, as opposed to a property.
     pub is_function: bool,
-    /// Visible only in its own file (REQ-2527).
-    pub is_private: bool,
+    /// The declared visibility: a private one is visible only in its own
+    /// file (REQ-2527).
+    pub visibility: crate::Visibility,
+    /// Declares an extension receiver.
+    pub is_extension: bool,
 }
 
 /// One facade class Java sees, with the Kotlin source files kotlinc compiles
@@ -2458,14 +2479,14 @@ pub fn source_facade_parts<'db>(db: &'db dyn Db, facade: TypeId<'db>) -> Vec<Typ
 }
 
 /// The top-level functions and properties named `name` that Kotlin source
-/// declares in `package`, each a member of its file's facade (ADR-0453).
-/// Extension functions and properties keep their own resolution step, so
-/// they're left out.
+/// declares in `package`, extensions among them, each a member of its file's
+/// facade (ADR-0453).
 ///
 /// Where the compilation of `from` sees some of them, only those are given,
 /// so another target's `actual` never competes with the reader's own. Where
 /// it sees none, all are, because a model can lack the edge that shows one.
-pub fn source_package_member<'db>(
+/// Extensions and plain declarations never compete, so each is decided apart.
+pub fn source_package_members<'db>(
     db: &'db dyn Db,
     from: FileId,
     package: &str,
@@ -2473,34 +2494,23 @@ pub fn source_package_member<'db>(
 ) -> Vec<SourceTopLevel<'db>> {
     let mut members = source_top_level_index(db)
         .by_package_name
-        .get(&(SmolStr::new(package), SmolStr::new(name), false))
+        .get(&(SmolStr::new(package), SmolStr::new(name)))
         .cloned()
         .unwrap_or_default();
     if members.len() > 1 {
         let seen: Vec<_> = members
             .iter()
-            .copied()
-            .filter(|member| compilation_sees(db, from, member.file))
+            .map(|member| compilation_sees(db, from, member.file))
             .collect();
-        if !seen.is_empty() {
-            members = seen;
-        }
+        let any_seen = |extension: bool| {
+            (members.iter().zip(&seen)).any(|(m, &seen)| seen && m.is_extension == extension)
+        };
+        let decided = [any_seen(false), any_seen(true)];
+        let mut seen = seen.into_iter();
+        members
+            .retain(|m| seen.next().unwrap_or_default() || !decided[usize::from(m.is_extension)]);
     }
     members
-}
-
-/// Top-level Kotlin extension functions by source package and name.
-/// The caller checks imports, visibility and receiver compatibility.
-pub fn source_extensions<'db>(
-    db: &'db dyn Db,
-    package: &str,
-    name: &str,
-) -> Vec<SourceTopLevel<'db>> {
-    source_top_level_index(db)
-        .by_package_name
-        .get(&(SmolStr::new(package), SmolStr::new(name), true))
-        .cloned()
-        .unwrap_or_default()
 }
 
 /// The workspace's Kotlin source top-level declarations by package and
@@ -2514,7 +2524,7 @@ struct SourceTopLevelIndex<'db> {
     // revision stays valid in a newer one, and the proof below makes the
     // compiler check the `SourceTopLevel` values.
     #[salsa_value(unsafe(prove(Vec<SourceTopLevel<'db>>: salsa::SalsaValue)))]
-    by_package_name: FxHashMap<(SmolStr, SmolStr, bool), Vec<SourceTopLevel<'db>>>,
+    by_package_name: FxHashMap<(SmolStr, SmolStr), Vec<SourceTopLevel<'db>>>,
 }
 
 /// Every Kotlin source file's top-level functions and properties, keyed by
@@ -2522,7 +2532,7 @@ struct SourceTopLevelIndex<'db> {
 /// files.
 #[salsa::tracked(returns(clone))]
 fn source_top_level_index(db: &dyn Db) -> Arc<SourceTopLevelIndex<'_>> {
-    let mut by_package_name: FxHashMap<(SmolStr, SmolStr, bool), Vec<SourceTopLevel<'_>>> =
+    let mut by_package_name: FxHashMap<(SmolStr, SmolStr), Vec<SourceTopLevel<'_>>> =
         FxHashMap::default();
     for class in source_facade_classes(db).iter() {
         for file in class.files.iter() {
@@ -2535,24 +2545,19 @@ fn source_top_level_index(db: &dyn Db) -> Arc<SourceTopLevelIndex<'_>> {
             for (index, item) in item_tree(db, source).items.iter().enumerate() {
                 let (name, is_function, visibility, extension) = match item {
                     Item::Function(f) => (&f.name, true, f.visibility, f.receiver_type.is_some()),
-                    Item::Property(p) if p.receiver_type.is_none() => {
-                        (&p.name, false, p.visibility, false)
-                    }
+                    Item::Property(p) => (&p.name, false, p.visibility, p.receiver_type.is_some()),
                     _ => continue,
                 };
                 by_package_name
-                    .entry((
-                        class.package.clone(),
-                        SmolStr::new(name.as_str()),
-                        extension,
-                    ))
+                    .entry((class.package.clone(), SmolStr::new(name.as_str())))
                     .or_default()
                     .push(SourceTopLevel {
                         facade,
                         file: *file,
                         item_index: index as u32,
                         is_function,
-                        is_private: visibility == crate::item_tree::Visibility::Private,
+                        visibility,
+                        is_extension: extension,
                     });
             }
         }
@@ -2858,18 +2863,36 @@ thread_local! {
     /// the name resolution they run, back to `inherited_nested_types`. A
     /// tracked query on that path would memoize the empty answer the guard
     /// gives the re-entry and serve it to callers outside the cycle.
-    static INHERITED_LOOKUPS: RefCell<Vec<(salsa::Id, SmolStr)>> = const { RefCell::new(Vec::new()) };
+    static INHERITED_LOOKUPS: RefCell<Vec<(salsa::Id, SmolStr, InheritedKind)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// One inherited member-type lookup in progress on this thread, removed when
 /// it ends, unwinding included.
-struct InheritedLookup;
+pub(crate) struct InheritedLookup;
+
+/// What a lookup through a class's supertypes finds. A lookup of one kind
+/// never answers one of another.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InheritedKind {
+    Class,
+    TypeAlias,
+}
 
 impl InheritedLookup {
     /// Records the lookup of `name` through `parent`, or `None` when the same
     /// lookup is already running further up this thread's stack.
     fn enter(parent: TypeId<'_>, name: &str) -> Option<Self> {
-        let key = (parent.as_id(), SmolStr::new(name));
+        Self::enter_kind(parent, name, InheritedKind::Class)
+    }
+
+    /// [`Self::enter`] for the lookup of a typealias.
+    pub(crate) fn enter_alias(parent: TypeId<'_>, name: &str) -> Option<Self> {
+        Self::enter_kind(parent, name, InheritedKind::TypeAlias)
+    }
+
+    fn enter_kind(parent: TypeId<'_>, name: &str, kind: InheritedKind) -> Option<Self> {
+        let key = (parent.as_id(), SmolStr::new(name), kind);
         INHERITED_LOOKUPS.with_borrow_mut(|running| {
             if running.contains(&key) {
                 return None;

@@ -1,11 +1,13 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=fed4131bfe32cad4 DELEGATION_IN_INTERFACE@6:21 UNRESOLVED_REFERENCE@6:29
 interface Base {
     fun f()
 }
 
-interface Derived : Base by stub
+interface Derived : Base by stub //~ K06004
                  // ^^^^ K16002
 
 ## Diagnostics
-  (count: 1)
-K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'Base'.  5:21..5:25    "Base"
+  (count: 2)
+K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'Base'.  6:21..6:25    "Base"
+K06004    KUnresolvedReference                 Unresolved reference 'stub'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:29..6:33    "stub"

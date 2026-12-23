@@ -8,6 +8,7 @@ private object Owner
 package b
 
 import a.Owner
+//~^ K04002
 
 fun f(): Any {
     return Owner
@@ -15,5 +16,6 @@ fun f(): Any {
 }
 
 ## Diagnostics
-  (count: 1)
-K04004    KInaccessibleType                    'Owner' has private access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  12:12..12:17  "Owner"
+  (count: 2)
+K04002    KInvisibleReference                  Cannot access 'Owner': it is private in 'Owner.kt'. Widen its visibility, or move the access into scope.  9:1..9:15     "import a.Owner"
+K04004    KInaccessibleType                    'Owner' has private access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  13:12..13:17  "Owner"

@@ -21,7 +21,7 @@
 //! return types and a builder lambda's recorded body calls.
 
 use vlie_salsa::TypeId;
-use vlie_types::{InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
+use vlie_types::{InferVarFlavour, InferVarId, Type, TypeArg, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::infer::java::JavaPolicy;
@@ -563,6 +563,7 @@ fn solve_with<'db>(
         &KotlinPolicy
     };
     let mut sess = InferenceSession::new(ctx.view);
+    sess.nullable_occurrences = !super::flow::is_java(ctx);
     let mut joined_vars: JoinedVars<'db> = Vec::new();
     sess.capture_star_arguments = capture_star_arguments;
     sess.uncaptured_wildcards = rel == Rel::Subtype;
@@ -658,8 +659,6 @@ fn solve_with<'db>(
             );
             continue;
         }
-        let accepts_nullable = param.nullability(db) == Nullability::Nullable
-            && matches!(param.kind(db), TypeKind::TypeParam { owner, .. } if *owner == p.owner);
         let declared = to_vars(*param);
         let param = to_vars(as_function_type(ctx, *param, *arg));
         // A parameter that mentions no variable can inform none. Whether the
@@ -687,7 +686,7 @@ fn solve_with<'db>(
             && !ret.has_error(ctx.db)
             && let Some(result) = super::func::function_type(declared, ctx).map(|f| f.ret)
         {
-            if !matches!(result.kind(db), TypeKind::Unit) {
+            if !crate::kotlin_view::is_unit(db, result) {
                 sess.add_constraint(
                     db,
                     policy,
@@ -728,15 +727,6 @@ fn solve_with<'db>(
         // disagree (ADR-0541).
         let arg = if java && rel == Rel::Compatible {
             super::overload::captured_argument(ctx, *arg, param, k)
-        } else if !java
-            && rel == Rel::Compatible
-            && accepts_nullable
-            && arg.nullability(db) == Nullability::Nullable
-            && !matches!(arg.kind(db), TypeKind::Never)
-        {
-            // A parameter written T? lets the call infer T from the non-null
-            // part of the argument, as requireNotNull(String?) infers String.
-            Type::new(db, arg.kind(db).clone(), Nullability::NotNull)
         } else {
             *arg
         };
@@ -764,7 +754,7 @@ fn solve_with<'db>(
     // `void`, JLS 15.27.3).
     let void_target = super::flow::is_java(ctx)
         && p.return_target
-            .is_some_and(|(_, t)| matches!(t.kind(db), TypeKind::Unit));
+            .is_some_and(|(_, t)| crate::kotlin_view::is_unit(db, t));
     let mut target_irreducible = false;
     if let Some((ret, target)) = p.return_target.filter(|_| !void_target) {
         let ret = to_vars(ret);
@@ -1119,7 +1109,7 @@ fn join_argument<'db>(
                     });
                 }
             }
-            if !matches!(ret.kind(db), TypeKind::Unit) {
+            if !crate::kotlin_view::is_unit(db, ret) {
                 for result in &lambda.results {
                     let lhs = match result {
                         // A generic call among the results whose return
@@ -1198,7 +1188,7 @@ fn join_argument<'db>(
                 .collect();
             let sam_ret = to_vars(sam_ret);
             let mut outputs = sess.vars_in(db, sam_ret);
-            if !matches!(sam_ret.kind(db), TypeKind::Unit) {
+            if !crate::kotlin_view::is_unit(db, sam_ret) {
                 let site = match source {
                     BoundSource::Argument(k) => vlie_types::CaptureSite::Argument(k),
                     _ => vlie_types::CaptureSite::Argument(u16::MAX),
@@ -1776,6 +1766,9 @@ fn close<'db>(
                 }
                 _ => Type::new_error(db),
             }
+        }
+        TypeKind::IntegerLiteral(constant) => {
+            crate::subtype_checker::integer_literal::default_type(db, sess.view, *constant)
         }
         TypeKind::Captured { upper, .. } => close(db, sess, kept, *upper, expanding),
         TypeKind::Applied { base, args, outer } => {

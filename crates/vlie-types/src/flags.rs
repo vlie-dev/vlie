@@ -8,7 +8,7 @@ use std::ops::BitOr;
 
 /// The structural facts about a type that inference and its checks ask over
 /// and over: whether it is or contains an inference variable, a transient
-/// capture, an unresolved type or a type parameter.
+/// capture, an unresolved type, a type parameter or a type Kotlin reads otherwise.
 ///
 /// [`Type::new`](crate::Type::new) computes the flags from the type's own
 /// kind and the flags of its direct children, so a question that used to walk
@@ -33,6 +33,12 @@ impl TypeFlags {
     pub const HAS_ERROR: Self = Self(1 << 2);
     /// The type is or contains a [`TypeKind::TypeParam`](crate::TypeKind::TypeParam).
     pub const HAS_TYPE_PARAM: Self = Self(1 << 3);
+    /// The type is or contains one Kotlin may read as a class of its own: a
+    /// kind only Java's types have, a
+    /// [`TypeKind::Primitive`](crate::TypeKind::Primitive), `void` or a
+    /// [`TypeKind::Array`](crate::TypeKind::Array), or a class of
+    /// `java.lang`.
+    pub const HAS_JAVA_TYPE: Self = Self(1 << 4);
     /// The flags no type stored in an `InferenceResult` may carry, because
     /// each names solver state of one call (REQ-2401).
     pub const SOLVER_STATE: Self = Self(Self::HAS_INFER_VAR.0 | Self::HAS_TRANSIENT_CAPTURE.0);

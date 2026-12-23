@@ -139,37 +139,7 @@ pub(crate) fn parse_prefix(p: &mut Parser) -> Option<CompletedMarker> {
             let mod_m = p.start();
             // Parse all consecutive annotations into KT_ANNOTATION children
             while p.at(SyntaxKind::AT) {
-                let ann = p.start();
-                p.bump(); // @
-                // Optional use-site target: `@field:Ann`, `@all:Ann`, `@get:Ann`, etc.
-                if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::COLON {
-                    p.bump(); // target
-                    p.bump(); // :
-                }
-                // annotation name (possibly qualified) + args, wrapped in KT_ANNOTATION_ENTRY;
-                // each name segment is a KT_NAME_REF node.
-                if p.at(SyntaxKind::IDENT) {
-                    let em = p.start();
-                    crate::parser::kotlin::declarations::kt_parse_name_ref(p);
-                    while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                        p.bump(); // .
-                        crate::parser::kotlin::declarations::kt_parse_name_ref(p); // name
-                    }
-                    // optional parens
-                    if p.at(SyntaxKind::L_PAREN) {
-                        let saved_ann_ctx = p.context_error_code;
-                        if p.context_error_code.is_none() {
-                            p.context_error_code =
-                                Some(DiagnosticKind::KUnexpectedInAnnotationArgument);
-                        }
-                        crate::parser::kotlin::expressions::parse_value_arg_list_raw(p);
-                        p.context_error_code = saved_ann_ctx;
-                    }
-                    em.complete(p, SyntaxKind::KT_ANNOTATION_ENTRY);
-                } else {
-                    p.error_diagnostic(DiagnosticKind::KAnnotationWithoutName);
-                }
-                ann.complete(p, SyntaxKind::KT_ANNOTATION);
+                crate::parser::kotlin::declarations::parse_annotation(p);
             }
             // `@Ann fun() {}` — annotations are modifiers of the anonymous function,
             // not a separate annotated-expression wrapper (PSI: FUN(MODIFIER_LIST(@Ann), fun, ...)).
@@ -237,6 +207,8 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
         // Literals
         SyntaxKind::INT_LITERAL
         | SyntaxKind::LONG_LITERAL
+        | SyntaxKind::UINT_LITERAL
+        | SyntaxKind::ULONG_LITERAL
         | SyntaxKind::FLOAT_LITERAL
         | SyntaxKind::DOUBLE_LITERAL
         | SyntaxKind::CHAR_LITERAL
@@ -269,16 +241,7 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
         SyntaxKind::KT_THIS_KW => {
             let m = p.start();
             p.bump();
-            // Optional label: `this@label` — `@` must NOT be across a newline boundary.
-            // `this\n@Ann` means `@Ann` is the next statement's annotation, not a label.
-            if p.at(SyntaxKind::AT) && !p.at_newline_boundary() {
-                p.bump();
-                if p.at(SyntaxKind::IDENT) {
-                    crate::parser::kotlin::declarations::kt_parse_name_ref(p);
-                } else {
-                    p.error_diagnostic(DiagnosticKind::KExpectedLabelName);
-                }
-            }
+            parse_receiver_label(p);
             Some(m.complete(p, SyntaxKind::KT_THIS_EXPR))
         }
         // super
@@ -293,15 +256,7 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
                     p.kt_expect_in(SyntaxKind::GT, DiagnosticKind::KExpectedGt);
                 });
             }
-            // Optional label: super@label
-            if p.at(SyntaxKind::AT) {
-                p.bump();
-                if p.at(SyntaxKind::IDENT) {
-                    crate::parser::kotlin::declarations::kt_parse_name_ref(p);
-                } else {
-                    p.error_diagnostic(DiagnosticKind::KExpectedLabelName);
-                }
-            }
+            parse_receiver_label(p);
             Some(m.complete(p, SyntaxKind::KT_SUPER_EXPR))
         }
         // Parenthesized expression
@@ -417,9 +372,8 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
             let m = p.start();
             let kind = p.current();
             p.bump();
-            // Optional label: return@label, break@label
-            if p.at(SyntaxKind::AT) {
-                parse_label_ref(p);
+            if kind != SyntaxKind::KT_THROW_KW {
+                parse_jump_label(p);
             }
             // return and throw can have an expression value
             if kind == SyntaxKind::KT_THROW_KW {
@@ -451,9 +405,6 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
             }
             // body (class body, not block)
             if p.at(SyntaxKind::L_BRACE) {
-                if p.context_error_code.is_none() {
-                    p.context_error_code = Some(DiagnosticKind::KUnexpectedInObjectLiteral);
-                }
                 crate::parser::kotlin::declarations::parse_class_body_public(p);
             } else {
                 p.error_diagnostic(DiagnosticKind::KUnexpectedInObjectLiteral);

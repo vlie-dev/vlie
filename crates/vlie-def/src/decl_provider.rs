@@ -6,7 +6,15 @@
 //! class file stub, each answering the [`DeclProvider`] questions. Consumed by
 //! name resolution and type inference.
 
+mod kotlin_builtins;
 mod kotlin_types;
+
+pub(crate) use kotlin_builtins::builtin_of;
+pub use kotlin_builtins::{
+    KotlinBuiltinDecl, is_kotlin_builtin, kotlin_builtin_names, kotlin_builtin_type_id,
+    kotlin_builtin_type_id_from, kotlin_builtin_type_id_in_view,
+};
+pub(crate) use kotlin_types::declared as declared_kotlin_type;
 
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -572,6 +580,39 @@ pub enum SupertypeTypeArg<'db> {
     /// in, or a shape not modeled here. Unlike [`Self::Wildcard`] it stands
     /// for one unknown type, so a consumer reads it as unknown, not as `?`.
     Unresolved,
+    /// A type a Kotlin clause writes, at any depth, which says whether it
+    /// holds `null`: `String?` in `: Supplier<String?>`. One outside it is a
+    /// Java clause's, whose nullness is unknown.
+    Stated {
+        nullable: bool,
+        ty: Arc<SupertypeTypeArg<'db>>,
+    },
+}
+
+impl SupertypeTypeArg<'_> {
+    /// The argument as a Kotlin clause writes it. A projection has no
+    /// nullness of its own, only its bound does.
+    fn stated(self, nullable: bool) -> Self {
+        match self {
+            Self::OwnTypeParam(_) | Self::EnclosingTypeParam { .. } if !nullable => self,
+            Self::OwnTypeParam(_)
+            | Self::EnclosingTypeParam { .. }
+            | Self::Concrete(..)
+            | Self::Array(_) => Self::Stated {
+                nullable,
+                ty: Arc::new(self),
+            },
+            // The type an alias stands for may be nullable by itself.
+            Self::Stated {
+                nullable: inner,
+                ty,
+            } => Self::Stated {
+                nullable: nullable || inner,
+                ty,
+            },
+            _ => self,
+        }
+    }
 }
 
 /// What a declaration proves about its companion object.
@@ -795,8 +836,8 @@ impl DeclProvider for SourceTypeDecl {
         let mut qualifier_strs = smallvec::SmallVec::<[&str; 4]>::new();
         let sole_array_param = is_native
             .then(|| match &*method.params {
-                [param] => match &param.type_ref {
-                    TypeRef::Array { element } => match &**element {
+                [param] => match param.type_ref.unannotated() {
+                    TypeRef::Array { element } => match element.unannotated() {
                         TypeRef::Named {
                             qualifier,
                             name,
@@ -1134,7 +1175,11 @@ impl DeclProvider for SourceTypeDecl {
             .superclass
             .iter()
             .chain(class_item.interfaces.iter());
-        for type_ref in refs {
+        for written in refs {
+            let aliased = expand_alias_in(db, &self.header, written, &enclosing);
+            let type_ref = aliased.as_ref().unwrap_or(written).unannotated();
+            let function = type_ref.function_class();
+            let type_ref = function.as_ref().unwrap_or(type_ref);
             let TypeRef::Named { type_args, .. } = type_ref else {
                 continue;
             };
@@ -1215,7 +1260,7 @@ impl DeclProvider for SourceTypeDecl {
                             has_custom_getter: p.accessors.iter().any(|a| !a.setter && a.has_body),
                             has_custom_setter: p.accessors.iter().any(|a| a.setter && a.has_body),
                             has_delegate: p.has_delegate,
-                            receiver_type_index: None,
+                            receiver_type_index: p.receiver_type.as_ref().map(|_| 0),
                         },
                         visibility: p.visibility,
                         modifiers: p.modifiers,
@@ -1374,7 +1419,7 @@ fn push_bound_ids<'db>(
 /// `Named` whose simple name matches one of `param_names`; its index in
 /// `param_names` is pushed.
 fn push_bound_var_indices(type_ref: &TypeRef, param_names: &[&str], out: &mut Vec<u16>) {
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Intersection(parts) => {
             for part in parts.iter() {
                 push_bound_var_indices(part, param_names, out);
@@ -1421,6 +1466,31 @@ fn supertype_type_arg_from_ref<'db>(
     enclosing: &[TypeId<'db>],
     arg: &TypeRef,
 ) -> SupertypeTypeArg<'db> {
+    let resolved = resolve_supertype_type_arg(db, owner, own_param_names, enclosing, arg);
+    let (TypeRef::Named { nullable, .. } | TypeRef::Function { nullable, .. }) = arg.unannotated()
+    else {
+        return resolved;
+    };
+    let kotlin = db
+        .lookup_file(owner.file)
+        .is_some_and(|file| file.language(db) != vlie_common::Language::Java);
+    if kotlin {
+        resolved.stated(*nullable == crate::item_tree::Nullability::Nullable)
+    } else {
+        resolved
+    }
+}
+
+/// [`supertype_type_arg_from_ref`] before what a Kotlin clause says about its
+/// nullness.
+fn resolve_supertype_type_arg<'db>(
+    db: &'db dyn Db,
+    owner: &SourceTypeDecl,
+    own_param_names: &[&str],
+    enclosing: &[TypeId<'db>],
+    arg: &TypeRef,
+) -> SupertypeTypeArg<'db> {
+    let arg = arg.unannotated();
     match arg {
         TypeRef::Array { element } => {
             return SupertypeTypeArg::Array(Arc::new(supertype_type_arg_from_ref(
@@ -1474,6 +1544,11 @@ fn supertype_type_arg_from_ref<'db>(
     {
         return found;
     }
+    if let Some(ty) =
+        expand_alias_in(db, &owner.header, arg, enclosing).or_else(|| arg.function_class())
+    {
+        return supertype_type_arg_from_ref(db, owner, own_param_names, enclosing, &ty);
+    }
     match resolve_type_ref_to_id(db, &owner.header, arg, enclosing) {
         Some(tid) => {
             let tid = owner.canonicalize(db, tid);
@@ -1489,7 +1564,7 @@ fn supertype_type_arg_from_ref<'db>(
             // enclosing type.
             let written_enclosing = crate::enclosing_instance_class(db, tid)
                 .and_then(|_| arg.qualifier_type_ref())
-                .map(|q| supertype_type_arg_from_ref(db, owner, own_param_names, enclosing, &q))
+                .map(|q| resolve_supertype_type_arg(db, owner, own_param_names, enclosing, &q))
                 .filter(|q| matches!(q, SupertypeTypeArg::Concrete(..)))
                 .map(Arc::new);
             SupertypeTypeArg::Concrete(tid, nested, written_enclosing)
@@ -1537,6 +1612,31 @@ pub(crate) fn resolve_type_ref_to_id<'db>(
     type_ref: &TypeRef,
     enclosing: &[TypeId<'db>],
 ) -> Option<TypeId<'db>> {
+    if let Some(class) = resolve_class_ref(db, header, type_ref, enclosing) {
+        return Some(class);
+    }
+    // `Outer.Alias` names no class, and denotes the one the alias stands for.
+    let TypeRef::Named { qualifier, .. } = type_ref.unannotated() else {
+        return None;
+    };
+    if qualifier.is_empty() {
+        return None;
+    }
+    let aliased = expand_alias_in(db, header, type_ref, enclosing)?;
+    aliased_class(db, header, &aliased)
+}
+
+/// [`resolve_type_ref_to_id`] for a name whose last segment is no typealias
+/// a class declares.
+pub(crate) fn resolve_class_ref<'db>(
+    db: &'db dyn Db,
+    header: &FileHeader,
+    type_ref: &TypeRef,
+    enclosing: &[TypeId<'db>],
+) -> Option<TypeId<'db>> {
+    if let Some(class) = type_ref.function_class() {
+        return function_class_id(db, header.file, &class);
+    }
     let TypeRef::Named {
         qualifier, name, ..
     } = type_ref.unannotated()
@@ -1574,6 +1674,79 @@ pub(crate) fn resolve_type_ref_to_id<'db>(
     resolve_unqualified_type_name(db, header, enclosing, name_str)
 }
 
+/// The class an expanded typealias's type `aliased` is.
+fn aliased_class<'db>(
+    db: &'db dyn Db,
+    header: &FileHeader,
+    aliased: &TypeRef,
+) -> Option<TypeId<'db>> {
+    if let Some(class) = aliased.function_class() {
+        return function_class_id(db, header.file, &class);
+    }
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = aliased.unannotated()
+    else {
+        return None;
+    };
+    let path: Vec<Name> = qualifier.iter().chain([name]).cloned().collect();
+    resolve_type_path(db, header, &path)
+}
+
+/// The class a function type is, given as [`TypeRef::function_class`] writes
+/// it, to the file `from`. An interface that no library declares is modeled.
+fn function_class_id<'db>(
+    db: &'db dyn Db,
+    from: vlie_common::FileId,
+    class: &TypeRef,
+) -> Option<TypeId<'db>> {
+    let TypeRef::Named { name, .. } = class else {
+        return None;
+    };
+    kotlin_builtin_type_id_from(db, from, name.as_str())
+}
+
+/// The type `ty` stands for when it names a typealias in `header`'s file, the
+/// member types of the `enclosing` classes shadowing the file's aliases.
+fn expand_alias_in(
+    db: &dyn Db,
+    header: &FileHeader,
+    ty: &TypeRef,
+    enclosing: &[TypeId<'_>],
+) -> Option<TypeRef> {
+    if let Some(aliased) = crate::expand_enclosing_type_alias(db, header.file, enclosing, ty) {
+        return Some(aliased);
+    }
+    let aliased = crate::expand_type_alias(db, header.file, ty)?;
+    if let TypeRef::Named {
+        qualifier, name, ..
+    } = ty.unannotated()
+        && qualifier.is_empty()
+        && member_type_of_any(db, header, enclosing, name.as_str()).is_some()
+    {
+        return None;
+    }
+    Some(aliased)
+}
+
+/// The member type `name` the innermost of the `enclosing` classes that has
+/// one declares or inherits.
+pub(crate) fn member_type_of_any<'db>(
+    db: &'db dyn Db,
+    header: &FileHeader,
+    enclosing: &[TypeId<'db>],
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let view = crate::ClassViewKey::of_file(db, header.file);
+    enclosing.iter().find_map(
+        |&outer| match crate::resolve_nested_type_in(db, view, outer, name) {
+            crate::NestedLookup::Declared(tid)
+            | crate::NestedLookup::Inherited { type_id: tid, .. } => Some(tid),
+            crate::NestedLookup::Absent => None,
+        },
+    )
+}
+
 /// Resolve a bare (unqualified) type name — a supertype name itself
 /// (`implements Foo`), or the head segment of a qualified supertype
 /// reference (`Foo.Bar`) — against `enclosing`'s own member types (JLS
@@ -1586,15 +1759,18 @@ fn resolve_unqualified_type_name<'db>(
     enclosing: &[TypeId<'db>],
     name_str: &str,
 ) -> Option<TypeId<'db>> {
-    let view = crate::ClassViewKey::of_file(db, header.file);
-    for &anc in enclosing {
-        match crate::resolve_nested_type_in(db, view, anc, name_str) {
-            crate::NestedLookup::Declared(tid)
-            | crate::NestedLookup::Inherited { type_id: tid, .. } => {
-                return Some(tid);
-            }
-            crate::NestedLookup::Absent => {}
-        }
+    let written = TypeRef::named([], Name::new(name_str));
+    if let Some(aliased) = crate::expand_enclosing_type_alias(db, header.file, enclosing, &written)
+    {
+        return aliased_class(db, header, &aliased);
+    }
+    if let Some(tid) = member_type_of_any(db, header, enclosing, name_str) {
+        return Some(tid);
+    }
+
+    // A Kotlin name that denotes a typealias denotes the class it stands for.
+    if let Some(aliased) = crate::expand_type_alias(db, header.file, &written) {
+        return aliased_class(db, header, &aliased);
     }
 
     // A single import shadows a top-level type of the same name that another
@@ -1938,124 +2114,6 @@ impl DeclProvider for ErrorDecl {
     }
 }
 
-/// The Kotlin builtin types modeled without a kotlin-stdlib classpath, as
-/// `(kind, superclass, interfaces)` where the super/interface entries are builtin
-/// simple names. `None` when `name` is not a modeled builtin.
-///
-/// This gives Kotlin's core types stable identities and a correct-enough subtype
-/// lattice (`Int` → `Number` → `Any`, `String` → `CharSequence`/`Comparable` →
-/// `Any`, …) so type-compatibility analysis is sound even in a JAR-less build.
-/// `Unit` and `Nothing` are handled structurally in the type-ref resolver (they
-/// map to `TypeKind::Unit` / `TypeKind::Never`), not here.
-fn kotlin_builtin_info(name: &str) -> Option<BuiltinShape> {
-    KOTLIN_BUILTINS
-        .iter()
-        .find(|(builtin, _)| *builtin == name)
-        .map(|&(_, shape)| shape)
-}
-
-/// `(kind, superclass, interfaces, type-parameter arity)` of a builtin.
-type BuiltinShape = (
-    DeclKind,
-    Option<&'static str>,
-    &'static [&'static str],
-    usize,
-);
-
-/// Every modeled Kotlin builtin with its shape. Generic builtins are modeled
-/// for type-argument arity (theme 09): their supertype chains are kept
-/// shallow, since they don't affect arity, and the arity is exact.
-const KOTLIN_BUILTINS: &[(&str, BuiltinShape)] = {
-    use DeclKind::{Class, Interface};
-    const NUMBER: BuiltinShape = (Class, Some("Number"), &["Comparable"], 0);
-    &[
-        ("Any", (Class, None, &[], 0)),
-        ("Annotation", (Interface, Some("Any"), &[], 0)),
-        ("Enum", (Class, Some("Any"), &["Comparable"], 1)),
-        ("Unit", (Class, Some("Any"), &[], 0)),
-        ("Nothing", (Class, Some("Any"), &[], 0)),
-        ("Number", (Class, Some("Any"), &[], 0)),
-        ("Int", NUMBER),
-        ("Long", NUMBER),
-        ("Short", NUMBER),
-        ("Byte", NUMBER),
-        ("Double", NUMBER),
-        ("Float", NUMBER),
-        ("Char", (Class, Some("Any"), &["Comparable"], 0)),
-        ("Boolean", (Class, Some("Any"), &["Comparable"], 0)),
-        ("CharSequence", (Interface, Some("Any"), &[], 0)),
-        ("Comparable", (Interface, Some("Any"), &[], 1)),
-        (
-            "String",
-            (Class, Some("Any"), &["CharSequence", "Comparable"], 0),
-        ),
-        ("Iterable", (Interface, Some("Any"), &[], 1)),
-        ("MutableIterable", (Interface, Some("Any"), &[], 1)),
-        ("Collection", (Interface, Some("Any"), &["Iterable"], 1)),
-        (
-            "MutableCollection",
-            (Interface, Some("Any"), &["Iterable"], 1),
-        ),
-        ("List", (Interface, Some("Any"), &["Collection"], 1)),
-        ("MutableList", (Interface, Some("Any"), &["Collection"], 1)),
-        ("Set", (Interface, Some("Any"), &["Collection"], 1)),
-        ("MutableSet", (Interface, Some("Any"), &["Collection"], 1)),
-        ("Sequence", (Interface, Some("Any"), &[], 1)),
-        ("Array", (Class, Some("Any"), &[], 1)),
-        ("Map", (Interface, Some("Any"), &[], 2)),
-        ("MutableMap", (Interface, Some("Any"), &[], 2)),
-    ]
-};
-
-/// The modeled builtins whose standard-library declaration has a `Companion`
-/// object (`Int.Companion`, `String.Companion`, ...).
-const KOTLIN_BUILTINS_WITH_COMPANION: &[&str] = &[
-    "Byte", "Short", "Int", "Long", "Float", "Double", "Char", "Boolean", "String", "Enum",
-];
-
-/// Whether `name` is a Kotlin builtin type modeled without a classpath.
-pub fn is_kotlin_builtin(name: &str) -> bool {
-    kotlin_builtin_info(name).is_some()
-}
-
-/// The simple names of the modeled Kotlin builtin types, each of which
-/// [`kotlin_builtin_type_id`] resolves.
-pub fn kotlin_builtin_names() -> impl Iterator<Item = &'static str> {
-    KOTLIN_BUILTINS.iter().map(|&(name, _)| name)
-}
-
-/// The stable `TypeId` for a Kotlin builtin type `name`, or `None` if `name` is
-/// not a modeled builtin.
-///
-/// Interned by `(DeclOrigin::Error, kotlin.<name>)`, so every reference to a
-/// builtin shares one identity — mirroring the classpath-less `java.lang.*`
-/// fallback in the inference engine.
-pub fn kotlin_builtin_type_id<'db>(db: &'db dyn Db, name: &str) -> Option<TypeId<'db>> {
-    if !is_kotlin_builtin(name) {
-        return None;
-    }
-    // The *real* declaration wins whenever kotlin-stdlib is on the classpath.
-    // Kotlin's core types are not `.class` files — they live in
-    // `.kotlin_builtins` resources, which the JAR indexer reads — and the
-    // hand-modeled stand-in below carries no members at all, so serving it
-    // in preference left `xs.get(0)`, `xs.size` and `for (e in xs)`
-    // unresolved in every Kotlin file of every module with a real stdlib.
-    for package in KOTLIN_BUILTIN_PACKAGES {
-        if let Some(tid) = crate::decl_queries::classpath_type_id(db, package, name) {
-            return Some(tid);
-        }
-    }
-    Some(TypeId::new(
-        db,
-        DeclOrigin::Error,
-        FqName::from_segments("kotlin", &[name]),
-    ))
-}
-
-/// The packages Kotlin's core declarations live in, in resolution order.
-/// Every name [`is_kotlin_builtin`] accepts is declared in one of them.
-const KOTLIN_BUILTIN_PACKAGES: &[&str] = &["kotlin", "kotlin.collections"];
-
 /// `fqn` as the JVM type it denotes — the Kotlin specification's *mapped
 /// types*.
 ///
@@ -2071,9 +2129,8 @@ const KOTLIN_BUILTIN_PACKAGES: &[&str] = &["kotlin", "kotlin.collections"];
 /// Canonicalizing *to the JVM name* rather than to Kotlin's is what makes the
 /// read-only/mutable pair work: `List` and `MutableList` both denote
 /// `java.util.List`, and a Java `List` satisfies either — exactly Kotlin's own
-/// rule for a platform type. Enforcing the distinction is a separate
-/// diagnostic, not this function's job. A name that is not mapped is returned
-/// unchanged.
+/// rule for a platform type. The Kotlin subtype relation keeps the two Kotlin
+/// names apart. A name that is not mapped is returned unchanged.
 pub fn jvm_mapped_name(fqn: &str, platform: vlie_common::TargetPlatform) -> &str {
     if !platform.uses_jvm() {
         return fqn;
@@ -2087,6 +2144,7 @@ pub fn jvm_mapped_name(fqn: &str, platform: vlie_common::TargetPlatform) -> &str
         "kotlin.Throwable" => "java.lang.Throwable",
         "kotlin.Cloneable" => "java.lang.Cloneable",
         "kotlin.Annotation" => "java.lang.annotation.Annotation",
+        "kotlin.Enum" => "java.lang.Enum",
         "kotlin.collections.Iterable" | "kotlin.collections.MutableIterable" => {
             "java.lang.Iterable"
         }
@@ -2109,6 +2167,61 @@ pub fn jvm_mapped_name(fqn: &str, platform: vlie_common::TargetPlatform) -> &str
     }
 }
 
+/// The members of its Java class the mapped Kotlin type `package.class` shows
+/// Kotlin, which it doesn't declare itself: a `MutableMap` shows
+/// `java.util.Map.computeIfAbsent`. A member that isn't listed is hidden, as
+/// `java.lang.String.getBytes` is, and a member that writes to a collection
+/// is shown by the mutable type only.
+pub fn shown_java_members(package: &str, class: &str) -> &'static [&'static str] {
+    match (package, class) {
+        ("kotlin", "CharSequence") => &["chars", "codePoints"],
+        ("kotlin", "Throwable") => &[
+            "addSuppressed",
+            "fillInStackTrace",
+            "getLocalizedMessage",
+            "getStackTrace",
+            "getSuppressed",
+            "initCause",
+            "printStackTrace",
+            "setStackTrace",
+        ],
+        ("kotlin.collections", "Iterable") => &["forEach", "spliterator"],
+        ("kotlin.collections", "Iterator") => &["forEachRemaining"],
+        ("kotlin.collections", "Collection") => &["parallelStream", "spliterator", "stream"],
+        ("kotlin.collections", "MutableCollection") => &["removeIf"],
+        ("kotlin.collections", "MutableList") => &[
+            "addFirst",
+            "addLast",
+            "removeFirst",
+            "removeLast",
+            "replaceAll",
+        ],
+        ("kotlin.collections", "Map") => &["forEach", "getOrDefault"],
+        ("kotlin.collections", "MutableMap") => &[
+            "compute",
+            "computeIfAbsent",
+            "computeIfPresent",
+            "merge",
+            "putIfAbsent",
+            "remove",
+            "replace",
+            "replaceAll",
+        ],
+        _ => &[],
+    }
+}
+
+/// Whether the Kotlin builtin class `package.class` is a
+/// `java.io.Serializable` on the JVM, which its declaration doesn't say.
+pub fn is_serializable_builtin(package: &str, class: &str) -> bool {
+    package == "kotlin"
+        && (matches!(class, "Array" | "Enum" | "Number" | "String" | "Throwable")
+            || vlie_types::PrimitiveType::from_kotlin_name(
+                class.strip_suffix("Array").unwrap_or(class),
+            )
+            .is_some())
+}
+
 /// The Kotlin type a mapped JVM type is to Kotlin, its read-only form for a
 /// collection, the inverse of [`jvm_mapped_name`]: `java.util.Collection`
 /// is `kotlin.collections.Collection`. `None` for a type that isn't mapped.
@@ -2122,6 +2235,7 @@ pub fn kotlin_mapped_name(jvm: &str) -> Option<&'static str> {
         "java.lang.Throwable" => "kotlin.Throwable",
         "java.lang.Cloneable" => "kotlin.Cloneable",
         "java.lang.annotation.Annotation" => "kotlin.Annotation",
+        "java.lang.Enum" => "kotlin.Enum",
         "java.lang.Iterable" => "kotlin.collections.Iterable",
         "java.util.Collection" => "kotlin.collections.Collection",
         "java.util.List" => "kotlin.collections.List",
@@ -2134,11 +2248,31 @@ pub fn kotlin_mapped_name(jvm: &str) -> Option<&'static str> {
     })
 }
 
-/// Whether `a` and `b` are the same type under the JVM mapped-type
-/// correspondence — see [`jvm_mapped_name`]. `false` for two unrelated types,
-/// including two *different* Kotlin types that happen to map to one JVM name
-/// is not a case: the mapping is many-to-one only across the language
-/// boundary, never within one language.
+/// The Kotlin type whose members and supertypes a class inherits from the
+/// mapped JVM type `jvm`, the mutable form for a collection: a Java class
+/// that implements `java.util.Collection` is a `MutableCollection`. `None`
+/// for a type that isn't mapped.
+pub fn kotlin_inherited_name(jvm: &str) -> Option<&'static str> {
+    Some(match jvm {
+        "java.lang.Iterable" => "kotlin.collections.MutableIterable",
+        "java.util.Collection" => "kotlin.collections.MutableCollection",
+        "java.util.List" => "kotlin.collections.MutableList",
+        "java.util.Set" => "kotlin.collections.MutableSet",
+        "java.util.Map" => "kotlin.collections.MutableMap",
+        "java.util.Iterator" => "kotlin.collections.MutableIterator",
+        "java.util.ListIterator" => "kotlin.collections.MutableListIterator",
+        other => return kotlin_mapped_name(other),
+    })
+}
+
+/// Whether `a` and `b` are one type under a Kotlin and a JVM name: a mapped
+/// type ([`jvm_mapped_name`]), `kotlin.Int` and the wrapper
+/// `java.lang.Integer`, or `kotlin.Function1` and the interface
+/// `kotlin.jvm.functions.Function1` kotlinc writes for it.
+///
+/// Two Kotlin names are never one type, whatever JVM type they share: a
+/// `java.util.List` is a `List` and a `MutableList`, and a `List` is no
+/// `MutableList`.
 pub fn same_mapped_type<'db>(
     db: &'db dyn Db,
     platform: vlie_common::TargetPlatform,
@@ -2148,13 +2282,25 @@ pub fn same_mapped_type<'db>(
     if a == b {
         return true;
     }
-    let (fa, fb) = (a.fqn(db), b.fqn(db));
-    // Only ever relates a Kotlin core name to a JVM one; two names in the same
-    // language are equal or unrelated, and comparing their dotted forms would
-    // otherwise equate two distinct declarations that share an FQN across
-    // classpath entries.
-    let (da, db_) = (dotted(&fa), dotted(&fb));
-    da != db_ && jvm_mapped_name(&da, platform) == jvm_mapped_name(&db_, platform)
+    let (a, b) = (dotted(&a.fqn(db)), dotted(&b.fqn(db)));
+    // A Kotlin name denotes a JVM one of another name, and two declarations
+    // of one name are two classes of different classpath entries.
+    a != b && (denotes(&a, platform, &b) || denotes(&b, platform, &a))
+}
+
+/// Whether the Kotlin type `kotlin` is the JVM class `jvm`.
+fn denotes(kotlin: &str, platform: vlie_common::TargetPlatform, jvm: &str) -> bool {
+    let Some(simple) = kotlin.strip_prefix("kotlin.") else {
+        return false;
+    };
+    if jvm_mapped_name(kotlin, platform) == jvm {
+        return true;
+    }
+    platform.uses_jvm()
+        && (vlie_types::PrimitiveType::from_kotlin_name(simple)
+            .is_some_and(|primitive| primitive.boxed_class_name() == jvm)
+            || (simple.starts_with("Function")
+                && jvm.strip_prefix("kotlin.jvm.functions.") == Some(simple)))
 }
 
 /// Whether `id` is the Kotlin class of a JVM mapped-type pair, such as
@@ -2606,7 +2752,7 @@ impl DeclProvider for SourceFacadeDecl {
                         has_custom_getter: p.accessors.iter().any(|a| !a.setter && a.has_body),
                         has_custom_setter: p.accessors.iter().any(|a| a.setter && a.has_body),
                         has_delegate: p.has_delegate,
-                        receiver_type_index: None,
+                        receiver_type_index: p.receiver_type.as_ref().map(|_| 0),
                     },
                     visibility: p.visibility,
                     modifiers: p.modifiers | Modifiers::STATIC,
@@ -2654,86 +2800,6 @@ impl DeclProvider for SourceFacadeDecl {
     }
     fn origin(&self) -> DeclOrigin {
         DeclOrigin::Source(self.file)
-    }
-}
-
-/// Synthetic [`DeclProvider`] for a Kotlin builtin type — supplies its kind and
-/// its supertype chain so subtyping resolves without a stdlib on the classpath.
-#[derive(Debug, PartialEq, Eq)]
-pub struct KotlinBuiltinDecl {
-    pub name: SmolStr,
-}
-
-impl DeclProvider for KotlinBuiltinDecl {
-    fn fqn(&self, _db: &dyn Db) -> FqName {
-        FqName::from_segments("kotlin", &[self.name.as_str()])
-    }
-    fn kind(&self, _db: &dyn Db) -> DeclKind {
-        kotlin_builtin_info(&self.name)
-            .map(|(k, _, _, _)| k)
-            .unwrap_or(DeclKind::Class)
-    }
-    fn visibility(&self, _db: &dyn Db) -> Visibility {
-        Visibility::Public
-    }
-    fn modifiers(&self, _db: &dyn Db) -> Modifiers {
-        Modifiers::EMPTY
-    }
-    fn type_params(&self, _db: &dyn Db) -> Arc<[TypeParamDecl]> {
-        let arity = kotlin_builtin_info(&self.name)
-            .map(|(_, _, _, a)| a)
-            .unwrap_or(0);
-        // Synthetic parameters: only their count matters for arity checks.
-        Arc::from(
-            (0..arity)
-                .map(|i| TypeParamDecl {
-                    name: crate::item_tree::Name::new(format!("T{i}")),
-                    bounds: Box::new([]),
-                    variance: crate::Variance::Invariant,
-                })
-                .collect::<Vec<_>>(),
-        )
-    }
-    fn superclass<'db>(&self, db: &'db dyn Db) -> Option<TypeId<'db>> {
-        kotlin_builtin_info(&self.name)
-            .and_then(|(_, sc, _, _)| sc)
-            .and_then(|n| kotlin_builtin_type_id(db, n))
-    }
-    fn interfaces<'db>(&self, db: &'db dyn Db) -> Arc<[TypeId<'db>]> {
-        let ifaces = kotlin_builtin_info(&self.name)
-            .map(|(_, _, i, _)| i)
-            .unwrap_or(&[]);
-        Arc::from(
-            ifaces
-                .iter()
-                .filter_map(|n| kotlin_builtin_type_id(db, n))
-                .collect::<Vec<_>>(),
-        )
-    }
-    fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
-        Arc::from([])
-    }
-    fn nested_types(&self, _db: &dyn Db) -> Arc<[u32]> {
-        Arc::from([])
-    }
-    fn companion_fact(&self, _db: &dyn Db) -> CompanionFact {
-        if KOTLIN_BUILTINS_WITH_COMPANION.contains(&self.name.as_str()) {
-            CompanionFact::Declared(Name::new("Companion"))
-        } else {
-            CompanionFact::Absent
-        }
-    }
-    fn underlying_type(&self, _db: &dyn Db) -> Option<u32> {
-        None
-    }
-    fn annotations(&self, _db: &dyn Db) -> Arc<[crate::Annotation]> {
-        Arc::from([])
-    }
-    fn source_location(&self, _db: &dyn Db) -> Option<SourceLocation> {
-        None
-    }
-    fn origin(&self) -> DeclOrigin {
-        DeclOrigin::Error
     }
 }
 
@@ -3022,7 +3088,7 @@ fn stated_nullability(n: vlie_stubs::MemberNullability) -> Option<crate::item_tr
 /// `ty` with its own, outermost nullability set to `nullable`; the types
 /// inside it keep theirs.
 fn with_top_level_nullability(mut ty: TypeRef, nullable: crate::item_tree::Nullability) -> TypeRef {
-    match &mut ty {
+    match ty.unannotated_mut() {
         TypeRef::Named { nullable: n, .. }
         | TypeRef::TypeVariable { nullable: n, .. }
         | TypeRef::Function { nullable: n, .. } => *n = nullable,
@@ -3526,13 +3592,23 @@ impl DeclProvider for BytecodeTypeDecl {
             .iter()
             .map(|tp| tp.name.as_str())
             .collect();
-        let Some(vlie_stubs::TypeRef::Generic { args, .. }) = self.supertype_ref(db, supertype)
+        let Some(vlie_stubs::TypeRef::Generic { base, args, .. }) =
+            self.supertype_ref(db, supertype)
         else {
             return Arc::from([]);
         };
-        args.iter()
-            .map(|arg| self.resolve_supertype_stub_type_arg(db, &own_param_names, arg))
-            .collect()
+        let arguments = args
+            .iter()
+            .map(|arg| self.resolve_supertype_stub_type_arg(db, &own_param_names, arg));
+        // The class file's signature says nothing of nullness, which the
+        // Kotlin metadata's own list of the supertypes does.
+        match kotlin_types::declared_supertype(&self.stub, base, args.len()) {
+            Some(written) => arguments
+                .zip(written)
+                .map(|(argument, written)| kotlin_types::state_nullness(argument, written))
+                .collect(),
+            None => arguments.collect(),
+        }
     }
 
     fn supertype_enclosing_type_args<'db>(
@@ -3685,7 +3761,7 @@ impl DeclProvider for BytecodeTypeDecl {
             ("long", V::Long(v)) => C::Long(*v),
             ("float", V::Float(bits)) => C::Float(f32::from_bits(*bits)),
             ("double", V::Double(bits)) => C::Double(f64::from_bits(*bits)),
-            ("java.lang.String", V::String(s)) => C::String(s.clone()),
+            ("java.lang.String", V::String(s)) => C::String(s.clone().into()),
             _ => return None,
         })
     }
@@ -4133,10 +4209,15 @@ struct MemberIndex {
     all: Arc<[MemberDecl]>,
     by_index: rustc_hash::FxHashMap<u32, u32>,
     by_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
+    /// The members of each Kotlin name that isn't the JVM name of all of
+    /// them, which `@JvmName` and a value class in a signature change.
+    by_kotlin_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
 }
 
 impl MemberIndex {
-    fn of(all: Arc<[MemberDecl]>) -> Self {
+    /// The index of `all`, where `kotlin_name` gives the name Kotlin code
+    /// calls the member of an index by, when metadata says.
+    fn of<'a>(all: Arc<[MemberDecl]>, kotlin_name: impl Fn(u32) -> Option<&'a str>) -> Self {
         let mut by_index = rustc_hash::FxHashMap::default();
         let mut by_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>> =
             Default::default();
@@ -4147,8 +4228,27 @@ impl MemberIndex {
                 .or_default()
                 .push(position as u32);
         }
+        let mut by_kotlin_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>> =
+            Default::default();
+        for (position, member) in all.iter().enumerate() {
+            let Some(name) = kotlin_name(member.member_index) else {
+                continue;
+            };
+            if name != member.name.as_str() {
+                let name = Name::new(name);
+                let same = by_name.get(&name).cloned().unwrap_or_default();
+                by_kotlin_name
+                    .entry(name)
+                    .or_insert(same)
+                    .push(position as u32);
+            }
+        }
+        for positions in by_kotlin_name.values_mut() {
+            positions.sort_unstable();
+        }
         Self {
             all,
+            by_kotlin_name,
             by_index,
             by_name,
         }
@@ -4261,6 +4361,19 @@ impl TypeDecl {
         };
         decl.stub.members.get(index as usize)?.kotlin_info.as_ref()
     }
+
+    /// The typealiases a library facade's metadata declares.
+    pub(crate) fn kotlin_type_aliases(&self) -> &[vlie_stubs::KotlinTypeAlias] {
+        match &self.kind {
+            TypeDeclKind::Bytecode(decl) => decl
+                .stub
+                .kotlin_info
+                .as_ref()
+                .map_or(&[], |info| info.type_aliases.as_slice()),
+            _ => &[],
+        }
+    }
+
     fn of(type_index: u32, kind: TypeDeclKind) -> Self {
         Self {
             type_index,
@@ -4405,9 +4518,10 @@ impl TypeDecl {
         )
     }
 
-    /// A synthetic declaration for a Kotlin builtin type (`Int`, `String`, …).
-    pub fn kotlin_builtin(name: SmolStr) -> Self {
-        Self::of(0, TypeDeclKind::KotlinBuiltin(KotlinBuiltinDecl { name }))
+    /// The declaration of a Kotlin builtin type (`Int`, `String`, …) that no
+    /// library on the classpath declares.
+    pub(crate) fn kotlin_builtin(decl: KotlinBuiltinDecl) -> Self {
+        Self::of(0, TypeDeclKind::KotlinBuiltin(decl))
     }
 
     fn member_index(&self, db: &dyn Db) -> &MemberIndex {
@@ -4416,6 +4530,7 @@ impl TypeDecl {
                 self.kind
                     .provider()
                     .build_members(db, BuildMembersToken(())),
+                |index| Some(self.kotlin_member(index)?.function()?.name.as_str()),
             )
         })
     }
@@ -4462,6 +4577,29 @@ impl TypeDecl {
         MembersNamed {
             all: &index.all,
             positions: index.by_name.get(name).map_or(&[], |p| p.as_slice()),
+        }
+    }
+
+    /// The members code of `language` calls `name`. Kotlin code calls a
+    /// compiled Kotlin function as its source declares it: `plus` on a
+    /// `kotlin.time.Duration`, which the class file names `plus-LRDsOJo`.
+    /// Java code sees the names of the class file.
+    pub fn members_named_in(
+        &self,
+        db: &dyn Db,
+        language: vlie_common::Language,
+        name: &Name,
+    ) -> MembersNamed<'_> {
+        if language == vlie_common::Language::Java {
+            return self.members_by_name(db, name);
+        }
+        let index = self.member_index(db);
+        match index.by_kotlin_name.get(name) {
+            Some(positions) => MembersNamed {
+                all: &index.all,
+                positions: positions.as_slice(),
+            },
+            None => self.members_by_name(db, name),
         }
     }
 }

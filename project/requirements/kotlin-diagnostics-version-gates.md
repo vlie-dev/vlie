@@ -96,13 +96,23 @@ When the Kotlin range-until operator appears while the target language version i
 
 When a Kotlin typealias is declared inside a class, interface, or object body while the target language version is below 2.3 and the file's Kotlin compiler options do not enable `-Xnested-type-aliases`, the syntax analysis MUST report K27009 NestedTypeAliasBelowMinVersion.
 
+## REQ-6850
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion.kt, tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaOptIn.kt]
+
+When a Kotlin `break` or `continue` leaves an inline lambda to reach its loop while the target language version is below 2.2, the flow analysis MUST report K27013 BreakContinueInInlineLambdaBelowMinVersion unless the file's Kotlin compiler options enable `-Xnon-local-break-continue`.
+
 ## REQ-6862
 
 - class: functional
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaAtStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaNearMiss.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaContextBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaContextAtStable.kt, tests/diagnostics/kotlin/27-version-gates/IndexTrailingComma.kt, tests/layers/cst/kotlin/IndexTrailingComma.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/feature_gates.rs, tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaAtStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaNearMiss.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaContextBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/TrailingCommaContextAtStable.kt, tests/diagnostics/kotlin/27-version-gates/IndexTrailingComma.kt, tests/layers/cst/kotlin/IndexTrailingComma.kt]
 
 When a Kotlin trailing comma appears before the closing delimiter of an argument, parameter, type-argument, type-parameter, destructuring, index, context, collection-literal, lambda-parameter, or `when`-condition list while the target language version is below 1.4, the syntax analysis MUST report K27010 TrailingCommaBelowMinVersion once at the comma.
 
@@ -112,7 +122,7 @@ When a Kotlin trailing comma appears before the closing delimiter of an argument
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationAtStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationOptIn.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/feature_gates.rs, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationAtStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationOptIn.kt]
 
 When a Kotlin string carries a multi-dollar interpolation prefix (`$$"..."`) while the target language version is below 2.2 and the file's Kotlin compiler options do not enable `-Xmulti-dollar-interpolation`, the syntax analysis MUST report K27011 MultiDollarInterpolationBelowMinVersion once at the prefix.
 
@@ -125,3 +135,43 @@ When a Kotlin string carries a multi-dollar interpolation prefix (`$$"..."`) whi
 - tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/JvmAnnotationInInterfaceCompanionBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/JvmAnnotationInInterfaceCompanionAtStable.kt]
 
 When `@JvmStatic` or `@JvmField` annotates a direct member of an interface's companion object or an accessor of one of its properties, including as any entry of a bracketed annotation list, while the target language version is below 1.3, the syntax analysis MUST report K27012 JvmAnnotationInInterfaceCompanionBelowMinVersion once per annotation, at the annotation entry.
+
+## REQ-6957
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-parser/src/analysis/kotlin/feature_gates.rs, tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion.kt, tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldOptIn.kt, tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldStable.kt]
+
+When a Kotlin property declares an explicit backing field while the target language version is below 2.4, the syntax analysis MUST report K27014 ExplicitBackingFieldBelowMinVersion unless the file's Kotlin compiler options enable `-Xexplicit-backing-fields`.
+
+## REQ-6879
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-parser/src/analysis/kotlin/feature_gates.rs, tests/diagnostics/kotlin/01-syntax/LocalTypeAlias.kt, tests/diagnostics/kotlin/01-syntax/LocalTypeAliasOptIn.kt]
+
+When a Kotlin typealias is declared in a function, lambda, or initializer block, the syntax analysis MUST report K27015 LocalTypeAliasNotEnabled unless the file's Kotlin compiler options enable `-Xlocal-type-aliases`.
+
+## REQ-6881
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-parser/src/analysis/kotlin/feature_gates.rs, tests/diagnostics/kotlin/01-syntax/CollectionLiteralOutsideAnnotation.kt, tests/diagnostics/kotlin/01-syntax/CollectionLiteralOptIn.kt]
+
+When a Kotlin collection literal appears outside an annotation argument and an annotation class's parameter default, the syntax analysis MUST report K27016 CollectionLiteralNotEnabled unless the file's Kotlin compiler options enable `-Xcollection-literals`.
+
+## REQ-6883
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-parser/src/analysis/kotlin/feature_gates.rs, tests/diagnostics/kotlin/01-syntax/ContractClause.kt, tests/diagnostics/kotlin/01-syntax/ContractClausesAreClean.kt]
+
+When a Kotlin function or accessor has a `contract [...]` clause in a file that imports from `kotlin.contracts`, the syntax analysis MUST report K27017 ContractSyntaxNotEnabled unless the file's Kotlin compiler options enable the `ContractSyntaxV2` language feature.

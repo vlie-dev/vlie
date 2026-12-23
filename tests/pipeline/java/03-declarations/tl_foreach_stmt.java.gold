@@ -195,13 +195,13 @@ Body {
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["list"] }) @Some(CstPtr { range: 36..41, kind: NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 45..46, kind: NAME_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Call(method: "f", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 42..47, kind: CALL_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(3) = Expr::ForEach(Idx::<Expr<'_>>(0), Start) @None
     Idx::<Expr<'_>>(4) = Expr::LocalRef(Idx::<Binding<'_>>(1)) @None
-    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(4), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(5) = Expr::ForEach(Idx::<Expr<'_>>(4), HasNext) @None
     Idx::<Expr<'_>>(6) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(7) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(5)) @None
     Idx::<Expr<'_>>(8) = Expr::If(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(6), None) @None
-    Idx::<Expr<'_>>(9) = Expr::Call(recv: Idx::<Expr<'_>>(4), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(9) = Expr::ForEach(Idx::<Expr<'_>>(4), Next) @None
     Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @None
     Idx::<Expr<'_>>(11) = Expr::Loop(body: Idx::<Expr<'_>>(10), ) @None
     Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 20..48, kind: FOR_EACH_STMT })
@@ -244,13 +244,13 @@ Scopes {
   36..41      " list"               Path                List<String!>!
   45..46      "s"                   Path                String!
   42..47      " f(s)"               Call                Unit
-  <no range>  <?>                   Call                Iterator<String!>!
+  <no range>  <?>                   ForEach             Iterator<String!>!
   <no range>  <?>                   LocalRef            Iterator<String!>!
-  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   ForEach             Boolean
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
-  <no range>  <?>                   Call                String!
+  <no range>  <?>                   ForEach             String!
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   Loop                Unit
   20..48      " for (String s : list) f(s);"  Block               Unit

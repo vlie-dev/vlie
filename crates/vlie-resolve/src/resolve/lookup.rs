@@ -17,11 +17,13 @@ use crate::import_map::{FileImportMap, file_import_map};
 use crate::types::{Namespace, ResolvedName};
 
 use super::{
-    InnerClassSupertypes, anonymous_class_scope, enclosing_class_members,
+    InnerClassSupertypes, anonymous_class_scope, capture_site, enclosing_class_members,
     resolve_name_via_import_map, shared, walk_implicit_receivers, walk_scope_tower_locals,
 };
 
 type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
+/// Whether a use can take a declaration of its name.
+pub(super) type Accepts<'a, 'db> = &'a dyn Fn(&ResolvedName<'db>) -> bool;
 type Uses<'db> = FxHashMap<ScopeIdx<'db>, FxHashSet<SmolStr>>;
 type Answers<'db> = FxHashMap<SmolStr, Answer<'db>>;
 
@@ -29,19 +31,16 @@ type Answers<'db> = FxHashMap<SmolStr, Answer<'db>>;
 pub(super) enum Mode {
     Visible(Namespace),
     Any(Namespace),
-    /// Only the functions, methods and constructors of the name, at every
-    /// layer: a variable neither answers nor ends the walk.
-    Callable,
-    /// What a Kotlin call on an explicit receiver can mean: a source member
-    /// that takes no receiver neither answers nor ends the walk.
-    KotlinExtension,
+    JavaCallee,
+    /// Kotlin extension properties, which no other mode finds.
+    ExtensionProperty,
 }
 
 impl Mode {
     fn namespace(self) -> Namespace {
         match self {
             Self::Visible(ns) | Self::Any(ns) => ns,
-            Self::Callable | Self::KotlinExtension => Namespace::Value,
+            Self::JavaCallee | Self::ExtensionProperty => Namespace::Value,
         }
     }
 
@@ -155,9 +154,9 @@ pub(super) struct Lookup<'a, 'db> {
     pub(super) scope: ScopeIdx<'db>,
     pub(super) imports: &'a FileImportMap<'db>,
     pub(super) mode: Mode,
-    /// A test of the caller's own each candidate must pass, besides those of
-    /// `mode`. The answers one gives aren't cached.
-    pub(super) accepts: Option<&'a dyn Fn(&ResolvedName<'db>) -> bool>,
+    /// What the use can take of a layer's declarations. A layer with none
+    /// left hides nothing in the layers around it.
+    pub(super) accepts: Option<Accepts<'a, 'db>>,
 }
 
 impl<'db> Lookup<'_, 'db> {
@@ -174,9 +173,9 @@ impl<'db> Lookup<'_, 'db> {
         // own arenas. A numeric scope alone cannot identify its owner.
         let cached = db
             .lookup_file(self.func.file(db))
-            .filter(|_| self.accepts.is_none())
             .filter(|&file| {
-                std::ptr::eq(self.imports, file_import_map(db, file).as_ref())
+                self.accepts.is_none()
+                    && std::ptr::eq(self.imports, file_import_map(db, file).as_ref())
                     && std::ptr::eq(self.body, vlie_hir::function_body(db, self.func).as_ref())
             })
             .and_then(|_| {
@@ -192,9 +191,18 @@ impl<'db> Lookup<'_, 'db> {
         if conditional {
             let mut locals =
                 walk_scope_tower_locals(db, self.imports, self.func, self.body, self.scope, name);
-            locals.retain(|local| self.accepts(local));
+            locals.retain(|local| self.takes(local));
             if !locals.is_empty() {
                 return locals;
+            }
+        }
+        if self.imports.language.is_kotlin()
+            && self.mode != Mode::ExtensionProperty
+            && self.mode.namespace() != Namespace::Type
+        {
+            let captured = self.captured(name);
+            if !captured.is_empty() {
+                return captured;
             }
         }
         let inner = anonymous_class_scope(
@@ -209,17 +217,45 @@ impl<'db> Lookup<'_, 'db> {
         if inner.is_empty() { names } else { inner }
     }
 
-    fn accepts(&self, candidate: &ResolvedName<'db>) -> bool {
+    /// The nearest local `name` of the bodies around the local or anonymous
+    /// class this body belongs to. Kotlin asks every local declaration around
+    /// a use before the members of any class, so a parameter `size` hides a
+    /// property `size` of the object an expression in it creates.
+    fn captured(&self, name: &str) -> Names<'db> {
+        let mut inner = self.func;
+        while let Some(site) = capture_site(self.db, inner) {
+            let owner = site.owner;
+            let found = self.keep(
+                site.body
+                    .scopes
+                    .bindings_named(site.scope, name)
+                    .map(|(_, binding)| ResolvedName::Captured { owner, binding })
+                    .collect(),
+            );
+            if let Some(nearest) = found.into_iter().next() {
+                return smallvec![nearest];
+            }
+            inner = owner;
+        }
+        Names::new()
+    }
+
+    /// Whether the lookup's caller takes `candidate`, or asked for any.
+    fn takes(&self, candidate: &ResolvedName<'db>) -> bool {
         self.accepts.is_none_or(|accepts| accepts(candidate))
     }
 
     // JLS 6.5.7.1 separates method lookup from variables at every layer.
     fn keep(&self, mut candidates: Names<'db>) -> Names<'db> {
-        candidates.retain(|candidate| self.accepts(candidate));
-        if self.mode == Mode::Callable {
+        if self.imports.language.is_kotlin() {
+            let extensions = self.mode == Mode::ExtensionProperty;
+            candidates.retain(|candidate| {
+                shared::is_extension_property(self.db, self.imports.file, candidate) == extensions
+            });
+        }
+        candidates.retain(|candidate| self.takes(candidate));
+        if self.mode == Mode::JavaCallee {
             shared::filter_callable(self.db, self.imports.file, candidates)
-        } else if self.mode == Mode::KotlinExtension {
-            shared::filter_receiver_takers(self.db, self.imports.file, candidates)
         } else if self.mode.namespace() != Namespace::Type
             && self.imports.language == Language::Java
         {
@@ -234,12 +270,15 @@ impl<'db> Lookup<'_, 'db> {
         let scopes = &self.body.scopes;
         let mut conditional = false;
         if ns != Namespace::Type
-            && self.mode != Mode::Callable
+            && !matches!(self.mode, Mode::JavaCallee | Mode::ExtensionProperty)
             && let Some((declaring, binding)) = scopes
                 .bindings_named(self.scope, name)
-                .find(|(_, binding)| self.accepts(&ResolvedName::Local(*binding)))
+                .find(|(_, binding)| self.takes(&ResolvedName::Local(*binding)))
         {
-            if scopes.scopes[declaring].introduced_by.is_none() {
+            if scopes
+                .get(declaring)
+                .is_none_or(|scope| scope.introduced_by.is_none())
+            {
                 return Answer::Local(binding);
             }
             conditional = true;
@@ -270,8 +309,7 @@ impl<'db> Lookup<'_, 'db> {
                 return found;
             }
         }
-        let companions = self.imports.language != Language::Java;
-        let members = enclosing_class_members(db, self.func, name, access, companions, &|c| {
+        let members = enclosing_class_members(db, self.func, name, access, &|c| {
             self.keep(shared::filter_ns(c, ns))
         });
         if !members.is_empty() {

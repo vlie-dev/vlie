@@ -15,7 +15,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use crate::LineIndex;
 
 use super::cursor::Cursor;
-use super::kotlin_helpers::{kotlin_keyword, lex_decimal_after_dot, lex_operator};
+use super::kotlin_helpers::{kotlin_keyword, lex_operator};
 use super::shared::{is_ident_continue, is_ident_start, lex_block_comment, lex_line_comment};
 use super::{LexOutput, Token};
 
@@ -274,9 +274,7 @@ fn lex_normal(
         return number::lex_number_kotlin(cursor);
     }
     if c == '.' && cursor.second().is_ascii_digit() {
-        cursor.advance(); // '.'
-        lex_decimal_after_dot(cursor);
-        return (SyntaxKind::DOUBLE_LITERAL, None);
+        return number::lex_number_after_dot(cursor);
     }
 
     // Backtick identifiers

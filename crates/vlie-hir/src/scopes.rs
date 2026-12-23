@@ -35,14 +35,20 @@ pub type ScopeIdx<'db> = la_arena::Idx<ScopeData<'db>>;
 /// depth. The tree is read-only once built: a changed tree is a new one
 /// built through those constructors, which index it again.
 pub struct BodyScopes<'db> {
-    /// Arena holding all scope nodes.
-    pub scopes: Arena<ScopeData<'db>>,
+    /// Arena holding all scope nodes. Indexing an arena panics on an index
+    /// of another body, so readers go through [`BodyScopes::get`],
+    /// [`BodyScopes::enclosing`] and [`BodyScopes::iter`].
+    scopes: Arena<ScopeData<'db>>,
     /// Maps each expression to the scope in which it appears.
     pub expr_scopes: FxHashMap<ExprId<'db>, ScopeIdx<'db>>,
     /// Maps each statement to the scope in which it appears.
     pub stmt_scopes: FxHashMap<StmtId<'db>, ScopeIdx<'db>>,
     /// The root (function) scope — always `ScopeKind::Function`.
     pub root: ScopeIdx<'db>,
+    /// The scope each class of `Body::local_classes` is declared in, whose
+    /// locals it can capture. A class declared inside another one or inside
+    /// an anonymous class has the scope of the outermost.
+    pub local_class_scopes: Box<[ScopeIdx<'db>]>,
     /// `scopes` indexed by binding name.
     index: ScopeIndex<'db>,
 }
@@ -62,19 +68,33 @@ impl<'db> BodyScopes<'db> {
         self.index.bindings_named(scope, name)
     }
 
-    /// The scopes that are `scope` or enclose it and hold implicit
-    /// receivers, nearest first.
-    pub fn receiver_scopes(
-        &self,
-        scope: ScopeIdx<'db>,
-    ) -> impl Iterator<Item = ScopeIdx<'db>> + '_ {
-        self.index.receiver_scopes(scope)
-    }
-
     /// The scope at this arena index, or `None` if it is out of bounds.
     pub fn get(&self, scope: ScopeIdx<'db>) -> Option<&ScopeData<'db>> {
         let in_arena = (u32::from(scope.into_raw()) as usize) < self.scopes.len();
         in_arena.then(|| &self.scopes[scope])
+    }
+
+    /// The scopes that are `scope` or enclose it, nearest first. An
+    /// out-of-bounds index yields nothing.
+    pub fn enclosing(
+        &self,
+        scope: ScopeIdx<'db>,
+    ) -> impl Iterator<Item = (ScopeIdx<'db>, &ScopeData<'db>)> + '_ {
+        let at = |scope| Some((scope, self.get(scope)?));
+        std::iter::successors(at(scope), move |(_, data)| at(data.parent?))
+    }
+
+    /// Every scope of the tree, in arena order.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (ScopeIdx<'db>, &ScopeData<'db>)> + '_ {
+        self.scopes.iter()
+    }
+
+    /// The local that `name` names at `expr`: the one declared last in the
+    /// nearest scope declaring the name.
+    pub fn local_named(&self, expr: ExprId<'db>, name: &str) -> Option<BindingId<'db>> {
+        let scope = self.expr_scopes.get(&expr).copied().unwrap_or(self.root);
+        let (_, binding) = self.bindings_named(scope, name).next()?;
+        Some(binding)
     }
 
     /// Whether `outer` is `scope` or one of the scopes enclosing it.
@@ -96,13 +116,16 @@ impl<'db> BodyScopes<'db> {
                 scopes[scope].bindings.clear();
             }
         }
-        Self::new(
-            scopes,
-            self.expr_scopes.clone(),
-            self.stmt_scopes.clone(),
-            self.root,
-            bindings,
-        )
+        Self {
+            local_class_scopes: self.local_class_scopes.clone(),
+            ..Self::new(
+                scopes,
+                self.expr_scopes.clone(),
+                self.stmt_scopes.clone(),
+                self.root,
+                bindings,
+            )
+        }
     }
 
     /// Whether `binding` is a resource a Java try-with-resources statement
@@ -128,6 +151,7 @@ impl<'db> BodyScopes<'db> {
             expr_scopes,
             stmt_scopes,
             root,
+            local_class_scopes: Box::new([]),
             index,
         }
     }
@@ -139,7 +163,6 @@ impl<'db> BodyScopes<'db> {
             parent: None,
             kind: ScopeKind::Function,
             bindings: SmallVec::new(),
-            implicit_receivers: SmallVec::new(),
             introduced_by: None,
         });
         Self::new(
@@ -161,8 +184,6 @@ pub struct ScopeData<'db> {
     pub kind: ScopeKind,
     /// Bindings introduced directly in this scope.
     pub bindings: SmallVec<[BindingId<'db>; 4]>,
-    /// Kotlin implicit receivers active at this scope boundary.
-    pub implicit_receivers: SmallVec<[ImplicitReceiver<'db>; 2]>,
     /// For a Java `Pattern` scope opened after a statement, the JLS 6.3.2
     /// rule that decides whether the statement introduces the scope's
     /// bindings into the rest of its block. `None` for a scope that is
@@ -231,7 +252,8 @@ pub enum ScopeKind {
     Pattern,
 }
 
-/// A Kotlin implicit `this` receiver registered on a scope boundary.
+/// A Kotlin implicit `this` receiver a function's declaration gives its body.
+/// A function literal's receiver is the type inference gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImplicitReceiver<'db> {
     /// The type of the receiver.
@@ -260,6 +282,19 @@ mod tests {
         let scopes: BodyScopes<'_> = BodyScopes::empty();
         assert_eq!(scopes.scopes[scopes.root].kind, ScopeKind::Function);
         assert!(scopes.scopes[scopes.root].parent.is_none());
+    }
+
+    /// An expression looked up in the scopes of another body, as one of a
+    /// lambda or local class can be, names a scope this tree doesn't have.
+    #[test]
+    fn a_scope_of_another_body_is_empty_not_a_panic() {
+        let scopes: BodyScopes<'_> = BodyScopes::empty();
+        let foreign = ScopeIdx::from_raw(la_arena::RawIdx::from(7));
+        assert!(scopes.get(foreign).is_none());
+        assert_eq!(scopes.enclosing(foreign).count(), 0);
+        assert_eq!(scopes.bindings_named(foreign, "x").count(), 0);
+        assert!(!scopes.encloses(scopes.root, foreign));
+        assert_eq!(scopes.enclosing(scopes.root).count(), 1);
     }
 
     #[test]

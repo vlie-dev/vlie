@@ -99,6 +99,35 @@ pub(crate) fn paren_is_followed_by_nullable(p: &mut Parser) -> bool {
     false
 }
 
+/// Whether the parenthesized type at the current `(` is the receiver of a
+/// function type: `(T).(A) -> B` or `(T)?.(A) -> B`.
+pub(crate) fn paren_is_function_type_receiver(p: &Parser) -> bool {
+    let mut offset = 0;
+    let mut depth = 0u32;
+    loop {
+        match p.nth(offset) {
+            SyntaxKind::L_PAREN => depth += 1,
+            SyntaxKind::R_PAREN => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            SyntaxKind::EOF | SyntaxKind::SEMICOLON | SyntaxKind::L_BRACE | SyntaxKind::R_BRACE => {
+                return false;
+            }
+            _ => {}
+        }
+        offset += 1;
+    }
+    offset += 1;
+    while p.nth(offset) == SyntaxKind::QUESTION {
+        offset += 1;
+    }
+    matches!(p.nth(offset), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
+        && p.nth(offset + 1) == SyntaxKind::L_PAREN
+}
+
 /// Check if `(` starts a function type (not parenthesized type).
 /// Function type: `(params) ->` (arrow after closing paren) or named params `(x: Type)`.
 pub(crate) fn looks_like_function_type(p: &mut Parser) -> bool {

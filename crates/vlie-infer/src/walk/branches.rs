@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The results of a Kotlin branching expression, which each meet what the
+//! expression is given to: `if`, `when`, `try` and `?:`.
+
+use vlie_hir::{Expr, ExprId};
+use vlie_types::{InferTy, Type, TypeKind};
+
+use crate::SubtypeChecker;
+use crate::context::InferenceContext;
+
+/// The expressions whose value `expr` can have: `expr` itself unless it
+/// branches. A branch that ends in a jump is among them, with the type
+/// `Nothing`.
+pub(super) fn results<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Vec<ExprId<'db>> {
+    let mut found = Vec::new();
+    let mut work = vec![expr];
+    while let Some(e) = work.pop() {
+        match &ctx.bwsm.body.exprs[e] {
+            Expr::If {
+                then_branch,
+                else_branch: Some(else_branch),
+                ..
+            } => work.extend([*then_branch, *else_branch]),
+            Expr::Match { arms, .. } => work.extend(arms.iter().map(|arm| arm.body)),
+            Expr::Try { body, catches, .. } => {
+                work.push(*body);
+                work.extend(catches.iter().map(|c| c.body));
+            }
+            Expr::Block {
+                tail: Some(tail), ..
+            } if e != expr => work.push(*tail),
+            _ => found.push(e),
+        }
+    }
+    found
+}
+
+/// Whether the Kotlin expression `value` branches and each of its results is
+/// a `target`, though their common supertype is none: of `c` and `d`, both an
+/// `A` and a `B`, one supertype alone stands for the branching expression.
+pub(super) fn each_result_fits<'db>(
+    ctx: &InferenceContext<'db>,
+    value: ExprId<'db>,
+    target: Type<'db>,
+) -> bool {
+    let results = results(ctx, value);
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    results.as_slice() != [value]
+        && results.into_iter().all(|e| {
+            matches!(
+                super::integer_literal::given_type(ctx, e),
+                InferTy::Resolved(ty) if checker.is_assignable(ty, target)
+            )
+        })
+}
+
+/// The type of the callable reference `value` where it isn't converted to a
+/// function type: `KFunction1<Int, String>` for `::f`, whose own type here
+/// is `(Int) -> String`.
+pub(super) fn reference_type<'db>(
+    ctx: &InferenceContext<'db>,
+    value: ExprId<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    let reference = matches!(ctx.bwsm.body.exprs[value], Expr::MethodRef { .. })
+        && matches!(ty.kind(ctx.db), TypeKind::Function { .. });
+    reference
+        .then(|| crate::subtype_checker::reflected_function_class(ctx.db, ctx.view, ty))
+        .flatten()
+        .unwrap_or(ty)
+}

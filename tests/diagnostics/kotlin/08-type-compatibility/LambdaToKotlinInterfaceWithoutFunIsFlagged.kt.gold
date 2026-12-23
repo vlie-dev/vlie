@@ -19,4 +19,4 @@ fun f(task: Task) {
 ## Diagnostics
   (count: 2)
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'Plain', actual '() -> Unit'. Convert the value, or change the declared type.  12:20..12:23  "{ }"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Plain', actual '() -> Unit'. Convert the value, or change the declared type.  14:20..14:29  "task::act"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Plain', actual 'KFunction0<Unit>'. Convert the value, or change the declared type.  14:20..14:29  "task::act"

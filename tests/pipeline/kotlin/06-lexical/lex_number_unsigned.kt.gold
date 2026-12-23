@@ -10,33 +10,33 @@ K01020    KUnexpectedInDeclaration             This token cannot start a declara
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:15..1:18    "0uL"
 
 ## Lexer
-INT_LITERAL                  2  "1u"
+UINT_LITERAL                 2  "1u"
 WHITESPACE                   1  " "
-INT_LITERAL                  2  "1U"
+UINT_LITERAL                 2  "1U"
 WHITESPACE                   1  " "
-LONG_LITERAL                 3  "1uL"
+ULONG_LITERAL                3  "1uL"
 WHITESPACE                   1  " "
-LONG_LITERAL                 3  "1UL"
+ULONG_LITERAL                3  "1UL"
 WHITESPACE                   1  " "
-LONG_LITERAL                 3  "0uL"
+ULONG_LITERAL                3  "0uL"
 NEWLINE                      1  "\n"
 
 ## CST
 KT_SOURCE_FILE
   ERROR
-    INT_LITERAL "1u"
+    UINT_LITERAL "1u"
   ERROR
     WHITESPACE " "
-    INT_LITERAL "1U"
+    UINT_LITERAL "1U"
   ERROR
     WHITESPACE " "
-    LONG_LITERAL "1uL"
+    ULONG_LITERAL "1uL"
   ERROR
     WHITESPACE " "
-    LONG_LITERAL "1UL"
+    ULONG_LITERAL "1UL"
   ERROR
     WHITESPACE " "
-    LONG_LITERAL "0uL"
+    ULONG_LITERAL "0uL"
   NEWLINE "\n"
 
 ## FileImportMap

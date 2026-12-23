@@ -94,6 +94,19 @@ pub fn body_class_type_id<'db>(db: &'db dyn Db, origin: &DeclOrigin) -> Option<T
     }
 }
 
+/// The local or anonymous class `func` is a member of, or `None` for a member
+/// of a class the item tree declares.
+pub fn inner_class_type_id<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<TypeId<'db>> {
+    let creator = crate::declaring_function(db, func);
+    match func.inner_class(db)? {
+        crate::InnerClass::Anonymous(index) => Some(anonymous_class_type_id(db, creator, index)),
+        crate::InnerClass::Local(index) => {
+            let declaring = crate::function_body(db, creator);
+            local_class_type_id(db, &declaring.body, creator, index)
+        }
+    }
+}
+
 /// The local or anonymous class that declares the method whose type
 /// parameters `owner` owns, a `DeclOrigin::InnerMethodTypeParams`, and the
 /// method's member index among the class's members (ADR-0651).
@@ -150,28 +163,49 @@ pub fn inner_method_member<'db>(
         crate::InnerClass::Anonymous(index) => anonymous_class_type_id(db, parent, index),
         crate::InnerClass::Local(index) => local_class_type_id(db, body, parent, index)?,
     };
-    let is_constructor = |info: &crate::AnonMethodInfo| {
-        info.cst_ptr.kind == vlie_common::SyntaxKind::CONSTRUCTOR_DECL
-    };
     let target = crate::inner_method_info(body, step.class, method_index)?;
     let ordinal = (0..method_index)
         .filter_map(|i| crate::inner_method_info(body, step.class, i))
-        .filter(|info| info.name == target.name && is_constructor(info) == is_constructor(target))
+        .filter(|info| info.name == target.name && info.is_constructor() == target.is_constructor())
         .count();
     let members = local_or_anon_members(db, class)?;
+    // A Kotlin class lists its primary constructor, which has no body of
+    // its own, before the ones its body declares.
+    let primary = target.cst_ptr.kind == vlie_common::SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+        && matches!(members.first(), Some(vlie_def::MemberItem::Constructor(_)))
+        && has_primary_constructor(db, class);
     let member_index = members
         .iter()
         .enumerate()
         .filter(|(_, member)| match member {
             vlie_def::MemberItem::Method(f) => {
-                !is_constructor(target) && f.name.as_str() == target.name.as_str()
+                !target.is_constructor() && f.name.as_str() == target.name.as_str()
             }
-            vlie_def::MemberItem::Constructor(_) => is_constructor(target),
+            vlie_def::MemberItem::Constructor(_) => target.is_constructor(),
             _ => false,
         })
-        .nth(ordinal)?
+        .nth(ordinal + usize::from(primary))?
         .0;
     Some((class, member_index as u32))
+}
+
+/// Whether the declaration of the Kotlin local class `tid` writes a primary
+/// constructor.
+fn has_primary_constructor<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
+    let Some((func, index)) = declaring_body(db, tid) else {
+        return false;
+    };
+    let body = crate::function_body(db, func);
+    let Some(info) = body.body.local_classes.get(index as usize) else {
+        return false;
+    };
+    db.lookup_file(func.file(db)).is_some_and(|file| {
+        let root = vlie_parser::queries::full_cst(db, file).cst();
+        info.declaration_site.to_node(&root).is_some_and(|node| {
+            node.children()
+                .any(|c| c.kind() == vlie_common::SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
+        })
+    })
 }
 
 /// The syntax node for one of `tid`'s own declared methods, matched by
@@ -194,10 +228,7 @@ fn method_node<'db>(
     };
     let cst_ptr = methods
         .iter()
-        .find(|m| {
-            m.name.as_str() == method_name
-                && m.cst_ptr.kind != vlie_common::SyntaxKind::CONSTRUCTOR_DECL
-        })?
+        .find(|m| m.name.as_str() == method_name && !m.is_constructor())?
         .cst_ptr
         .clone();
     let sf = db.lookup_file(file)?;

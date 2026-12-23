@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-syntax
-revised: 2026-12-19
+revised: 2026-12-22
 ---
 
 # Kotlin Diagnostics Syntax requirements
@@ -649,3 +649,23 @@ When a Kotlin parenthesized primary expression encloses no expression, the parse
 - verification: behavioural
 
 When the expression body of a Kotlin function is a class or interface declaration, the parser MUST report K01071 ExpressionBodyIsDeclaration.
+
+## REQ-5622
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/kotlin/01-syntax/SpaceBeforeReturnLabel.kt, tests/diagnostics/kotlin/01-syntax/LabelOnNextLineIsAnnotation.kt]
+
+When a space or comment separates a Kotlin `return`, `break`, `continue`, `this`, or `super` from the `@` of its label on the same line, the parser MUST report K01072 SpaceBeforeLabel.
+
+## REQ-6951
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/01-syntax/StatementsOnOneLine.kt]
+
+When a Kotlin statement, or a declaration after a property, starts on the line where the one before it ends with no `;` between them, the parser MUST report K01073 MissingStatementSeparator once at the first token of the second.

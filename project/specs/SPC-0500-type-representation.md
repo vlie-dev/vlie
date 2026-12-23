@@ -2,7 +2,7 @@
 id: SPC-0500
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-2000,
@@ -61,21 +61,21 @@ flowchart LR
 - **`vlie-salsa`**: Owns `TypeId<'db>`, an interned `(DeclOrigin, FqName)` declaration identity sitting below `vlie-types` so declaration providers can produce identities without depending on the full type model. `DeclOrigin` distinguishes `Source(FileId)`, `Bytecode`, `Anonymous`, `Local`, `MethodTypeParams`, `BytecodeMethodTypeParams`, `InnerMethodTypeParams`, and `Error`.
 - **`vlie-types`**: Owns `Type<'db>`, `TypeKind<'db>`, `CaptureSite`, `InferVarId`, `InferVarFlavour`, `Nullability`, `TypeArg<'db>`, `PrimitiveType`, `InferTy<'db>`, `InferenceVarId`, `mapping` (primitive lookup and nullability-annotation family classification), and `constant` (pure database-free Java operator promotion and constant folding).
 - **`vlie-def`**: Depends on `vlie-types` and re-exports `vlie_types::Nullability`. Owns `jvm_projection` (projecting Kotlin source declarations to JVM signatures for Java callers), `jvm_names` (`jvm_mapped_name` and builtin mappings), and `collector::types` (extracting `TypeRef` nullability during single-file ItemTree collection).
-- **`vlie-infer`**: Owns `java_view::kotlin_type_for_java` (mapping Kotlin-inferred types for Java callers), `kotlin_view::kotlin_class_of_primitive` (mapping Java primitives to Kotlin built-in classes), `InferenceTable` (`InferTy` resolution), `SubtypeChecker`, `supertypes`, and `TypePrinter`.
+- **`vlie-infer`**: Owns `java_view::kotlin_type_for_java` (mapping Kotlin-inferred types for Java callers), `kotlin_view` (each language's value types, and a Java type as Kotlin reads it), `InferenceTable` (`InferTy` resolution), `SubtypeChecker`, `supertypes`, and `TypePrinter`.
 
 ## Behaviour
 
 ### Core types
 
-| Type            | Crate        | Purpose                                                                                                                                                                                   |
-| --------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability)` with `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                                                                            |
-| `TypeKind<'db>` | `vlie-types` | Structural type shape across 13 variants (nominal, array, primitive, function, type parameter, intersection, flexible, alias, inference variable, captured variable, error, never, unit). |
-| `Nullability`   | `vlie-types` | Three-state enum: `NotNull`, `Nullable`, `Unknown` (platform type) (REQ-2001).                                                                                                            |
-| `TypeArg<'db>`  | `vlie-types` | Use-site type argument: `Invariant(Type)`, `Covariant(Type)`, `Contravariant(Type)`, `Star`.                                                                                              |
-| `PrimitiveType` | `vlie-types` | Eight JVM primitives (`Boolean`, `Byte`, `Short`, `Int`, `Long`, `Char`, `Float`, `Double`) with widening, boxing FQN, and Kotlin array class helpers.                                    |
-| `InferTy<'db>`  | `vlie-types` | Body-local inference-only type (`Resolved`, `Var`, and four numeric literal kinds), never stored in Salsa outputs (REQ-2007).                                                             |
-| `TypeId<'db>`   | `vlie-salsa` | Interned declaration identity `(DeclOrigin, FqName)`.                                                                                                                                     |
+| Type            | Crate        | Purpose                                                                                                                                                                                                    |
+| --------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability)` with `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                                                                                             |
+| `TypeKind<'db>` | `vlie-types` | Structural type shape across 14 variants (nominal, integer literal, array, primitive, function, type parameter, intersection, flexible, alias, inference variable, captured variable, error, never, unit). |
+| `Nullability`   | `vlie-types` | Three-state enum: `NotNull`, `Nullable`, `Unknown` (platform type) (REQ-2001).                                                                                                                             |
+| `TypeArg<'db>`  | `vlie-types` | Use-site type argument: `Invariant(Type)`, `Covariant(Type)`, `Contravariant(Type)`, `Star`.                                                                                                               |
+| `PrimitiveType` | `vlie-types` | Eight JVM primitives (`Boolean`, `Byte`, `Short`, `Int`, `Long`, `Char`, `Float`, `Double`) with widening, boxing FQN, and Kotlin array class helpers.                                                     |
+| `InferTy<'db>`  | `vlie-types` | Body-local inference-only type (`Resolved`, `Var`, and four numeric literal kinds), never stored in Salsa outputs (REQ-2007).                                                                              |
+| `TypeId<'db>`   | `vlie-salsa` | Interned declaration identity `(DeclOrigin, FqName)`.                                                                                                                                                      |
 
 Every resolved `Type<'db>` is Salsa-interned (`#[salsa::interned(debug, constructor = new_raw)]`) over a flat `enum TypeKind<'db>`, with `#[returns(ref)] pub kind: TypeKind<'db>` and `#[returns(clone)] pub nullability: Nullability`. Returning `kind` by reference avoids cloning boxed slices on hot paths.
 
@@ -100,6 +100,7 @@ pub enum TypeKind<'db> {
  args: Box<[TypeArg<'db>]>,
  outer: Option<Type<'db>>,
  },
+ IntegerLiteral(IntegerConstant),
  Array(Type<'db>),
  Function {
  receiver: Option<Type<'db>>,
@@ -136,10 +137,14 @@ pub enum TypeKind<'db> {
 
 Key structural invariants in `crates/vlie-types/src/kind.rs`:
 
-- **Canonical nullability**: `Type::new` debug-asserts `Nullability::NotNull` for `Error`, `Unit`, `Primitive(_)`, and `InferVar { .. }`.
+- **Canonical nullability**: `Type::new` debug-asserts `Nullability::NotNull` for `Error`, `Unit` and `Primitive(_)`. An `InferVar` is `NotNull` for the variable `α` itself and `Nullable` for `α?`.
+- **One representation per language**: `Primitive(_)` and `Unit` (`void`) are types only Java has. Kotlin's value types and `Unit` are class types, `Applied(kotlin.Int)` and `Applied(kotlin.Unit)`, which take any nullability and have members and supertypes. `vlie_infer::kotlin_view::{value_type, unit_type}` build the form a class view's language reads. The compilation's `ClassViewKey` says which language that is.
+- **Integer constants**: `TypeKind::IntegerLiteral(constant)` is the type of a Kotlin integer constant that has no type yet. `IntegerConstant` holds its `value`, or `None` for the result of an operator on such constants, and whether it is `unsigned`, as `1u` is. It appears in one call's arguments and one initializer's check. Solving settles it, and a stored type never holds it.
+- **Definitely non-null types**: Kotlin's `T & Any` is `Intersection([T, kotlin.Any])` for a type variable `T`. `Type::new` interns that shape for any other first component as the component made `NotNull`, so substituting `String?` for `T` gives `String`.
+- **Type aliases**: `TypeKind::Alias { alias_id, expansion }` is transparent to subtyping and prints the alias name. No production path constructs it: `vlie_def::expand_type_alias` replaces a reference to one, generic or not, with its expansion before the reference becomes a type, so two spellings of one type are one interned `Type`.
 - **Null literal types**: `Type::null_type` constructs `Never + Nullable` (Kotlin `Nothing?`), while `Type::java_null_type` constructs `Never + Unknown` (Java `null`, JLS 4.1/4.10.2). Using `Never + Unknown` for Java `null` (alongside declared Java arrays carrying `Nullability::Unknown` per `REQ-2461`) lets `null` convert to every Java reference type regardless of nullness annotations while failing against primitives and `void`.
 - **Enclosing generic types**: `Applied.outer` holds the parameterized enclosing class of a non-static member class (for example `Outer<String>.Inner<Integer>` stores `args = [Integer]` and `outer = Some(Outer<String>)`), or the erased raw enclosing class for a raw inner class (JLS 4.8). Strict `outer: None` invariant: `outer: None` never means a raw enclosing type—it means only that the class is not inner, every enclosing level is non-generic, or no enclosing type is set. Every consumer (`is_raw_class_type`, `has_raw_enclosing`, `member_of_raw_type`, reifiability, `TypePrinter`) reads `outer` as-is with no `None`-means-raw default; raw inner classes carry the erased enclosing chain produced by `vlie_infer::supertypes::erased_enclosing` (so `Outer.Inner` for `class Outer<T> { class Inner {} }` is `Applied { base: Inner, args: [], outer: Some(Applied { base: Outer, args: [], outer: None }) }`).
-- **Arrays**: Lowering, inference, and `jvm_projection` construct `TypeKind::Array(Primitive(Int))` for Java primitive arrays (the doc comment on `TypeKind::Array` and `PrimitiveType::kotlin_array_class_name` describe `Applied(kotlin.IntArray, [])`).
+- **Arrays**: Lowering, inference, and `jvm_projection` construct `TypeKind::Array(Primitive(Int))` for Java primitive arrays. Kotlin's arrays are classes, `Applied(kotlin.IntArray)` and `Applied(kotlin.Array, [T])`, and `kotlin_view::java_type_for_kotlin` reads a Java array as one.
 - **Intersection types**. `TypeKind::Intersection` represents the joint bounds produced by `instanceof` narrowing, declared bounds and casts, wildcard capture (`star_capture_bound` and `meet_with_declared_bound`), and least upper bounds. `SubtypeChecker` accepts `A & B <: T` when either component suffices and requires both components for `T <: A & B`. Member lookup searches components in order. `parameterized_supertypes` includes each applied component and its parameterized ancestors in first-visit order (SPC-0510).
 - **Flexible types**: `SubtypeChecker`, `TypePrinter`, and `contains_infer_var` handle `TypeKind::Flexible { lower, upper }`, and no production path constructs it; platform types use `Nullability::Unknown` on an ordinary `TypeKind`.
 - **Inference variables in `Type`**: `TypeKind::InferVar { id: InferVarId, flavour: InferVarFlavour }` (`Invocation` or `BuilderReceiver`) allows unsolved inference variables to appear inside compound types during call inference (`SPC-0570`). Fixup maps any unresolved `InferVar` to `Error` so none escapes into a Salsa query result.
@@ -180,7 +185,7 @@ Declaration-site variance (such as Kotlin `class List<out T>`) is stored on `Typ
 
 ### Type flags
 
-`Type::new` computes a type's `TypeFlags` from its own kind and its direct children's flags, so whether a type contains an inference variable (`has_infer_var`), solver state of one call (`has_solver_state`), an unresolved type (`has_error`) or a type parameter (`has_type_param`) is one bit test. The children are a class type's arguments and enclosing type, an array's element, a function type's receiver, parameters and return, an intersection's parts, a flexible type's bounds, an alias's expansion and a capture's bounds. A class type whose class has `DeclOrigin::Error` counts as unresolved. Every type is interned through `Type::new`: Clippy rejects a call to Salsa's generated `new_raw`, which would store flags that disagree with the kind.
+`Type::new` computes a type's `TypeFlags` from its own kind and its direct children's flags, so whether a type contains an inference variable (`has_infer_var`), solver state of one call (`has_solver_state`), an unresolved type (`has_error`) or a type parameter (`has_type_param`) is one bit test. The children are a class type's arguments and enclosing type, an array's element, a function type's receiver, parameters and return, an intersection's parts, a flexible type's bounds, an alias's expansion and a capture's bounds. `HAS_JAVA_TYPE` marks a type that contains a Java-only kind or a `java.lang` class, which is what Kotlin reads as a class of its own. A class type whose class has `DeclOrigin::Error` counts as unresolved. Every type is interned through `Type::new`: Clippy rejects a call to Salsa's generated `new_raw`, which would store flags that disagree with the kind.
 
 ### Error absorption
 
@@ -208,7 +213,17 @@ Declaration-site variance (such as Kotlin `class List<out T>`) is stored on `Typ
 | `? super T`                  | `TypeArg::Contravariant(T!)`                                                     |
 | Raw `List`                   | `Applied(List, [], None)`                                                        |
 
-Kotlin callers dispatching members on a Java primitive look up the corresponding Kotlin built-in class (`kotlin.Int`, `kotlin.Boolean`, etc.) via `vlie_infer::kotlin_view::kotlin_class_of_primitive`. In Kotlin type checking, primitive value types (`Int`, `Boolean`, etc.) and `Unit` appear as `TypeKind::Primitive` / `TypeKind::Unit` in some paths and as `Applied(kotlin.Int)` / `Applied(kotlin.Unit)` in others, and read-only and mutable Kotlin collection interfaces share their JVM erased class.
+A Kotlin body reads a Java declaration's type through `platform_reading` and `kotlin_view::java_type_for_kotlin`:
+
+| Java type                                     | Kotlin reads                                                                                                              |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `int`, `void`                                 | `kotlin.Int`, `kotlin.Unit`                                                                                               |
+| `Integer`                                     | `kotlin.Int!`                                                                                                             |
+| `String`, `Object`, `Number`, `Comparable<T>` | `kotlin.String!`, `kotlin.Any!`, `kotlin.Number!`, `kotlin.Comparable<T>!`                                                |
+| `int[]`, `T[]`                                | `kotlin.IntArray!`, `kotlin.Array<T>!`                                                                                    |
+| `java.util.List<T>` and its siblings          | `java.util.List<T>!`, which is both a `kotlin.collections.List<T>` and a `kotlin.collections.MutableList<T>` (`SPC-0530`) |
+
+`kotlin.collections.List` and `kotlin.collections.MutableList` are distinct classes related only by the declared `MutableList<E> : List<E>`.
 
 #### Kotlin source declarations read from Java
 

@@ -299,7 +299,7 @@ fn early_instance_member_uses<'db>(
                     && vlie_def::enclosing_class_type_id(db, tid).is_some_and(&mut is_self)
             });
             if inner_of_this && let Some(at) = token_range("new") {
-                let name = match type_ref {
+                let name = match type_ref.unannotated() {
                     vlie_def::TypeRef::Named { name, .. } => SmolStr::new(name.as_str()),
                     _ => SmolStr::new("new"),
                 };

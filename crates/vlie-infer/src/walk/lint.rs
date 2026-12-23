@@ -516,8 +516,7 @@ fn names_binding<'db>(
 
 /// Whether `type_ref` is `var`, which takes its initializer's type.
 fn is_var(type_ref: &vlie_def::TypeRef) -> bool {
-    matches!(type_ref, vlie_def::TypeRef::Named { qualifier, name, type_args, .. }
-        if qualifier.is_empty() && type_args.is_empty() && name.as_str() == "var")
+    type_ref.is_var()
 }
 
 /// Whether an assignment to `target` keeps the value's own type: a local
@@ -1002,7 +1001,7 @@ fn redundant_diamond_arguments<'db>(ctx: &InferenceContext<'db>, found: &mut Vec
         };
         let vlie_def::TypeRef::Named {
             type_args: written, ..
-        } = type_ref
+        } = type_ref.unannotated()
         else {
             continue;
         };
@@ -1051,9 +1050,7 @@ fn redundant_local_types<'db>(ctx: &InferenceContext<'db>, found: &mut Vec<Diagn
         else {
             continue;
         };
-        if matches!(type_ref, vlie_def::TypeRef::Named { qualifier, name, type_args, .. }
-            if qualifier.is_empty() && type_args.is_empty() && name.as_str() == "var")
-        {
+        if type_ref.is_var() {
             continue;
         }
         let standalone = match &ctx.bwsm.body.exprs[*init] {
@@ -1063,10 +1060,8 @@ fn redundant_local_types<'db>(ctx: &InferenceContext<'db>, found: &mut Vec<Diagn
             | Expr::FieldAccess { .. }
             | Expr::BinaryOp { .. }
             | Expr::Cast { .. } => true,
-            Expr::New {
-                type_ref: vlie_def::TypeRef::Named { type_args, .. },
-                ..
-            } => !type_args.is_empty(),
+            Expr::New { type_ref, .. } => matches!(type_ref.unannotated(),
+                vlie_def::TypeRef::Named { type_args, .. } if !type_args.is_empty()),
             _ => false,
         };
         if !standalone || !single_declarator(ctx, *pat) {
@@ -1076,12 +1071,10 @@ fn redundant_local_types<'db>(ctx: &InferenceContext<'db>, found: &mut Vec<Diagn
             super::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, ctx.pat_position(*pat));
         let init_ty = match ctx.expr_ty(*init) {
             InferTy::Resolved(t) => t,
-            InferTy::IntLiteral => vlie_types::Type::new_primitive(ctx.db, PrimitiveType::Int),
-            InferTy::LongLiteral => vlie_types::Type::new_primitive(ctx.db, PrimitiveType::Long),
-            InferTy::FloatLiteral => vlie_types::Type::new_primitive(ctx.db, PrimitiveType::Float),
-            InferTy::DoubleLiteral => {
-                vlie_types::Type::new_primitive(ctx.db, PrimitiveType::Double)
-            }
+            InferTy::IntLiteral => ctx.value_type(PrimitiveType::Int),
+            InferTy::LongLiteral => ctx.value_type(PrimitiveType::Long),
+            InferTy::FloatLiteral => ctx.value_type(PrimitiveType::Float),
+            InferTy::DoubleLiteral => ctx.value_type(PrimitiveType::Double),
             _ => continue,
         };
         if declared.has_error(ctx.db) || init_ty.has_error(ctx.db) {
@@ -1382,7 +1375,7 @@ fn member_signature_refs<'db>(
 
 /// Whether `t`, or an array's element type, is parameterized.
 fn has_type_arguments(t: &vlie_def::TypeRef) -> bool {
-    match t {
+    match t.unannotated() {
         vlie_def::TypeRef::Named {
             type_args,
             qualifier_args,
@@ -1550,7 +1543,7 @@ fn static_members_of_unnamed_classes<'db>(
 
 /// Whether a member access's receiver names a type or a package rather than
 /// a value.
-fn denotes_type<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) -> bool {
+pub(super) fn denotes_type<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) -> bool {
     ctx.in_progress.is_type_name(receiver)
         || matches!(
             ctx.in_progress.path_resolutions.get(receiver),

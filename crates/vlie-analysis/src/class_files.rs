@@ -249,7 +249,7 @@ fn type_ref_classes<'db>(
     type_ref: &TypeRef,
     found: &mut FxHashSet<TypeId<'db>>,
 ) {
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Named { type_args, .. } => {
             if let Some(tid) = vlie_resolve::resolve_type_ref_in_class(db, owner, type_ref) {
                 found.insert(tid);

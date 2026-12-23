@@ -482,9 +482,10 @@ fn uses<'db>(ctx: &InferenceContext<'db>) -> Vec<(ExprId<'db>, Used<'db>)> {
         // auxiliary and unreadable checks still see the referenced class.
         if let Expr::MethodRef {
             receiver: None,
-            type_ref: Some(tr @ vlie_def::TypeRef::Named { .. }),
+            type_ref: Some(tr),
             ..
         } = expr
+            && matches!(tr.unannotated(), vlie_def::TypeRef::Named { .. })
         {
             let has_cst_class_type = ctx
                 .java_sites()
@@ -561,7 +562,9 @@ fn uses<'db>(ctx: &InferenceContext<'db>) -> Vec<(ExprId<'db>, Used<'db>)> {
                     }
                 }),
             // The type a class literal names, `Old.class`.
-            Expr::ClassLiteral(_) => class_literal_type(ctx, id).map(Used::Type),
+            Expr::ClassLiteral(_) | Expr::ClassRef(vlie_hir::ClassRefTarget::Type(_)) => {
+                class_literal_type(ctx, id).map(Used::Type)
+            }
             // A type named as a static qualifier, `Old.fine()`, and a field
             // named by its simple name, its own class's or one it inherits,
             // as javac's `Attr.visitIdent` checks each through

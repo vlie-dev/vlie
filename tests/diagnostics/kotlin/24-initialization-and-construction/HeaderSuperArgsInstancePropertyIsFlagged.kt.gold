@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=ee50289f8559de35 INSTANCE_ACCESS_BEFORE_SUPER_CALL@4:28
 open class Base(val n: Int)
 
 class D(val x: Int) : Base(other) {
@@ -8,4 +9,4 @@ class D(val x: Int) : Base(other) {
 
 ## Diagnostics
   (count: 1)
-K24005    KInstanceAccessBeforeSuperCall       Cannot access 'other' before the instance is initialized (before the super constructor call). Reorder so the super call runs first.  3:28..3:33    "other"
+K24005    KInstanceAccessBeforeSuperCall       Cannot access 'other' before the instance is initialized (before the super constructor call). Reorder so the super call runs first.  4:28..4:33    "other"

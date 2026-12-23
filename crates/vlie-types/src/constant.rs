@@ -9,7 +9,7 @@
 //! The functions read no database, so typing and the constant evaluator
 //! agree on every operator because they read the same table.
 
-use smol_str::SmolStr;
+use vlie_salsa::JvmString;
 
 use crate::PrimitiveType;
 
@@ -223,7 +223,7 @@ pub enum Constant {
     Long(i64),
     Float(f32),
     Double(f64),
-    String(SmolStr),
+    String(JvmString),
 }
 
 impl PartialEq for Constant {
@@ -373,20 +373,16 @@ impl Constant {
         }
     }
 
-    /// The text string conversion gives the value (JLS 5.1.11), as
+    /// The string that string conversion gives the value (JLS 5.1.11), as
     /// `String.valueOf` writes it.
-    pub fn java_string(&self) -> SmolStr {
+    pub fn java_string(&self) -> JvmString {
         match self {
-            Constant::Boolean(b) => SmolStr::new(if *b { "true" } else { "false" }),
-            Constant::Char(c) => SmolStr::new(
-                char::from_u32(u32::from(*c))
-                    .unwrap_or('\u{FFFD}')
-                    .to_string(),
-            ),
-            Constant::Float(f) => SmolStr::new(java_float_text(f64::from(*f), true)),
-            Constant::Double(d) => SmolStr::new(java_float_text(*d, false)),
+            Constant::Boolean(b) => if *b { "true" } else { "false" }.into(),
+            Constant::Char(c) => JvmString::from_units(&[*c]),
+            Constant::Float(f) => java_float_text(f64::from(*f), true).into(),
+            Constant::Double(d) => java_float_text(*d, false).into(),
             Constant::String(s) => s.clone(),
-            other => SmolStr::new(other.as_i64().unwrap_or(0).to_string()),
+            other => other.as_i64().unwrap_or(0).to_string().into(),
         }
     }
 }
@@ -479,8 +475,7 @@ pub fn fold_binary(op: BinaryOperator, l: &Constant, r: &Constant) -> Option<Con
     use BinaryOperator as B;
     match binary_result(op, l.operand(), r.operand()) {
         OperatorResult::String => {
-            let text = format!("{}{}", l.java_string(), r.java_string());
-            return Some(Constant::String(SmolStr::new(text)));
+            return Some(Constant::String(l.java_string().concat(&r.java_string())));
         }
         OperatorResult::Primitive(_) => {}
         OperatorResult::ReferenceComparison
@@ -587,8 +582,18 @@ mod tests {
     /// The texts are what `String.valueOf` printed on Java 25.0.5.
     #[test]
     fn string_conversion_writes_floating_values_as_java_does() {
-        let d = |v: f64| Constant::Double(v).java_string().to_string();
-        let f = |v: f32| Constant::Float(v).java_string().to_string();
+        let d = |v: f64| {
+            Constant::Double(v)
+                .java_string()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let f = |v: f32| {
+            Constant::Float(v)
+                .java_string()
+                .to_string_lossy()
+                .into_owned()
+        };
         for (value, text) in [
             (1.0, "1.0"),
             (0.1, "0.1"),

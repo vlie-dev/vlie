@@ -25,17 +25,15 @@ use crate::context::InferenceContext;
 
 use super::delegate::{OperatorLookup, lookup_operator, push_ambiguity_error};
 
-/// The class type `ty` resolves to — the concrete class/interface a member
-/// lookup can be run against. `None` for an
-/// unresolved, primitive, or otherwise non-nominal type: there is no sound
-/// receiver to look convention members up on, so the caller stays silent
-/// rather than guessing (mirrors `check_delegate_contract`'s own
-/// `InferTy::Resolved`/`TypeKind::Applied` gate).
-fn applied_type<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Type<'db>> {
-    let InferTy::Resolved(t) = ty else {
-        return None;
-    };
-    matches!(t.kind(ctx.db), TypeKind::Applied { .. }).then_some(*t)
+/// `ty` as the receiver of a convention call, when it is a class type.
+/// `None` for an unresolved, primitive or otherwise non-nominal type: there
+/// is no receiver to look convention members up on, so the caller stays
+/// silent rather than guessing, as `check_delegate_contract` does.
+fn class_receiver<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Type<'db>> {
+    match ty {
+        InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Applied { .. }) => Some(*t),
+        _ => None,
+    }
 }
 
 /// Resolve one convention member (`iterator`/`hasNext`/`next`/`componentN`) by
@@ -48,12 +46,12 @@ fn applied_type<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<T
 /// chaining rather than guessing a receiver.
 fn resolve_convention<'db>(
     ctx: &mut InferenceContext<'db>,
-    scope: vlie_hir::ScopeIdx<'db>,
+    at: ExprId<'db>,
     receiver: Type<'db>,
     name: &str,
     range: rowan::TextRange,
 ) -> Option<InferTy<'db>> {
-    match lookup_operator(ctx, scope, receiver, name, 0) {
+    match lookup_operator(ctx, at, receiver, name, 0) {
         OperatorLookup::Found(ty) => Some(ty),
         OperatorLookup::Ambiguous => {
             push_ambiguity_error(ctx, range, name);
@@ -61,18 +59,6 @@ fn resolve_convention<'db>(
         }
         OperatorLookup::Missing | OperatorLookup::NoneApplicable => None,
     }
-}
-
-/// The scope to resolve a convention call in, read from the receiver
-/// expression's own recorded scope (falling back to the body's root) — the
-/// same lookup `check_delegate_contract` uses for the delegate expression.
-fn expr_scope<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> vlie_hir::ScopeIdx<'db> {
-    ctx.bwsm
-        .scopes
-        .expr_scopes
-        .get(&expr)
-        .copied()
-        .unwrap_or(ctx.bwsm.scopes.root)
 }
 
 /// `K06015`'s `for`-loop facet: `for (x in xs)` desugars to `xs.iterator()`
@@ -91,21 +77,21 @@ pub(super) fn check_for_loop_convention_ambiguity<'db>(
     iterable: ExprId<'db>,
     iterable_ty: &InferTy<'db>,
 ) {
-    let Some(iterable_type) = applied_type(ctx, iterable_ty) else {
+    let Some(iterable_type) = class_receiver(ctx, iterable_ty) else {
         return;
     };
-    let scope = expr_scope(ctx, iterable);
     let range = ctx.expr_diagnostic_range(iterable);
 
-    let Some(iterator_ty) = resolve_convention(ctx, scope, iterable_type, "iterator", range) else {
+    let Some(iterator_ty) = resolve_convention(ctx, iterable, iterable_type, "iterator", range)
+    else {
         return;
     };
-    let Some(iterator_type) = applied_type(ctx, &iterator_ty) else {
+    let Some(iterator_type) = class_receiver(ctx, &iterator_ty) else {
         return;
     };
 
-    resolve_convention(ctx, scope, iterator_type, "hasNext", range);
-    resolve_convention(ctx, scope, iterator_type, "next", range);
+    resolve_convention(ctx, iterable, iterator_type, "hasNext", range);
+    resolve_convention(ctx, iterable, iterator_type, "next", range);
 }
 
 /// `K06015`'s destructuring-declaration facet: `val (a, b) = p` desugars to
@@ -123,10 +109,9 @@ pub(super) fn check_componentn_convention_ambiguity<'db>(
     receiver_ty: &InferTy<'db>,
     component_name: &str,
 ) {
-    let Some(receiver_type) = applied_type(ctx, receiver_ty) else {
+    let Some(receiver_type) = class_receiver(ctx, receiver_ty) else {
         return;
     };
-    let scope = expr_scope(ctx, receiver);
     let range = ctx.expr_diagnostic_range(receiver);
-    resolve_convention(ctx, scope, receiver_type, component_name, range);
+    resolve_convention(ctx, receiver, receiver_type, component_name, range);
 }

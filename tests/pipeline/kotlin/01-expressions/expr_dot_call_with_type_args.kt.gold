@@ -102,7 +102,7 @@ Body {
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 21..23, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 29..30, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "b", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 21..31, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "b", args: [Idx::<Expr<'_>>(1)], type_args: [Named { qualifier: [], name: Name("T"), type_args: [], qualifier_args: [], nullable: NotNull }]) @Some(CstPtr { range: 21..31, kind: KT_CALL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..33, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(3))

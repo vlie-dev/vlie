@@ -142,6 +142,7 @@ fn expr_kind_name<'db>(expr: &Expr<'db>) -> &'static str {
         Expr::This { .. } => "This",
         Expr::Super { .. } => "Super",
         Expr::ClassLiteral(_) => "ClassLiteral",
+        Expr::ClassRef(_) => "ClassRef",
         Expr::Call { .. } => "Call",
         Expr::FieldAccess { .. } => "FieldAccess",
         Expr::Index { .. } => "Index",
@@ -156,6 +157,8 @@ fn expr_kind_name<'db>(expr: &Expr<'db>) -> &'static str {
         Expr::PostDecrement { .. } => "PostDecrement",
         Expr::If { .. } => "If",
         Expr::Loop { .. } => "Loop",
+        Expr::Assert { .. } => "Assert",
+        Expr::ForEach { .. } => "ForEach",
         Expr::Break { .. } => "Break",
         Expr::Continue { .. } => "Continue",
         Expr::Return { .. } => "Return",
@@ -210,6 +213,8 @@ pub fn format_type<'db>(ty: Type<'db>, db: &'db dyn vlie_salsa::Db) -> String {
     let kind = match ty.kind(db) {
         TypeKind::Error => "<error>".into(),
         TypeKind::Never => "Nothing".into(),
+        TypeKind::IntegerLiteral(c) if c.unsigned => "UInt".into(),
+        TypeKind::IntegerLiteral(_) => "Int".into(),
         TypeKind::Unit => "Unit".into(),
         TypeKind::Primitive(p) => format_primitive(*p).into(),
         TypeKind::Applied { base, args, .. } => {

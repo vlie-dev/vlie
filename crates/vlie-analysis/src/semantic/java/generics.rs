@@ -64,7 +64,7 @@ impl SemanticVisitor for GenericsArityVisitor {
             return;
         }
         let type_ref = vlie_def::java_type_ref(node);
-        let TypeRef::Named { name, .. } = &type_ref else {
+        let TypeRef::Named { name, .. } = type_ref.unannotated() else {
             return;
         };
         // A member type of an enclosing class shadows a top-level one of the
@@ -785,7 +785,7 @@ impl SemanticVisitor for TypeArgBoundsVisitor {
             return;
         }
         let type_ref = vlie_def::java_type_ref(node);
-        if !matches!(type_ref, TypeRef::Named { .. }) {
+        if !matches!(type_ref.unannotated(), TypeRef::Named { .. }) {
             return;
         }
         let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
@@ -819,7 +819,7 @@ impl SemanticVisitor for TypeArgBoundsVisitor {
                 continue;
             }
             let arg_ref = vlie_def::java_type_ref(&arg_nodes[i]);
-            let TypeRef::Named { name: arg_name, .. } = &arg_ref else {
+            let TypeRef::Named { name: arg_name, .. } = arg_ref.unannotated() else {
                 continue;
             };
             let Some(arg_tid) = cx.resolve_type_ref_at(&arg_nodes[i], &arg_ref) else {
@@ -978,7 +978,7 @@ fn type_param_name(tp: &vlie_parser::SyntaxNode) -> Option<String> {
 /// The simple (unqualified) name of a `CLASS_TYPE` — the identifier of its last
 /// `NAME_REF`, or a bare `IDENT` token.
 fn class_type_simple_name(class_type: &vlie_parser::SyntaxNode) -> Option<String> {
-    if let TypeRef::Named { name, .. } = vlie_def::java_type_ref(class_type) {
+    if let TypeRef::Named { name, .. } = vlie_def::java_type_ref(class_type).unannotated() {
         let s = name.as_str().to_string();
         if !s.is_empty() {
             return Some(s);

@@ -48,7 +48,7 @@ fun mismatches() {
 
 ## Diagnostics
   (count: 4)
-K08001    KTypeMismatch                        Initializer type mismatch: expected '(Int) -> Int', actual '(String) -> Int'. Convert the value, or change the declared type.  37:27..37:35  "::length"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual '(String) -> Int'. Convert the value, or change the declared type.  39:21..39:29  "::length"
-K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> Int', actual 'suspend () -> Int'. Convert the value, or change the declared type.  41:24..41:36  "::suspending"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '(Int) -> Int', actual 'KFunction1<String, Int>'. Convert the value, or change the declared type.  37:27..37:35  "::length"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'KFunction1<String, Int>'. Convert the value, or change the declared type.  39:21..39:29  "::length"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> Int', actual 'KSuspendFunction0<Int>'. Convert the value, or change the declared type.  41:24..41:36  "::suspending"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  44:21..44:25  "c(1)"
