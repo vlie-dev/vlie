@@ -10,16 +10,18 @@
 //! `| Invariant | Category (REQ-9420) | Requirement | Test |`. The test cell
 //! names one of:
 //!
-//! - `module::tests::name`, a test function in the crate's `src/` tree whose
-//!   module path maps to a file;
+//! - `module::tests::name`, a test function in the crate's `src/` tree. The
+//!   module path maps to a file (`a/b.rs` or `a/b/mod.rs`, so an out-of-line
+//!   `tests` module is `a/tests.rs`), and the segments after the last file
+//!   are inline `mod` blocks of that file;
 //! - `tests/it/file.rs::name`, a test function in a file of the crate;
-//! - a gold tree such as `tests/layers/cst/`, a directory under the workspace
-//!   root.
+//! - a gold tree such as `tests/layers/cst/`, a directory below one of
+//!   [`GOLD_ROOTS`].
 //!
 //! The test fails, naming the crate and the row, when a test cell names no
 //! existing test function or gold directory, and when a crate in [`REQUIRED`]
-//! has no section. A test function is a `fn` that follows a `#[test]`
-//! attribute, found by a text scan.
+//! has no section or an empty table. A test function is a `fn` that follows a
+//! `#[test]` or `#[tokio::test]` attribute, found by a text scan.
 
 use std::path::{Path, PathBuf};
 
@@ -28,6 +30,14 @@ use vlie_gold::layer::workspace_root;
 /// Crates that must carry a `# Testing` section. Each crate's inventory PR
 /// adds the crate.
 const REQUIRED: &[&str] = &[];
+
+/// The directories whose subdirectories are gold trees.
+const GOLD_ROOTS: &[&str] = &[
+    "tests/layers/",
+    "tests/diagnostics/",
+    "tests/pipeline/",
+    "tests/projects/",
+];
 
 /// One row of a `# Testing` table.
 #[derive(Debug, PartialEq, Eq)]
@@ -101,6 +111,9 @@ fn rows_of(lines: &[&str]) -> Result<Vec<Row>, String> {
             test: test.trim_matches('`').to_string(),
         });
     }
+    if rows.is_empty() {
+        return Err("the `# Testing` table has no rows".to_string());
+    }
     Ok(rows)
 }
 
@@ -117,7 +130,7 @@ fn has_test_fn(source: &str, name: &str) -> bool {
     let signature = format!("fn {name}(");
     let mut pending = false;
     for line in source.lines().map(str::trim) {
-        if line == "#[test]" {
+        if line == "#[test]" || line.starts_with("#[tokio::test") {
             pending = true;
         } else if pending && line.contains(&signature) {
             return true;
@@ -129,21 +142,52 @@ fn has_test_fn(source: &str, name: &str) -> bool {
     false
 }
 
-/// The file a module path inside `src/` maps to, trying `a/b.rs` and
-/// `a/b/mod.rs` for the longest prefix of `segments` that names a file and
-/// falling back to the crate root.
-fn module_file(crate_dir: &Path, root_file: &Path, segments: &[&str]) -> PathBuf {
-    let src = crate_dir.join("src");
-    for len in (1..=segments.len()).rev() {
-        let base = segments[..len].join("/");
-        for candidate in [format!("{base}.rs"), format!("{base}/mod.rs")] {
-            let path = src.join(candidate);
-            if path.is_file() {
-                return path;
+/// The file that holds the module `segments` name, walking `src/` from the
+/// crate root: each segment is `<dir>/<segment>.rs` or `<dir>/<segment>/mod.rs`
+/// while one exists. The segments after the last file must be inline `mod`
+/// blocks of that file.
+fn module_file(root_file: &Path, segments: &[&str]) -> Result<PathBuf, String> {
+    let mut file = root_file.to_path_buf();
+    let mut dir = root_file
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    for (index, segment) in segments.iter().enumerate() {
+        let flat = dir.join(format!("{segment}.rs"));
+        let nested = dir.join(segment).join("mod.rs");
+        if flat.is_file() {
+            dir = dir.join(segment);
+            file = flat;
+        } else if nested.is_file() {
+            dir = dir.join(segment);
+            file = nested;
+        } else {
+            let source = std::fs::read_to_string(&file)
+                .map_err(|error| format!("`{}` cannot be read: {error}", file.display()))?;
+            for inline in &segments[index..] {
+                if !declares_module(&source, inline) {
+                    return Err(format!(
+                        "no module `{inline}` in `{}` or a file beside it",
+                        file.display()
+                    ));
+                }
             }
+            return Ok(file);
         }
     }
-    root_file.to_path_buf()
+    Ok(file)
+}
+
+/// Whether `source` declares the inline module `name`.
+fn declares_module(source: &str, name: &str) -> bool {
+    let header = format!("mod {name}");
+    source.lines().map(str::trim).any(|line| {
+        line.strip_prefix("pub ")
+            .or_else(|| line.strip_prefix("pub(crate) "))
+            .unwrap_or(line)
+            .strip_prefix(&header)
+            .is_some_and(|rest| rest.trim_start().starts_with('{'))
+    })
 }
 
 /// Why a row's test cell names nothing that exists, or `Ok` when it does.
@@ -157,10 +201,15 @@ fn check_test_cell(
         return Err("the test cell is empty".to_string());
     }
     if test.ends_with('/') {
-        return if workspace.join(test).is_dir() {
+        let gold = GOLD_ROOTS
+            .iter()
+            .any(|root| test.starts_with(root) && test.len() > root.len());
+        return if gold && !test.contains("..") && workspace.join(test).is_dir() {
             Ok(())
         } else {
-            Err(format!("the gold tree `{test}` is not a directory"))
+            Err(format!(
+                "`{test}` is not a directory below a gold root ({GOLD_ROOTS:?})"
+            ))
         };
     }
     let (location, name) = test
@@ -169,11 +218,8 @@ fn check_test_cell(
     let file = if location.ends_with(".rs") {
         crate_dir.join(location)
     } else {
-        let mut segments: Vec<&str> = location.split("::").collect();
-        if segments.last() == Some(&"tests") {
-            segments.pop();
-        }
-        module_file(crate_dir, root_file, &segments)
+        let segments: Vec<&str> = location.split("::").collect();
+        module_file(root_file, &segments)?
     };
     let source = std::fs::read_to_string(&file)
         .map_err(|error| format!("`{}` cannot be read: {error}", file.display()))?;
@@ -199,7 +245,15 @@ fn check_crate(crate_dir: &Path, workspace: &Path, required: bool) -> Vec<String
     let Some(root_file) = root_file else {
         return vec![format!("{name}: no src/lib.rs or src/main.rs")];
     };
-    let source = std::fs::read_to_string(&root_file).unwrap_or_default();
+    let source = match std::fs::read_to_string(&root_file) {
+        Ok(source) => source,
+        Err(error) => {
+            return vec![format!(
+                "{name}: `{}` cannot be read: {error}",
+                root_file.display()
+            )];
+        }
+    };
     match parse_testing_section(&source) {
         None if required => vec![format!("{name}: no `# Testing` section in its root module")],
         None => Vec::new(),
@@ -225,7 +279,7 @@ fn every_testing_row_names_an_existing_test() {
     let workspace = workspace_root();
     let mut crates: Vec<PathBuf> = std::fs::read_dir(workspace.join("crates"))
         .expect("reading crates/")
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .map(|entry| entry.expect("reading a crates/ entry").path())
         .filter(|path| path.join("Cargo.toml").is_file())
         .collect();
     crates.sort();
@@ -393,6 +447,81 @@ pub fn f() {}
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn module_paths_resolve_through_files_and_inline_modules() {
+        let scratch = Scratch::new("modules", LEXER);
+        let src = scratch.0.join("src");
+        let lib = src.join("lib.rs");
+        std::fs::create_dir_all(src.join("server")).expect("creating server/");
+        std::fs::create_dir_all(src.join("nested")).expect("creating nested/");
+        let test = "#[test]\nfn works() {}\n";
+        std::fs::write(src.join("server.rs"), "#[cfg(test)]\nmod tests;\n").expect("server.rs");
+        std::fs::write(src.join("server/tests.rs"), test).expect("server/tests.rs");
+        std::fs::write(src.join("nested/mod.rs"), "mod tests {\n}\n").expect("nested/mod.rs");
+        std::fs::write(src.join("tests.rs"), test).expect("tests.rs");
+        let check = |path: &str| check_test_cell(&scratch.0, &lib, workspace_root(), path);
+        assert!(
+            check("server::tests::works").is_ok(),
+            "out-of-line tests.rs"
+        );
+        assert!(check("tests::works").is_ok(), "crate-root tests module");
+        assert!(
+            check("lexer::tests::keeps_every_token").is_ok(),
+            "inline module"
+        );
+        std::fs::write(
+            src.join("nested/mod.rs"),
+            "mod tests {\n#[test]\nfn inner() {}\n}\n",
+        )
+        .expect("nested/mod.rs");
+        assert!(
+            check("nested::tests::inner").is_ok(),
+            "mod.rs with inline tests"
+        );
+        assert!(
+            check("lexer::gone::tests::keeps_every_token").is_err(),
+            "removed module"
+        );
+        assert!(
+            check("server::gone::works").is_err(),
+            "removed module below a file"
+        );
+    }
+
+    #[test]
+    fn tokio_tests_are_tests() {
+        assert!(has_test_fn("#[tokio::test]\nasync fn a() {}\n", "a"));
+        assert!(has_test_fn(
+            "#[tokio::test(flavor = \"multi_thread\")]\nasync fn a() {}\n",
+            "a"
+        ));
+    }
+
+    #[test]
+    fn only_gold_trees_count_as_gold_directories() {
+        let scratch = Scratch::new("goldroots", LEXER);
+        let lib = scratch.0.join("src/lib.rs");
+        for path in ["src/", "crates/", "tests/", "tests/layers/"] {
+            assert!(
+                check_test_cell(&scratch.0, &lib, workspace_root(), path).is_err(),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_table_and_an_unreadable_root_are_problems() {
+        let header = "//! # Testing\n//!\n//! | Invariant | Category (REQ-9420) | Requirement | Test |\n//! | - | - | - | - |\n";
+        assert!(
+            parse_testing_section(header)
+                .expect("the section exists")
+                .is_err()
+        );
+        let scratch = Scratch::new("unreadable", LEXER);
+        std::fs::write(scratch.0.join("src/lib.rs"), [0xff, 0xfe]).expect("writing lib.rs");
+        assert_eq!(check_crate(&scratch.0, workspace_root(), false).len(), 1);
     }
 
     #[test]

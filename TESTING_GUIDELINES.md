@@ -184,7 +184,7 @@ A worked row, as it reads in a crate's root module doc:
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | The lexer keeps every byte of its input | property over generated input | REQ-0707 | `lexer::tests::lossless_over_ascii` |
+//! | The lexer keeps every byte of its input, whatever the input | property over generated input | REQ-8930 | `tests/it/java_lexer_error_recovery_diagnostics.rs::prop_lossless_with_error_any_ascii` |
 ```
 
 The `crate_testing_docs` meta test in `vlie-testsuite` parses each crate's
