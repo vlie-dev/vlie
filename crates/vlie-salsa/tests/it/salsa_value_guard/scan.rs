@@ -9,10 +9,17 @@
 /// the `SalsaValue` check.
 const OPT_OUTS: &[&str] = &["non_salsa_values", "prove_safe_to_retain_manually", "prove"];
 
-/// Phrases that, before a backticked name, point a `// SAFETY:` explanation
-/// at another opt-out's comment instead of standing on its own.
+/// Phrases that, before a backticked name other than a type's, point a
+/// `// SAFETY:` explanation at another opt-out's comment instead of standing
+/// on its own.
 const CROSS_REFERENCES: &[&str] = &[
     "as on", "as for", "as in", "as with", "as at", "same as", "see", "like",
+];
+
+/// The primitive types, the type names that start in lowercase.
+const PRIMITIVES: &[&str] = &[
+    "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
+    "i128", "isize", "f32", "f64",
 ];
 
 /// One opt-out whose `// SAFETY:` comment fails the rule.
@@ -45,7 +52,8 @@ impl Problem {
             Problem::Missing => "has no `// SAFETY:` comment directly above its attribute",
             Problem::Empty => "has an empty `// SAFETY:` comment",
             Problem::CrossReference => {
-                "has a `// SAFETY:` comment that refers to another opt-out's instead of standing alone"
+                "has a `// SAFETY:` comment that refers to another opt-out's instead of \
+                 standing alone"
             }
             Problem::NoBlocker => {
                 "has a `// SAFETY:` comment that names no blocking type in backticks"
@@ -181,8 +189,8 @@ fn is_ident_continue(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-/// A token of masked code: an identifier or one punctuation byte, with its
-/// offset.
+/// A token of masked code: an identifier, a raw one such as `r#type` with
+/// its prefix, or one punctuation character, with its offset.
 #[derive(Clone, Copy)]
 struct Token<'a> {
     at: usize,
@@ -199,6 +207,10 @@ fn tokens(code: &str) -> Vec<Token<'_>> {
             i += 1;
         } else if is_ident_start(b) || b.is_ascii_digit() {
             let start = i;
+            if code[i..].starts_with("r#") && bytes.get(i + 2).copied().is_some_and(is_ident_start)
+            {
+                i += 2;
+            }
             while i < bytes.len() && is_ident_continue(bytes[i]) {
                 i += 1;
             }
@@ -239,7 +251,19 @@ fn enclosing_attribute(code: &str, at: usize) -> Option<usize> {
     None
 }
 
-/// The index in `toks` just past the `]` closing the bracket at `open`.
+/// The index in `toks` of the `[` of the attribute whose `#` is at `hash`,
+/// or `None` where that `#` opens no attribute.
+fn attribute_bracket(toks: &[Token<'_>], hash: usize) -> Option<usize> {
+    let is = |k: usize, text: &str| toks.get(k).is_some_and(|t| t.text == text);
+    let open = if is(hash + 1, "!") {
+        hash + 2
+    } else {
+        hash + 1
+    };
+    (is(hash, "#") && is(open, "[")).then_some(open)
+}
+
+/// The index in `toks` just past the bracket closing the one at `open`.
 fn past_group(toks: &[Token<'_>], open: usize) -> usize {
     let mut depth = 0usize;
     for (k, t) in toks.iter().enumerate().skip(open) {
@@ -263,12 +287,7 @@ fn item_name(toks: &[Token<'_>], mut k: usize) -> String {
     const ITEM_KEYWORDS: &[&str] = &["fn", "struct", "enum", "union", "type", "static", "const"];
     while k < toks.len() {
         let t = toks[k].text;
-        if t == "#" {
-            let open = if toks.get(k + 1).is_some_and(|n| n.text == "!") {
-                k + 2
-            } else {
-                k + 1
-            };
+        if let Some(open) = attribute_bracket(toks, k) {
             k = past_group(toks, open);
         } else if t == "pub" {
             k += 1;
@@ -349,30 +368,44 @@ fn safety_explanation(lines: &[&str], masked: &[&str], attr_line: usize) -> Opti
     Some(text)
 }
 
+/// The last path segment of a backticked `span`, without generic arguments:
+/// `Idx` for `la_arena::Idx<T>`.
+fn last_segment(span: &str) -> &str {
+    let path = span.split('<').next().unwrap_or(span);
+    path.rsplit("::").next().unwrap_or(path).trim()
+}
+
+fn starts_in_uppercase(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
 /// Whether `explanation` names a type in backticks, such as
 /// `` `la_arena::Idx<T>` `` or `` `SmolStr` ``, other than `SalsaValue`.
 fn names_blocking_type(explanation: &str) -> bool {
     explanation.split('`').skip(1).step_by(2).any(|span| {
-        let path = span.split('<').next().unwrap_or(span);
-        let last = path.rsplit("::").next().unwrap_or(path).trim();
-        last.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            && last != "SalsaValue"
-            && !span.contains("non_salsa_values")
+        let last = last_segment(span);
+        starts_in_uppercase(last) && last != "SalsaValue" && !span.contains("non_salsa_values")
     })
 }
 
 /// Whether `explanation` points at another opt-out, as in
 /// ``as on `function_body` ``: a [`CROSS_REFERENCES`] phrase, starting a
-/// word, followed by a backticked name.
+/// word, followed by a backticked name that is not a type's. A type there, as
+/// in ``a foreign type like `SmolStr` ``, illustrates the explanation.
 fn refers_elsewhere(explanation: &str) -> bool {
-    let lowered = explanation.to_lowercase();
+    // ASCII-only, so offsets into `lowered` hold in `explanation` too.
+    let lowered = explanation.to_ascii_lowercase();
     CROSS_REFERENCES.iter().any(|phrase| {
         lowered.match_indices(phrase).any(|(at, _)| {
             let starts_word = lowered[..at]
                 .chars()
                 .next_back()
                 .is_none_or(|c| !c.is_alphanumeric() && c != '_');
-            starts_word && lowered[at + phrase.len()..].starts_with(" `")
+            let name = explanation[at + phrase.len()..]
+                .strip_prefix(" `")
+                .and_then(|rest| rest.split('`').next())
+                .map(last_segment);
+            starts_word && name.is_some_and(|n| !starts_in_uppercase(n) && !PRIMITIVES.contains(&n))
         })
     })
 }
@@ -416,13 +449,12 @@ pub(super) fn audit(src: &str) -> (Vec<Finding>, usize) {
         };
         seen += 1;
         let attr_line = code[..hash].matches('\n').count();
-        let Some(attr_open) = toks[..k].iter().rposition(|t| t.at == hash) else {
+        let Some(bracket) = toks[..k]
+            .iter()
+            .rposition(|t| t.at == hash)
+            .and_then(|attr| attribute_bracket(&toks, attr))
+        else {
             continue;
-        };
-        let bracket = if toks.get(attr_open + 1).is_some_and(|t| t.text == "!") {
-            attr_open + 2
-        } else {
-            attr_open + 1
         };
         let item = item_name(&toks, past_group(&toks, bracket));
         if let Some(problem) = judge(safety_explanation(&lines, &masked, attr_line)) {

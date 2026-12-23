@@ -540,10 +540,10 @@ pub fn decl_name_ranges(
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
 // retention check for this query's output. The blocker is `la_arena`: the
 // body's arenas (`la_arena::Arena<T>`), its source map's back maps
-// (`la_arena::ArenaMap<Idx<T>, V>`) and its ids (`ExprId`, `PatId`,
-// `StmtId`, `BindingId`, `ScopeIdx`, each a `la_arena::Idx<T>`) are foreign
-// types, and the orphan rule keeps this crate and Salsa from implementing the
-// trait for them. The requirement itself holds: an `Idx<T>` is a `u32` plus a
+// (`la_arena::ArenaMap<Idx<T>, V>`) and its ids (`ExprId`, `PatId`, `StmtId`,
+// `BindingId`, `ScopeIdx`, each a `la_arena::Idx<T>`) are foreign types Salsa
+// does not implement the trait for, which the orphan rule keeps this crate
+// from doing. The requirement itself holds: an `Idx<T>` is a `u32` plus a
 // `PhantomData<fn() -> T>` and holds no `T`, an `Arena<T>` or `ArenaMap` owns
 // its elements, and every element is owned data, a `CstPtr` or an interned
 // handle, so nothing borrows storage a later revision could replace.
@@ -582,13 +582,13 @@ pub fn function_body<'db>(
 /// the body's own expression ids, since this reads that body.
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
 // retention check for this query's output. The blockers are foreign types
-// the orphan rule keeps this crate and Salsa from implementing the trait for:
-// the HIR ids that key the maps and sets of `BodySites` (`ExprId`, `PatId`,
-// `BindingId`, each a `la_arena::Idx<T>`), and the `text_size::TextRange`,
-// `TextSize` and `SmolStr` values beside them. An `Idx<T>` is a `u32` plus a
-// `PhantomData<fn() -> T>` with no borrow, a `TextRange` or `TextSize` is
-// plain offsets, a `SmolStr` is `'static` and owns its bytes, and every other
-// value is an owned site record.
+// Salsa does not implement the trait for, which the orphan rule keeps this
+// crate from doing: the HIR ids that key the maps and sets of `BodySites`
+// (`ExprId`, `PatId`, `BindingId`, each a `la_arena::Idx<T>`), and the
+// `text_size::TextRange`, `TextSize` and `SmolStr` values beside them. An
+// `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>` with no borrow, a
+// `TextRange` or `TextSize` is plain offsets, a `SmolStr` is `'static` and
+// owns its bytes, and every other value is an owned site record.
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub fn body_sites<'db>(db: &'db dyn vlie_salsa::Db, func: FunctionLoc<'db>) -> Arc<BodySites<'db>> {
     let body = function_body(db, func);

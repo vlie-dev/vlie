@@ -91,14 +91,14 @@ pub(super) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget
 /// in a memoized signature.
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
 // retention check for this query's interned `scope` argument and its output.
-// The blocker is `la_arena::Idx<T>`, a foreign type the orphan rule keeps this
-// crate and Salsa from implementing the trait for: the `ScopeIdx` argument is
-// one, and so is the `BindingId` of a `CompletionCandidateKind::Local` or
-// `CompletionCandidateKind::Captured` candidate. An `Idx<T>` is a `u32` plus a
-// `PhantomData<fn() -> T>` with no borrow, and every other part of a
-// candidate is owned data (`SmolStr`, `PackageName`, `FileId`) or an interned
-// handle (`TypeId`, `FunctionLoc`). Backdating runs on the derived
-// `PartialEq`.
+// The blocker is `la_arena::Idx<T>`, a foreign type Salsa does not implement
+// the trait for, which the orphan rule keeps this crate from doing: the
+// `ScopeIdx` argument is one, and so is the `BindingId` of a
+// `CompletionCandidateKind::Local` or `CompletionCandidateKind::Captured`
+// candidate. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>` with no
+// borrow, and every other part of a candidate is owned data (`SmolStr`,
+// `PackageName`, `FileId`) or an interned handle (`TypeId`, `FunctionLoc`).
+// Backdating runs on the derived `PartialEq`.
 #[salsa::tracked(lru = 256, returns(clone), unsafe(non_salsa_values))]
 fn visible_names_in_scope<'db>(
     db: &'db dyn Db,

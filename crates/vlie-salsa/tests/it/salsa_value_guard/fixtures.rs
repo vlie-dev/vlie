@@ -89,6 +89,37 @@ fn a_phrase_inside_a_word_is_no_cross_reference() {
 }
 
 #[test]
+fn a_phrase_before_a_type_name_is_no_cross_reference() {
+    for explanation in [
+        "the key is a foreign type like `SmolStr`, which owns its bytes.",
+        "the ids are plain u32s, as in `la_arena::Idx<T>`, a foreign type.",
+        "`BindingId` is foreign; it holds an integer like `u32`, no borrow.",
+    ] {
+        let src = format!(
+            "// SAFETY: {explanation}\n\
+             #[salsa::tracked(unsafe(non_salsa_values))]\nfn ids() {{}}\n"
+        );
+        assert_eq!(count(&src), 1, "{explanation}");
+        assert_eq!(findings(&src), [], "{explanation}");
+    }
+}
+
+#[test]
+fn a_phrase_before_a_qualified_item_name_is_a_cross_reference() {
+    for name in ["vlie_hir::function_body", "FileImportMap::explicit"] {
+        let src = format!(
+            "// SAFETY: `SmolStr` is foreign, as on `{name}`.\n\
+             #[salsa::tracked(unsafe(non_salsa_values))]\nfn names() {{}}\n"
+        );
+        assert_eq!(
+            findings(&src),
+            [(2, "names".to_owned(), Problem::CrossReference)],
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn a_multiline_attribute_is_found_and_judged() {
     let src = r#"
 // SAFETY: the output's `BindingId` is a `la_arena::Idx<T>`, a foreign type.
@@ -189,6 +220,39 @@ pub(crate) names: FxHashSet<SmolStr>,
 "#;
     assert_eq!(count(src), 2);
     assert_eq!(findings(src), [(7, "names".to_owned(), Problem::Missing)]);
+}
+
+#[test]
+fn raw_identifiers_are_read_whole() {
+    let src = r##"
+struct Index<'db> {
+// SAFETY: the key `SmolStr` is a foreign type; the proof checks the values.
+#[salsa_value(unsafe(prove(TypeId<'db>: salsa::SalsaValue)))]
+r#type: FxHashMap<SmolStr, TypeId<'db>>,
+#[salsa_value(unsafe(prove_safe_to_retain_manually))]
+#[doc(hidden)]
+pub(crate) r#fn: FxHashSet<SmolStr>,
+}
+#[salsa::tracked(unsafe(non_salsa_values))]
+fn r#match() {}
+"##;
+    assert_eq!(count(src), 3);
+    assert_eq!(
+        findings(src),
+        [
+            (6, "r#fn".to_owned(), Problem::Missing),
+            (10, "r#match".to_owned(), Problem::Missing),
+        ]
+    );
+}
+
+#[test]
+fn a_hash_that_opens_no_attribute_is_passed_over() {
+    let src = "#[salsa::tracked(unsafe(non_salsa_values))]\n# ) fn after_hash() {}\n";
+    assert_eq!(
+        findings(src),
+        [(1, "after_hash".to_owned(), Problem::Missing)]
+    );
 }
 
 #[test]

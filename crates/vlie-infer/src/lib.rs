@@ -322,12 +322,14 @@ fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
 
 /// Inference of a body no other body's inference reaches, bounded by an LRU.
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
-// retention check for this query's output. The blocker is the HIR ids that
-// key `InferenceResult`'s maps (`ExprId`, `BindingId`, each a
-// `la_arena::Idx<T>`), a foreign type the orphan rule keeps this crate and
-// Salsa from implementing the trait for. An `Idx<T>` is a `u32` plus a
-// `PhantomData<fn() -> T>` with no borrow, and every value is an interned
-// `Type` or `DefId` handle or owned data such as a `Diagnostic`.
+// retention check for this query's output. The blocker is the HIR ids that key
+// the maps and sets of `InferenceResult` and its boxed `InferenceExtras`
+// (`ExprId`, `PatId`, `BindingId`, each a `la_arena::Idx<T>`), a foreign type
+// Salsa does not implement the trait for, which the orphan rule keeps this
+// crate from doing. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
+// with no borrow. The values are interned handles (`Type`, `TypeId`,
+// `FunctionLoc`), `DefId`s, each a value made of interned handles, indices
+// and, for a local, a `BindingId`, and owned data such as a `Diagnostic`.
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub(crate) fn inference_acyclic<'db>(
     db: &'db dyn Db,
@@ -343,12 +345,14 @@ pub(crate) fn inference_acyclic<'db>(
 /// can't tell its evicted memo from one a panicked cycle head left, and throws
 /// `PropagatedPanic` where no query panicked (REQ-1065, BUG-0854).
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
-// retention check for this query's output. The blocker is the HIR ids that
-// key `InferenceResult`'s maps (`ExprId`, `BindingId`, each a
-// `la_arena::Idx<T>`), a foreign type the orphan rule keeps this crate and
-// Salsa from implementing the trait for. An `Idx<T>` is a `u32` plus a
-// `PhantomData<fn() -> T>` with no borrow, and every value is an interned
-// `Type` or `DefId` handle or owned data such as a `Diagnostic`.
+// retention check for this query's output. The blocker is the HIR ids that key
+// the maps and sets of `InferenceResult` and its boxed `InferenceExtras`
+// (`ExprId`, `PatId`, `BindingId`, each a `la_arena::Idx<T>`), a foreign type
+// Salsa does not implement the trait for, which the orphan rule keeps this
+// crate from doing. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
+// with no borrow. The values are interned handles (`Type`, `TypeId`,
+// `FunctionLoc`), `DefId`s, each a value made of interned handles, indices
+// and, for a local, a `BindingId`, and owned data such as a `Diagnostic`.
 #[salsa::tracked(
     cycle_initial = infer_body_cycle_initial,
     returns(clone),

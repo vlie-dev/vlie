@@ -95,20 +95,20 @@ impl FileTypes {
 #[derive(PartialEq, Eq, salsa::SalsaValue)]
 pub struct TypeIndex<'db> {
     // SAFETY: the derive's structural check cannot clear this field because
-    // `SmolStr` is a foreign type that does not implement `SalsaValue`, and the
-    // orphan rule means neither this crate nor Salsa can implement it. The
-    // requirement nonetheless holds: `SmolStr` is `'static` and owns its bytes
-    // inline or behind its own refcount, so a key produced in an older revision
-    // stays valid — including for `PartialEq::eq` — in a newer one. The only
+    // `SmolStr` is a foreign type Salsa does not implement `SalsaValue` for,
+    // which the orphan rule keeps this crate from doing. The requirement
+    // nonetheless holds: `SmolStr` is `'static` and owns its bytes inline or
+    // behind its own refcount, so a key produced in an older revision stays
+    // valid — including for `PartialEq::eq` — in a newer one. The only
     // database-lifetime data here is `TypeId<'db>`, an interned handle, which
     // the proof below makes the compiler check.
     #[salsa_value(unsafe(prove(SmallVec<[TypeId<'db>; 1]>: salsa::SalsaValue)))]
     by_package_name: FxHashMap<SmolStr, FxHashMap<SmolStr, SmallVec<[TypeId<'db>; 1]>>>,
     // SAFETY: the derive's structural check cannot clear this field because
-    // its `SmolStr` keys and names are a foreign type that does not implement
-    // `SalsaValue`, which the orphan rule keeps this crate and Salsa from
-    // implementing. A `SmolStr` is `'static` and owns its bytes, and the proof
-    // below makes the compiler check the `TypeId<'db>` beside each name.
+    // its `SmolStr` keys and names are a foreign type Salsa does not implement
+    // `SalsaValue` for, which the orphan rule keeps this crate from doing. A
+    // `SmolStr` is `'static` and owns its bytes, and the proof below makes the
+    // compiler check the `TypeId<'db>` beside each name.
     #[salsa_value(unsafe(prove(TypeId<'db>: salsa::SalsaValue)))]
     by_package: FxHashMap<SmolStr, Vec<(SmolStr, TypeId<'db>)>>,
     package_prefixes: FxHashSet<SmolStr>,
@@ -2477,11 +2477,11 @@ pub fn source_extensions<'db>(
 #[derive(PartialEq, Eq, salsa::SalsaValue)]
 struct SourceTopLevelIndex<'db> {
     // SAFETY: the derive's structural check cannot clear this map because the
-    // `SmolStr` in its key is a foreign type that does not implement
-    // `SalsaValue`, which the orphan rule keeps this crate and Salsa from
-    // implementing. A `SmolStr` is `'static` and owns its bytes, so a key from
-    // an older revision stays valid in a newer one, and the proof below makes
-    // the compiler check the `SourceTopLevel` values.
+    // `SmolStr` in its key is a foreign type Salsa does not implement
+    // `SalsaValue` for, which the orphan rule keeps this crate from doing. A
+    // `SmolStr` is `'static` and owns its bytes, so a key from an older
+    // revision stays valid in a newer one, and the proof below makes the
+    // compiler check the `SourceTopLevel` values.
     #[salsa_value(unsafe(prove(Vec<SourceTopLevel<'db>>: salsa::SalsaValue)))]
     by_package_name: FxHashMap<(SmolStr, SmolStr, bool), Vec<SourceTopLevel<'db>>>,
 }

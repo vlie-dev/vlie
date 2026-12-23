@@ -51,10 +51,10 @@ impl<'db> BodyConstants<'db> {
 /// The constant value of every constant expression in the Java body `func`;
 /// empty for a body in another language.
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
-// retention check for this query's output. The blocker is the HIR ids that
-// key `BodyConstants`' maps (`ExprId`, `BindingId`, each a
-// `la_arena::Idx<T>`), a foreign type the orphan rule keeps this crate and
-// Salsa from implementing the trait for. An `Idx<T>` is a `u32` plus a
+// retention check for this query's output. The blocker is the HIR ids that key
+// `BodyConstants`' maps (`ExprId`, `BindingId`, each a `la_arena::Idx<T>`), a
+// foreign type Salsa does not implement the trait for, which the orphan rule
+// keeps this crate from doing. An `Idx<T>` is a `u32` plus a
 // `PhantomData<fn() -> T>` and holds no `T`, so it carries no
 // database-lifetime borrow, and every value is an owned `Constant`.
 #[salsa::tracked(returns(clone), lru = 128, unsafe(non_salsa_values))]

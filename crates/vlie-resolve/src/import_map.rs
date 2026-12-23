@@ -42,12 +42,12 @@ pub struct FileImportMap<'db> {
     /// Explicit imports keyed by simple name (or alias). Multiple targets are
     /// possible when both a type and a static member share the same alias.
     // SAFETY: the derive's structural check cannot clear this map because its
-    // key `SmolStr` is a foreign type that does not implement `SalsaValue`, and
-    // the orphan rule keeps this crate and Salsa from implementing it. A
-    // `SmolStr` is `'static` and owns its bytes inline or behind its own
-    // refcount, so a key from an older revision stays valid, `PartialEq::eq`
-    // included, in a newer one. The proof below makes the compiler check the
-    // map's values, the only database-lifetime data in it.
+    // key `SmolStr` is a foreign type Salsa does not implement `SalsaValue`
+    // for, which the orphan rule keeps this crate from doing. A `SmolStr` is
+    // `'static` and owns its bytes inline or behind its own refcount, so a key
+    // from an older revision stays valid, `PartialEq::eq` included, in a newer
+    // one. The proof below makes the compiler check the map's values, the only
+    // database-lifetime data in it.
     #[salsa_value(unsafe(prove(SmallVec<[ImportTarget<'db>; 1]>: salsa::SalsaValue)))]
     pub explicit: FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>>,
     /// Star imports (on-demand), in resolution order.  Implicit imports are
