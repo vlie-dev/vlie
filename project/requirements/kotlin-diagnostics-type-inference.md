@@ -51,7 +51,7 @@ When the bounds on a Kotlin inference variable for a call with only concrete arg
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt, tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires_002.kt, tests/diagnostics/kotlin/10-type-inference/SelfBoundedTypeParameterIsClean.kt]
+- tests: [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt, tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires_002.kt, tests/diagnostics/kotlin/10-type-inference/SelfBoundedTypeParameterIsClean.kt, tests/diagnostics/kotlin/10-type-inference/NumericComparableBoundsAreClean.kt]
 
 When a solved Kotlin type argument is not a subtype of its type parameter's concrete resolved declared bound, the type inference MUST report K10005 InferredTypeViolatesBounds at most once for that type parameter.
 

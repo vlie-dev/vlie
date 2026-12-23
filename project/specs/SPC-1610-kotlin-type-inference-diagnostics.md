@@ -104,6 +104,7 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
 ### K10005 InferredTypeViolatesBounds
 
 - Trigger: `walk::solve::solve` under `KotlinPolicy` returns `sol.inconsistent == true` with `sol.violates_declared_bound == true` (the contradiction traces to a type parameter's declared upper bound), and `report_inference_failure` (`crates/vlie-infer/src/walk/call.rs`) emits `K10005` at the call range. (REQ-6055)
+- Numeric arguments meet the self-bound `T : Comparable<T>` through their Kotlin class supertypes. Typed values of `Byte`, `Short`, `Int`, `Long`, `Float`, and `Double` and literals that infer those types satisfy the bound (SPC-0530, SPC-0570).
 - Message: `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`, solved in `crates/vlie-infer/src/walk/solve.rs` and `crates/vlie-infer/src/infer/kotlin.rs`); FIR `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
 

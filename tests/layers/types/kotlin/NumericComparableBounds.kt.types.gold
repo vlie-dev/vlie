@@ -1,0 +1,19 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun <T : Comparable<T>> one(value: T): T = value
+
+fun intLiteral() = one(1)
+fun longLiteral() = one(1L)
+
+## Inference: one
+  136..142    " value"              Path                T0
+
+## Inference: intLiteral
+  167..168    "1"                   Literal             Int
+  162..169    " one(1)"             Call                Int
+
+## Inference: longLiteral
+  194..196    "1L"                  Literal             Long
+  189..197    " one(1L)"            Call                Long
