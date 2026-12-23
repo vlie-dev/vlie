@@ -2892,7 +2892,10 @@ pub(super) fn resolve_catch_type_ref<'db>(
     at: Option<rowan::TextSize>,
 ) -> Type<'db> {
     if let vlie_def::TypeRef::Named {
-        qualifier, name, ..
+        qualifier,
+        name,
+        nullable,
+        ..
     } = type_ref
         && qualifier.is_empty()
         && let Some(tid) = resolve_name_as_type_id(ctx, name.as_str(), at)
@@ -2904,7 +2907,12 @@ pub(super) fn resolve_catch_type_ref<'db>(
                 args: Box::new([]),
                 outer: None,
             },
-            Nullability::NotNull,
+            // A Kotlin `catch (e: T?)` writes its nullability.
+            if *nullable == Nullability::Nullable {
+                Nullability::Nullable
+            } else {
+                Nullability::NotNull
+            },
         );
     }
     crate::context::resolve_type_ref_with_owner(

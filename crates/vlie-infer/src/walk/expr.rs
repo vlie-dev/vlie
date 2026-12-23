@@ -2283,7 +2283,10 @@ fn maybe_emit_throwable_type_mismatch<'db>(
         }
         return;
     }
-    let Some(type_name) = non_throwable_name(ctx, operand_ty) else {
+    if !operand_is_unnarrowable(ctx, operand) {
+        return;
+    }
+    let Some(type_name) = non_throwable_name(ctx, operand_ty, false) else {
         return;
     };
     let range = ctx.expr_diagnostic_range(operand);
@@ -2321,9 +2324,27 @@ fn kotlin_throwable<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
     ))
 }
 
+/// Whether `type_` is a kind whose supertype chain the engine reads in full:
+/// a primitive, `Unit`, `Nothing`, or a class whose every ancestor resolves.
+/// A type parameter, an intersection, or a class with an unresolved or aliased
+/// supertype may still extend `Throwable`, so it is not.
+fn supertypes_known<'db>(ctx: &InferenceContext<'db>, type_: Type<'db>) -> bool {
+    match type_.kind(ctx.db) {
+        TypeKind::Primitive(_) | TypeKind::Unit | TypeKind::Never => true,
+        TypeKind::Applied { .. } => super::resolve::supertypes_fully_resolved(ctx, type_),
+        _ => false,
+    }
+}
+
 /// The printed name of `ty` when it is definitely not a subtype of
-/// `kotlin.Throwable`, `None` when it is, or when it is unresolved.
-fn non_throwable_name<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<String> {
+/// `kotlin.Throwable`; `None` when it is, or when that cannot be decided.
+/// `Nothing` is reported when `reject_nothing` is set (a `catch` parameter).
+fn non_throwable_name<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: &InferTy<'db>,
+    reject_nothing: bool,
+) -> Option<String> {
+    let throwable = kotlin_throwable(ctx)?;
     let name = match ty {
         // A bare numeric literal (`throw 42`, `throw 3.14`) is a primitive.
         InferTy::IntLiteral => "Int".to_string(),
@@ -2332,17 +2353,61 @@ fn non_throwable_name<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Op
         InferTy::DoubleLiteral => "Double".to_string(),
         InferTy::Var(_) => return None,
         InferTy::Resolved(t) => {
-            if t.has_error(ctx.db) || t.nullability(ctx.db) == Nullability::Unknown {
+            if t.has_error(ctx.db)
+                || t.nullability(ctx.db) == Nullability::Unknown
+                || !supertypes_known(ctx, *t)
+            {
                 return None;
             }
-            let throwable = kotlin_throwable(ctx)?;
-            if SubtypeChecker::new(ctx.db, ctx.view).is_subtype(*t, throwable) {
+            let rejected_nothing = reject_nothing
+                && match t.kind(ctx.db) {
+                    TypeKind::Never => true,
+                    TypeKind::Applied { base, .. } => {
+                        base.is(ctx.db, vlie_salsa::WellKnownType::KotlinNothing)
+                    }
+                    _ => false,
+                };
+            if !rejected_nothing && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(*t, throwable)
+            {
                 return None;
             }
-            ctx.type_printer().display_type(*t)
+            let name = ctx.type_printer().display_type(*t);
+            // An anonymous object has no simple name.
+            if name == "<empty>" {
+                "<anonymous>".to_string()
+            } else {
+                name
+            }
         }
     };
     Some(name)
+}
+
+/// Whether the `throw` operand `operand` is an expression no smart cast can
+/// narrow: a literal or a call result, or a name read exactly once (the
+/// `throw` itself), so no check, elvis, or `is` test on it can precede it.
+/// Any other reference (`this`, a property, a name read again elsewhere) may
+/// carry a narrowing the flow model does not cover, so it is not reported.
+fn operand_is_unnarrowable<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'db>) -> bool {
+    match &ctx.bwsm.body.exprs[operand] {
+        Expr::Literal(_)
+        | Expr::StringConcat(_)
+        | Expr::Call { .. }
+        | Expr::New { .. }
+        | Expr::NewAnonymous { .. } => true,
+        // A bare name, matched by spelling so a shadowing name only widens
+        // what stays silent.
+        Expr::Path(path) if path.segments.len() == 1 => {
+            ctx.bwsm
+                .body
+                .exprs
+                .iter()
+                .filter(|(_, e)| matches!(e, Expr::Path(other) if other.segments == path.segments))
+                .count()
+                == 1
+        }
+        _ => false,
+    }
 }
 
 /// Report K23001 for each `catch` parameter type that is not a subtype of
@@ -2356,7 +2421,7 @@ pub(super) fn check_catch_parameter_throwable<'db>(
         && let Some(range) = ctx.bwsm.source_map.binding_name_range(catch.binding)
         // A type parameter in a `catch` clause is K09014's.
         && !matches!(exc_ty, InferTy::Resolved(t) if t.has_type_param(ctx.db))
-        && let Some(type_name) = non_throwable_name(ctx, exc_ty)
+        && let Some(type_name) = non_throwable_name(ctx, exc_ty, true)
     {
         push_throwable_mismatch(ctx, range, &type_name);
     }

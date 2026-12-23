@@ -1220,8 +1220,9 @@ diagnostics! {
     KJvmAnnotationInInterfaceCompanionBelowMinVersion = "K27012" => kotlinc["JVM_STATIC_NOT_IN_OBJECT_OR_CLASS_COMPANION", "INAPPLICABLE_JVM_FIELD"], "'@JvmStatic' and '@JvmField' on a member of an interface companion object require Kotlin 1.3+. Set 'languageVersion' to 1.3 or higher, or remove the annotation.";
 
     // Kotlin Exceptions — inference by-product
-    /// A `throw` operand whose type is not a subtype of `Throwable`.
-    KThrowableTypeMismatch = "K23001" => kotlinc["THROWABLE_TYPE_MISMATCH"], "Only subtypes of 'Throwable' can be thrown; '{0}' is not. Throw an exception type instead.";
+    /// A `throw` operand or `catch` parameter type that is not a subtype of
+    /// `Throwable`.
+    KThrowableTypeMismatch = "K23001" => kotlinc["THROWABLE_TYPE_MISMATCH", "TYPE_MISMATCH"], "Only subtypes of 'Throwable' can be thrown; '{0}' is not. Throw an exception type instead.";
 
     // ════════════════════════════════════════════════════════════
     // Imports & Packages
