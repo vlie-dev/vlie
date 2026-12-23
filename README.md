@@ -144,6 +144,13 @@ Dependabot and security fixes.
 See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the list of authors.
 Report vulnerabilities privately, as the [security policy](SECURITY.md) describes.
 
+When editing an Agent Skill in `skills/<name>/SKILL.md`, keep its summary under
+60 words and its body at or below 250 lines. Put longer examples in
+`skills/<name>/references/` and write each `vlie` invocation in a fenced `sh`
+or `console` block on one line. Run `cargo test -p vlie --bin vlie skills_check`
+for the focused check. Both `mise run verify-fast` and `mise run verify` select
+the binary tests when skill files change. See the [Agent Skills contract](project/specs/SPC-0750-cli-command-surface.md#agent-skills).
+
 Release versions carry their stage in a SemVer suffix, such as
 `0.0.2-pre-alpha`, `0.1.0-alpha`, `0.22.0-beta`, or `0.23.0-rc`. Stable
 versions such as `1.0.0` have no suffix. VS Code uses the numeric version in

@@ -293,6 +293,29 @@ Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 | `vlie version` | Always                                                                                                                                              | —                                                                                            | Invalid `clap` arguments                                                                                                                                                                                                                                                                                                      |
 | `vlie bench`   | Benchmark completed                                                                                                                                 | —                                                                                            | Benchmark/child error or invalid arguments                                                                                                                                                                                                                                                                                    |
 
+### Agent Skills
+
+The repository checks Agent Skill documents at `skills/<name>/SKILL.md` and
+the Markdown files directly under each skill's `references/` directory
+(REQ-6226). Each `SKILL.md` begins with a YAML mapping between `---` delimiters.
+The `name` matches the enclosing directory, the `description` is a nonempty
+string with fewer than 60 whitespace-separated words, and
+`vlie-skill-version` has a value. The body after the closing delimiter contains
+at most 250 lines, including blank lines. Reference files have their own
+Markdown bodies and can hold longer examples.
+
+In both locations, the binary's test suite scans fenced `sh` and `console`
+blocks. Each line starting with `vlie` after indentation, or after a `$` prompt
+in a console block, supplies one complete invocation. The checker splits the
+line into shell words and passes the arguments to the binary's clap command.
+Examples can use quoted placeholder values such as `"<project dir>"` where the
+argument accepts a string. Invalid quoting or a clap usage error fails the
+test with the file and line. Help and version requests are valid invocations.
+
+The checker groups fenced examples by language tag. It reports every
+`starlark` block as skipped at its opening fence when the block has no
+registered executor. Cargo and nextest display these skip messages.
+
 ### Release archives
 
 Pushing a tag `v<version>` runs `.github/workflows/release.yml`, which publishes signed archives and checksums as a GitHub release. Before building, the workflow checks the shared manifest version, the signed tag, the reviewed changelog section, and a successful full CI run on the tagged `main` commit. A `workflow_dispatch` trigger executes the same build, signing, and checksum steps and uploads workflow artifacts without creating a GitHub release. Its `measure` input also builds the plain `dist` binary for `linux-x64-glibc` and reports the wall-time ratio of the two on the training projects in the job summary.

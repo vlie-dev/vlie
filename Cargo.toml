@@ -185,7 +185,10 @@ windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
 parking_lot = { workspace = true }
+pulldown-cmark = { version = "0.13", default-features = false }
+shlex = "2"
 tempfile = "3"
+yaml-rust2 = { version = "0.13", default-features = false }
 zip = { workspace = true }
 
 # The watch smoke test sends the console's Ctrl+Break to the child.

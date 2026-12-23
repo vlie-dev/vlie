@@ -18,6 +18,8 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use vlie::output::OutputFormat;
 
 mod project_cli;
+#[cfg(test)]
+mod skills_check;
 mod usage;
 
 #[derive(Parser)]
