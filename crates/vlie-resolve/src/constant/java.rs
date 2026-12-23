@@ -29,6 +29,8 @@ enum Task<'db> {
     },
 }
 
+const _: () = assert!(size_of::<Task<'static>>() <= 24);
+
 enum Evaluation<'db> {
     Value(Constant),
     Operand(ExprId<'db>, Fold<'db>),

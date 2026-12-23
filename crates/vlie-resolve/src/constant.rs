@@ -418,7 +418,7 @@ fn literal(kind: &LiteralKind) -> Option<Constant> {
 
 #[cfg(test)]
 mod tests {
-    use vlie_hir::{Expr, Pat, Stmt};
+    use vlie_hir::{Binding, Body, Expr, Pat, Stmt};
     use vlie_salsa::TestDb;
 
     use super::*;
@@ -560,6 +560,73 @@ class C {
             evaluator.eval(root),
             Some(Constant::String("a".repeat(10_000).into()))
         );
+    }
+
+    /// Adds a final local and returns a reference to it for synthetic HIR tests.
+    fn final_int_local<'db>(
+        body: &mut Body<'db>,
+        name: smol_str::SmolStr,
+        initializer: ExprId<'db>,
+    ) -> ExprId<'db> {
+        let binding = body.bindings.alloc(Binding {
+            name,
+            is_mutable: false,
+            annotations: Box::default(),
+        });
+        let pat = body.pats.alloc(Pat::Bind {
+            binding,
+            subpat: None,
+        });
+        body.stmts.alloc(Stmt::Let {
+            pat,
+            type_ref: Some(TypeRef::Primitive(vlie_def::PrimitiveType::Int)),
+            initializer: Some(initializer),
+            delegate: None,
+            is_mutable: false,
+        });
+        body.exprs.alloc(Expr::LocalRef(binding))
+    }
+
+    #[test]
+    fn a_local_that_reads_itself_is_not_constant() {
+        let (mut db, sf) = TestDb::single_java("class C { int seed = 1; }");
+        db.seal_workspace();
+        let db = db.db();
+        let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+        let mut bwsm = (*function_body(db, func)).clone();
+        let initializer = bwsm.body.body_expr.unwrap();
+        let one = bwsm.body.exprs.alloc(bwsm.body.exprs[initializer].clone());
+        let local = final_int_local(&mut bwsm.body, "x".into(), initializer);
+        // Model `final int x = x + 1` with a resolved local reference so the
+        // evaluator necessarily reaches its own in-progress memo entry.
+        bwsm.body.exprs[initializer] = Expr::BinaryOp {
+            lhs: local,
+            rhs: one,
+            op: BinaryOp::Add,
+        };
+
+        let fim = file_import_map(db, sf);
+        let mut evaluator = OnDemandConstants::new(db, func, &bwsm, &fim);
+        assert_eq!(evaluator.eval(initializer), None);
+        assert_eq!(evaluator.eval(local), None);
+        assert_eq!(evaluator.eval(one), Some(Constant::Int(1)));
+    }
+
+    #[test]
+    fn folds_a_chain_of_ten_thousand_final_locals() {
+        let (mut db, sf) = TestDb::single_java("class C { int seed = 1; }");
+        db.seal_workspace();
+        let db = db.db();
+        let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+        let mut bwsm = (*function_body(db, func)).clone();
+        let mut value = bwsm.body.body_expr.unwrap();
+        for index in 0..10_000 {
+            value = final_int_local(&mut bwsm.body, smol_str::format_smolstr!("x{index}"), value);
+        }
+
+        let fim = file_import_map(db, sf);
+        let mut evaluator = OnDemandConstants::new(db, func, &bwsm, &fim);
+        assert_eq!(evaluator.eval(value), Some(Constant::Int(1)));
     }
 
     /// Fields whose initializers read each other recover as not constant.
