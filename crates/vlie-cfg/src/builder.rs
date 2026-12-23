@@ -1698,49 +1698,122 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     }
 
     fn pat_is_irrefutable(&self, pat: PatId<'db>) -> bool {
-        match &self.body.pats[pat] {
-            Pat::Wild | Pat::Bind { subpat: None, .. } | Pat::Path(_) => true,
-            // A `default:` label merged with preceding fallthrough labels into
-            // `case A: case B: default:` lowers to `Pat::Or([A, B, Wild])` — the
-            // group is irrefutable as soon as any alternative is, not just when
-            // the whole pattern is bare `Wild` at the top level.
-            Pat::Or(pats) => pats.iter().any(|p| self.pat_is_irrefutable(*p)),
-            _ => false,
+        let mut stack = vec![pat];
+        while let Some(pat) = stack.pop() {
+            match &self.body.pats[pat] {
+                Pat::Wild | Pat::Bind { subpat: None, .. } | Pat::Path(_) => return true,
+                // A `default:` label merged with preceding fallthrough labels into
+                // `case A: case B: default:` lowers to `Pat::Or([A, B, Wild])` — the
+                // group is irrefutable as soon as any alternative is, not just when
+                // the whole pattern is bare `Wild` at the top level.
+                Pat::Or(pats) => stack.extend(pats.iter().copied()),
+                _ => {}
+            }
         }
+        false
     }
 }
 
-/// Collect every [`BindingId`] introduced by `pat` (recursively), invoking `f`
-/// for each.
+/// Collect every [`BindingId`] introduced by `pat`, invoking `f` for each in
+/// source order.
 fn collect_pat_bindings<'db>(
     body: &Body<'db>,
     pat: PatId<'db>,
     f: &mut impl FnMut(BindingId<'db>),
 ) {
-    match &body.pats[pat] {
-        Pat::Missing | Pat::Wild | Pat::Path(_) => {}
-        Pat::Bind { binding, subpat } => {
-            f(*binding);
-            if let Some(s) = subpat {
-                collect_pat_bindings(body, *s, f);
+    walk_pat_bindings(&body.pats, pat, f);
+}
+
+/// The walk behind [`collect_pat_bindings`], over the pattern arena alone. Uses
+/// an explicit worklist so nesting depth cannot overflow the native stack.
+fn walk_pat_bindings<'db>(
+    pats: &Arena<Pat<'db>>,
+    pat: PatId<'db>,
+    f: &mut impl FnMut(BindingId<'db>),
+) {
+    let mut stack = vec![pat];
+    while let Some(pat) = stack.pop() {
+        match &pats[pat] {
+            Pat::Missing | Pat::Wild | Pat::Path(_) | Pat::Literal(_) => {}
+            Pat::Bind { binding, subpat } => {
+                f(*binding);
+                stack.extend(*subpat);
             }
-        }
-        Pat::Literal(_) => {}
-        Pat::TypeTest { binding, .. } => {
-            if let Some(b) = binding {
-                f(*b);
+            Pat::TypeTest { binding, .. } => {
+                if let Some(b) = binding {
+                    f(*b);
+                }
             }
-        }
-        Pat::Destructure { fields, .. } => {
-            for &field in fields.iter() {
-                collect_pat_bindings(body, field, f);
-            }
-        }
-        Pat::Or(pats) => {
+            // Fields are pushed reversed so the first field pops first.
+            Pat::Destructure { fields, .. } => stack.extend(fields.iter().rev().copied()),
             // Bindings are shared across or-alternatives; collect from the first.
-            if let Some(&first) = pats.first() {
-                collect_pat_bindings(body, first, f);
-            }
+            Pat::Or(pats) => stack.extend(pats.first().copied()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use la_arena::Arena;
+    use smol_str::SmolStr;
+    use vlie_hir::{Binding, Pat};
+
+    use super::*;
+
+    fn bind<'db>(bindings: &mut Arena<Binding<'db>>, name: &str) -> BindingId<'db> {
+        bindings.alloc(Binding {
+            name: SmolStr::new(name),
+            is_mutable: false,
+            annotations: Box::new([]),
+        })
+    }
+
+    #[test]
+    fn deeply_nested_destructure_collects_bindings_in_source_order() {
+        const DEPTH: usize = 20_000;
+        let mut pats = Arena::new();
+        let mut bindings = Arena::new();
+        let mut expected = Vec::new();
+        // Innermost pattern first; each level is `Destructure[Bind(b_i), inner]`
+        // so bindings appear outermost-first in source order.
+        let mut inner = pats.alloc(Pat::Wild);
+        let mut levels = Vec::new();
+        for _ in 0..DEPTH {
+            let b = bind(&mut bindings, "x");
+            let leaf = pats.alloc(Pat::Bind {
+                binding: b,
+                subpat: None,
+            });
+            inner = pats.alloc(Pat::Destructure {
+                type_ref: None,
+                fields: Box::new([leaf, inner]),
+            });
+            levels.push(b);
+        }
+        expected.extend(levels.iter().rev().copied());
+
+        let mut got = Vec::new();
+        walk_pat_bindings(&pats, inner, &mut |b| got.push(b));
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn or_pattern_collects_first_alternative_only() {
+        let mut pats = Arena::new();
+        let mut bindings = Arena::new();
+        let a = bind(&mut bindings, "a");
+        let b = bind(&mut bindings, "b");
+        let pa = pats.alloc(Pat::Bind {
+            binding: a,
+            subpat: None,
+        });
+        let pb = pats.alloc(Pat::Bind {
+            binding: b,
+            subpat: None,
+        });
+        let or = pats.alloc(Pat::Or(Box::new([pa, pb])));
+        let mut got = Vec::new();
+        walk_pat_bindings(&pats, or, &mut |x| got.push(x));
+        assert_eq!(got, vec![a]);
     }
 }
