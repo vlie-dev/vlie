@@ -35,7 +35,8 @@ class Versions(unittest.TestCase):
             def git(*args):
                 return subprocess.check_output(
                     ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=.no-hooks", *args],
+                     "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false",
+                     "-c", "core.hooksPath=.no-hooks", *args],
                     cwd=root, text=True,
                 )
 
@@ -55,6 +56,7 @@ class Versions(unittest.TestCase):
     def test_prepares_releases_from_the_highest_numeric_tag(self):
         cases = (
             ([], (), "0.0.1"),
+            (["v0.0.1"], ("--channel", "pre-release"), "0.0.2"),
             (["v0.0.1", "v0.0.2"], (), "0.0.3"),
             (["v0.0.2"], ("--next", "minor", "--channel", "pre-release"), "0.1.0"),
             (["v0.1.0", "v0.0.9"], (), "0.1.1"),
@@ -75,16 +77,17 @@ class Versions(unittest.TestCase):
 
     def test_refuses_invalid_versions_and_channel_mismatches(self):
         cases = (
-            (("--version", "0.2.4"), "greater than"),
-            (("--version", "0.2.3"), "greater than"),
-            (("--version", "0.03.0"), "Invalid release version"),
-            (("--next", "minor", "--channel", "release"), "pre-release"),
-            (("--next", "major", "--channel", "pre-release"), "release channel"),
-            (("--version", "0.4.0", "--channel", "pre-release"), "release channel"),
+            (["v0.0.1"], ("--channel", "release"), "requires the pre-release channel"),
+            (["v0.2.4"], ("--version", "0.2.4"), "greater than"),
+            (["v0.2.4"], ("--version", "0.2.3"), "greater than"),
+            (["v0.2.4"], ("--version", "0.03.0"), "Invalid release version"),
+            (["v0.2.4"], ("--next", "minor", "--channel", "release"), "pre-release"),
+            (["v0.2.4"], ("--next", "major", "--channel", "pre-release"), "release channel"),
+            (["v0.2.4"], ("--version", "0.4.0", "--channel", "pre-release"), "release channel"),
         )
-        for options, message in cases:
-            with self.subTest(options=options):
-                result = self.prepare(["v0.2.4"], *options)
+        for tags, options, message in cases:
+            with self.subTest(tags=tags, options=options):
+                result = self.prepare(tags, *options)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertIn(message, result.stderr)
                 self.assertEqual(result.stdout, "")
