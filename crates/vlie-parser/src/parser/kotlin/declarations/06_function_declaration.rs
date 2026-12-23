@@ -354,19 +354,15 @@ pub(crate) fn speculate_receiver_boundary(p: &mut Parser) -> bool {
 }
 
 /// Parse an extension receiver and its separator after locating the name boundary.
+///
+/// Each `?` wraps the receiver in its own `KT_NULLABLE_TYPE`; every `?` past
+/// the first reports `K12012`. Both `T? .name` and `T?.name` put the question
+/// mark inside the receiver, so a fused `?.` is split and only the dot belongs
+/// to the enclosing declaration.
 pub(super) fn parse_extension_receiver(p: &mut Parser) {
     let receiver = p.start();
-    let nullable = p.start();
-    parse_receiver_type(p);
-    // Both `T? .name` and `T?.name` put the question mark inside the receiver.
-    // Split the fused token so only the dot belongs to the enclosing declaration.
-    if p.at(SyntaxKind::SAFE_DOT) {
-        p.bump_split(SyntaxKind::QUESTION, SyntaxKind::DOT);
-        nullable.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
-    } else if p.eat(SyntaxKind::QUESTION) {
-        nullable.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
-    } else {
-        nullable.abandon(p);
+    if let Some(ty) = parse_receiver_type(p) {
+        types::split_safe_dot_nullable(p, ty);
     }
     receiver.complete(p, SyntaxKind::KT_RECEIVER_TYPE);
     if !p.eat(SyntaxKind::SAFE_DOT) {
@@ -374,101 +370,77 @@ pub(super) fn parse_extension_receiver(p: &mut Parser) {
     }
 }
 
-fn parse_receiver_type(p: &mut Parser) {
+fn parse_receiver_type(p: &mut Parser) -> Option<crate::parser::marker::CompletedMarker> {
     // Parenthesized receiver type: `(T & Any).foo()` or `(A) -> B`
     if p.at(SyntaxKind::L_PAREN) {
         // Use the full type parser for parenthesized types since they're self-delimiting
-        types::parse_type(p);
-        return;
+        return types::parse_type(p);
     }
     // Simple/qualified receiver type — all segments go into a single KT_USER_TYPE.
-    // Outer marker for optional KT_NULLABLE_TYPE wrapping.
-    let outer = p.start();
-    let mut is_nullable = false;
-    if p.at(SyntaxKind::IDENT) {
-        let ut = p.start();
-        p.bump(); // first IDENT segment
-        // Type arguments for first segment
+    if !p.at(SyntaxKind::IDENT) {
+        return None;
+    }
+    let ut = p.start();
+    p.bump(); // first IDENT segment
+    // Type arguments for first segment
+    if p.at(SyntaxKind::LT) && types::try_parse_type_arguments(p) {
+        types::parse_type_arg_list(p);
+    }
+    // Qualified segments — consume DOT+IDENT pairs that are NOT the name boundary.
+    while p.at(SyntaxKind::DOT) {
+        // Stop at function name boundary: DOT IDENT LPAREN
+        if p.nth(1) == SyntaxKind::IDENT && p.nth(2) == SyntaxKind::L_PAREN {
+            break;
+        }
+        // Stop at anonymous-function receiver boundary: DOT LPAREN (no name)
+        if p.nth(1) == SyntaxKind::L_PAREN {
+            break;
+        }
+        // Stop at receiver boundary before type params: DOT < ... > LPAREN
+        // A qualified type segment always starts with IDENT (or L_PAREN for function type),
+        // never with `<`. DOT followed by `<` is always a receiver boundary.
+        if p.nth(1) == SyntaxKind::LT {
+            break;
+        }
+        // Stop at property name boundary: DOT IDENT not followed by DOT/LT/QUESTION/SAFE_DOT
+        // AND not "get" followed by "=" (property getter with body).
+        // Example: `val Ns.Foo<T>.name get() = 1` — "name" is the property name because
+        // it's followed by "get" which is followed by "=" (getter with body).
+        // SAFE_DOT means `?.` — e.g. `C.Companion?.bar` where Companion is still part
+        // of the receiver type (the SAFE_DOT is the nullable receiver boundary).
+        if p.nth(1) == SyntaxKind::IDENT
+            && p.nth(2) != SyntaxKind::DOT
+            && p.nth(2) != SyntaxKind::LT
+            && p.nth(2) != SyntaxKind::QUESTION
+            && p.nth(2) != SyntaxKind::SAFE_DOT
+        {
+            // Additional check: if IDENT is followed by KT_GETTER and then "(", check what's
+            // after the closing paren. If it's "=" or ";", this is a property getter
+            // (property name boundary). Otherwise it's a function modifier (continue).
+            // e.g. `val Ns.Foo<T>.name get() = 1` — "name" is the property name because
+            // "get" is a getter followed by "=".
+            // e.g. `A.B<C>.D get()` — "D" is part of the receiver type because
+            // "get" is a function modifier followed by ")".
+            let is_property_getter =
+                if p.nth(2) == SyntaxKind::KT_GETTER && p.nth(3) == SyntaxKind::L_PAREN {
+                    // Look at what follows the "()" after "get"
+                    p.nth(4) == SyntaxKind::EQ || p.nth(4) == SyntaxKind::SEMICOLON
+                } else {
+                    false
+                };
+            if !is_property_getter {
+                break;
+            }
+        }
+        p.bump(); // .
+        if p.at(SyntaxKind::IDENT) {
+            p.bump();
+        }
         if p.at(SyntaxKind::LT) && types::try_parse_type_arguments(p) {
             types::parse_type_arg_list(p);
         }
-        // Nullable markers after first segment (e.g. `Foo?` in `Foo?.bar`)
-        while p.at(SyntaxKind::QUESTION) {
-            // Leave a trailing question mark for the receiver's nullable type.
-            if p.nth(1) == SyntaxKind::DOT || p.nth(1) == SyntaxKind::SAFE_DOT {
-                break;
-            }
-            p.bump();
-            is_nullable = true;
-        }
-        // Qualified segments — consume DOT+IDENT pairs that are NOT the name boundary.
-        while p.at(SyntaxKind::DOT) {
-            // Stop at function name boundary: DOT IDENT LPAREN
-            if p.nth(1) == SyntaxKind::IDENT && p.nth(2) == SyntaxKind::L_PAREN {
-                break;
-            }
-            // Stop at anonymous-function receiver boundary: DOT LPAREN (no name)
-            if p.nth(1) == SyntaxKind::L_PAREN {
-                break;
-            }
-            // Stop at receiver boundary before type params: DOT < ... > LPAREN
-            // A qualified type segment always starts with IDENT (or L_PAREN for function type),
-            // never with `<`. DOT followed by `<` is always a receiver boundary.
-            if p.nth(1) == SyntaxKind::LT {
-                break;
-            }
-            // Stop at property name boundary: DOT IDENT not followed by DOT/LT/QUESTION/SAFE_DOT
-            // AND not "get" followed by "=" (property getter with body).
-            // Example: `val Ns.Foo<T>.name get() = 1` — "name" is the property name because
-            // it's followed by "get" which is followed by "=" (getter with body).
-            // SAFE_DOT means `?.` — e.g. `C.Companion?.bar` where Companion is still part
-            // of the receiver type (the SAFE_DOT is the nullable receiver boundary).
-            if p.nth(1) == SyntaxKind::IDENT
-                && p.nth(2) != SyntaxKind::DOT
-                && p.nth(2) != SyntaxKind::LT
-                && p.nth(2) != SyntaxKind::QUESTION
-                && p.nth(2) != SyntaxKind::SAFE_DOT
-            {
-                // Additional check: if IDENT is followed by KT_GETTER and then "(", check what's
-                // after the closing paren. If it's "=" or ";", this is a property getter
-                // (property name boundary). Otherwise it's a function modifier (continue).
-                // e.g. `val Ns.Foo<T>.name get() = 1` — "name" is the property name because
-                // "get" is a getter followed by "=".
-                // e.g. `A.B<C>.D get()` — "D" is part of the receiver type because
-                // "get" is a function modifier followed by ")".
-                let is_property_getter =
-                    if p.nth(2) == SyntaxKind::KT_GETTER && p.nth(3) == SyntaxKind::L_PAREN {
-                        // Look at what follows the "()" after "get"
-                        p.nth(4) == SyntaxKind::EQ || p.nth(4) == SyntaxKind::SEMICOLON
-                    } else {
-                        false
-                    };
-                if !is_property_getter {
-                    break;
-                }
-            }
-            p.bump(); // .
-            if p.at(SyntaxKind::IDENT) {
-                p.bump();
-            }
-            if p.at(SyntaxKind::LT) && types::try_parse_type_arguments(p) {
-                types::parse_type_arg_list(p);
-            }
-            while p.at(SyntaxKind::QUESTION) {
-                if matches!(p.nth(1), SyntaxKind::DOT | SyntaxKind::SAFE_DOT) {
-                    break;
-                }
-                p.bump();
-                is_nullable = true;
-            }
-        }
-        ut.complete(p, SyntaxKind::KT_USER_TYPE);
     }
-    if is_nullable {
-        outer.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
-    } else {
-        outer.abandon(p);
-    }
+    Some(ut.complete(p, SyntaxKind::KT_USER_TYPE))
 }
 
 /// Parse function parameter list: `(name: Type, name: Type = default)`

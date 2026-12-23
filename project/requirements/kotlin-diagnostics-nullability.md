@@ -112,7 +112,7 @@ When a Kotlin bound callable reference is taken on a local or parameter receiver
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/12-nullability/RedundantNullableSingleIsClean.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableDoubleIsWarned.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableTripleIsWarned.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableReceiverFunctionTypeIsWarned.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableSuspendParenIsWarned.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableDoesNotSuppressErrors.kt]
+- tests: [tests/diagnostics/kotlin/12-nullability/RedundantNullableSingleIsClean.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableDoubleIsWarned.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableTripleIsWarned.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableReceiverFunctionTypeIsWarned.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableSuspendParenIsWarned.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableDoesNotSuppressErrors.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableExtensionReceiverIsWarned.kt, tests/diagnostics/kotlin/12-nullability/RedundantNullableSuspendReceiverIsWarned.kt, tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabelWarningDoesNotSuppressErrors.kt]
 
 When a Kotlin type carries more than one nullability marker, the parser MUST report the warning K12012 NullableTypeMultiple at each redundant marker.
 

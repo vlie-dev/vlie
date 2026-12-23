@@ -5,7 +5,7 @@ fun f(p: X???.() -> Unit) {}
   (count: 3)
 K06001    KUnresolvedTypeRef                   Unresolved reference 'X' in type position. Import the type, add the dependency, or correct the name.  1:10..1:11    "X"
 K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:12..1:13    "?"
-K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:13..1:15    "?."
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:13..1:14    "?"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

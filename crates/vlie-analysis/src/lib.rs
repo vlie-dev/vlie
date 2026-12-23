@@ -150,7 +150,8 @@ fn all_diagnostics_inner(
     // Model by-products.
     let syntax = vlie_parser::queries::syntax_diagnostics(db, file);
     // Kotlin keeps the older, coarser rule below until its phase: any
-    // syntax finding drops the reports error recovery makes unreliable.
+    // `Error`-severity syntax finding drops the reports error recovery makes
+    // unreliable; a warning (`K12012`, `K19008`) drops nothing.
     let has_syntax_errors = file.language(db) != vlie_common::Language::Java
         && syntax
             .iter()

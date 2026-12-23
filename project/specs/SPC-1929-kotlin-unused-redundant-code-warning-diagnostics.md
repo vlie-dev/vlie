@@ -101,6 +101,6 @@ Each condition the codes' rules have, and so each fixture the theme needs (`REQ-
 
 ## Failure paths
 
-- A body holding an `Expr::Missing` reports no theme-29 code, because recovery can drop the read that keeps a value live (`REQ-2723`). Kotlin also drops these findings throughout a file with any syntax diagnostic, since recovery can lose references across bodies (`SPC-0200`). Java keeps findings from other bodies under its independent reporting policy (`SPC-1850`).
+- A body holding an `Expr::Missing` reports no theme-29 code, because recovery can drop the read that keeps a value live (`REQ-2723`). Kotlin also drops these findings throughout a file with any error-severity syntax diagnostic, since recovery can lose references across bodies (`SPC-0200`). Java keeps findings from other bodies under its independent reporting policy (`SPC-1850`).
 - A declaration in a dead block is never a candidate, including locals in dead `when` arms. Kotlinc can report `UNUSED_VARIABLE` there.
 - Captured values are kept live for dead-store analysis. A captured local with writes and no reads can still report `K29002` and `K29003`.

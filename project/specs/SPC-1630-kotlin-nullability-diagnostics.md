@@ -56,7 +56,7 @@ A Kotlin type mismatch caused solely by nullability reports `K12001` rather than
 | `K12009` | `KIteratorOnNullable`          | Error                   | `kotlinc["ITERATOR_ON_NULLABLE"]`                       | `vlie-infer` (`walk/flow.rs`)                          | 3        |
 | `K12010` | `KComponentFunctionOnNullable` | Error                   | `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`             | `vlie-infer` (`walk/flow.rs`)                          | 3        |
 | `K12011` | `KUnsafeCallableReference`     | Error                   | `kotlinc["UNSAFE_CALLABLE_REFERENCE"]`                  | `vlie-infer` (`walk/flow.rs`)                          | 3        |
-| `K12012` | `KNullableTypeMultiple`        | Warning (`Unnecessary`) | `kotlinc["REDUNDANT_NULLABLE"]`                         | `vlie-parser` (`parser/kotlin/types/01_public_api.rs`) | 0        |
+| `K12012` | `KNullableTypeMultiple`        | Warning (`Unnecessary`) | `kotlinc["REDUNDANT_NULLABLE"]`                         | `vlie-parser` (`parser/kotlin/types/01_public_api.rs`) | 8        |
 
 ### K12001 NullabilityMismatch
 
@@ -120,7 +120,7 @@ A Kotlin type mismatch caused solely by nullability reports `K12001` rather than
 
 ### K12012 NullableTypeMultiple
 
-- **Trigger:** `parse_type` encounters a `?` past the first on a single type; each extra `?` nests another `KT_NULLABLE_TYPE` node and emits this warning at that token. The same applies to a `?.` receiver split of a function type whose receiver is already nullable (`T??.() -> R`) and to each `?` past the first after a `suspend (...)` parenthesized type. `vlie_parser::queries::syntax_diagnostics` (`crates/vlie-parser/src/queries.rs`) applies diagnostic configuration and suppression gating to `K12012`. Emitting a warning rather than a parse error matches `kotlinc["REDUNDANT_NULLABLE"]` so valid or generated Kotlin carrying `T??` is not rejected; promote `K12012` to an error only if `kotlinc` turns `REDUNDANT_NULLABLE` into a hard error. (REQ-6191)
+- **Trigger:** `parse_type` encounters a `?` past the first on a single type; each extra `?` nests another `KT_NULLABLE_TYPE` node and emits this warning at that token. The same applies to a nullable function-type receiver (`T??.() -> R`, including `suspend` and `context(...)` forms), to each `?` past the first after a `suspend (...)` parenthesized type, and to an extension function or property receiver (`fun T??.f()`, `val T??.p`). A fused `?.` reports over its `?` alone. `vlie_parser::queries::syntax_diagnostics` (`crates/vlie-parser/src/queries.rs`) applies diagnostic configuration and suppression gating to `K12012`. Emitting a warning rather than a parse error matches `kotlinc["REDUNDANT_NULLABLE"]` so valid or generated Kotlin carrying `T??` is not rejected; promote `K12012` to an error only if `kotlinc` turns `REDUNDANT_NULLABLE` into a hard error. (REQ-6191)
 - **Message:** `"type cannot be nullable more than once"`
 - **Compiler reference:** `kotlinc["REDUNDANT_NULLABLE"]`.
 

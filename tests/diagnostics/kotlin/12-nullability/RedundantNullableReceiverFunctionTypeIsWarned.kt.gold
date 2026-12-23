@@ -4,4 +4,4 @@ fun f(a: String??.() -> Unit) {}
 
 ## Diagnostics
   (count: 1)
-K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:17..1:19    "?."
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:17..1:18    "?"

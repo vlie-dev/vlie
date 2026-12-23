@@ -1,0 +1,11 @@
+## Source
+fun f(a: suspend String??.() -> Unit) {}
+//                      ^ K12012
+fun g(a: suspend String?.() -> Unit) {}
+fun h(a: context(Int) String??.() -> Unit) {}
+//                           ^ K12012
+
+## Diagnostics
+  (count: 2)
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:25..1:26    "?"
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              4:30..4:31    "?"

@@ -1,0 +1,15 @@
+## Source
+fun String??.ext() {}
+//         ^ K12012
+val String??.prop: Int get() = 1
+//         ^ K12012
+fun String???.ext3() {}
+//         ^ K12012
+//          ^ K12012
+
+## Diagnostics
+  (count: 4)
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:12..1:13    "?"
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              3:12..3:13    "?"
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              5:12..5:13    "?"
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              5:13..5:14    "?"
