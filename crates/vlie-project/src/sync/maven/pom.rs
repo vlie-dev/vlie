@@ -62,7 +62,7 @@ fn kotlin_plugin_id(name: &str) -> &str {
 }
 
 impl MavenKotlin {
-    fn read(build: roxmltree::Node<'_, '_>) -> Self {
+    fn read(project: roxmltree::Node<'_, '_>, build: roxmltree::Node<'_, '_>) -> Self {
         let child_text = |parent: roxmltree::Node, name: &str| {
             parent
                 .children()
@@ -80,6 +80,13 @@ impl MavenKotlin {
             })
         else {
             return Self::default();
+        };
+        let property = |name: &str| {
+            project
+                .children()
+                .find(|n| n.has_tag_name("properties"))
+                .and_then(|properties| child_text(properties, name))
+                .filter(|value| !value.is_empty())
         };
         let mut options = Self {
             present: true,
@@ -131,6 +138,15 @@ impl MavenKotlin {
             options.api = child_text(config, "apiVersion");
             collect(config, &mut options.args);
         }
+        // `kotlin.compiler.languageVersion` and `kotlin.compiler.apiVersion`
+        // are the user properties the plugin's `languageVersion` and
+        // `apiVersion` parameters default to.
+        options.language = options
+            .language
+            .or_else(|| property("kotlin.compiler.languageVersion"));
+        options.api = options
+            .api
+            .or_else(|| property("kotlin.compiler.apiVersion"));
         for execution in plugin.descendants().filter(|n| n.has_tag_name("execution")) {
             for goal in execution
                 .descendants()
@@ -261,7 +277,7 @@ fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
         toolchains: toolchain_requirements(build),
         classpath_report_filtered: classpath_report_filtered(build),
         kotlin,
-        kotlin_options: MavenKotlin::read(build),
+        kotlin_options: MavenKotlin::read(project, build),
         companion_compilers,
         shaded_or_plugin,
         build_plugins,

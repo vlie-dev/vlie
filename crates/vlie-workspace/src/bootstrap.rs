@@ -3613,6 +3613,153 @@ mod tests {
         );
     }
 
+    /// REQ-9502: a synced module's declared Kotlin language version is its
+    /// `TargetVersions::kotlin`. Gradle sync records a declared
+    /// `languageVersion` as a `-language-version` argument of the module or
+    /// of a compilation and the plugin release, as three numbers, as
+    /// `kotlin_version`; Maven sync records `kotlin_language_version`. A
+    /// `-language-version` argument wins over `kotlin_language_version`, and
+    /// the plugin release stands in as its major and minor numbers.
+    #[test]
+    fn a_synced_modules_declared_kotlin_version_is_its_target() {
+        struct Declared<'a> {
+            version: Option<&'a str>,
+            language: Option<&'a str>,
+            module_args: &'a [&'a str],
+            compilation_args: Option<&'a [&'a str]>,
+        }
+        let target = |build_system: &str, declared: Declared| {
+            let args = |args: &[&str]| args.iter().map(|a| (*a).to_string()).collect::<Vec<_>>();
+            let tmp = tempfile::TempDir::new().unwrap();
+            let src = tmp.path().join("src/main/kotlin");
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(src.join("Main.kt"), "fun main() {}").unwrap();
+            let compiler = vlie_project::sync::CompilerConfig {
+                java_release: Some(17),
+                java_source: None,
+                java_target: None,
+                kotlin_version: declared.version.map(str::to_string),
+                kotlin_api_version: None,
+                kotlin_language_version: declared.language.map(str::to_string),
+                kotlin_plugin_ids: Vec::new(),
+                annotation_processors: Vec::new(),
+                java_compiler_args: Vec::new(),
+                java_compiler_command_line: false,
+                kotlin_compiler_args: args(declared.module_args),
+            };
+            let config = vlie_project::ProjectConfig {
+                build_files: None,
+                module_edges_complete: None,
+                included_builds: Vec::new(),
+                failed_builds: Vec::new(),
+                jar_pool: Vec::new(),
+                working_set: Vec::new(),
+                version: 1,
+                synced_at: None,
+                build_system: Some(build_system.to_string()),
+                modules: vec![vlie_project::ModuleConfig {
+                    dependency_refs: Vec::new(),
+                    id: ":".to_string(),
+                    display_name: None,
+                    path: None,
+                    source_roots: vec![vlie_project::sync::SourceRootConfig {
+                        path: "src/main/kotlin".to_string(),
+                        kind: "source".to_string(),
+                        language: Some("kotlin".to_string()),
+                        generated: false,
+                        package_prefix: None,
+                        excludes: Vec::new(),
+                    }],
+                    dependencies: Vec::new(),
+                    module_deps: Vec::new(),
+                    compiler: Some(compiler),
+                    compilations: declared
+                        .compilation_args
+                        .map(|compilation_args| vlie_project::sync::CompilationConfig {
+                            name: "main".to_string(),
+                            source_roots: vec!["src/main/kotlin".to_string()],
+                            scopes: vec!["compile".to_string()],
+                            kotlin_compiler_args: Some(args(compilation_args)),
+                            ..Default::default()
+                        })
+                        .into_iter()
+                        .collect(),
+                    java_module: None,
+                    declared_java_module: None,
+                    coordinates: None,
+                    exported_classpath: Vec::new(),
+                    unresolved_dependencies: Vec::new(),
+                }],
+            };
+            vlie_project::write_project_config(tmp.path(), &config).unwrap();
+            let mut db = VlieDatabase::new();
+            let mut vfs = Vfs::new();
+            let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+            assert_eq!(report.files_indexed.len(), 1);
+            vlie_salsa::resolve_target_versions(&db, report.files_indexed[0]).kotlin
+        };
+        let none = Declared {
+            version: None,
+            language: None,
+            module_args: &[],
+            compilation_args: None,
+        };
+        let cases = [
+            // The plugin release stands in as its major and minor numbers.
+            (
+                "gradle",
+                Declared {
+                    version: Some("2.0.0"),
+                    ..none
+                },
+                vlie_common::KotlinVersion::new(2, 0),
+            ),
+            // A declared `languageVersion`, as Gradle sync writes it.
+            (
+                "gradle",
+                Declared {
+                    version: Some("2.0.0"),
+                    module_args: &["-language-version", "1.9"],
+                    ..none
+                },
+                vlie_common::KotlinVersion::V1_9,
+            ),
+            (
+                "gradle",
+                Declared {
+                    version: Some("2.0.0"),
+                    compilation_args: Some(&["-language-version", "1.9"]),
+                    ..none
+                },
+                vlie_common::KotlinVersion::V1_9,
+            ),
+            // The arguments win over `kotlin_language_version`.
+            (
+                "maven",
+                Declared {
+                    version: Some("2.1.20"),
+                    language: Some("1.9"),
+                    module_args: &["-language-version=2.0"],
+                    ..none
+                },
+                vlie_common::KotlinVersion::new(2, 0),
+            ),
+            (
+                "maven",
+                Declared {
+                    version: Some("2.1.20"),
+                    language: Some("1.9"),
+                    ..none
+                },
+                vlie_common::KotlinVersion::V1_9,
+            ),
+            ("maven", none, vlie_common::KotlinVersion::default()),
+        ];
+        for (build_system, declared, expected) in cases {
+            assert_eq!(target(build_system, declared), expected);
+        }
+    }
+
     /// REQ-9721: a module whose kotlinc arguments carry `-Wextra` runs the
     /// K29 liveness checks on its files, and a module without it leaves
     /// them off.
