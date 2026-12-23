@@ -151,7 +151,10 @@ fn all_diagnostics_inner(
     let syntax = vlie_parser::queries::syntax_diagnostics(db, file);
     // Kotlin keeps the older, coarser rule below until its phase: any
     // syntax finding drops the reports error recovery makes unreliable.
-    let has_syntax_errors = file.language(db) != vlie_common::Language::Java && !syntax.is_empty();
+    let has_syntax_errors = file.language(db) != vlie_common::Language::Java
+        && syntax
+            .iter()
+            .any(|d| d.kind.default_severity() == vlie_common::Severity::Error);
     // ADR-0530: no stage hides another's findings in a Java file, as javac
     // reports every stage's errors once it doesn't stop at its first.
     let resolution = (level >= AvailabilityLevel::FullyParsed)

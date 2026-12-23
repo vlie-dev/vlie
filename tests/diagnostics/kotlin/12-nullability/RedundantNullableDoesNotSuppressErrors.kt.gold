@@ -1,0 +1,11 @@
+## Source
+fun f(a: String??) {
+//              ^ K12012
+    val x: Int = "s"
+//               ^ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:17..1:18    "?"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  3:18..3:21    ""s""

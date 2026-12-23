@@ -46,7 +46,12 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
             p.kt_expect(SyntaxKind::R_PAREN);
             let mut ty = paren_m.complete(p, SyntaxKind::KT_PAREN_TYPE);
             // Postfix `?` (should be absent here, but handle for robustness)
+            let mut nullable_seen = false;
             while p.at(SyntaxKind::QUESTION) {
+                if nullable_seen {
+                    p.error_diagnostic(DiagnosticKind::KNullableTypeMultiple);
+                }
+                nullable_seen = true;
                 let nm = ty.precede(p);
                 p.bump();
                 ty = nm.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
@@ -103,7 +108,12 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
             parse_paren_type_inner(p);
             p.kt_expect(SyntaxKind::R_PAREN);
             let mut ty = paren_m.complete(p, SyntaxKind::KT_PAREN_TYPE);
+            let mut nullable_seen = false;
             while p.at(SyntaxKind::QUESTION) {
+                if nullable_seen {
+                    p.error_diagnostic(DiagnosticKind::KNullableTypeMultiple);
+                }
+                nullable_seen = true;
                 let nm = ty.precede(p);
                 p.bump();
                 ty = nm.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
@@ -144,6 +154,9 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
         if p.at(SyntaxKind::SAFE_DOT) {
             // SAFE_DOT = ? + . — split so the ? wraps the receiver in another nullable,
             // and the . becomes the receiver accessor in the function type.
+            if ty.kind() == SyntaxKind::KT_NULLABLE_TYPE {
+                p.error_diagnostic(DiagnosticKind::KNullableTypeMultiple);
+            }
             let nm = ty.precede(p);
             p.bump_split(SyntaxKind::QUESTION, SyntaxKind::DOT);
             let nullable_cm = nm.complete(p, SyntaxKind::KT_NULLABLE_TYPE);

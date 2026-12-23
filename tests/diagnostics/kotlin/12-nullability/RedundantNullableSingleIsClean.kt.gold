@@ -1,0 +1,6 @@
+## Source
+//! expect: none
+fun f(a: String?, b: (Int)?) {}
+
+## Diagnostics
+  (count: 0)
