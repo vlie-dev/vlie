@@ -11,7 +11,6 @@ pub mod diagnostic;
 pub mod event;
 pub mod marker;
 pub mod reparse;
-pub mod token_set;
 pub mod token_source;
 pub mod tree_sink;
 
@@ -655,6 +654,13 @@ pub fn parse_kotlin_raw(source: &str) -> usize {
 
     let m = p.start();
     kotlin::declarations::parse_source_file(&mut p);
+    // Drain any remaining tokens (e.g., if fuel was exhausted and parser stopped early).
+    if p.has_remaining_tokens() {
+        p.refuel();
+        while !p.at_end() {
+            p.error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
+        }
+    }
     m.complete(&mut p, KOTLIN_FILE_KIND);
 
     let events = p.finish();
@@ -701,6 +707,13 @@ pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KotlinFile> {
 
     let m = p.start();
     kotlin::declarations::parse_source_file(&mut p);
+    // Drain any remaining tokens (e.g., if fuel was exhausted and parser stopped early).
+    if p.has_remaining_tokens() {
+        p.refuel();
+        while !p.at_end() {
+            p.error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
+        }
+    }
     m.complete(&mut p, KOTLIN_FILE_KIND);
 
     let events = p.finish();
@@ -726,7 +739,6 @@ mod tests {
     use super::core::Parser;
     use super::diagnostic::DiagnosticKind;
     use super::event::Event;
-    use super::token_set::TokenSet;
     use super::token_source::TokenSource;
     use super::tree_sink::TreeSink;
     use super::*;
@@ -792,14 +804,6 @@ mod tests {
             parse.errors().iter().map(|d| d.kind).collect::<Vec<_>>()
         });
         assert!(!kinds.contains(&vlie_common::DiagnosticKind::JInternalLimit));
-    }
-
-    #[test]
-    fn token_set_const_construction() {
-        const SET: TokenSet = TokenSet::new(&[SyntaxKind::IDENT, SyntaxKind::L_PAREN]);
-        assert!(SET.contains(SyntaxKind::IDENT));
-        assert!(SET.contains(SyntaxKind::L_PAREN));
-        assert!(!SET.contains(SyntaxKind::R_PAREN));
     }
 
     // `Marker`'s drop bomb is deliberately `debug_assertions`-only: a release
@@ -1038,25 +1042,74 @@ mod tests {
                 p.bump_any();
             }
         }
-        assert!(p.should_stop_recovery());
-
         // 101st error should be suppressed by the budget cap.
         let event_count = p.events.len();
         p.error_diagnostic(DiagnosticKind::JPrematureEOF);
         assert_eq!(p.events.len(), event_count); // no new event
     }
 
-    #[test]
-    fn recover_skips_to_recovery_set() {
-        let source = "a b c ;";
+    /// Run one recovery step that skips to a `;` over `source`. Returns the
+    /// kinds of the tokens the step wrapped in an `ERROR` node, and whether the
+    /// parser then stands at the `;`.
+    fn skip_to_semicolon(source: &str) -> (Vec<SyntaxKind>, bool) {
         let lex = lexer::java::token_stream(source);
         let ts = TokenSource::new(&lex.tokens, source);
         let mut p = Parser::new(ts, ParseMode::Full);
+        p.skip_to_recovery_point(|p| p.at(SyntaxKind::SEMICOLON));
+        let at_semicolon = p.at(SyntaxKind::SEMICOLON);
+        while !p.at_end() {
+            p.bump_any();
+        }
+        let mut wrapped = Vec::new();
+        let mut in_error = false;
+        for event in p.finish() {
+            match event {
+                Event::Start {
+                    kind: SyntaxKind::ERROR,
+                    ..
+                } => in_error = true,
+                Event::Finish => in_error = false,
+                Event::Token { kind, .. } if in_error => wrapped.push(kind),
+                _ => {}
+            }
+        }
+        (wrapped, at_semicolon)
+    }
 
-        let recovery = TokenSet::new(&[SyntaxKind::SEMICOLON]);
-        p.recover(&recovery);
+    #[test]
+    fn errors_at_one_offset_keep_the_first() {
+        let source = "x y";
+        let lex = lexer::java::token_stream(source);
+        let ts = TokenSource::new(&lex.tokens, source);
+        let mut p = Parser::new(ts, ParseMode::Full);
+        p.error_diagnostic(DiagnosticKind::JExpectedIdent);
+        let count = p.events.len();
+        p.error_diagnostic(DiagnosticKind::JPrematureEOF);
+        assert_eq!(p.events.len(), count);
+        assert!(matches!(
+            p.events.last(),
+            Some(Event::Error {
+                kind: DiagnosticKind::JExpectedIdent,
+                ..
+            })
+        ));
+        p.bump_any();
+        p.error_diagnostic(DiagnosticKind::JPrematureEOF);
+        assert_eq!(p.events.len(), count + 2);
+    }
 
-        // Should have skipped a, b, c and now be at ;
-        assert_eq!(p.current(), SyntaxKind::SEMICOLON);
+    #[test]
+    fn recovery_skip_stops_at_recovery_point() {
+        let (wrapped, at_semicolon) = skip_to_semicolon("a b c ;");
+        assert_eq!(wrapped, vec![SyntaxKind::IDENT; 3]);
+        assert!(at_semicolon);
+    }
+
+    #[test]
+    fn recovery_skip_halts_at_the_token_budget() {
+        let source = format!("{}b ;", "a ".repeat(120));
+        let (wrapped, at_semicolon) = skip_to_semicolon(&source);
+        assert_eq!(wrapped.len(), super::core::MAX_RECOVERY_TOKENS as usize);
+        assert!(!at_semicolon);
     }
 }

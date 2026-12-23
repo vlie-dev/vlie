@@ -32,6 +32,7 @@ A Salsa tracked struct or query return value MUST NOT hold a `rowan` node, a `ro
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/corpus_regressions.rs]
 
 Parser error recovery MUST keep useful diagnostics and produce stable green-tree output.
 

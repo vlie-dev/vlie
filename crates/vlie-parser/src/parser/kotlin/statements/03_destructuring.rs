@@ -63,16 +63,13 @@ fn parse_destructuring_entries(
             // Skip to the closing delimiter without emitting additional errors. Complete the
             // component marker itself as ERROR so any modifier list already parsed stays wrapped
             // inside it — don't abandon the marker and orphan the KT_MODIFIER_LIST.
-            while !p.at(close)
-                && !p.at_end()
-                && !matches!(
-                    p.current(),
-                    SyntaxKind::L_BRACE | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON
-                )
-            {
-                p.bump_any();
-            }
-            comp_m.complete(p, SyntaxKind::ERROR);
+            p.skip_into_error(comp_m, |p| {
+                p.at(close)
+                    || matches!(
+                        p.current(),
+                        SyntaxKind::L_BRACE | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON
+                    )
+            });
             break;
         }
         // Optional type annotation

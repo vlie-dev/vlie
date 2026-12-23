@@ -419,26 +419,14 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
 
 /// Skip stuck tokens in an index expression up to `]` or `,`.
 fn skip_to_index_recovery(p: &mut Parser) {
-    if p.at(SyntaxKind::R_BRACKET)
-        || p.at(SyntaxKind::COMMA)
-        || p.at_end()
-        || matches!(
+    p.skip_to_recovery_point(|p| {
+        matches!(
             p.current(),
-            SyntaxKind::L_BRACE | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON
+            SyntaxKind::R_BRACKET
+                | SyntaxKind::COMMA
+                | SyntaxKind::L_BRACE
+                | SyntaxKind::R_BRACE
+                | SyntaxKind::SEMICOLON
         )
-    {
-        return;
-    }
-    let rec = p.start();
-    while !p.at(SyntaxKind::R_BRACKET)
-        && !p.at(SyntaxKind::COMMA)
-        && !p.at_end()
-        && !matches!(
-            p.current(),
-            SyntaxKind::L_BRACE | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON
-        )
-    {
-        p.bump_any();
-    }
-    rec.complete(p, SyntaxKind::ERROR);
+    });
 }

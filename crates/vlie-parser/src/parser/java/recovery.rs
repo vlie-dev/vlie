@@ -119,24 +119,18 @@ impl ResyncStops {
 
 /// When the parser stands inside the last fault, skip to the next token in
 /// `stops`, past a `;` that comes first, wrapping what it skips in one
-/// `ERROR` node and reporting nothing.
+/// `ERROR` node and reporting nothing. One skip passes at most
+/// `MAX_RECOVERY_TOKENS` tokens.
 pub(crate) fn resync_after_fault(p: &mut Parser, stops: ResyncStops) {
     if !p.inside_fault() {
         return;
     }
-    let m = p.start();
-    let mut skipped = false;
-    while !stops.stops_at(p.current()) {
-        let semicolon = p.at(SyntaxKind::SEMICOLON);
-        p.bump_any();
-        skipped = true;
-        if semicolon {
-            break;
+    let mut after_semicolon = false;
+    p.skip_to_recovery_point(|p| {
+        if after_semicolon || stops.stops_at(p.current()) {
+            return true;
         }
-    }
-    if skipped {
-        m.complete(p, SyntaxKind::ERROR);
-    } else {
-        m.abandon(p);
-    }
+        after_semicolon = p.at(SyntaxKind::SEMICOLON);
+        false
+    });
 }

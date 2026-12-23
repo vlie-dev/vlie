@@ -30,7 +30,8 @@ pub(crate) fn parse_param_list(p: &mut Parser) {
 }
 
 /// Inside a fault in a parameter list, skip, reporting nothing, to the `)`
-/// that closes the list, stopping at a `{`, `;` or `}`, which it can't pass.
+/// that closes the list, stopping at a `{`, `;` or `}`, which it can't pass,
+/// or after `MAX_RECOVERY_TOKENS` tokens.
 fn skip_to_list_close_after_fault(p: &mut Parser) {
     if !p.inside_fault()
         || p.at_end()
@@ -41,19 +42,17 @@ fn skip_to_list_close_after_fault(p: &mut Parser) {
     {
         return;
     }
-    let m = p.start();
     let mut depth = 0u32;
-    while !p.at_end() {
+    p.skip_to_recovery_point(|p| {
         match p.current() {
-            SyntaxKind::L_BRACE | SyntaxKind::SEMICOLON | SyntaxKind::R_BRACE => break,
+            SyntaxKind::L_BRACE | SyntaxKind::SEMICOLON | SyntaxKind::R_BRACE => return true,
             SyntaxKind::L_PAREN => depth += 1,
-            SyntaxKind::R_PAREN if depth == 0 => break,
+            SyntaxKind::R_PAREN if depth == 0 => return true,
             SyntaxKind::R_PAREN => depth -= 1,
             _ => {}
         }
-        p.bump_any();
-    }
-    m.complete(p, SyntaxKind::ERROR);
+        false
+    });
 }
 
 fn can_start_param(kind: SyntaxKind) -> bool {

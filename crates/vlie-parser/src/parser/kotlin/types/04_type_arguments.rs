@@ -32,21 +32,16 @@ pub(crate) fn parse_type_arg_list(p: &mut Parser) -> CompletedMarker {
 
 /// Skip stuck tokens in a type argument list up to the next `,` or `>`.
 fn skip_to_type_arg_recovery(p: &mut Parser) {
-    if p.at(SyntaxKind::GT) || p.at(SyntaxKind::COMMA) || p.at_end() {
-        return;
-    }
-    let rec = p.start();
-    while !p.at(SyntaxKind::GT)
-        && !p.at(SyntaxKind::COMMA)
-        && !p.at_end()
-        && !matches!(
+    p.skip_to_recovery_point(|p| {
+        matches!(
             p.current(),
-            SyntaxKind::L_BRACE | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON
+            SyntaxKind::GT
+                | SyntaxKind::COMMA
+                | SyntaxKind::L_BRACE
+                | SyntaxKind::R_BRACE
+                | SyntaxKind::SEMICOLON
         )
-    {
-        p.bump_any();
-    }
-    rec.complete(p, SyntaxKind::ERROR);
+    });
 }
 
 /// Parse a single type projection: `in T`, `out T`, `*`, or plain `T`

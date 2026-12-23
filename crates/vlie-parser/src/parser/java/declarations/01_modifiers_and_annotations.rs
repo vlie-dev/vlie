@@ -131,10 +131,7 @@ pub(crate) fn parse_annotation_elements(p: &mut Parser) {
         if !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
             let em = p.start();
             p.error_after_previous(DiagnosticKind::JUnexpectedInAnnotationArg);
-            while !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
-                p.bump_any();
-            }
-            em.complete(p, SyntaxKind::ERROR);
+            p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
         }
     } else if !p.at(SyntaxKind::R_PAREN) {
         // Invalid token in annotation argument list; at the end of the input

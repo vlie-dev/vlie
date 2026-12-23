@@ -131,35 +131,23 @@ pub(crate) fn speculate_type_param_has_modifier_keyword(p: &Parser) -> bool {
 /// the next `,` or `>` (the list recovery set). Tokens are silently wrapped in ERROR
 /// (no new diagnostic — the parse failure above already emitted one).
 fn skip_to_type_list_recovery(p: &mut Parser) {
-    if p.at(SyntaxKind::GT) || p.at(SyntaxKind::COMMA) || p.at_end() {
-        return;
-    }
-    let rec = p.start();
-    while !p.at(SyntaxKind::GT)
-        && !p.at(SyntaxKind::COMMA)
-        && !p.at_end()
-        && !matches!(
+    p.skip_to_recovery_point(|p| {
+        matches!(
             p.current(),
-            SyntaxKind::L_BRACE | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON
+            SyntaxKind::GT
+                | SyntaxKind::COMMA
+                | SyntaxKind::L_BRACE
+                | SyntaxKind::R_BRACE
+                | SyntaxKind::SEMICOLON
         )
-    {
-        p.bump_any();
-    }
-    rec.complete(p, SyntaxKind::ERROR);
+    });
 }
 
 /// Skip stuck tokens in a type constraint list up to the next `,`, `{`, `}`, `=`, `;`, or EOF.
 /// Also stops at a newline boundary — Kotlin's virtual-semicolon rule means a newline after
 /// the last constraint signals end of the `where` clause (e.g. before a following declaration).
 fn skip_to_constraint_recovery(p: &mut Parser) {
-    if at_constraint_list_end(p) {
-        return;
-    }
-    let rec = p.start();
-    while !at_constraint_list_end(p) {
-        p.bump_any();
-    }
-    rec.complete(p, SyntaxKind::ERROR);
+    p.skip_to_recovery_point(at_constraint_list_end);
 }
 
 /// Whether the constraint list cannot continue: a `,`, a body or initializer,
