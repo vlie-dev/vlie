@@ -22,7 +22,7 @@ When a Kotlin initializer that is a call has a nullable type assignable to the n
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/12-nullability/NullExpressionBodyForNonNullReturnTypeIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullLocalIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullPrimitiveIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/12-nullability/NullExpressionBodyForNonNullReturnTypeIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullLocalIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullPrimitiveIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedTypeInSafeCast.kt]
 
 When a null literal is the initializer, returned value, or expression body for a Kotlin declared type that is non-null, the type inference MUST report K12002 NullForNonNullType.
 

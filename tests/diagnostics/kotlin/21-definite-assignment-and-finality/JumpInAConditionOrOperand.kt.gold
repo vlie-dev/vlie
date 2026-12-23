@@ -1,0 +1,67 @@
+## Source
+// What a jump inside an expression keeps from running, the rest of its operands
+// and the branches of its condition, starts from the state the jump leaves.
+fun use(value: Int) {}
+
+fun both(first: Int, second: Int) {}
+
+fun branches(): Int {
+    val missing: Int
+    val set: Int
+    set = 1
+    if (return 1) {
+ //               ^ K20003
+        use(missing)
+     //     ^ K21001
+    } else {
+        set = 2
+     // ^ K21002
+    }
+}
+
+fun loopBody(): Int {
+    val missing: Int
+    while (return 1) {
+ //                  ^ K20003
+        use(missing)
+     //     ^ K21001
+    }
+}
+
+fun argument(): Int {
+    val missing: Int
+    both(return 1, missing)
+ //                ^ K20003
+ //                ^ K21001
+}
+
+fun operand(): Boolean {
+    val missing: Boolean
+    return (return false) && missing
+ //                          ^ K20003
+ //                          ^ K21001
+}
+
+fun laterCondition(): Int {
+    val missing: Int
+    when {
+        return 1 -> use(missing)
+     //             ^ K20003
+     //                 ^ K21001
+        else -> use(2)
+    }
+}
+
+## Diagnostics
+  (count: 11)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  11:19..15:6   "{\n //               ^ K20003\n        use(missing)\n     //     ^ K21001\n    }"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  13:13..13:20  "missing"
+K21002    KValReassignment                     'set' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  16:9..16:16   "set = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  23:22..27:6   "{\n //                  ^ K20003\n        use(missing)\n     //     ^ K21001\n    }"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  25:13..25:20  "missing"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  32:20..32:27  "missing"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  32:20..32:27  "missing"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  39:30..39:37  "missing"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  39:30..39:37  "missing"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  47:21..47:33  "use(missing)"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  47:25..47:32  "missing"

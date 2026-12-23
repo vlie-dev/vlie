@@ -105,11 +105,14 @@ pub struct BasicBlock<'db> {
     /// handler meets the state before the `try` with every state inside it
     /// (JLS 16.2.15).
     pub exception: Option<BasicBlockId<'db>>,
-    /// The dead block after the jump (`return`, `throw`, `break`,
-    /// `continue`) that ends this block, in a Kotlin graph: the code that
-    /// follows the jump in the source, which control never reaches. The
-    /// edge carries the block's end state, the state the jump leaves, into
-    /// the dead code, as kotlinc's graph keeps it. It is no control flow:
+    /// In a Kotlin graph, the block of the code that follows the jump
+    /// (`return`, `throw`, `break`, `continue`) that ends this block: the
+    /// rest of the expression that holds the jump, then the next statement.
+    /// Each jump has a dead block of its own, and where paths join, that
+    /// block continues to the join. A loop's constant condition has a dead
+    /// edge too, to the exit it never takes. The edge carries the block's end
+    /// state into the dead code, as kotlinc's graph keeps it. It is no
+    /// control flow:
     /// [`BasicBlock::successors`], reachability, liveness and dominance
     /// ignore it, and only an analysis that
     /// [follows dead edges](crate::Analysis::follows_dead_edges) reads it.
@@ -284,27 +287,34 @@ impl<'db> Cfg<'db> {
     pub fn po(&self) -> Vec<BasicBlockId<'db>> {
         let mut visited: FxHashSet<BasicBlockId<'db>> = FxHashSet::default();
         let mut order = Vec::with_capacity(self.blocks.len());
-        self.postorder_from(self.entry, &mut visited, &mut order);
+        self.postorder_from(self.entry, false, &mut visited, &mut order);
         order
     }
 
-    /// Every block in postorder, the blocks the entry reaches first, then
-    /// the dead regions: from each block no other block reaches, in arena
-    /// order, then from each block left over, which lies on a cycle no live
-    /// or dead root reaches. Dataflow visits dead code in this order too.
+    /// Every block in postorder: from the entry, then from each block no
+    /// other block reaches, in arena order, then from each block left over,
+    /// which lies on a cycle no root reaches. The order follows dead edges,
+    /// so in reverse postorder a jump comes before the dead code after it,
+    /// and an edge runs against that order only if it's a back edge. What
+    /// counts as reachable doesn't follow them.
     pub fn traversal(&self) -> Traversal<'db> {
         let mut visited: FxHashSet<BasicBlockId<'db>> = FxHashSet::default();
         let mut postorder = Vec::with_capacity(self.blocks.len());
-        self.postorder_from(self.entry, &mut visited, &mut postorder);
-        let reachable: FxHashSet<BasicBlockId<'db>> = postorder.iter().copied().collect();
+        self.postorder_from(self.entry, false, &mut visited, &mut postorder);
+        let reachable = visited.clone();
+        if !self.dead_predecessors.is_empty() {
+            visited.clear();
+            postorder.clear();
+            self.postorder_from(self.entry, true, &mut visited, &mut postorder);
+        }
         for (id, _) in self.blocks.iter() {
             if !visited.contains(&id) && self.predecessors(id).is_empty() {
-                self.postorder_from(id, &mut visited, &mut postorder);
+                self.postorder_from(id, true, &mut visited, &mut postorder);
             }
         }
         for (id, _) in self.blocks.iter() {
             if !visited.contains(&id) {
-                self.postorder_from(id, &mut visited, &mut postorder);
+                self.postorder_from(id, true, &mut visited, &mut postorder);
             }
         }
         Traversal {
@@ -314,10 +324,12 @@ impl<'db> Cfg<'db> {
     }
 
     /// Append to `order`, in postorder, every block `root` reaches that
-    /// `visited` doesn't hold yet, marking each visited.
+    /// `visited` doesn't hold yet, marking each visited. Follows dead edges
+    /// only if `dead_edges`.
     fn postorder_from(
         &self,
         root: BasicBlockId<'db>,
+        dead_edges: bool,
         visited: &mut FxHashSet<BasicBlockId<'db>>,
         order: &mut Vec<BasicBlockId<'db>>,
     ) {
@@ -326,7 +338,10 @@ impl<'db> Cfg<'db> {
         let mut stack: Vec<(BasicBlockId<'db>, usize)> = vec![(root, 0)];
         visited.insert(root);
         while let Some((block, child)) = stack.last().copied() {
-            let succs = self.successors(block);
+            let mut succs = self.successors(block);
+            if dead_edges {
+                succs.extend(self.blocks[block].dead_successor);
+            }
             if child < succs.len() {
                 stack
                     .last_mut()
@@ -348,7 +363,7 @@ impl<'db> Cfg<'db> {
 /// entry reaches, as [`Cfg::traversal`] computes them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Traversal<'db> {
-    /// Every block, once, in postorder: the live ones first.
+    /// Every block, once, in postorder.
     pub postorder: Vec<BasicBlockId<'db>>,
     /// The blocks reachable from [`Cfg::entry`].
     pub reachable: FxHashSet<BasicBlockId<'db>>,

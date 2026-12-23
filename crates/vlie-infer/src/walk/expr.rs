@@ -1194,8 +1194,9 @@ pub(super) fn post_expr<'db>(
             super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
             super::flow::check_inconvertible_cast(ctx, expr_id, &operand_ty, ty);
             // A Kotlin safe cast `x as? T` yields `T?`: it produces `null`
-            // rather than throwing when the operand is not a `T`.
-            let result = if *safe {
+            // rather than throwing when the operand is not a `T`. A target
+            // that doesn't resolve stays `Error`, which has no nullable form.
+            let result = if *safe && !matches!(ty.kind(ctx.db), TypeKind::Error) {
                 Type::new(ctx.db, ty.kind(ctx.db).clone(), Nullability::Nullable)
             } else {
                 ty

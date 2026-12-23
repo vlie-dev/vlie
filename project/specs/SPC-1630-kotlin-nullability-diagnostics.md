@@ -66,7 +66,7 @@ A Kotlin type mismatch caused solely by nullability reports `K12001` rather than
 
 ### K12002 NullForNonNullType
 
-- **Trigger:** At a `val`/local initializer (`let_binding_type`), an explicit `return null`, or a `= null` expression body, the declared type resolves to `NotNull` and the expression is a `null` literal, checked independently of `is_assignable` because `Nothing?` is bottom. Return positions read the enclosing function's declared return type from the item tree and skip lambda bodies. (REQ-6152)
+- **Trigger:** At a `val`/local initializer (`let_binding_type`), an explicit `return null`, or a `= null` expression body, the declared type resolves to `NotNull` and the expression is a `null` literal, checked independently of `is_assignable` because `Nothing?` is bottom. A declared type that doesn't resolve is skipped, as its unresolved reference is reported already. Return positions read the enclosing function's declared return type from the item tree and skip lambda bodies. (REQ-6152)
 - **Message:** `"Null cannot be a value of the non-null type '{0}'. Make the type nullable ('{0}?'), or provide a non-null value."`
 - **Compiler reference:** `kotlinc["NULL_FOR_NONNULL_TYPE"]`.
 

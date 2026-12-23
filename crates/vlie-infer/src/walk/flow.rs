@@ -1800,11 +1800,13 @@ fn let_binding_type<'db>(
             // never be smart-cast, narrowed by a `when`/`while (x != null)` guard,
             // or refined by a contract function — so this is sound with no
             // unmodeled-narrowing escape hatch. `Unknown` (Java platform type
-            // `T!`) is excluded via the `NotNull` check. Distinct from `K12001`
+            // `T!`) is excluded via the `NotNull` check, and a declared type
+            // that doesn't resolve reports only that. Distinct from `K12001`
             // (nullable **call result**) in both emitter shape and quick-fix.
             if !is_java(ctx)
                 && let InferTy::Resolved(expected) = &d
                 && expected.nullability(ctx.db) == Nullability::NotNull
+                && !matches!(expected.kind(ctx.db), TypeKind::Error)
                 && let Some(init) = initializer
                 && matches!(
                     ctx.bwsm.body.exprs[init],

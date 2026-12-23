@@ -137,8 +137,7 @@ pub fn solve<'db, A: Analysis<'db>>(
                     // A dead one meets its predecessors, all dead, and, when
                     // the analysis follows them, its dead predecessors, the
                     // blocks whose jump it follows; with neither, it starts
-                    // a dead region from the vacuous bottom. A dead edge
-                    // never ends at a live block.
+                    // a dead region from the vacuous bottom.
                     let mut in_state = if block == cfg.entry {
                         boundary.clone()
                     } else {

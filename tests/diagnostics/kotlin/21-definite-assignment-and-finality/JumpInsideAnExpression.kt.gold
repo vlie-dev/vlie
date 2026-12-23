@@ -1,0 +1,54 @@
+## Source
+// The rest of an expression that can complete without its jump is live, so
+// the jump's state doesn't reach the dead code after the whole statement,
+// which only the later jumps precede. Each of them leaves `x` assigned.
+fun use(value: Int) {}
+
+fun elvisInSubject(a: Int?): Int {
+    val x: Int
+    when (a ?: return 0) {
+        1 -> { x = 1; return 1 }
+        else -> { x = 2; return 2 }
+    }
+    use(x)
+ // ^ K20003
+}
+
+fun shortCircuitInCondition(c: Boolean): Int {
+    val x: Int
+    if (c || return 0) {
+        x = 1
+        return 1
+    } else {
+ //        ^ K20003
+        x = 2
+        return 2
+    }
+    use(x)
+}
+
+fun branchOfAReturnedIf(a: Int?): Int {
+    val x: Int
+    return if (a == null) { return 0 } else { x = a; x }
+    use(x)
+ // ^ K20003
+}
+
+fun oneArmLeavesItUnassigned(a: Int?): Int {
+    val x: Int
+    when (a ?: return 0) {
+        1 -> { x = 1; return 1 }
+        else -> return 2
+    }
+    use(x)
+ // ^ K20003
+ //     ^ K21001
+}
+
+## Diagnostics
+  (count: 5)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  12:5..12:11   "use(x)"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  21:12..25:6   "{\n //        ^ K20003\n        x = 2\n        return 2\n    }"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  32:5..32:11   "use(x)"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  42:5..42:11   "use(x)"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  42:9..42:10   "x"

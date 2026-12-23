@@ -632,49 +632,195 @@ fn a_kotlin_return_has_a_dead_edge_to_the_code_after_it() {
                 cfg.display()
                     .contains(&format!("dead -> bb{}", dead.into_raw().into_u32()))
             );
+            assert!(cfg.to_dot().contains(&format!(
+                "  bb{} -> bb{} [style=dashed];",
+                jump.into_raw().into_u32(),
+                dead.into_raw().into_u32()
+            )));
         },
     );
 }
 
+/// The one block that reads the local `name`.
+fn block_reading<'db>(
+    bwsm: &BodyWithSourceMap<'db>,
+    cfg: &Cfg<'db>,
+    name: &str,
+) -> BasicBlockId<'db> {
+    let reads: Vec<_> = cfg
+        .blocks
+        .iter()
+        .filter(|(_, block)| {
+            block.ops.iter().any(
+                |op| matches!(op, CfgOp::Read(b, _) if bwsm.body.bindings[*b].name.as_str() == name),
+            )
+        })
+        .map(|(id, _)| id)
+        .collect();
+    let [block] = reads[..] else {
+        panic!("one block reading `{name}` expected: {reads:?}");
+    };
+    block
+}
+
 #[test]
-fn every_jump_before_dead_code_feeds_it_a_dead_edge() {
-    // Both arms of the `when` return, so the dead `return x` has the end of
-    // each arm as a dead predecessor.
+fn every_jump_of_a_when_leads_to_the_dead_code_after_it() {
+    // Both arms of the `when` return, so the dead `return x` joins the dead
+    // successors of both.
     with_kotlin_graph(
         "fun f(b: Boolean): Int { val x: Int; when (b) { true -> return 0\n else -> return 1 }; return x }",
         "f",
-        |_, cfg| {
-            let edges = dead_edges(cfg);
-            assert_eq!(edges.len(), 2, "{edges:?}");
-            let dead = edges[0].1;
-            assert_eq!(edges[1].1, dead);
-            assert_eq!(cfg.dead_predecessors(dead), [edges[0].0, edges[1].0]);
+        |bwsm, cfg| {
+            let join = block_reading(bwsm, cfg, "x");
+            assert!(!cfg.traversal().is_reachable(join));
+            let arms = cfg.predecessors(join);
+            assert_eq!(arms.len(), 2, "{arms:?}");
+            assert_ne!(arms[0], arms[1]);
+            for &arm in arms {
+                let [jump] = cfg.dead_predecessors(arm) else {
+                    panic!("one jump before {arm:?} expected");
+                };
+                assert!(matches!(
+                    cfg.blocks[*jump].terminator,
+                    Terminator::Return { .. }
+                ));
+            }
         },
     );
 }
 
 #[test]
-fn kotlin_throw_break_and_continue_have_dead_edges() {
-    for (name, expected) in [("afterThrow", 1), ("afterBreak", 1), ("afterContinue", 1)] {
+fn every_kotlin_jump_has_a_dead_successor() {
+    // Each function reads `a` right after its jump, in the next statement, in
+    // the rest of the jump's own expression, or in a `do`-`while` condition.
+    for name in [
+        "afterReturn",
+        "afterThrow",
+        "afterBreak",
+        "afterContinue",
+        "argument",
+        "shortCircuit",
+        "branch",
+        "doWhileReturn",
+        "doWhileBreak",
+    ] {
         with_kotlin_graph(
-            "fun use(value: Int) {}\n\
-             fun afterThrow(e: Throwable) { val a: Int; throw e; use(a) }\n\
-             fun afterBreak(c: Boolean) { while (c) { val a: Int; break; use(a) } }\n\
-             fun afterContinue(c: Boolean) { while (c) { val a: Int; continue; use(a) } }",
+            "fun use(value: Boolean) {}\n\
+             fun both(first: Int, second: Boolean) {}\n\
+             fun afterReturn() { val a: Boolean; return; use(a) }\n\
+             fun afterThrow(e: Throwable) { val a: Boolean; throw e; use(a) }\n\
+             fun afterBreak(c: Boolean) { while (c) { val a: Boolean; break; use(a) } }\n\
+             fun afterContinue(c: Boolean) { while (c) { val a: Boolean; continue; use(a) } }\n\
+             fun argument() { val a: Boolean; both(return, a) }\n\
+             fun shortCircuit() { val a: Boolean; use((return) && a) }\n\
+             fun branch() { val a: Boolean; if (return) { use(a) } }\n\
+             fun doWhileReturn() { val a: Boolean; do { return } while (a) }\n\
+             fun doWhileBreak() { val a: Boolean; do { break } while (a) }",
             name,
-            |_, cfg| assert_eq!(dead_edges(cfg).len(), expected, "{name}"),
+            |bwsm, cfg| {
+                let read = block_reading(bwsm, cfg, "a");
+                assert!(!cfg.traversal().is_reachable(read), "{name}");
+                // The read lies in the jump's dead successor, or in a block
+                // that one continues to.
+                let mut start = read;
+                while let [pred] = cfg.predecessors(start) {
+                    start = *pred;
+                }
+                assert_eq!(cfg.dead_predecessors(start).len(), 1, "{name}");
+                assert_eq!(definite_assignment(cfg).errors.len(), 1, "{name}");
+            },
         );
     }
 }
 
 #[test]
-fn a_jump_with_nothing_after_it_has_no_dead_edge() {
+fn a_jump_with_nothing_after_it_has_an_empty_dead_successor() {
     with_kotlin_graph(
         "fun f(c: Boolean): Int { if (c) return 1; return 2 }",
         "f",
         |_, cfg| {
-            assert!(dead_edges(cfg).is_empty());
-            assert!(cfg.dead_predecessors.is_empty());
+            let edges = dead_edges(cfg);
+            assert_eq!(edges.len(), 2, "{edges:?}");
+            for (_, dead) in edges {
+                assert!(cfg.blocks[dead].ops.is_empty());
+            }
+            assert!(unreachable_code(cfg).exprs.is_empty());
+        },
+    );
+}
+
+#[test]
+fn a_jump_in_an_expression_that_completes_leaves_no_state_after_it() {
+    // The elvis completes when `a` isn't null, so the `when` is live, and only
+    // its arms' jumps, which leave `x` assigned, precede the dead read.
+    with_kotlin_graph(
+        "fun f(a: Int?): Int { val x: Int; when (a ?: return 0) { 1 -> { x = 1; return 1 }\n else -> { x = 2; return 2 } }; return x }",
+        "f",
+        |bwsm, cfg| {
+            assert!(!cfg.traversal().is_reachable(block_reading(bwsm, cfg, "x")));
+            assert!(definite_assignment(cfg).errors.is_empty());
+        },
+    );
+}
+
+#[test]
+fn a_loop_that_never_ends_has_a_dead_edge_to_its_exit() {
+    with_kotlin_graph(
+        "fun f(): Int { val x: Int; while (true) { }; return x }",
+        "f",
+        |bwsm, cfg| {
+            let read = block_reading(bwsm, cfg, "x");
+            assert!(!cfg.traversal().is_reachable(read));
+            assert_eq!(definite_assignment(cfg).errors.len(), 1);
+        },
+    );
+}
+
+#[test]
+fn a_finally_nothing_completes_into_leaves_no_state() {
+    let errors = |src: &str| {
+        with_kotlin_graph(src, "f", |_, cfg| {
+            (
+                definite_assignment(cfg).errors.len(),
+                final_write_violations(cfg, |_| true).len(),
+            )
+        })
+    };
+    // Every path into the `finally` leaves through its jump, so the code
+    // after it starts from no facts: a read of `x` and a second write to it
+    // are both vacuous.
+    assert_eq!(
+        errors("fun f(): Int { val x: Int; try { return 1 } finally { }; return x }"),
+        (0, 0)
+    );
+    assert_eq!(
+        errors("fun f(): Int { val x: Int; try { return 1 } finally { x = 1 }; x = 2 }"),
+        (0, 0)
+    );
+    // A `try` that can complete, and one already dead, pass their state on.
+    assert_eq!(
+        errors("fun f(): Int { val x: Int; try { } finally { return 1 }; return x }"),
+        (1, 0)
+    );
+    assert_eq!(
+        errors("fun f(): Int { val x: Int; return 1; try { return 2 } finally { }; return x }"),
+        (1, 0)
+    );
+}
+
+#[test]
+fn reverse_postorder_puts_a_jump_before_the_dead_code_after_it() {
+    with_kotlin_graph(
+        "fun f(c: Boolean): Int { while (c) { if (c) { return return 1 }; break; return 2 }; return 3; return 4 }",
+        "f",
+        |_, cfg| {
+            let order: Vec<_> = cfg.traversal().reverse_postorder().collect();
+            let at = |block| order.iter().position(|&b| b == block).expect("visited");
+            let edges = dead_edges(cfg);
+            assert!(edges.len() >= 6, "{edges:?}");
+            for (jump, dead) in edges {
+                assert!(at(jump) < at(dead), "{jump:?} -> {dead:?}");
+            }
         },
     );
 }

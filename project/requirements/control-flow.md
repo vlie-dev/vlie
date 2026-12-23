@@ -241,7 +241,7 @@ The dataflow worklist MUST terminate on every function body, merging states at j
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java, tests/diagnostics/java/21-definite-assignment-and-finality, tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt, tests/layers/flow/kotlin/DeadCodeAfterJump.kt]
+- tests: [crates/vlie-cfg/tests/cfg.rs, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java, tests/diagnostics/java/21-definite-assignment-and-finality, tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt, tests/layers/flow/kotlin/DeadCodeAfterJump.kt]
 
 The flow stage MUST keep unreachable and erroneous nodes in the CFG and analyze their successors, so later diagnostics still surface.
 

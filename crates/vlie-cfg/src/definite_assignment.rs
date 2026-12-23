@@ -365,8 +365,8 @@ fn possibly_assigned_step<'db>(op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<'d
 /// assigned only with back edges is `var.might.be.assigned.in.loop`. Dead
 /// code is visited as [`solve`] visits it: from the vacuous empty state, or
 /// in a Kotlin graph from the state its jumps leave, and never into a live
-/// block. A dead edge runs from a jump to the code after it, so it is never a
-/// back edge.
+/// block. The traversal orders blocks along dead edges too, and one runs from
+/// a jump to the code after it, so it is never a back edge.
 fn possibly_assigned_first_pass<'db>(
     cfg: &Cfg<'db>,
     traversal: &crate::Traversal<'db>,
@@ -378,48 +378,34 @@ fn possibly_assigned_first_pass<'db>(
     let mut entry = la_arena::ArenaMap::default();
     let mut exit: la_arena::ArenaMap<crate::BasicBlockId<'db>, BitSet> =
         la_arena::ArenaMap::default();
-    // A pass only adds to the states the edges it reads carry, so repeating
-    // it settles. One pass in reverse postorder settles every forward edge.
-    // A dead edge can run against that order, which visits the dead regions
-    // first, and then takes another pass.
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (i, &block) in rpo.iter().enumerate() {
-            let live = traversal.is_reachable(block);
-            let mut state = if block == cfg.entry {
-                analysis.initial_state(cfg)
-            } else {
-                BitSet::new_empty(cfg.num_locals())
-            };
-            for &pred in cfg.predecessors(block) {
-                if live && !traversal.is_reachable(pred) {
-                    continue;
-                }
-                if order.get(&pred).is_some_and(|&p| p < i)
-                    && let Some(s) = exit.get(pred)
-                {
-                    state.union_with(s);
-                }
-            }
-            if !live && analysis.follows_dead_edges() {
-                for &pred in cfg.dead_predecessors(block) {
-                    if let Some(s) = exit.get(pred) {
-                        state.union_with(s);
-                    }
-                }
-            }
-            entry.insert(block, state.clone());
-            for op in &cfg.blocks[block].ops {
-                possibly_assigned_step(op, &mut state, cfg);
-            }
-            if exit.get(block) != Some(&state) {
-                exit.insert(block, state);
-                changed = true;
+    for (i, &block) in rpo.iter().enumerate() {
+        let live = traversal.is_reachable(block);
+        let mut state = if block == cfg.entry {
+            analysis.initial_state(cfg)
+        } else {
+            BitSet::new_empty(cfg.num_locals())
+        };
+        let preds = cfg
+            .predecessors(block)
+            .iter()
+            .filter(|&&p| !live || traversal.is_reachable(p));
+        let dead_preds = if live {
+            &[]
+        } else {
+            cfg.dead_predecessors(block)
+        };
+        for pred in preds.chain(dead_preds) {
+            if order.get(pred).is_some_and(|&p| p < i)
+                && let Some(s) = exit.get(*pred)
+            {
+                state.union_with(s);
             }
         }
-        // A graph without dead edges settles in the first pass.
-        changed &= !cfg.dead_predecessors.is_empty();
+        entry.insert(block, state.clone());
+        for op in &cfg.blocks[block].ops {
+            possibly_assigned_step(op, &mut state, cfg);
+        }
+        exit.insert(block, state);
     }
     entry
 }

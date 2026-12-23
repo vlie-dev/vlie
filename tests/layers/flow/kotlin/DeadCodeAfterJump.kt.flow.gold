@@ -57,7 +57,14 @@ bb4:
 bb5:
     expr e4
     return
-    dead -> bb6
+    dead -> bb7
 bb6:
+    goto bb8
+bb7:
+    goto bb8
+bb8:
     read v1
     return
+    dead -> bb9
+bb9:
+    goto bb1
