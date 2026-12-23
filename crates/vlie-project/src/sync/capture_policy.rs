@@ -99,6 +99,7 @@ mod tests {
             home: PathBuf::from("/home"),
             wrapper: PathBuf::from("/wrapper"),
             dir: PathBuf::from("/dir"),
+            jdk: PathBuf::from("/jdk"),
         };
         let mut options = SyncOptions::new(PathBuf::from("/p")).capture_mode(CaptureMode::Disabled);
         options.capture = Some(kit);
@@ -114,6 +115,7 @@ mod tests {
             home: PathBuf::from("/home"),
             wrapper: PathBuf::from("/wrapper"),
             dir: PathBuf::from("/dir"),
+            jdk: PathBuf::from("/jdk"),
         };
         let mut options = SyncOptions::new(PathBuf::from("/p"));
         options.capture = Some(kit.clone());
@@ -133,6 +135,7 @@ mod tests {
             home: PathBuf::from("/home"),
             wrapper: PathBuf::from("/wrapper"),
             dir: dir.path().to_path_buf(),
+            jdk: PathBuf::from("/jdk"),
         };
         let config: ProjectConfig =
             serde_json::from_str(r#"{"version": 2, "modules": []}"#).unwrap();
