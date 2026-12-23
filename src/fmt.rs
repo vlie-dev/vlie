@@ -39,6 +39,10 @@ pub struct FmtOptions {
     pub stdin: bool,
     /// Explicit language for `--stdin` (`java` or `kotlin`).
     pub language: Option<String>,
+    /// Logical path of the `--stdin` input. Settings resolve against it, it
+    /// need not exist, and its extension names the language unless
+    /// `language` is given.
+    pub stdin_filepath: Option<PathBuf>,
 }
 
 /// Result of a `vlie fmt` run.
@@ -100,6 +104,11 @@ pub fn run_fmt<R: std::io::Read>(
     if options.language.is_some() {
         return Err(FmtError::Usage(
             "--language can only be used together with --stdin".to_owned(),
+        ));
+    }
+    if options.stdin_filepath.is_some() {
+        return Err(FmtError::Usage(
+            "--stdin-filepath can only be used together with --stdin".to_owned(),
         ));
     }
 
@@ -224,12 +233,22 @@ fn run_stdin<R: std::io::Read>(
             "--stdin cannot be combined with --changed-since".to_owned(),
         ));
     }
-    let lang_arg = options
-        .language
-        .as_deref()
-        .ok_or_else(|| FmtError::Usage("--stdin requires --language <java|kotlin>".to_owned()))?;
-    let language = parse_language_flag(lang_arg)?;
-
+    let language = match (options.language.as_deref(), &options.stdin_filepath) {
+        (Some(raw), _) => parse_language_flag(raw)?,
+        (None, Some(path)) => language_from_file_language(FileLanguage::from_path(path))
+            .ok_or_else(|| {
+                FmtError::Usage(format!(
+                    "cannot infer a language from --stdin-filepath {}; \
+                     pass --language <java|kotlin>",
+                    path.display()
+                ))
+            })?,
+        (None, None) => {
+            return Err(FmtError::Usage(
+                "--stdin requires --language <java|kotlin> or --stdin-filepath <PATH>".to_owned(),
+            ));
+        }
+    };
     let mut input = String::new();
     reader
         .read_to_string(&mut input)
@@ -238,17 +257,21 @@ fn run_stdin<R: std::io::Read>(
             source,
         })?;
 
-    // Standard input has no path: resolve it as a file of that language in
-    // the working directory, so the nearest `.vlie.toml` and `.editorconfig`
-    // of that directory apply.
-    let extension = match language {
-        Language::Java => "java",
-        Language::KotlinScript => "kts",
-        _ => "kt",
+    // Settings resolve against the logical path of the input. Without one,
+    // standard input is a file of that language in the working directory, so
+    // the nearest `.vlie.toml` and `.editorconfig` of that directory apply.
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let notional = match &options.stdin_filepath {
+        Some(path) => cwd.join(path),
+        None => cwd.join(format!(
+            "stdin.{}",
+            match language {
+                Language::Java => "java",
+                Language::KotlinScript => "kts",
+                _ => "kt",
+            }
+        )),
     };
-    let notional = std::env::current_dir()
-        .unwrap_or_default()
-        .join(format!("stdin.{extension}"));
     let fmt_opts = options_for(&FormatConfigs::default(), &notional, language)?;
     let printed = vlie_formatter::format_source(&input, language, &fmt_opts)?;
     let changed = printed.code != input;
@@ -699,5 +722,59 @@ mod tests {
             run_fmt(&missing_lang, &[][..]),
             Err(FmtError::Usage(_))
         ));
+    }
+
+    #[test]
+    fn stdin_filepath_names_the_language_and_rejects_bad_usage() {
+        let from_path = FmtOptions {
+            stdin: true,
+            stdin_filepath: Some(PathBuf::from("does/not/exist/K.kt")),
+            ..FmtOptions::default()
+        };
+        let out = run_fmt(&from_path, "class K{val x=1}\n".as_bytes()).unwrap();
+        assert_eq!(out.stdout, "class K {\n    val x = 1\n}\n");
+
+        let unknown = FmtOptions {
+            stdin_filepath: Some(PathBuf::from("notes.txt")),
+            ..from_path
+        };
+        assert!(matches!(
+            run_fmt(&unknown, &[][..]),
+            Err(FmtError::Usage(_))
+        ));
+        let with_language = FmtOptions {
+            language: Some("java".to_owned()),
+            ..unknown
+        };
+        let out = run_fmt(&with_language, "class A{}\n".as_bytes()).unwrap();
+        assert_eq!(out.stdout, "class A {}\n");
+
+        let without_stdin = FmtOptions {
+            stdin_filepath: Some(PathBuf::from("A.java")),
+            ..FmtOptions::default()
+        };
+        assert!(matches!(
+            run_fmt(&without_stdin, &[][..]),
+            Err(FmtError::Usage(_))
+        ));
+    }
+
+    #[test]
+    fn stdin_language_flag_overrides_the_path_extension() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir(dir.path().join("other")).unwrap();
+        std::fs::write(
+            dir.path().join("other/.vlie.toml"),
+            "[format.java]\nindent_width = 2\n[format.kotlin]\nindent_width = 3\n",
+        )
+        .unwrap();
+        let options = FmtOptions {
+            stdin: true,
+            language: Some("java".to_owned()),
+            stdin_filepath: Some(dir.path().join("other/A.kt")),
+            ..FmtOptions::default()
+        };
+        let out = run_fmt(&options, "class A{int x;}\n".as_bytes()).unwrap();
+        assert_eq!(out.stdout, "class A {\n  int x;\n}\n");
     }
 }
