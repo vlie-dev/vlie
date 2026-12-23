@@ -110,6 +110,8 @@ Kotlin core types keep distinct `TypeId`s rather than mapping to JVM `TypeId`s a
 
 `vlie_def::kotlin_mapped_name` provides the inverse mapping from JVM names to read-only Kotlin names, including `java.util.Map.Entry` as `kotlin.collections.Map.Entry`.
 
+Each of the 16 rows has its own test in the `mapped_types` module of `decl_provider.rs`. It covers `jvm_mapped_name` on JVM and non-JVM targets, the read-only and mutable Kotlin names that share one JVM name, and the `kotlin_mapped_name` inverse.
+
 `vlie_def::same_mapped_type(db, platform, a, b)` returns `true` when `a == b` or when `a` and `b` have distinct dotted FQNs that canonicalize to the same `jvm_mapped_name` (which includes read-only/mutable Kotlin collection pairs that share a JVM FQN). Only JVM and Android compilations map these names. Other targets require identical type IDs.
 
 Current consumers:
