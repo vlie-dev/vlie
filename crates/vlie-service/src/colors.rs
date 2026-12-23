@@ -178,7 +178,7 @@ pub fn color_presentation(
 /// A constant argument's value.
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum Value {
-    Integer(i64),
+    Integer(i128),
     Float(f64),
 }
 
@@ -198,7 +198,8 @@ fn value_of<'db>(
         Constant::Short(v) => Some(Value::Integer(v.into())),
         Constant::Char(v) => Some(Value::Integer(v.into())),
         Constant::Int(v) => Some(Value::Integer(v.into())),
-        Constant::Long(v) => Some(Value::Integer(v)),
+        Constant::Long(v) => Some(Value::Integer(v.into())),
+        Constant::Unsigned(v) => Some(Value::Integer(v.magnitude().into())),
         Constant::Float(v) => Some(Value::Float(v.into())),
         Constant::Double(v) => Some(Value::Float(v)),
         Constant::Boolean(_) | Constant::String(_) => None,
@@ -342,6 +343,30 @@ mod tests {
         let blue = found[0].rgba[2];
         assert!((blue - 0x99 as f64 / 255.0).abs() < 1e-9, "{found:?}");
         assert_eq!(found[1].rgba, [1.0, 0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn compose_unsigned_palette_constants_give_their_colors() {
+        let text = format!(
+            "{COMPOSE}const val RED = 0xFFFF0000u\nconst val OPAQUE: UInt = 0xFFu shl 24\nval a = Color(RED.toLong())\nval b = Color((OPAQUE or 0xFF0000u).toLong())\n"
+        );
+        let mut db = TestDb::new();
+        db.add_kotlin("package kotlin\nclass UInt { fun toLong(): Long = 0L; infix fun or(other: UInt): UInt = this; infix fun shl(bits: Int): UInt = this }");
+        let (file, _) = db.add_kotlin(&text);
+        db.seal_workspace();
+        let found = document_colors(db.db(), file);
+        let calls: Vec<_> = found
+            .iter()
+            .map(|c| &text[std::ops::Range::<usize>::from(c.call)])
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                "Color(RED.toLong())",
+                "Color((OPAQUE or 0xFF0000u).toLong())"
+            ]
+        );
+        assert!(found.iter().all(|c| c.rgba == [1.0, 0.0, 0.0, 1.0]));
     }
 
     /// REQ-9844, REQ-9845: Android's `argb` gives its color in Java, and a

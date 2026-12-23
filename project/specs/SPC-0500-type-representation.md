@@ -249,6 +249,10 @@ Java reads a Kotlin source declaration using the JVM types `kotlinc` emits to by
 
 `vlie_types::constant` (`crates/vlie-types/src/constant.rs`) provides database-free JLS §5.6 numeric promotion, JLS §15 operator typing (`unary_promotion`, `binary_promotion`, `unary_result`, `binary_result`), and JLS §15.28 compile-time constant representation and folding (`Constant`, `fold_unary`, `fold_binary`, `Constant::cast`, `Constant::fits`, `Constant::java_string`). Floating-point constants use bitwise equality and hashing so `Constant` derives `Eq` and `Hash` cleanly for Salsa-safe analysis.
 
+### Kotlin unsigned constant values
+
+`Constant::Unsigned` retains the source width and value of a Kotlin `UByte`, `UShort`, `UInt`, or `ULong`. Arithmetic uses unsigned operands and wraps at the result width, promoting byte and short operands to at least `UInt`. Comparisons use unsigned magnitudes, and equality requires matching widths. Bitwise functions preserve the receiver width, and `UInt` and `ULong` right shifts fill with zeros. Explicit conversions to signed integers keep the low bits and zero-extend when widening. Converting a `ULong` to `Float` rounds through `Double`. The Java operator table reads JVM-projected field values, which reinterpret the stored bits at their signed width.
+
 ### InferTy (inference only)
 
 ```rust

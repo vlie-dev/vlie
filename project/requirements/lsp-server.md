@@ -731,9 +731,9 @@ Every command the LSP server returns in a code lens MUST carry a `tooltip` sayin
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-service/src/colors.rs]
+- tests: [crates/vlie-service/src/colors.rs, crates/vlie-resolve/src/constant/kotlin.rs]
 
 `textDocument/documentColor` MUST return the color of every Jetpack Compose `Color(...)` call and every `android.graphics.Color.rgb` or `android.graphics.Color.argb` call whose arguments are constant expressions.
 

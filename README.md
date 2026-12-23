@@ -8,6 +8,9 @@ actions through the Language Server Protocol (LSP). Syntax highlighting starts
 when an open Java or Kotlin file is parsed and gains semantic detail as the
 workspace and classpath load.
 
+Editor color previews recognize constant Android and Compose color calls,
+including Kotlin palettes built from unsigned values.
+
 Vlie's recorded development began on May 28, 2026. The original development
 history remains in the project's private repository. Language names describe
 the source languages Vlie supports.

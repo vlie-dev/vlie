@@ -270,7 +270,7 @@ pub struct FileImportMap<'db> {
   Expression nesting adds worklist entries without consuming native stack frames
   or imposing an evaluator depth limit.
 
-- **Kotlin constant evaluation (`constant/kotlin.rs`)**: The value of a Kotlin expression comes from its HIR and name resolution: literals and string templates, `const val` properties read at their declared type, the operators and members of the built-in types that kotlinc evaluates at compile time, and the companion constants of the numeric types, such as `Int.MAX_VALUE`. An expression of an unsigned type has no value.
+- **Kotlin constant evaluation (`constant/kotlin.rs`)**: The evaluator reads HIR and name resolution to fold literals, string templates, built-in operators and members, numeric companion constants, and simple and qualified `const val` references. Properties with declared types retain those types, and an unsigned literal with a `u` suffix takes the expected unsigned width in a typed initializer or a bitwise call when it fits. The evaluator folds unsigned arithmetic, comparisons, bitwise functions, and explicit numeric conversions for editor features independently of compiler checks on `const val` initializer eligibility. Projected JVM fields resolve back to their Kotlin declarations for evaluation. A source-field memo preserves the Kotlin value. Java readers receive the signed `byte`, `short`, `int`, or `long` JVM field value for an unsigned constant, matching the class file's `ConstantValue` attribute.
 - **Kotlin package classifiers (`package_class`)**: A qualified name such as `lib.Name` reaches the class the package declares, or the class a `typealias` of the package stands for.
 
 ### Resolution entry points and the seven-step tower
