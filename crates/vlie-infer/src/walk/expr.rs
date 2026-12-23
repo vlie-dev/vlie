@@ -4,6 +4,7 @@
 use vlie_hir::{Expr, ExprId, LiteralKind, UnaryOp};
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
+use crate::SubtypeChecker;
 use crate::context::{InferenceContext, resolve_type_ref_with_owner};
 
 use super::call::schedule_call;
@@ -316,6 +317,7 @@ fn eval_one_counted<'db>(
                     }
                     None => ctx.table.fresh_var(),
                 };
+                check_catch_parameter_throwable(ctx, catch, &exc_ty);
                 ctx.binding_types.insert(catch.binding, exc_ty);
             }
             ctx.refinements.begin_try();
@@ -2242,18 +2244,14 @@ pub(super) fn narrow_int_literal_fits(value: i64, prim: PrimitiveType) -> bool {
     }
 }
 
-/// Emit [`KThrowableTypeMismatch`] (K23001) when a `throw` operand is
-/// **definitively** not a subtype of `Throwable`.
+/// Emit [`KThrowableTypeMismatch`] (K23001) when a Kotlin `throw` operand is
+/// not a subtype of `kotlin.Throwable`.
 ///
-/// The classpath-independent builtin decls do not model `Throwable`, so a
-/// positive `is_subtype(operand, Throwable)` cannot be run. Instead this
-/// recognizes the *closed set* of final builtin value types whose supertype
-/// closure provably excludes `Throwable` (they are `final` and rooted at
-/// `Any`/`Number`/`Comparable`/`CharSequence`) — a bare integer/float literal,
-/// or a resolved non-null `kotlin.Int`/`String`/`Boolean`/… A user or classpath
-/// type is skipped: it *could* transitively extend `Throwable`, and the current
-/// engine cannot prove otherwise. This keeps the diagnostic sound — it fires
-/// only on operands that cannot possibly be throwable, so no false positive.
+/// The operand is tested with [`is_subtype`](SubtypeChecker::is_subtype)
+/// against the non-null `Throwable`, so a nullable `Throwable?` operand and the
+/// `null` literal are reported, as kotlinc does. A type the engine could not
+/// resolve (an error type, an unsolved variable, or a platform type of unknown
+/// nullability) stays silent.
 ///
 /// [`KThrowableTypeMismatch`]: vlie_common::DiagnosticKind::KThrowableTypeMismatch
 fn maybe_emit_throwable_type_mismatch<'db>(
@@ -2285,61 +2283,81 @@ fn maybe_emit_throwable_type_mismatch<'db>(
         }
         return;
     }
-    let type_name = match operand_ty {
-        // A bare numeric literal (`throw 42`, `throw 3.14`) is a primitive.
-        InferTy::IntLiteral => "Int".to_string(),
-        InferTy::LongLiteral => "Long".to_string(),
-        InferTy::FloatLiteral => "Float".to_string(),
-        InferTy::DoubleLiteral => "Double".to_string(),
-        InferTy::Resolved(t) => {
-            // A nullable operand is the nullability rules' concern, not this card.
-            if t.nullability(ctx.db) != Nullability::NotNull {
-                return;
-            }
-            if !is_definitely_not_throwable(ctx.db, *t) {
-                return;
-            }
-            ctx.type_printer().display_type(*t)
-        }
-        InferTy::Var(_) => return,
+    let Some(type_name) = non_throwable_name(ctx, operand_ty) else {
+        return;
     };
     let range = ctx.expr_diagnostic_range(operand);
+    push_throwable_mismatch(ctx, range, &type_name);
+}
+
+/// Report K23001 at `range` for the non-`Throwable` type `type_name`.
+fn push_throwable_mismatch(
+    ctx: &mut InferenceContext<'_>,
+    range: rowan::TextRange,
+    type_name: &str,
+) {
     ctx.in_progress
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
             vlie_common::DiagnosticKind::KThrowableTypeMismatch,
             range,
-            [smol_str::SmolStr::new(&type_name)],
+            [smol_str::SmolStr::new(type_name)],
         ));
 }
 
-/// Whether `t` is one of the closed set of final Kotlin builtin value types
-/// whose supertype closure provably excludes `Throwable`. Keyed on the
-/// `kotlin.*` package so a user/classpath class never matches — see
-/// [`maybe_emit_throwable_type_mismatch`].
-fn is_definitely_not_throwable<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool {
-    match t.kind(db) {
-        // The eight JVM primitives and `Unit` are final value types.
-        TypeKind::Primitive(_) | TypeKind::Unit => true,
-        TypeKind::Applied { base, .. } => {
-            use vlie_salsa::WellKnownType as W;
-            [
-                W::KotlinInt,
-                W::KotlinLong,
-                W::KotlinShort,
-                W::KotlinByte,
-                W::KotlinDouble,
-                W::KotlinFloat,
-                W::KotlinChar,
-                W::KotlinBoolean,
-                W::KotlinString,
-                W::KotlinUnit,
-                W::KotlinNumber,
-                W::KotlinCharSequence,
-            ]
-            .into_iter()
-            .any(|known| base.is(db, known))
+/// The non-null `kotlin.Throwable` (`java.lang.Throwable` when the Kotlin
+/// alias is not visible), or `None` when neither resolves.
+fn kotlin_throwable<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
+    let base = vlie_def::resolve_type_id_from(ctx.db, ctx.file, "kotlin", "Throwable")
+        .or_else(|| vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Throwable"))?;
+    Some(Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    ))
+}
+
+/// The printed name of `ty` when it is definitely not a subtype of
+/// `kotlin.Throwable`, `None` when it is, or when it is unresolved.
+fn non_throwable_name<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<String> {
+    let name = match ty {
+        // A bare numeric literal (`throw 42`, `throw 3.14`) is a primitive.
+        InferTy::IntLiteral => "Int".to_string(),
+        InferTy::LongLiteral => "Long".to_string(),
+        InferTy::FloatLiteral => "Float".to_string(),
+        InferTy::DoubleLiteral => "Double".to_string(),
+        InferTy::Var(_) => return None,
+        InferTy::Resolved(t) => {
+            if t.has_error(ctx.db) || t.nullability(ctx.db) == Nullability::Unknown {
+                return None;
+            }
+            let throwable = kotlin_throwable(ctx)?;
+            if SubtypeChecker::new(ctx.db, ctx.view).is_subtype(*t, throwable) {
+                return None;
+            }
+            ctx.type_printer().display_type(*t)
         }
-        _ => false,
+    };
+    Some(name)
+}
+
+/// Report K23001 for each `catch` parameter type that is not a subtype of
+/// `kotlin.Throwable`, anchored on the parameter name.
+pub(super) fn check_catch_parameter_throwable<'db>(
+    ctx: &mut InferenceContext<'db>,
+    catch: &vlie_hir::CatchClause<'db>,
+    exc_ty: &InferTy<'db>,
+) {
+    if ctx.fim().language.is_kotlin()
+        && let Some(range) = ctx.bwsm.source_map.binding_name_range(catch.binding)
+        // A type parameter in a `catch` clause is K09014's.
+        && !matches!(exc_ty, InferTy::Resolved(t) if t.has_type_param(ctx.db))
+        && let Some(type_name) = non_throwable_name(ctx, exc_ty)
+    {
+        push_throwable_mismatch(ctx, range, &type_name);
     }
 }

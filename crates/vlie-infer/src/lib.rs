@@ -3972,55 +3972,85 @@ class A {
         );
     }
 
-    fn has_throwable_diag(db: &dyn Db, sf: vlie_salsa::SourceFile) -> bool {
-        type_diagnostics(db, sf)
-            .iter()
-            .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KThrowableTypeMismatch))
+    /// Whether K23001 fires on `source`, read with the JDK on the classpath
+    /// so `Throwable` resolves; `None` when no JDK is installed.
+    fn throwable_diag(source: &str) -> Option<bool> {
+        let (mut db, sf) = TestDb::single_kotlin(source);
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return None;
+        };
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![jdk.clone()].as_slice());
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        Some(
+            type_diagnostics(db.db(), sf)
+                .iter()
+                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::KThrowableTypeMismatch)),
+        )
     }
 
     #[test]
     fn kt_throw_int_literal_flags_ek2301() {
-        let (mut db, sf) = TestDb::single_kotlin("fun f() { throw 42 }");
-        db.seal_workspace();
-        assert!(
-            has_throwable_diag(db.db(), sf),
-            "throwing an integer literal must fire K23001"
+        assert_eq!(throwable_diag("fun f() { throw 42 }"), Some(true));
+    }
+
+    #[test]
+    fn kt_throw_user_class_flags_ek2301() {
+        assert_eq!(
+            throwable_diag("class Box\nfun f(b: Box) { throw b }"),
+            Some(true)
         );
     }
 
     #[test]
-    fn kt_throw_string_value_flags_ek2301() {
-        let (mut db, sf) = TestDb::single_kotlin("fun f(s: String) { throw s }");
-        db.seal_workspace();
-        assert!(
-            has_throwable_diag(db.db(), sf),
-            "throwing a non-null String must fire K23001"
+    fn kt_throw_user_throwable_subclass_no_diagnostic() {
+        assert_eq!(
+            throwable_diag(
+                "class Boom : Exception()\nfun f(b: Boom) { throw b }\nfun <T : Throwable> g(t: T) { throw t }"
+            ),
+            Some(false)
         );
     }
 
     #[test]
-    fn kt_throw_user_class_no_diagnostic() {
-        // A user (non-`kotlin.*`) class is skipped: its supertype closure is not
-        // visible, so we never risk a false positive even when it is obviously not
-        // a `Throwable`.
-        let (mut db, sf) = TestDb::single_kotlin("class Box\nfun f(b: Box) { throw b }");
-        db.seal_workspace();
-        assert!(
-            !has_throwable_diag(db.db(), sf),
-            "throwing a user class must not fire K23001 (sound under-report)"
+    fn kt_throw_nullable_throwable_flags_ek2301() {
+        assert_eq!(
+            throwable_diag("fun f(e: Throwable?) { throw e }"),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn kt_throw_null_flags_ek2301() {
+        assert_eq!(throwable_diag("fun f() { throw null }"), Some(true));
+    }
+
+    #[test]
+    fn kt_catch_non_throwable_flags_ek2301() {
+        assert_eq!(
+            throwable_diag("fun f() { try { } catch (e: Box) { } }\nclass Box"),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn kt_catch_throwable_subtype_no_diagnostic() {
+        assert_eq!(
+            throwable_diag(
+                "fun f() { try { } catch (e: IllegalStateException) { } catch (e: Throwable) { } }"
+            ),
+            Some(false)
         );
     }
 
     #[test]
     fn kt_throw_nothing_value_no_diagnostic() {
-        // A `Nothing`-typed operand is `Never`, not a builtin value type — skipped.
-        let (mut db, sf) = TestDb::single_kotlin(
-            "fun loop(): Nothing { while (true) {} }\nfun f() { throw loop() }",
-        );
-        db.seal_workspace();
-        assert!(
-            !has_throwable_diag(db.db(), sf),
-            "throwing a Nothing-typed operand must not fire K23001"
+        // A `Nothing`-typed operand is a subtype of everything.
+        assert_eq!(
+            throwable_diag("fun loop(): Nothing { while (true) {} }\nfun f() { throw loop() }"),
+            Some(false)
         );
     }
 

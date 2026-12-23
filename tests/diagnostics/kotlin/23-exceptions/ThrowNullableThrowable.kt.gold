@@ -1,0 +1,9 @@
+## Source
+fun f(e: Throwable?) {
+    throw e
+       // ^ K23001
+}
+
+## Diagnostics
+  (count: 1)
+K23001    KThrowableTypeMismatch               Only subtypes of 'Throwable' can be thrown; 'Throwable?' is not. Throw an exception type instead.  2:11..2:12    "e"

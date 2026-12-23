@@ -86,12 +86,12 @@ KT_SOURCE_FILE
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "catch" @Some(CstPtr { range: 16..44, kind: KT_CATCH_CLAUSE })
+    Idx::<Binding<'_>>(0) = "e" @Some(CstPtr { range: 16..44, kind: KT_CATCH_CLAUSE })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 13..16, kind: KT_BLOCK })
     Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 41..44, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(2) = Expr::Try(Idx::<Expr<'_>>(0), [CatchClause { binding: Idx::<Binding<'_>>(0), exception_types: [], body: Idx::<Expr<'_>>(1) }], None) @Some(CstPtr { range: 9..44, kind: KT_TRY_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Try(Idx::<Expr<'_>>(0), [CatchClause { binding: Idx::<Binding<'_>>(0), exception_types: [Named { qualifier: [], name: Name("Exception"), type_args: [], qualifier_args: [], nullable: NotNull }], body: Idx::<Expr<'_>>(1) }], None) @Some(CstPtr { range: 9..44, kind: KT_TRY_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 7..46, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(3))
