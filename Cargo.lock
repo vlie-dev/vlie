@@ -4051,6 +4051,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+ "vlie-analysis",
  "vlie-common",
  "vlie-def",
  "vlie-formatter",
