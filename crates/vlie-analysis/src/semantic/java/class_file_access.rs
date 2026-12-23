@@ -41,7 +41,7 @@ impl SemanticVisitor for ClassFileAccessVisitor {
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let type_ref = vlie_def::java_type_ref(node);
-        if !matches!(type_ref, TypeRef::Named { .. }) {
+        if !matches!(type_ref.unannotated(), TypeRef::Named { .. }) {
             return;
         }
         // A simple name is first a type variable of an enclosing declaration,
@@ -94,7 +94,7 @@ impl SemanticVisitor for InaccessibleTypeUseVisitor {
         let type_ref = vlie_def::java_type_ref(node);
         let TypeRef::Named {
             qualifier, name, ..
-        } = &type_ref
+        } = type_ref.unannotated()
         else {
             return;
         };

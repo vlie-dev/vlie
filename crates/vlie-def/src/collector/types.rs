@@ -6,7 +6,7 @@
 use rowan::NodeOrToken;
 use vlie_common::SyntaxKind;
 use vlie_parser::ast::{java, kotlin};
-use vlie_parser::{AstNode, SyntaxNode};
+use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_types::Nullability;
 
 use super::{Annotation, Name, PrimitiveType, TypeRef, Variance, WildcardBound};
@@ -15,7 +15,128 @@ use super::{Annotation, Name, PrimitiveType, TypeRef, Variance, WildcardBound};
 
 /// Extract a `TypeRef` from a Java type node.
 /// Handles: PRIMITIVE_TYPE, CLASS_TYPE, ARRAY_TYPE, WILDCARD_TYPE, VAR_TYPE.
+///
+/// An annotation written on a type (JLS 9.7.4) stays on it, as
+/// [`TypeRef::Annotated`]. A declaration's own modifiers hold the ones
+/// written before its type.
 pub fn java_type_ref(node: &SyntaxNode) -> TypeRef {
+    let own = match node.kind() {
+        // Each segment of a class type has annotations of its own, and an
+        // array type's stand on its element or on its brackets.
+        SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE => Vec::new(),
+        _ => node
+            .children()
+            .filter_map(|child| java_annotation_at(&child))
+            .collect(),
+    };
+    annotated(java_unannotated_type(node), own, 0)
+}
+
+/// The annotation the syntax node `node` is, if it is one.
+fn java_annotation_at(node: &SyntaxNode) -> Option<Annotation> {
+    (node.kind() == SyntaxKind::ANNOTATION)
+        .then(|| super::java::attr::java_annotation(node))
+        .flatten()
+}
+
+/// `inner` with `annotations` written on it, or on the class `outward`
+/// classes around it, and `inner` itself when there are none.
+fn annotated(inner: TypeRef, annotations: Vec<Annotation>, outward: u32) -> TypeRef {
+    if annotations.is_empty() {
+        return inner;
+    }
+    TypeRef::Annotated {
+        annotations: annotations.into_boxed_slice(),
+        outward,
+        inner: Box::new(inner),
+    }
+}
+
+/// The dimensions the brackets, or the `...` of a variable arity parameter,
+/// among `syntax` write, the outermost first, each as the annotations before
+/// it: `String @A [] @B []` is an `@A` array of `@B` arrays (JLS 9.7.4,
+/// 10.2).
+pub fn java_dimensions(
+    syntax: impl Iterator<Item = NodeOrToken<SyntaxNode, SyntaxToken>>,
+) -> Vec<Box<[Annotation]>> {
+    let mut dimensions = Vec::new();
+    let mut pending = Vec::new();
+    for part in syntax {
+        match part {
+            NodeOrToken::Node(node) => pending.extend(java_annotation_at(&node)),
+            NodeOrToken::Token(token) => {
+                if matches!(token.kind(), SyntaxKind::L_BRACKET | SyntaxKind::ELLIPSIS) {
+                    dimensions.push(std::mem::take(&mut pending).into_boxed_slice());
+                }
+            }
+        }
+    }
+    dimensions
+}
+
+/// `element` in an array of the `dimensions` [`java_dimensions`] gives.
+pub fn java_array_of(element: TypeRef, dimensions: &[Box<[Annotation]>]) -> TypeRef {
+    dimensions
+        .iter()
+        .rev()
+        .fold(element, |element, annotations| {
+            let array = TypeRef::Array {
+                element: Box::new(element),
+            };
+            annotated(array, annotations.to_vec(), 0)
+        })
+}
+
+/// The class type an expression-shaped name writes: the qualifier of a class
+/// literal or of a method reference, `a.b.Foo`, which the parser reads as a
+/// name or a field access. `None` for a node that writes no name.
+pub fn java_named_type(node: &SyntaxNode) -> Option<TypeRef> {
+    let class = java_class_type(node);
+    matches!(class.unannotated(), TypeRef::Named { name, .. } if !name.as_str().is_empty())
+        .then_some(class)
+}
+
+/// `type_ref` with the dimensions the `DIMENSIONS` child of `node` adds after
+/// a declared name: a C-style declarator's (`b[]`) or a method's after its
+/// parameter list (`int m()[]`), JLS 8.3, 8.4, 10.2.
+pub fn java_trailing_dimensions(type_ref: TypeRef, node: &SyntaxNode) -> TypeRef {
+    let dimensions = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::DIMENSIONS)
+        .into_iter()
+        .flat_map(|dimensions| dimensions.children_with_tokens());
+    java_array_of(type_ref, &java_dimensions(dimensions))
+}
+
+/// The array a parameter's or record component's `...` in `node` makes of the
+/// type `element` written before it (JLS 8.4.1), or `None` without one.
+pub fn java_variable_arity(element: &TypeRef, node: &SyntaxNode) -> Option<TypeRef> {
+    let parts: Vec<_> = node.children_with_tokens().collect();
+    let ellipsis = parts
+        .iter()
+        .position(|part| part.kind() == SyntaxKind::ELLIPSIS)?;
+    let after_type = parts
+        .iter()
+        .position(|part| super::java::class::is_java_type(part.kind()))
+        .map_or(ellipsis, |at| at + 1);
+    let syntax = parts.get(after_type..=ellipsis)?;
+    let dimensions = java_dimensions(syntax.iter().cloned());
+    let mut parameter = element.clone();
+    wrap_innermost(&mut parameter, &dimensions);
+    Some(parameter)
+}
+
+/// Makes the innermost element type of `ty` an array of `dimensions`: the
+/// `...` of `String @A [] @B ...` stands inside the dimensions written before
+/// it, so the parameter is an `@A` array of `@B` arrays.
+fn wrap_innermost(ty: &mut TypeRef, dimensions: &[Box<[Annotation]>]) {
+    if let TypeRef::Array { element } = ty.unannotated_mut() {
+        return wrap_innermost(element, dimensions);
+    }
+    *ty = java_array_of(std::mem::replace(ty, TypeRef::Error), dimensions);
+}
+
+fn java_unannotated_type(node: &SyntaxNode) -> TypeRef {
     match node.kind() {
         SyntaxKind::PRIMITIVE_TYPE => java_primitive(node),
         SyntaxKind::CLASS_TYPE => java_class_type(node),
@@ -96,6 +217,10 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
     // `segments`: `Outer<String>.Inner<Integer>` gives `Outer` `[String]`
     // and `Inner` `[Integer]`, each class's own.
     let mut segment_args: Vec<Box<[TypeRef]>> = Vec::new();
+    // The annotations written before each segment, `[@A]` and `[@B]` in
+    // `@A Outer.@B Inner`, and before the one still to come.
+    let mut segment_annotations: Vec<Vec<Annotation>> = Vec::new();
+    let mut pending: Vec<Annotation> = Vec::new();
     // JSR-308 type-use annotations (`@Nullable String`) are parsed as
     // ANNOTATION nodes directly inside CLASS_TYPE. Classify them by simple
     // name (full FQN resolution via imports is a semantic-layer concern —
@@ -110,11 +235,13 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
                     if let Some(n) = classify_type_annotation(&n) {
                         nullable = n;
                     }
+                    pending.extend(super::java::attr::java_annotation(&n));
                 }
                 SyntaxKind::NAME_REF => {
                     if let Some(text) = ident_text(&n) {
                         segments.push(Name::new(text));
                         segment_args.push(Box::default());
+                        segment_annotations.push(std::mem::take(&mut pending));
                     }
                 }
                 SyntaxKind::CLASS_TYPE | SyntaxKind::FIELD_ACCESS_EXPR | SyntaxKind::NAME_EXPR => {
@@ -124,13 +251,25 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
                     // `FIELD_ACCESS_EXPR` as `CLASS_TYPE` may leave inner
                     // `FIELD_ACCESS_EXPR`/`NAME_EXPR` nodes underneath; recurse
                     // into them so qualifier segments are never dropped.
+                    let head = segments.len();
+                    let mut qualified = java_class_type(&n);
+                    let mut own = Vec::new();
+                    while let TypeRef::Annotated {
+                        annotations,
+                        outward,
+                        inner,
+                    } = qualified
+                    {
+                        own.push((outward, annotations));
+                        qualified = *inner;
+                    }
                     if let TypeRef::Named {
                         name,
                         qualifier,
                         type_args: inner_args,
                         qualifier_args: inner_qualifier_args,
                         ..
-                    } = java_class_type(&n)
+                    } = qualified
                     {
                         for (i, q) in qualifier.iter().enumerate() {
                             segments.push(q.clone());
@@ -139,6 +278,12 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
                         }
                         segments.push(name);
                         segment_args.push(inner_args);
+                        segment_annotations.resize_with(segments.len(), Vec::new);
+                        segment_annotations[head].append(&mut pending);
+                        for (outward, annotations) in own {
+                            let at = segments.len() - 1 - outward as usize;
+                            segment_annotations[at].extend(annotations);
+                        }
                     }
                 }
                 SyntaxKind::TYPE_ARG_LIST => {
@@ -152,8 +297,9 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
                 // A simple unqualified name (e.g. `String`, or a bare type
                 // parameter `T`) has no NAME_REF wrapper — the IDENT is a
                 // direct token child of CLASS_TYPE.
-                segments.push(Name::new(t.text()));
+                segments.push(Name::new(vlie_parser::identifier_name(t.text())));
                 segment_args.push(Box::default());
+                segment_annotations.push(std::mem::take(&mut pending));
             }
             NodeOrToken::Token(_) => {}
         }
@@ -166,13 +312,20 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
     } else {
         segment_args.into_boxed_slice()
     };
-    TypeRef::Named {
+    let named = TypeRef::Named {
         qualifier: segments.into_boxed_slice(),
         name,
         type_args,
         qualifier_args,
         nullable,
-    }
+    };
+    segment_annotations
+        .into_iter()
+        .rev()
+        .zip(0..)
+        .fold(named, |ty, (annotations, outward)| {
+            annotated(ty, annotations, outward)
+        })
 }
 
 /// Classify a JSR-308 type-use `ANNOTATION` node's simple name as asserting
@@ -210,30 +363,20 @@ fn classify_type_annotation(node: &SyntaxNode) -> Option<Nullability> {
 /// classification, preferring an explicit type-use annotation (the rarer,
 /// more specific case) if one is already present.
 pub(crate) fn apply_declaration_nullability(
-    type_ref: TypeRef,
+    mut type_ref: TypeRef,
     annotations: &[Annotation],
 ) -> TypeRef {
-    let TypeRef::Named {
-        qualifier,
-        name,
-        type_args,
-        qualifier_args,
-        nullable: Nullability::Unknown,
-    } = type_ref
-    else {
-        return type_ref;
-    };
-    let nullable = annotations
-        .iter()
-        .find_map(|a| classify_annotation_name(a.name.as_str()))
-        .unwrap_or(Nullability::Unknown);
-    TypeRef::Named {
-        qualifier,
-        name,
-        type_args,
-        qualifier_args,
-        nullable,
+    if let TypeRef::Named {
+        nullable: nullable @ Nullability::Unknown,
+        ..
+    } = type_ref.unannotated_mut()
+    {
+        *nullable = annotations
+            .iter()
+            .find_map(|a| classify_annotation_name(a.name.as_str()))
+            .unwrap_or(Nullability::Unknown);
     }
+    type_ref
 }
 
 /// Classify an annotation's simple name as asserting `NotNull`/`Nullable`.
@@ -290,27 +433,19 @@ fn java_array_type(node: &SyntaxNode) -> TypeRef {
         .map(|n| java_type_ref(&n))
         .unwrap_or(TypeRef::Error);
 
-    // Array depth = number of `[]` pairs inside the DIMENSIONS node (`int[][]` → one
-    // DIMENSIONS containing two pairs). Fall back to 1 if no DIMENSIONS node is present.
-    let dims = node
-        .children()
-        .find(|c| c.kind() == SyntaxKind::DIMENSIONS)
-        .map(|d| {
-            d.children_with_tokens()
-                .filter(|t| t.kind() == SyntaxKind::R_BRACKET)
-                .count()
-        })
-        .filter(|n| *n > 0)
-        .unwrap_or(1);
-
-    // Wrap element in dims layers of Array
-    let mut t = element;
-    for _ in 0..dims {
-        t = TypeRef::Array {
-            element: Box::new(t),
-        };
+    // Each `[]` pair of the DIMENSIONS node is a dimension (`int[][]` → one
+    // DIMENSIONS containing two pairs). A type without one has a single
+    // dimension.
+    let mut dimensions = java_dimensions(
+        node.children()
+            .find(|c| c.kind() == SyntaxKind::DIMENSIONS)
+            .into_iter()
+            .flat_map(|dimensions| dimensions.children_with_tokens()),
+    );
+    if dimensions.is_empty() {
+        dimensions.push(Box::default());
     }
-    t
+    java_array_of(element, &dimensions)
 }
 
 fn java_wildcard_type(node: &SyntaxNode) -> TypeRef {
@@ -379,6 +514,7 @@ pub fn kotlin_type_ref(node: &SyntaxNode) -> TypeRef {
     } else {
         TypeRef::Annotated {
             annotations,
+            outward: 0,
             inner: Box::new(inner),
         }
     }
@@ -502,7 +638,7 @@ fn kotlin_user_type(node: &SyntaxNode, _nullable: bool) -> TypeRef {
                 _ => {}
             },
             NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                segments.push(Name::new(t.text()));
+                segments.push(Name::new(vlie_parser::identifier_name(t.text())));
             }
             NodeOrToken::Token(t) if t.kind() == SyntaxKind::DOT && !segments.is_empty() => {
                 if prefix.len() < segments.len() {
@@ -526,7 +662,9 @@ fn kotlin_user_type(node: &SyntaxNode, _nullable: bool) -> TypeRef {
     }
 }
 
-fn kotlin_type_arg_list(node: &SyntaxNode) -> Vec<TypeRef> {
+/// The type arguments a `KT_TYPE_ARG_LIST` writes, each as a declaration's
+/// type is read. A star projection is an unbounded wildcard.
+pub fn kotlin_type_arg_list(node: &SyntaxNode) -> Vec<TypeRef> {
     let Some(list) = kotlin::KtTypeArgList::cast(node.clone()) else {
         return Vec::new();
     };
@@ -573,6 +711,7 @@ fn kotlin_type_arg_list(node: &SyntaxNode) -> Vec<TypeRef> {
             } else {
                 TypeRef::Annotated {
                     annotations,
+                    outward: 0,
                     inner: Box::new(projected),
                 }
             }
@@ -695,7 +834,7 @@ fn has_suspend_in_modifier_list(node: &SyntaxNode) -> bool {
 // ── Kotlin type parameter extraction ─────────────────────────────────────────
 
 /// Extract type params from a `KT_TYPE_PARAM_LIST` node.
-pub(crate) fn kotlin_type_params(node: &SyntaxNode) -> Box<[super::TypeParam]> {
+pub fn kotlin_type_params(node: &SyntaxNode) -> Box<[super::TypeParam]> {
     kotlin::KtTypeParamList::cast(node.clone())
         .map(|list| {
             list.type_params()
@@ -711,7 +850,7 @@ pub(crate) fn kotlin_type_params(node: &SyntaxNode) -> Box<[super::TypeParam]> {
 /// upper bounds — semantically identical to the inline `<T : Bound>` form. A
 /// constraint naming no listed parameter is ignored. Returns the params with the
 /// where-clause bounds folded in.
-pub(crate) fn kotlin_merge_where_constraints(
+pub fn kotlin_merge_where_constraints(
     mut params: Vec<super::TypeParam>,
     constraint_list: &SyntaxNode,
 ) -> Vec<super::TypeParam> {
@@ -818,7 +957,7 @@ fn java_type_param(node: &SyntaxNode) -> super::TypeParam {
                 }
             }
             NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT && name.as_str().is_empty() => {
-                name = Name::new(t.text());
+                name = Name::new(vlie_parser::identifier_name(t.text()));
             }
             NodeOrToken::Node(n) if n.kind() == SyntaxKind::TYPE_BOUND => {
                 bounds.extend(super::types::java_type_bound_types(&n));
@@ -852,7 +991,9 @@ fn java_type_param(node: &SyntaxNode) -> super::TypeParam {
 pub(crate) fn ident_text(node: &SyntaxNode) -> Option<String> {
     use rowan::NodeOrToken;
     node.children_with_tokens().find_map(|c| match c {
-        NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(t.text().to_owned()),
+        NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+            Some(vlie_parser::identifier_name(t.text()).to_owned())
+        }
         _ => None,
     })
 }

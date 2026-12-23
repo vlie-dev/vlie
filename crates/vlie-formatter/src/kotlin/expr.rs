@@ -9,8 +9,9 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 
 use crate::comments::newlines_between_nodes;
 use crate::cst::{
-    SyntaxElement, allows_preceding_line_suffix, format_argument_list, format_children_spaced,
-    format_token, needs_space_between_elements, significant_children, wrap_comments,
+    SyntaxElement, allows_preceding_line_suffix, error_continues_line, first_sig_token,
+    format_argument_list, format_children_spaced, format_token, last_sig_token,
+    needs_space_between_elements, significant_children, tokens_would_join, wrap_comments,
 };
 use crate::ir::{
     FormatElement, empty_line, expand_group, group, hard_line, indent, line_suffix_boundary, list,
@@ -154,7 +155,9 @@ impl<'a> KotlinCtx<'a> {
                         }
                         _ => false,
                     };
-                    if blank {
+                    if error_continues_line(prev_node.as_ref(), item, self.comments) {
+                        body_ir.push(space());
+                    } else if blank {
                         body_ir.push(empty_line());
                     } else {
                         body_ir.push(hard_line());
@@ -574,6 +577,13 @@ impl<'a> KotlinCtx<'a> {
         for (idx, item) in children.iter().enumerate() {
             if idx > 0 && !allows_preceding_line_suffix(item) {
                 out.push(line_suffix_boundary());
+            }
+            if idx > 0
+                && let Some(prev) = last_sig_token(&children[idx - 1])
+                && let Some(next) = first_sig_token(item)
+                && tokens_would_join(&prev, &next)
+            {
+                out.push(space());
             }
             self.push_element(item, depth, &mut out);
         }

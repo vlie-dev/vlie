@@ -2,7 +2,7 @@
 id: SPC-1510
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-5501,
@@ -101,7 +101,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 ### K00006 InvalidEscape
 
-- **Trigger**: A backslash in a single-line string or character literal followed by a character outside `n`, `t`, `r`, `\`, `'`, `"`, `$`, `b`, `f`, `u`, and `x` (`\$` is valid; `\x` reports `K00024`) (`REQ-5506`).
+- **Trigger**: A backslash in a single-line string or character literal followed by a character outside `n`, `t`, `r`, `\`, `'`, `"`, `$`, `b`, `u`, and `x` (`\$` is valid; `\x` reports `K00024`) (`REQ-5506`).
 - **Message**: `"invalid escape sequence"`
 - **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/string.rs`). `lex_kotlin_escape`'s catch-all arm consumes the character and returns `KInvalidEscape`; `lex_string_content` pushes it over the escape's sub-token range, and `lex_char_literal` returns it on the `CHAR_LITERAL` token. Compiler ref: `kotlinc` `ILLEGAL_ESCAPE`.
 
@@ -133,37 +133,37 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 - **Trigger**: A `0b`/`0B` prefix with no digits or underscores, regardless of what follows. An empty `0x`/`0X` prefix also triggers this diagnostic when the position after the prefix and any integer suffix is EOF or the next character is neither alphanumeric nor `_` (`REQ-5511`).
 - **Message**: `"invalid numeric literal"`
-- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_kotlin_bin` reports `KInvalidNumericLiteral` whenever its digit and underscore scan consumes no bytes. Digits `2`–`9` trigger `K00015` and a run of underscores alone triggers `K00014`. Only `lex_kotlin_hex` checks the next character after an empty scan and any integer suffix, reporting `K00012` for an alphanumeric character or `_` and `K00011` otherwise. Compiler ref: `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
+- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_radix` reports `KInvalidNumericLiteral` whenever its scan of binary digits and underscores consumes no bytes. Digits `2`–`9` trigger `K00015` and a run of underscores alone triggers `K00014`. Only the hex radix checks the next character after an empty scan and any integer suffix, reporting `K00012` for an alphanumeric character or `_` and `K00011` otherwise. Compiler ref: `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
 
 ### K00012 ExpectedHexDigit
 
 - **Trigger**: A `0x`/`0X` prefix that consumes no hex digits and is followed by an alphanumeric character or `_` (`REQ-5512`).
 - **Message**: `"expected hexadecimal digit"`
-- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_kotlin_hex` returns `KExpectedHexDigit` and leaves the following characters for subsequent tokens. Compiler ref: `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
+- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_radix` returns `KExpectedHexDigit` and leaves the following characters for subsequent tokens. Compiler ref: `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
 
 ### K00013 ExpectedDigit
 
 - **Trigger**: A floating-point exponent marker `e`/`E` (with optional `+`/`-`) followed by no ASCII digit or underscore (`REQ-5513`).
 - **Message**: `"expected digit"`
-- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_kotlin_exponent` returns `KExpectedDigit` when `eat_while` consumes zero bytes (for example, `1e` or `1.0e`). Compiler ref: `kotlinc` `FLOAT_LITERAL_CONFORMS_*`.
+- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_float_tail` returns `KExpectedDigit` when the exponent holds no digit (for example, `1e`, `1.0e`, or `.5e`). Compiler ref: `kotlinc` `FLOAT_LITERAL_CONFORMS_*`.
 
 ### K00014 NumericUnderscoreSequence
 
-- **Trigger**: Consecutive underscores (`__`) or a trailing underscore in a decimal, hex, or binary integer literal (`REQ-5514`). A leading `_` starts an identifier and never enters numeric lexing.
+- **Trigger**: An integer literal whose digits, after dropping a `0x`/`0b` prefix and one trailing `l`/`L`, start or end with an underscore (`REQ-5514`). Any run of underscores between two digits is valid. A leading `_` starts an identifier and never enters numeric lexing.
 - **Message**: `"illegal underscore sequence in numeric literal"`
-- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `consume_int_digits`, `lex_kotlin_hex`, and `lex_kotlin_bin` track `prev_us` and set `us_bad`. Compiler ref: `kotlinc` `ILLEGAL_UNDERSCORE`.
+- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `int_has_illegal_underscore` checks the consumed text. Compiler ref: `kotlinc` `ILLEGAL_UNDERSCORE`.
 
 ### K00015 IllegalBinaryDigit
 
 - **Trigger**: A digit `2`–`9` inside a `0b`/`0B` binary literal (`REQ-5515`).
 - **Message**: `"illegal binary digit"`
-- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_kotlin_bin` consumes digits `2..='9'`, sets `has_illegal`, and returns `KIllegalBinaryDigit` ahead of underscore or suffix diagnostics. Compiler ref: `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
+- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_radix` consumes digits `2`–`9` and returns `KIllegalBinaryDigit` ahead of underscore or suffix diagnostics. Compiler ref: `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
 
 ### K00017 MalformedFpLit
 
-- **Trigger**: Any underscore in the fractional part of a floating-point literal (`REQ-5517`).
+- **Trigger**: A floating-point literal whose whole part, fraction, or exponent starts or ends with an underscore (`1_.5`, `1.5_`, `1e_5`, `1_f`) (`REQ-5517`). An underscore between two digits is valid (`1.0_5`).
 - **Message**: `"malformed floating-point literal"`
-- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `consume_frac_digits` returns `true` inside `lex_number_kotlin`, reporting `KMalformedFpLit` unless `KLeadingZeroInDecimalLiteral` takes precedence. Compiler ref: `kotlinc` `SYNTAX`.
+- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `float_has_illegal_underscore` checks the consumed text, and `KExpectedDigit` takes precedence. Compiler ref: `kotlinc` `ILLEGAL_UNDERSCORE`.
 
 ### K00024 UnsupportedHexEscape
 
@@ -217,29 +217,29 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 - **Trigger**: A lowercase `l` long suffix on an integer literal, bare (`1l`) or after `u`/`U` (`1ul`); uppercase `L` is valid (`REQ-5534`).
 - **Message**: `"use 'L' instead of 'l' for a long literal suffix"`
-- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_kotlin_int_suffix` (shared by decimal, hex, and binary integer lexing) returns `(SyntaxKind::LONG_LITERAL, Some(KWrongLongSuffix))` at `Error` severity (matching `kotlinc`, and the lexer has no warning tier), preserving `SyntaxKind::LONG_LITERAL` with the literal's full text so parsing and typing continue unaffected. Compiler ref: `kotlinc` `WRONG_LONG_SUFFIX`.
+- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_int_suffix` (shared by decimal, hex, and binary integer lexing) returns `KWrongLongSuffix` at `Error` severity (matching `kotlinc`, and the lexer has no warning tier), preserving `LONG_LITERAL` or `ULONG_LITERAL` with the literal's full text so parsing and typing continue unaffected. Compiler ref: `kotlinc` `WRONG_LONG_SUFFIX`.
 
 ### K00035 LeadingZeroInDecimalLiteral
 
-- **Trigger**: A numeric literal starting with `0` (not `0x`/`0X`/`0b`/`0B`) followed by at least one additional decimal digit, whether integer (`0123`) or floating-point (`0123.5`, `01e2`); a lone `0` is valid (`REQ-5535`).
+- **Trigger**: A decimal integer literal starting with `0` followed by at least one additional decimal digit (`0123`, `0_1`); a lone `0` and floating-point literals (`0123.5`, `01e2`, `01f`) are valid (`REQ-5535`).
 - **Message**: `"leading zeros are not allowed in a decimal literal"`
-- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_number_kotlin` sets `leading_zero_bad = leading_zero && more_whole_digits` and returns `KLeadingZeroInDecimalLiteral` ahead of underscore, fractional-underscore, exponent, and suffix diagnostics.
+- **Emission and detection**: Lexer (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `has_leading_zero` checks the digits, and `KLeadingZeroInDecimalLiteral` precedes the underscore and suffix diagnostics.
 
 ### K00016 IntegerOverflow
 
-- **Trigger**: An `INT_LITERAL` or `LONG_LITERAL` token in a `KT_LITERAL_EXPR` whose value overflows after stripping `_` and the suffix: decimal literals must fit `i64` (oversized `Int` decimals promote to `Long`), hex and binary literals must fit `u64`, and literals with an unsigned suffix (`u`/`U`, `uL`/`UL`, `lu`/`LU`) in any radix must fit `u64` because a `u` literal beyond `UInt` promotes to `ULong` (`REQ-5516`).
+- **Trigger**: An integer token in a `KT_LITERAL_EXPR` whose value exceeds its widest type. A signed literal (`INT_LITERAL`, `LONG_LITERAL`) in any radix must not exceed `Long.MAX_VALUE`, and an unsigned one (`UINT_LITERAL`, `ULONG_LITERAL`) must not exceed `ULong.MAX_VALUE` (`REQ-5516`). An unsuffixed literal past `Int` promotes to `Long`, and a `u` literal past `UInt` promotes to `ULong`. The operand of a unary minus is judged by itself, so `-9223372036854775808L` overflows.
 - **Message**: `"integer number too large"`
 - **Emission and detection**: Syntax analysis (`crates/vlie-parser/src/analysis/kotlin/literals.rs`), `IntegerOverflow` dispatched on `KT_LITERAL_EXPR`. Compiler ref: `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
 
 ### K00018 FloatOverflow
 
-- **Trigger**: A `FLOAT_LITERAL` or `DOUBLE_LITERAL` token in a `KT_LITERAL_EXPR` that parses as `f64` to infinity after removing `_` and stripping `f`/`F`/`d`/`D` (`REQ-5518`). `f`/`F` literals are checked against the `f64` range only, as `kotlinc` accepts values beyond `f32::MAX`.
+- **Trigger**: A `FLOAT_LITERAL` or `DOUBLE_LITERAL` token in a `KT_LITERAL_EXPR` that rounds to infinity as a `Double` (`REQ-5518`). An `f`/`F` literal is checked against the `Double` range only, as `kotlinc` accepts values beyond `Float.MAX_VALUE`.
 - **Message**: `"floating-point number too large"`
 - **Emission and detection**: Syntax analysis (`crates/vlie-parser/src/analysis/kotlin/literals.rs`), `FloatRangeCheck` dispatched on `KT_LITERAL_EXPR`. Compiler ref: `kotlinc` `FLOAT_LITERAL_OUT_OF_RANGE`.
 
 ### K00019 FloatUnderflow
 
-- **Trigger**: A positive `FLOAT_LITERAL` or `DOUBLE_LITERAL` token in a `KT_LITERAL_EXPR` whose parsed `f64` value is subnormal (`REQ-5519`).
+- **Trigger**: A positive `FLOAT_LITERAL` or `DOUBLE_LITERAL` token in a `KT_LITERAL_EXPR` whose value is subnormal as a `Double`, with or without an `f`/`F` suffix (`REQ-5519`).
 - **Message**: `"floating-point number too small"`
 - **Emission and detection**: Syntax analysis (`crates/vlie-parser/src/analysis/kotlin/literals.rs`), `FloatRangeCheck` dispatched on `KT_LITERAL_EXPR`. Compiler ref: `kotlinc` `FLOAT_LITERAL_OUT_OF_RANGE`.
 

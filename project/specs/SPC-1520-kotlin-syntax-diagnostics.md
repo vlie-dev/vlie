@@ -2,7 +2,7 @@
 id: SPC-1520
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-22
 states:
   [
     REQ-5551,
@@ -76,6 +76,7 @@ states:
     REQ-5619,
     REQ-5620,
     REQ-5621,
+    REQ-5622,
   ]
 ---
 
@@ -85,10 +86,10 @@ states:
 
 | Field                         | Value                                                                                                                              |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **71** (`70 Error`, `1 Warning` default / feature-gated `K01066`, `0 Information`, `0 Hint`): `K01001`–`K01071`                    |
-| Emitting crate                | `vlie-parser` (`parser/kotlin/` and `parser/core.rs` for 67 parser codes; `analysis/kotlin/syntax_shape.rs` for `K01064`–`K01067`) |
+| Implemented codes (`kind.rs`) | **73** (`72 Error`, `1 Warning` default / feature-gated `K01066`, `0 Information`, `0 Hint`): `K01001`–`K01073`                    |
+| Emitting crate                | `vlie-parser` (`parser/kotlin/` and `parser/core.rs` for 69 parser codes; `analysis/kotlin/syntax_shape.rs` for `K01064`–`K01067`) |
 
-All 71 descriptors are declared in `crates/vlie-common/src/diagnostics/kind.rs` with `Counterpart::Kotlinc` (`SYNTAX` for grammar-recovery codes and named FIR factories for `K01064`–`K01067` and `K01071`). Seventy use `LevelRule::Fixed(Severity::Error)`, and `K01066` uses `LevelRule::Gated` (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`).
+All 73 descriptors are declared in `crates/vlie-common/src/diagnostics/kind.rs` with `Counterpart::Kotlinc` (`SYNTAX` for grammar-recovery codes and named FIR factories for `K01064`–`K01067` and `K01071`). Seventy-two use `LevelRule::Fixed(Severity::Error)`, and `K01066` uses `LevelRule::Gated` (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`).
 
 ## Scope
 
@@ -96,7 +97,7 @@ Theme `01` (`syntax`) covers Kotlin grammar and syntactic-shape errors: missing 
 
 ## Boundary
 
-- Sixty-seven codes (`K01001`–`K01063`, `K01068`–`K01071`) are model by-products of the recursive-descent Kotlin parser (`crates/vlie-parser/src/parser/kotlin/`), recorded into the parse result as the CST is built, carried in `parser_diagnostics` and `full_cst.errors`, and surfaced by `syntax_diagnostics`.
+- Sixty-nine codes (`K01001`–`K01063`, `K01068`–`K01073`) are model by-products of the recursive-descent Kotlin parser (`crates/vlie-parser/src/parser/kotlin/`), recorded into the parse result as the CST is built, carried in `parser_diagnostics` and `full_cst.errors`, and surfaced by `syntax_diagnostics`.
 - Body-level parser diagnostics such as `K01021` (`UnexpectedInStatement`) surface only through `full_cst` and `syntax_diagnostics`; diet parses (`parser_diagnostics`) stub non-inline function bodies.
 - Four syntactic-shape codes (`K01064`–`K01067`) are emitted by syntax analysis (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) over the green tree without resolution or CFG construction, and grouped in theme `01` by subject.
 - `kotlinc` collapses most parser errors into generic `expecting '<tok>'` or `SYNTAX` reports; Vlie emits one context-specific code per grammar position so quick-fixes, editor tooling, and AI consumers receive exact syntactic context without parsing diagnostic text. The trade-off is that parser codes do not map 1-to-1 to `kotlinc` keys. This split is revisited only if quick-fix and editor layers do not key on individual parser codes, or if maintaining `context_error_code` across grammar rules causes recurring wrong-code gold diffs. Java (`J`) and Kotlin (`K`) catalogs are separate (`SPC-0780`).
@@ -145,7 +146,7 @@ Every code in this theme except `K01066` has fixed `Error` severity and is non-c
 | `K01024` | `UnexpectedInClassBody`             | A token inside a class body is not a valid member-declaration start (`REQ-5574`)                                                                                                                   | `"This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class."`                            |
 | `K01025` | `UnexpectedInWhenBody`              | A token in a `when` body is not `else`, a condition start, `}`, or EOF (`REQ-5575`)                                                                                                                | `"This token is not valid in a 'when' body. Entries take the form 'condition -> body' or 'else -> body'."`                                           |
 | `K01026` | `UnexpectedInWhenEntry`             | A token in a `when` entry cannot begin a condition (`REQ-5576`)                                                                                                                                    | `"This token is not valid as a 'when' condition. Use an expression, 'is Type', 'in range', or 'else'."`                                              |
-| `K01027` | `UnexpectedInParameterList`         | A token cannot begin or continue a value parameter (`REQ-5577`)                                                                                                                                    | `"This token is not valid in a parameter list. Parameters take the form 'name: Type' or 'modifier name: Type = default'."`                           |
+| `K01027` | `UnexpectedInParameterList`         | A token cannot begin or continue a value parameter, or a `context(...)` list is empty (`REQ-5577`)                                                                                                 | `"This token is not valid in a parameter list. Parameters take the form 'name: Type' or 'modifier name: Type = default'."`                           |
 | `K01028` | `UnexpectedInClassParameterList`    | A token cannot begin or continue a primary-constructor parameter (`REQ-5578`)                                                                                                                      | `"This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'."`            |
 | `K01029` | `UnexpectedInTypeParameterList`     | A token cannot begin a type parameter (`REQ-5579`)                                                                                                                                                 | `"This token is not valid as a type parameter. Type parameters are identifiers, optionally with variance ('in'/'out') or bounds (': Type')."`        |
 | `K01030` | `UnexpectedInTypeArgumentList`      | A token cannot begin a type argument (`REQ-5580`)                                                                                                                                                  | `"This token is not valid as a type argument. Use a type name, a nullable type, or '*' for a star projection."`                                      |
@@ -189,6 +190,8 @@ Every code in this theme except `K01066` has fixed `Error` severity and is non-c
 - **`K01069` `EmptyCallArgument`** (`REQ-5619`): The value-argument-list parser (`expressions/06_helpers.rs`) reaches `,` or `)` with no expression in the current slot; each empty slot is reported independently with message `"call argument is empty"`.
 - **`K01070` `EmptyParenthesizedExpression`** (`REQ-5620`): `expressions/03_prefix_parsing.rs` encounters `)` immediately after `(` (`` is not a Kotlin expression). Message: `"parenthesized expression is empty"`.
 - **`K01071` `ExpressionBodyIsDeclaration`** (`REQ-5621`): After a function's `=` (`declarations/06_function_declaration.rs`), `is_expression_body_declaration` starts on `@` and looks past annotations and modifier keywords to `class` or `interface`. Message: `"expression expected, but a declaration was found"`; `kotlinc` `EXPRESSION_EXPECTED`.
+- **`K01072` `SpaceBeforeLabel`** (`REQ-5622`): `parse_label_ref` (`expressions/09_label.rs`) finds a space or comment between `return`, `break`, `continue`, `this` or `super` and the `@` of its label on the same line. The label still attaches to the keyword. An `@` on the next line starts an annotation. Message: `"A label reference must follow its keyword directly, as in 'return@label'. Remove the space or comment before '@'."`.
+- **`K01073` `MissingStatementSeparator`** (`REQ-6951`): `recover_missing_separator` (`statements/00_block_and_dispatch.rs`) finds a token that starts a statement on the line where the statement before it ends, in a block, a lambda or a script, and `parse_property_decl` finds a declaration keyword or `@` in that place after a member or top-level property. A line break inside a comment ends no line. A token that starts no statement gets the code of the construct it stands in. Message: `"Two statements or declarations on one line need a ';' between them. Add ';', or start a new line."`.
 
 ### Syntax-analysis shape codes
 
@@ -209,4 +212,4 @@ Emitted by `crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs` during `synt
 - List, body, and clause codes `K01020`, `K01021`, `K01024`–`K01044`, `K01046`–`K01049`, and `K01055`–`K01058` wrap and bump the offending token and resume at the construct's synchronization set.
 - `K01051`, `K01053`, `K01054`: the Pratt loop retains the left-hand side as the elvis, cast, or range result. `K01052`: the Pratt loop continues at the next token. `K01061`, `K01062`: the postfix loop continues on the base expression. `K01063`: the partial `try` expression is returned.
 - `K01064`: the standalone `super` lowers as an error value. `K01065`: the assignment lowers so surrounding branches keep analyzing. `K01066`: the parentheses are unwrapped to reach the inner target. `K01067`: an error-typed `else` branch is synthesized so the `if` expression continues typing.
-- `K01068`: `throw` stays as an `ERROR`-wrapped expression. `K01069`: the empty argument slot is skipped. `K01070`: the empty parentheses stay as an `ERROR` node. `K01071`: the declaration is parsed and attached for navigation while the function body types as an error expression.
+- `K01068`: `throw` stays as an `ERROR`-wrapped expression. `K01069`: the empty argument slot is skipped. `K01070`: the empty parentheses stay as an `ERROR` node. `K01071`: the declaration is parsed and attached for navigation while the function body types as an error expression. `K01072`: the label is parsed as if it followed the keyword directly. `K01073`: a keyword starts the next statement or declaration, and any other statement start is wrapped in an `ERROR` node with the tokens up to the end of the line, `;` or a brace.

@@ -241,8 +241,8 @@ pub(crate) fn param_erasures<'db>(
     param_type_refs(db, view, owner, index)
         .iter()
         .map(|ty| {
-            let variable =
-                matches!(ty, TypeRef::Named { .. }) && resolve_in(db, owner, ty).is_none();
+            let variable = matches!(ty.unannotated(), TypeRef::Named { .. })
+                && resolve_in(db, owner, ty).is_none();
             (!variable).then(|| {
                 let mut out = String::new();
                 descriptor(db, owner, ty, &mut out);
@@ -350,7 +350,7 @@ pub(crate) fn resolve_in<'db>(
         // A class file names its types fully qualified.
         let TypeRef::Named {
             qualifier, name, ..
-        } = ty
+        } = ty.unannotated()
         else {
             return None;
         };

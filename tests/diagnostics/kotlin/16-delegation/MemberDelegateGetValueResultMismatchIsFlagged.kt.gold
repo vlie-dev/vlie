@@ -1,0 +1,23 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f2901636b3c76d27 DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH@9:23 DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH@15:23
+object Cell {
+    operator fun getValue(thisRef: Any?, property: Any?): Int = 1
+}
+
+class Holder {
+    val same: Int by Cell
+    val wider: Any by Cell
+    val other: String by Cell
+                      // ^^^^ K16017
+}
+
+fun local() {
+    val same: Int by Cell
+    val other: String by Cell
+                      // ^^^^ K16015
+}
+
+## Diagnostics
+  (count: 2)
+K16017    KDelegatedPropertyMemberOperatorReturnTypeMismatch  The 'getValue' function of the delegate of this class-level property returns 'Int', but the property's type is 'String'. Change one of the two types.  9:26..9:30    "Cell"
+K16015    KDelegateOperatorReturnTypeMismatch  The 'getValue' function of the delegate of this property returns 'Int', but the property's type is 'String'. Change one of the two types.  15:26..15:30  "Cell"

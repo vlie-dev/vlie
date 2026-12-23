@@ -53,6 +53,7 @@ class PolymorphicSignatureStatementContexts {
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
   <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Block               Unit
   333..400    ""                    Loop                Unit
   333..400    ""                    Block               Unit
   417..418    "k"                   Path                Int

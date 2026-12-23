@@ -53,6 +53,9 @@ pub struct FileImportMap<'db> {
     /// Star imports (on-demand), in resolution order.  Implicit imports are
     /// appended last (see `append_implicit_imports`).
     pub on_demand: Vec<StarImport<'db>>,
+    /// The index in `on_demand` of the first implicit import, which every
+    /// written one before it outranks in Kotlin.
+    pub first_implicit: usize,
     /// The packages `import module` declarations bring in (JLS 7.5.5), the
     /// implicit `import module java.base;` of a compact source file among
     /// them. A tier of its own, searched after `on_demand`, because a
@@ -490,6 +493,7 @@ fn build_file_import_map<'db>(db: &'db dyn Db, file: SourceFile) -> FileImportMa
         push_module_packages(db, file.file_id(db), "java.base", &mut module_on_demand);
     }
 
+    let first_implicit = on_demand.len();
     append_implicit_imports(
         language,
         vlie_salsa::target_platform_of(db, file.file_id(db)),
@@ -499,6 +503,7 @@ fn build_file_import_map<'db>(db: &'db dyn Db, file: SourceFile) -> FileImportMa
     FileImportMap {
         explicit,
         on_demand,
+        first_implicit,
         module_on_demand,
         package: tree.package.clone(),
         language,
@@ -896,8 +901,11 @@ fn find_members<'db>(
     type_id: TypeId<'db>,
     member: &str,
 ) -> Vec<u32> {
+    let language = db
+        .lookup_file(from)
+        .map_or(Language::Java, |file| file.language(db));
     vlie_def::type_decl_from(db, from, type_id)
-        .members_by_name(db, &vlie_def::Name::new(member))
+        .members_named_in(db, language, &vlie_def::Name::new(member))
         .iter()
         .map(|m| m.member_index)
         .collect()
@@ -956,6 +964,11 @@ fn operator_renamed_on_import(
 
 /// Resolve a Kotlin explicit import (`import a.b.C`, `import a.b.C as D`,
 /// `import a.b.member`, `import a.b.op as op2`) and record its diagnostics.
+///
+/// A name brings in everything it names: the class and the functions of the
+/// package that share it, as `kotlinx.coroutines.Job` is both an interface
+/// and the function that makes one, or the nested class and the members of
+/// the class the path goes through.
 ///
 /// Emits a resolved type/member (with a [`DiagnosticKind::KConflictingImport`]
 /// check), or one of [`DiagnosticKind::KCannotBeImported`],
@@ -1022,119 +1035,112 @@ fn resolve_kotlin_named_import<'db>(
             ));
         }
         slot.push(ImportTarget::Type(type_id));
+    }
+    let alias = (type_id.is_none() && path.len() >= 2)
+        .then(|| vlie_def::package_type_alias(db, index.from(), &owner_package, last))
+        .flatten();
+    if let Some(alias) = alias {
+        explicit
+            .entry(key.clone())
+            .or_default()
+            .push(ImportTarget::TypeAlias(alias));
+    }
+
+    // 2. The top-level functions and properties of the package. A class file
+    // holds them in a facade class Kotlin source never names, so they take a
+    // lookup by package (`classpath_package_members`), as do the ones in
+    // Kotlin source, members of their file's facade (ADR-0453).
+    let source = if path.len() >= 2 {
+        vlie_def::source_package_members(db, index.from(), &owner_package, last)
+    } else {
+        Vec::new()
+    };
+    // K04002: every declaration the import names is private to another file
+    // (REQ-2527) or internal to a module this one is no friend of. The import
+    // still binds them, so each use reports the same access and navigation
+    // keeps the declaration.
+    let hidden_by = |visibility, file| match visibility {
+        vlie_def::Visibility::Private => {
+            (!vlie_salsa::same_declaring_file(db, file, index.from())).then_some("private")
+        }
+        vlie_def::Visibility::Internal => {
+            (!vlie_salsa::can_read_internal(db, index.from(), file)).then_some("internal")
+        }
+        _ => None,
+    };
+    let hidden = match type_id.map(|class| (class, class.origin(db))) {
+        Some((class, vlie_salsa::DeclOrigin::Source(file))) => {
+            hidden_by(vlie_def::type_decl(db, class).visibility(db), file).map(|word| (word, file))
+        }
+        Some(_) => None,
+        None if alias.is_some() => None,
+        None => source
+            .first()
+            .and_then(|first| Some((hidden_by(first.visibility, first.file)?, first.file))),
+    };
+    if let Some((word, file)) = hidden
+        && source
+            .iter()
+            .all(|member| hidden_by(member.visibility, member.file).is_some())
+    {
+        diagnostics.push(Diagnostic::with_args(
+            DiagnosticKind::KInvisibleReference,
+            at.span(),
+            [
+                SmolStr::new(last),
+                SmolStr::new_static(word),
+                declaring_file_name(db, file),
+            ],
+        ));
+    }
+    let mut callables: Vec<ImportTarget<'db>> = source
+        .into_iter()
+        .map(|member| ImportTarget::Member {
+            owner: member.facade,
+            member_index: member.item_index,
+        })
+        .collect();
+    if path.len() >= 2 && callables.is_empty() {
+        let view = vlie_def::ClassViewKey::of_file(db, index.from());
+        callables.extend(
+            vlie_def::classpath_package_members(db, view, &owner_package, last).map(
+                |(owner, member_index)| ImportTarget::Member {
+                    owner,
+                    member_index,
+                },
+            ),
+        );
+    }
+    let of_package = type_id.is_some() || alias.is_some() || !callables.is_empty();
+    if !callables.is_empty() {
+        explicit.entry(key.clone()).or_default().extend(callables);
+    }
+    if of_package {
         return;
     }
 
-    // 2. A member of a type: `import a.b.C.member`.
-    //
-    // *Every* member of that name, not just the first: a named import of an
-    // overloaded Java static brings the whole overload set into scope, and
-    // taking one left overload resolution nothing to choose between.
-    // `import org.mockito.Mockito.mock` is the shape — `mock` has eight
-    // overloads, `mock(T... reified)` is declared before `mock(Class<T>)`,
-    // and importing only the first made `mock(Foo::class.java)` resolve
-    // against the vararg one and type as `Error`, taking every call on the
-    // mock with it.
-    if path.len() >= 2
-        && let Some(owner) = resolve_type_path(db, &path[..path.len() - 1], index)
-        && let members = find_members(db, index.from(), owner, last)
-        && !members.is_empty()
-    {
-        // A plain Kotlin class has no `static` members at all — only a
-        // `companion object` (already `DeclKind::CompanionObject`, handled
-        // by `is_object_decl`) can hold one importable this way. A `static`
-        // member here can therefore only come from a *Java* class, whose
-        // statics Kotlin treats as directly importable exactly like an
-        // object's members (`import org.junit.Assert.assertEquals` is
-        // everyday, idiomatic Kotlin) — unlike one of that same class's
-        // *instance* members, which JLS/Kotlin's own rule still forbids
-        // importing this way.
-        let decl = vlie_def::type_decl_from(db, index.from(), owner);
-        let is_importable_java_static = decl.members(db).iter().any(|m| {
-            members.contains(&m.member_index) && m.modifiers.contains(vlie_def::Modifiers::STATIC)
-        });
-        if is_object_decl(db, owner) || is_importable_java_static {
-            let slot = explicit.entry(key.clone()).or_default();
-            for member_index in members {
-                slot.push(ImportTarget::Member {
-                    owner,
-                    member_index,
-                });
-            }
-        } else {
-            // K03003: a function/property imported from a non-object class.
+    // 3. A name in a class: `import a.b.C.name`.
+    let owner_path = &path[..path.len() - 1];
+    let owner = resolve_type_path(db, owner_path, index)
+        .or_else(|| resolve_nested_type_path(db, owner_path, index.from()).map(|(owner, _)| owner));
+    match owner.map(|owner| class_import(db, owner, index.from(), last)) {
+        Some(ClassImport::Found(targets)) => {
+            explicit.entry(key.clone()).or_default().extend(targets);
+            return;
+        }
+        // K03003: a function or property of a class that is no object.
+        Some(ClassImport::NeedsInstance) => {
             diagnostics.push(Diagnostic::with_args(
                 DiagnosticKind::KCannotBeImported,
                 at.span(),
                 [SmolStr::new(last)],
             ));
-        }
-        return;
-    }
-
-    // 2.5. A top-level function/property compiled onto a classpath package's
-    // synthetic Kotlin file-facade class: `import kotlinx.coroutines.runBlocking`.
-    // Step 1 (whole type) already ruled out a type named `runBlocking`; step 2
-    // (member of a type) never even tries, since `path[..len-1]`
-    // (`kotlinx.coroutines`) is a package, not a type, so `resolve_type_path`
-    // fails before reaching `find_member`. Kotlin source never names the
-    // facade class, so this needs its own package-scanning lookup — see
-    // `classpath_package_member`'s own doc comment for the full rationale.
-    // The same for a top-level declaration in Kotlin source, a member of its
-    // file's facade (ADR-0453).
-    let source = if path.len() >= 2 {
-        vlie_def::source_package_member(db, index.from(), &owner_package, last)
-    } else {
-        Vec::new()
-    };
-    if !source.is_empty() {
-        // K04002: every declaration the import names is private to another
-        // file (REQ-2527). The import still binds them, so each use reports
-        // the same access and navigation keeps the declaration.
-        if let Some(hidden) = source.first().filter(|_| {
-            source.iter().all(|member| {
-                member.is_private && !vlie_salsa::same_declaring_file(db, member.file, index.from())
-            })
-        }) {
-            diagnostics.push(Diagnostic::with_args(
-                DiagnosticKind::KInvisibleReference,
-                at.span(),
-                [
-                    SmolStr::new(last),
-                    SmolStr::new_static("private"),
-                    declaring_file_name(db, hidden.file),
-                ],
-            ));
-        }
-        let targets = explicit.entry(key.clone()).or_default();
-        for member in source {
-            targets.push(ImportTarget::Member {
-                owner: member.facade,
-                member_index: member.item_index,
-            });
-        }
-        return;
-    }
-    if path.len() >= 2 {
-        let mut members = vlie_def::classpath_package_members(
-            db,
-            vlie_def::ClassViewKey::of_file(db, index.from()),
-            &owner_package,
-            last,
-        )
-        .peekable();
-        if members.peek().is_some() {
-            explicit.entry(key.clone()).or_default().extend(members.map(
-                |(owner, member_index)| ImportTarget::Member {
-                    owner,
-                    member_index,
-                },
-            ));
             return;
         }
+        Some(ClassImport::Absent) | None => {}
     }
 
-    // 3. A bare package: `import a.b.subpackage`.
+    // 4. A bare package: `import a.b.subpackage`.
     if package_exists_for(db, path) {
         diagnostics.push(Diagnostic::new(
             DiagnosticKind::KPackageCannotBeImported,
@@ -1143,12 +1149,103 @@ fn resolve_kotlin_named_import<'db>(
         return;
     }
 
-    // 4. Nothing resolved.
+    // 5. Nothing resolved.
     diagnostics.push(Diagnostic::with_args(
         DiagnosticKind::KUnresolvedImport,
         at.span(),
         [SmolStr::new(dotted(path))],
     ));
+}
+
+/// What `import a.b.C.name` finds in the class `C`.
+enum ClassImport<'db> {
+    /// The class declares nothing of the name.
+    Absent,
+    /// It declares only functions and properties of the name, which take an
+    /// instance.
+    NeedsInstance,
+    Found(Vec<ImportTarget<'db>>),
+}
+
+/// What an import of `name` from the class `owner` brings into the file
+/// `from`. A nested class and an enum entry come from any class, a static
+/// member from a Java class, and a function or property only from an object,
+/// which has the one instance it can be called on. That includes what the
+/// object inherits.
+///
+/// Every overload is imported, since overload resolution chooses among them:
+/// `org.mockito.Mockito.mock` has eight.
+fn class_import<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    from: vlie_salsa::FileId,
+    name: &str,
+) -> ClassImport<'db> {
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let mut found = Vec::new();
+    if let vlie_def::NestedLookup::Declared(nested) =
+        vlie_def::resolve_nested_type_in(db, view, owner, name)
+    {
+        found.push(ImportTarget::Type(nested));
+    } else if let Some(alias) = vlie_def::declared_type_alias(db, view, owner, name) {
+        found.push(ImportTarget::TypeAlias(alias));
+    }
+    let own = find_members(db, from, owner, name);
+    if is_object_decl(db, owner) {
+        // Reading each parameter through its file's import map would make
+        // this query depend on itself when two files import from each other.
+        let members = crate::resolve::members_over_type_closure_keyed(
+            db,
+            owner,
+            name,
+            from,
+            false,
+            crate::resolve::ParamKeys::Written,
+        );
+        found.extend(members.into_iter().filter_map(|member| match member {
+            crate::types::ResolvedName::Member {
+                owner,
+                member_index,
+            } => Some(ImportTarget::Member {
+                owner,
+                member_index,
+            }),
+            _ => None,
+        }));
+    } else {
+        let decl = vlie_def::type_decl_from(db, from, owner);
+        let has_static = own.iter().any(|&member| {
+            decl.member(db, member).is_some_and(|member| {
+                member.modifiers.contains(vlie_def::Modifiers::STATIC)
+                    || matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant { .. })
+            })
+        });
+        if has_static {
+            found.extend(own.iter().map(|&member_index| ImportTarget::Member {
+                owner,
+                member_index,
+            }));
+        }
+    }
+    match (found.is_empty(), own.is_empty()) {
+        (false, _) => ClassImport::Found(found),
+        (true, false) => ClassImport::NeedsInstance,
+        (true, true) => ClassImport::Absent,
+    }
+}
+
+/// What `name` names after the class name `owner` in the Kotlin file `from`,
+/// as an import of it finds it; empty when it takes an instance.
+pub(crate) fn members_through_class<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    from: vlie_salsa::FileId,
+    name: &str,
+) -> Vec<ImportTarget<'db>> {
+    match class_import(db, owner, from, name) {
+        ClassImport::Found(targets) => targets,
+        ClassImport::NeedsInstance | ClassImport::Absent => Vec::new(),
+    }
 }
 
 /// The name of `file` as Kotlin's access diagnostics name a file, the last

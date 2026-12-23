@@ -10,7 +10,7 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 5 (`K07001`–`K07005`), all `Error`, all emitted, all with `Counterpart::Kotlinc`, with 10 gold fixtures total.
+- **Descriptors in `kind.rs`:** 5 (`K07001`–`K07005`), all `Error`, all emitted, all with `Counterpart::Kotlinc`, with 22 gold fixtures under `tests/diagnostics/kotlin/07-context-and-receivers/`, 9 of which fire a `K07*` code.
 - **Reserved cards:** 0.
 - **Emitting crates:**
 - `vlie-analysis` (`semantic/kotlin/receivers.rs`): `K07001`–`K07004`.
@@ -52,7 +52,7 @@ Every descriptor in this theme has severity `Error` and carries `Counterpart::Ko
 
 ### K07003 AmbiguousSuper
 
-- Trigger: `KotlinAmbiguousSuperCheck` flags an unqualified `super.m` (no `<Type>` qualifier child on `KT_SUPER_EXPR`) inside a `KT_CLASS_DECL` or `KT_OBJECT_DECL` when two or more resolved direct supertypes in the explicit supertype list have a bounded supertype closure (depth `< 16`) declaring a member named `m`. Qualified `super<Type>.m`, unresolved supertypes, and fewer than two resolved matches are skipped. (REQ-5903)
+- Trigger: `KotlinAmbiguousSuperCheck` flags an unqualified `super.m` (no `<Type>` qualifier child on `KT_SUPER_EXPR`) inside a `KT_CLASS_DECL` or `KT_OBJECT_DECL` when two or more resolved direct supertypes in the explicit supertype list have a bounded supertype closure (depth `< 16`) declaring a member named `m`. The `Object` superclass of an interface isn't counted. Qualified `super<Type>.m`, unresolved supertypes, and fewer than two resolved matches are skipped. (REQ-5903)
 - Message: `"Multiple supertypes define '{0}'. Specify the intended supertype in angle brackets, e.g. 'super<Type>.{0}'."`
 - Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/receivers.rs`); FIR `AMBIGUOUS_SUPER`.
 

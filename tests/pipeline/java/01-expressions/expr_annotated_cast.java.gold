@@ -415,9 +415,9 @@ Body {
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 159..161, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, safe: false) @Some(CstPtr { range: 141..161, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Annotated { annotations: [Annotation { name: Name("NonNull"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull } }, safe: false) @Some(CstPtr { range: 141..161, kind: CAST_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 199..201, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Cast(Idx::<Expr<'_>>(2), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 181..201, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Cast(Idx::<Expr<'_>>(2), Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }, Annotation { name: Name("B"), qualifier: None, arguments: [AnnotationArgument { name: None, class_literal: None, enum_constant: None, boolean: None, number: Some("1"), string_value: None, elements: None, annotation: None }], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown } }, safe: false) @Some(CstPtr { range: 181..201, kind: CAST_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 120..208, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(4))

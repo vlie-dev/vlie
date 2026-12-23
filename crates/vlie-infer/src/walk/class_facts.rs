@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The smart casts a class declared in a Kotlin body starts from.
+//!
+//! The members of an object literal or a local class are bodies of their
+//! own, and the facts that hold where the class is declared hold in them
+//! too. The declaring body records those facts by class, and each member's
+//! body starts from them.
+
+use vlie_hir::{ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, NarrowTarget};
+use vlie_types::InferTy;
+
+use crate::context::InferenceContext;
+
+use super::drive::Step;
+
+/// Record the facts that hold where the body declares `class`.
+pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
+    let facts: Vec<_> = ctx
+        .refinements
+        .facts()
+        // A local a closure reassigns has no stable type in the class.
+        .filter(|(target, _)| {
+            !matches!(target, NarrowTarget::Local(local)
+                if ctx.captured_mutable_locals.contains(local))
+        })
+        .collect();
+    if !facts.is_empty() {
+        ctx.class_facts.insert(class, facts.into_boxed_slice());
+    }
+}
+
+/// Start the body under inference from the facts recorded for the classes
+/// it is a member of, the outermost first.
+pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
+    // An extension's own receiver hides the one around the class.
+    let own_receiver = super::receivers::extension_type(ctx, None).is_some();
+    let mut facts = Vec::new();
+    let mut inner = ctx.func;
+    while let Some(site) = vlie_resolve::capture_site(ctx.db, inner) {
+        let declaring = crate::inference_cyclic(ctx.db, site.owner);
+        facts.push((site.owner, declaring.class_facts(site.class).to_vec()));
+        inner = site.owner;
+    }
+    for (owner, facts) in facts.into_iter().rev() {
+        for (target, fact) in facts {
+            let target = match target {
+                NarrowTarget::Local(binding) => NarrowTarget::Captured { owner, binding },
+                // Another body numbers its expressions differently.
+                NarrowTarget::ImplicitIt(_) => continue,
+                NarrowTarget::Property {
+                    kind: ImplicitReceiverKind::Extension,
+                    ..
+                } if own_receiver => continue,
+                kept => kept,
+            };
+            ctx.refinements.narrow_target(target, fact);
+        }
+    }
+}
+
+/// The type a read of the local `binding` of `owner`, a body around the
+/// class the body under inference is a member of, has here. The declaring
+/// body types the local, and its binding id means nothing here.
+pub(super) fn captured_local_type<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: FunctionLoc<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> Option<InferTy<'db>> {
+    let declared = crate::inference_cyclic(ctx.db, owner)
+        .binding_types
+        .get(binding)
+        .copied()?;
+    let target = NarrowTarget::Captured { owner, binding };
+    Some(InferTy::Resolved(
+        ctx.refinements
+            .narrowed_type_target(&target, declared, ctx.db),
+    ))
+}
+
+/// The local classes the Kotlin block `block` declares, each with the number
+/// of the block's statements before it.
+pub(super) fn declared_in_block<'db>(
+    ctx: &InferenceContext<'db>,
+    block: ExprId<'db>,
+    stmts: &[vlie_hir::StmtId<'db>],
+) -> Vec<(usize, InnerClass)> {
+    if ctx.bwsm.body.local_classes.is_empty() || super::flow::is_java(ctx) {
+        return Vec::new();
+    }
+    let range = ctx.expr_range(block);
+    let mut declared: Vec<_> = (0u32..)
+        .zip(&ctx.kotlin_sites().local_classes)
+        .filter_map(|(index, site)| {
+            let site = site.filter(|site| site.block == range)?;
+            let before = stmts
+                .iter()
+                .take_while(|&&stmt| {
+                    ctx.stmt_position(stmt)
+                        .is_none_or(|at| at < site.declared.start())
+                })
+                .count();
+            Some((before, InnerClass::Local(index)))
+        })
+        .collect();
+    declared.sort_by_key(|(before, _)| *before);
+    declared
+}
+
+/// Schedule the statements of a block, and each local class it declares
+/// where the class is declared.
+pub(super) fn schedule_statements<'db>(
+    ctx: &InferenceContext<'db>,
+    stack: &mut Vec<Step<'db>>,
+    block: ExprId<'db>,
+    stmts: &[vlie_hir::StmtId<'db>],
+) {
+    let mut classes = declared_in_block(ctx, block, stmts);
+    for (index, &stmt) in stmts.iter().enumerate().rev() {
+        while let Some((_, class)) = classes.pop_if(|(before, _)| *before > index) {
+            stack.push(Step::DeclareClass(class));
+        }
+        super::drive::sched_stmt(stack, stmt);
+    }
+    for (_, class) in classes.into_iter().rev() {
+        stack.push(Step::DeclareClass(class));
+    }
+}

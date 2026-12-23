@@ -115,7 +115,7 @@ Body {
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Call(method: "foo", args: [], type_args: []) @Some(CstPtr { range: 23..29, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["y"] }) @None
+    Idx::<Expr<'_>>(1) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
     Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 45..47, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Match(Idx::<Expr<'_>>(1), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }]) @Some(CstPtr { range: 9..49, kind: KT_WHEN_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(3)), ) @None
@@ -134,7 +134,7 @@ Scopes {
 
 ## Inference: f
   23..29      " foo()"              Call                <error>
-  <no range>  <?>                   Path                <error>
+  <no range>  <?>                   LocalRef            <error>
   45..47      " y"                  Path                String
   9..49       " when (var y = foo()) { is String -> y }"  Match               String
   <no range>  <?>                   Block               String

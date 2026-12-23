@@ -158,13 +158,13 @@ pub(super) fn type_receiver_call<'db>(
             }
         };
     };
-    // An extension in scope answers before a member the call can't access.
+    // An extension in scope answers before a member the call can't reach.
     if fallback == ArityFallback::Refused
         && let ResolvedName::Member {
             owner,
             member_index,
         } = &candidate.name
-        && super::resolve::kotlin_member_denied(ctx, *owner, *member_index)
+        && super::resolve::kotlin_member_hidden(ctx, lookup.tid, *owner, *member_index)
     {
         return None;
     }

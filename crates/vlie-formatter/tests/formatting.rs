@@ -404,6 +404,78 @@ fn preserves_error_nodes_and_multiline_literals_verbatim() {
     );
 }
 
+/// REQ-1420, REQ-1422: an error region that starts on the line of the Kotlin
+/// statement before it stays there. On a line of its own it would parse as
+/// another statement.
+#[test]
+fn an_error_after_a_kotlin_statement_stays_on_its_line() {
+    for (language, source, line) in [
+        (
+            Language::KotlinScript,
+            "val a = 1   2 \t 3\nval b=2\n",
+            "val a = 1 2 \t 3\n",
+        ),
+        (Language::KotlinScript, "2 \t 3   4\nval b=2\n", "2 3   4\n"),
+        (
+            Language::Kotlin,
+            "fun f(){\n  val a=1   2 \t 3\n  val b=2\n}\n",
+            "    val a = 1 2 \t 3\n    val b = 2\n",
+        ),
+        (
+            Language::Kotlin,
+            "val f={\n  g()   2 \t 3\n  h()\n}\n",
+            "    g() 2",
+        ),
+        (
+            Language::Kotlin,
+            "class A{\n  fun f(){}   2 \t 3\n  fun g(){}\n}\n",
+            "    fun f() {} 2 \t 3\n",
+        ),
+    ] {
+        let formatted = fmt(source, language);
+        assert!(formatted.contains(line), "{source}\n{formatted}");
+    }
+}
+
+/// The annotations and the `suspend` of a type stay in front of its `(`, and
+/// apart from it: `@A(T) -> S` would read `(T)` as the arguments of `@A`.
+#[test]
+fn kotlin_type_modifiers_stay_before_the_parenthesis() {
+    for source in [
+        "typealias F = @A() (T)\n",
+        "typealias F = @A (T) -> S\n",
+        "typealias F = (@A (T) -> S)\n",
+        "typealias F = @[A] (@[B] (T.() -> S).() -> S)\n",
+        "typealias F = @A @B suspend () -> Unit\n",
+        "val x: @A(1) (T) -> S = y\n",
+        "fun f(x: @A(1) (T), y: suspend (() -> Unit), z: suspend () -> Unit): @A (T) -> S = y\n",
+        "@A\n@B\nval x: @A @B (T) -> S = y\n",
+    ] {
+        assert_eq!(fmt(source, Language::Kotlin), source);
+    }
+}
+
+/// REQ-1420: removing the space or line break between these would join them
+/// into another token or a call.
+#[test]
+fn kotlin_code_stays_apart_where_joining_changes_it() {
+    for (source, line) in [
+        ("val a = 1.0..  .5\n", "val a = 1.0.. .5\n"),
+        ("val a = 1  ..  5\n", "val a = 1..5\n"),
+        (
+            "fun f(e: Int) {\n  when (e) {\n    in f\n    () -> 1\n  }\n}\n",
+            "        in f\n        ()\n",
+        ),
+        (
+            "fun f(e: Int) {\n  when (e) {\n    f()\n    -> 1\n  }\n}\n",
+            "        f() -> 1\n",
+        ),
+    ] {
+        let formatted = fmt(source, Language::Kotlin);
+        assert!(formatted.contains(line), "{source}\n{formatted}");
+    }
+}
+
 /// REQ-1422: a broken header region that recovery places inside the class body
 /// stays before the opening brace.
 #[test]

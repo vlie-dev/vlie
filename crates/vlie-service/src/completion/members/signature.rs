@@ -62,7 +62,7 @@ impl WrittenParam {
     /// `ty` as written, a type variable when it is one of `variables` or
     /// written as one.
     pub(super) fn of(ty: &TypeRef, variables: &[Name], kotlin: bool) -> Self {
-        match ty {
+        match ty.unannotated() {
             TypeRef::TypeVariable { .. } => Self::Variable,
             TypeRef::Named {
                 qualifier,

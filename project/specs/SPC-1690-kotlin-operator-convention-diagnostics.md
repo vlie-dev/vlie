@@ -29,7 +29,7 @@ Theme `18` covers Kotlin operator and convention diagnostics. Its four implement
 - **Trade-offs and reversal conditions:** Fixed-arity convention names are maintained in a hand-written table in `operators.rs`, and omitted return types are not checked here (under-reporting `K18001`/`K18003`). Move a rule out of declaration-site checking if it needs call-site types to be sound, or replace the fixed-arity table if a false `K18002` on valid Kotlin code shows a table cannot express a convention's arity rule.
 - Ambiguous convention resolution over a receiver's member closure reports `K06015` ConventionCallAmbiguity (theme `06`).
 - Nullable-receiver `for`-loop and destructuring conventions report `K12009` IteratorOnNullable and `K12010` ComponentFunctionOnNullable (theme `12`).
-- Property-delegate operator contracts (`provideDelegate`, `getValue`, `setValue`) report `K16006` and `K16007` (theme `16`).
+- Property-delegate operator contracts (`provideDelegate`, `getValue`, `setValue`) report `K16006`, `K16007` and `K16014`–`K16017` (theme `16`).
 - Expression result-type mismatches report `K08001` TypeMismatch (theme `08`).
 
 ## Behaviour

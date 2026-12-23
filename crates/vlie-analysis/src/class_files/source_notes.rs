@@ -383,7 +383,9 @@ fn name_segments(node: &SyntaxNode) -> Option<Vec<SmolStr>> {
         .filter_map(|e| e.into_token())
     {
         match token.kind() {
-            SyntaxKind::IDENT => segments.push(SmolStr::new(token.text())),
+            SyntaxKind::IDENT => {
+                segments.push(SmolStr::new(vlie_parser::identifier_name(token.text())));
+            }
             SyntaxKind::DOT => dots += 1,
             kind if kind.is_trivia() => {}
             _ => return None,

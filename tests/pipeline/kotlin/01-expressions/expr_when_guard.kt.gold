@@ -215,7 +215,7 @@ Scopes {
   76..78      " 1"                  Literal             Int
   86..88      " 0"                  Literal             Int
   37..90      " when(x) { is String if x.length > 0 -> 1"  Match               Int
-  21..90      " fun f(x: Any) = when(x) { is String if x.length > 0 -> 1"  Lambda              (Any) -> <error>
+  21..90      " fun f(x: Any) = when(x) { is String if x.length > 0 -> 1"  Lambda              (Any) -> Int
   7..92       " {"                  Block               Unit
 
 ## FileImportMap

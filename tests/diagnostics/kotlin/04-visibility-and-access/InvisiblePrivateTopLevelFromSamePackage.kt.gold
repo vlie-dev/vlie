@@ -16,5 +16,5 @@ fun peek(): Int =
 
 ## Diagnostics
   (count: 2)
-K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  11:5..11:13   "secret()"
+K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  11:5..11:11   "secret"
 K04002    KInvisibleReference                  Cannot access 'hidden': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  13:9..13:15   "hidden"

@@ -15,6 +15,9 @@
 //! supertypes of the other compilation's classes, which resolve through
 //! their declaring files' imports and which this module maps into the
 //! reader's view.
+//!
+//! The same boundary is where Kotlin reads a Java member's `int`, `void` or
+//! array as `kotlin.Int`, `kotlin.Unit` or an array class.
 
 use rustc_hash::FxHashMap;
 use vlie_def::ClassViewKey;
@@ -22,15 +25,17 @@ use vlie_salsa::Db;
 use vlie_types::{Type, TypeArg, TypeKind};
 
 /// `ty` as `view`'s compilation reads it: each workspace class at any depth
-/// that the view reads from its platform replaced by that platform class, and
-/// each `expect` class it sees an `actual` of by that `actual`.
-/// `ty` itself, rebuilding nothing, when the view replaces no class.
+/// that the view reads from its platform replaced by that platform class,
+/// each `expect` class it sees an `actual` of by that `actual`, and to Kotlin
+/// each primitive, `void` and array by the class Kotlin reads it as.
+/// `ty` itself, rebuilding nothing, when the view replaces nothing.
 pub(crate) fn canonicalize_type_in_view<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Type<'db> {
-    if view.compilation(db).is_none() || !vlie_def::has_reader_dependent_sources(db) {
+    let shadowed = view.compilation(db).is_some() && vlie_def::has_reader_dependent_sources(db);
+    if !shadowed && !(crate::kotlin_view::is_kotlin(view) && ty.has_java_type(db)) {
         return ty;
     }
 
@@ -92,6 +97,11 @@ fn replace<'db>(
     ty: Type<'db>,
     recur: impl Fn(Type<'db>) -> Type<'db> + Copy,
 ) -> Type<'db> {
+    if crate::kotlin_view::is_kotlin(view)
+        && let Some(read) = crate::kotlin_view::java_type_for_kotlin(db, view, ty, recur)
+    {
+        return read;
+    }
     let kind = match ty.kind(db) {
         TypeKind::Applied { base, args, outer } => TypeKind::Applied {
             base: vlie_def::canonical_in_view(db, view, *base),

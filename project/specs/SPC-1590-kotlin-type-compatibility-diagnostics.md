@@ -10,7 +10,7 @@ states: [REQ-5951]
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 18 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/` (7 firing `K08001` and 11 clean).
+- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 39 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/`, 25 of which fire `K08001`.
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in `let_binding_type`).
 
@@ -39,13 +39,14 @@ Every descriptor in this theme has severity `Error` and carries `Counterpart::Ko
 - An implicitly typed lambda initializer, `val m: Measure = { value -> 1 }` for a Kotlin `interface Measure` declared without `fun`, still has the inference variable Case C gave it, which `unify` would bind to `Measure`. `deferred_lambda_meets_no_interface` checks it before `unify` and reports `K08001` at the lambda with actual `(???) -> ???`, one `???` for each parameter, as kotlinc's actual of unknown parameter and result types. The variable stays unbound, so `K10006` reports the parameter.
 - A property selected from an object expression supplies its declared type to this check. For `val o = object { val z: String = "OK" }`, `o.z` is assignable to `String` and the check reports a mismatch when the declared type is `Int`.
 - Skipped when the mismatch is purely due to nullability (non-null forms are assignable; handed off to theme `12`).
-- Skipped when either `actual` or `expected` is an `Applied` type whose base class declares type parameters.
+- A generic type is compared with its arguments: `Cell<String?>` is no `Cell<String>`, and a read-only `List<String>` is no `MutableList<String>`.
+- An `if`, `when`, `try` or elvis initializer is also accepted when each of its results fits the declared type, whatever supertype the results share.
 - Skipped when either type contains a nested `TypeKind::Error` subterm.
-- An integer or floating-point literal initializer stays flexible (`InferTy::IntLiteral`, etc.) and adapts to a compatible declared numeric type, and so does a lambda literal's literal result against the declared function type's result: `val f: () -> Long = { 1 }` is clean. A lambda literal takes `suspend` from the declared function type; an anonymous `fun` doesn't, so `val s: suspend () -> Int = fun() = 1` reports a mismatch with actual `() -> Int`.
+- An untyped integer constant has every integer type that holds its value (`val b: Byte = 1`, but not `val b: Byte = 300`), and so does a lambda literal's literal result against the declared function type's result: `val f: () -> Long = { 1 }` is clean. A lambda literal takes `suspend` from the declared function type; an anonymous `fun` doesn't, so `val s: suspend () -> Int = fun() = 1` reports a mismatch with actual `() -> Int`.
 - Message: `"Initializer type mismatch: expected '{1}', actual '{0}'. Convert the value, or change the declared type."`
 - Emission: inference (`crates/vlie-infer/src/walk/flow.rs`); FIR `TYPE_MISMATCH` family (`INITIALIZER_TYPE_MISMATCH`, with `isMismatchDueToNullability = false`).
 
 ## Failure paths
 
 - The declared type remains the bound variable's type on a best-effort basis, so downstream expressions see the intended shape and the offending initializer is not re-flagged.
-- When either the declared or initializer type is not confidently known (unsolved inference variable, `TypeKind::Error`, or generic base), nothing is reported.
+- When either the declared or initializer type is not confidently known (unsolved inference variable or `TypeKind::Error`), nothing is reported.

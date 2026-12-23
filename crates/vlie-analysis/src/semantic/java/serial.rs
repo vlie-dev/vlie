@@ -656,13 +656,7 @@ fn check_field_type(field: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<
     if ty.kind() != SyntaxKind::CLASS_TYPE || serializable_type(&ty, cx) != Some(false) {
         return;
     }
-    let shown = SmolStr::new(
-        ty.descendants_with_tokens()
-            .filter_map(|e| e.into_token())
-            .filter(|t| !t.kind().is_trivia())
-            .map(|t| t.text().to_string())
-            .collect::<String>(),
-    );
+    let shown = SmolStr::new(vlie_parser::positioning::type_text(&ty));
     for declarator in field
         .children()
         .filter(|c| c.kind() == SyntaxKind::DECLARATOR)

@@ -463,12 +463,14 @@ fn extensions<'db>(
         ));
     }
     let mut checker = vlie_infer::SubtypeChecker::new(db, access.view);
+    let from = file.file_id(db);
     for (package, declared) in lookups {
-        for candidate in vlie_def::source_extensions(db, &package, declared) {
+        for candidate in vlie_def::source_package_members(db, from, &package, declared)
+            .into_iter()
+            .filter(|m| m.is_extension && m.is_function)
+        {
             let id = MemberId::new(candidate.facade, candidate.item_index);
-            if !vlie_def::compilation_sees(db, file.file_id(db), candidate.file)
-                || out.contains(&id)
-            {
+            if out.contains(&id) {
                 continue;
             }
             let decl = type_decl(db, access.view, id.owner);

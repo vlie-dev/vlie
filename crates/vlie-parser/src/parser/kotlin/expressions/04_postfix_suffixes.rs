@@ -216,6 +216,9 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                     let nm = p.start();
                     p.bump_remap(SyntaxKind::IDENT);
                     nm.complete(p, SyntaxKind::KT_NAME_REF);
+                } else if p.at(SyntaxKind::L_PAREN) {
+                    // `x?.(f)()` calls the function value `f` with receiver `x`.
+                    parse_primary(p);
                 } else {
                     p.error_diagnostic(DiagnosticKind::KExpectedIdentAfterSafeDot);
                 }
@@ -315,6 +318,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
             // Index: foo[i]
             SyntaxKind::L_BRACKET => {
                 let m = lhs.precede(p);
+                let saved_ctx = p.context_error_code;
                 p.with_disabled_newlines(|p| {
                     p.bump(); // [
                     if p.context_error_code.is_none() {
@@ -334,7 +338,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                         }
                         skip_to_index_recovery(p);
                         while p.eat(SyntaxKind::COMMA) {
-                            // A trailing comma (`arr[i, j,]`) closes the list.
+                            // A comma may follow the last index.
                             if p.at(SyntaxKind::R_BRACKET) {
                                 break;
                             }
@@ -353,6 +357,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                     }
                     p.kt_expect(SyntaxKind::R_BRACKET);
                 });
+                p.context_error_code = saved_ctx;
                 lhs = m.complete(p, SyntaxKind::KT_INDEX_EXPR);
             }
             // Trailing lambda (without preceding call parens): foo { } or foo { } { }

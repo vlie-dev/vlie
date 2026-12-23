@@ -5,7 +5,10 @@ fun empty(): IntArray = []
 fun single(): IntArray = [42]
 
 ## Diagnostics
-  (count: 0)
+  (count: 3)
+K27016    KCollectionLiteralNotEnabled         Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'.  2:28..2:37    "[1, 2, 3]"
+K27016    KCollectionLiteralNotEnabled         Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'.  3:25..3:27    "[]"
+K27016    KCollectionLiteralNotEnabled         Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'.  4:26..4:30    "[42]"
 
 ## Lexer
 LINE_COMMENT                32  "// LANGUAGE: +CollectionLiterals"
@@ -191,14 +194,14 @@ Scopes {
   61..62      "1"                   Literal             Int
   63..65      " 2"                  Literal             Int
   66..68      " 3"                  Literal             Int
-  59..69      " [1, 2, 3]"          ArrayInit           Array<Int>
+  59..69      " [1, 2, 3]"          ArrayInit           IntArray
 
 ## Inference: empty
-  93..96      " []"                 ArrayInit           Array<<error>>
+  93..96      " []"                 ArrayInit           IntArray
 
 ## Inference: single
   123..125    "42"                  Literal             Int
-  121..126    " [42]"               ArrayInit           Array<Int>
+  121..126    " [42]"               ArrayInit           IntArray
 
 ## FileImportMap
 language: Kotlin

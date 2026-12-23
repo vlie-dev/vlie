@@ -247,7 +247,7 @@ Body {
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 226..235, kind: DECLARATOR })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [Name("Outer")], name: Name("Inner"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 226..235, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Annotated { annotations: [Annotation { name: Name("NonNull"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [Name("Outer")], name: Name("Inner"), type_args: [], qualifier_args: [], nullable: NotNull } }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 226..235, kind: DECLARATOR })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Null }) @Some(CstPtr { range: 230..235, kind: LITERAL_EXPR })

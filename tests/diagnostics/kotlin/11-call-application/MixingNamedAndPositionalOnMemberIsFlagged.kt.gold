@@ -1,12 +1,13 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=250881f064cb3d61 NO_VALUE_FOR_PARAMETER@5:9 MIXING_NAMED_AND_POSITIONAL_ARGUMENTS@5:21
 class C {
     fun f(a: Int, b: Int, c: Int) {}
     fun g() {
-        f(1, b = 2, 3)
+        f(1, c = 2, 3)
                  // ^ K11007
     }
 }
 
 ## Diagnostics
   (count: 1)
-K11007    KMixingNamedAndPositionalArguments   A positional argument cannot follow a named argument in the call to 'f'. Move it before the named arguments, or name it.  4:21..4:22    "3"
+K11007    KMixingNamedAndPositionalArguments   A positional argument cannot follow a named argument in the call to 'f'. Move it before the named arguments, or name it.  5:21..5:22    "3"

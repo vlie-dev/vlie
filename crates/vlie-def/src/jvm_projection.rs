@@ -1095,7 +1095,10 @@ impl<'a> TypeMapper<'a> {
     }
 
     fn argument(&self, arg: &TypeRef, owner: &str, index: usize) -> TypeRef {
-        let TypeRef::Annotated { annotations, inner } = arg else {
+        let TypeRef::Annotated {
+            annotations, inner, ..
+        } = arg
+        else {
             return self.map(arg, Position::Reference);
         };
         let mapped = self.map(inner, Position::Reference);

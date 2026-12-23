@@ -10,4 +10,4 @@ fun b(cond: Boolean) {
 
 ## Diagnostics
   (count: 1)
-K19006    KNotAFunctionLabel                   This label names a loop, not a function, so it cannot be a 'return' target. Use a plain 'return', or label a function literal instead.  4:19..4:25    "@outer"
+K19006    KNotAFunctionLabel                   This label does not name a function, so it cannot be a 'return' target. Use a plain 'return', or label a function literal instead.  4:19..4:25    "@outer"

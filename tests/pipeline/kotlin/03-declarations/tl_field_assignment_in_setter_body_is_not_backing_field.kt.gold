@@ -103,7 +103,7 @@ KT_SOURCE_FILE
               KT_LITERAL_EXPR
                 WHITESPACE " "
                 INT_LITERAL "1"
-            KT_BINARY_EXPR
+            KT_ASSIGNMENT_STMT
               KT_NAME_EXPR
                 KT_NAME_REF
                   NEWLINE "\n"

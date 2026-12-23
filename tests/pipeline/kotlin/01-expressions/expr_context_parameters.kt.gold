@@ -527,19 +527,19 @@ Body {
     Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 107..149, kind: KT_PROPERTY_DECL })
     Idx::<Binding<'_>>(1) = "v" @Some(CstPtr { range: 9..170, kind: KT_PROPERTY_DECL })
     Idx::<Binding<'_>>(2) = "topLevel" @Some(CstPtr { range: 170..255, kind: KT_FUN_DECL })
-    Idx::<Binding<'_>>(3) = "local" @Some(CstPtr { range: 285..348, kind: KT_FUN_DECL })
-    Idx::<Binding<'_>>(4) = "testLocalFun" @Some(CstPtr { range: 255..381, kind: KT_FUN_DECL })
-    Idx::<Binding<'_>>(5) = "f" @Some(CstPtr { range: 447..484, kind: KT_PROPERTY_DECL })
-    Idx::<Binding<'_>>(6) = "testContextLambda" @Some(CstPtr { range: 381..502, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(3) = "testLocalFun" @Some(CstPtr { range: 255..381, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(4) = "local" @Some(CstPtr { range: 285..348, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(5) = "testContextLambda" @Some(CstPtr { range: 381..502, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(6) = "f" @Some(CstPtr { range: 447..484, kind: KT_PROPERTY_DECL })
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 107..149, kind: KT_PROPERTY_DECL })
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..170, kind: KT_PROPERTY_DECL })
     Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 170..255, kind: KT_FUN_DECL })
-    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 285..348, kind: KT_FUN_DECL })
-    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 255..381, kind: KT_FUN_DECL })
-    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 447..484, kind: KT_PROPERTY_DECL })
-    Idx::<Pat<'_>>(6) = Pat::Bind(Idx::<Binding<'_>>(6)) @Some(CstPtr { range: 381..502, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 285..348, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 255..381, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(6)) @Some(CstPtr { range: 447..484, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(6) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 381..502, kind: KT_FUN_DECL })
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 107..149, kind: KT_PROPERTY_DECL })
@@ -595,15 +595,15 @@ Scopes {
   Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
   Idx::<ScopeData<'_>>(5) = Block (parent: Idx::<ScopeData<'_>>(4), bindings: [Idx::<Binding<'_>>(2)])
   Idx::<ScopeData<'_>>(6) = Lambda (parent: Idx::<ScopeData<'_>>(5), bindings: [])
-  Idx::<ScopeData<'_>>(7) = Block (parent: Idx::<ScopeData<'_>>(5), bindings: [Idx::<Binding<'_>>(4)])
+  Idx::<ScopeData<'_>>(7) = Block (parent: Idx::<ScopeData<'_>>(5), bindings: [Idx::<Binding<'_>>(3)])
   Idx::<ScopeData<'_>>(8) = Lambda (parent: Idx::<ScopeData<'_>>(7), bindings: [])
-  Idx::<ScopeData<'_>>(9) = Block (parent: Idx::<ScopeData<'_>>(8), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(9) = Block (parent: Idx::<ScopeData<'_>>(8), bindings: [Idx::<Binding<'_>>(4)])
   Idx::<ScopeData<'_>>(10) = Lambda (parent: Idx::<ScopeData<'_>>(9), bindings: [])
   Idx::<ScopeData<'_>>(11) = Lambda (parent: Idx::<ScopeData<'_>>(9), bindings: [])
-  Idx::<ScopeData<'_>>(12) = Block (parent: Idx::<ScopeData<'_>>(7), bindings: [Idx::<Binding<'_>>(6)])
+  Idx::<ScopeData<'_>>(12) = Block (parent: Idx::<ScopeData<'_>>(7), bindings: [Idx::<Binding<'_>>(5)])
   Idx::<ScopeData<'_>>(13) = Lambda (parent: Idx::<ScopeData<'_>>(12), bindings: [])
   Idx::<ScopeData<'_>>(14) = Lambda (parent: Idx::<ScopeData<'_>>(13), bindings: [])
-  Idx::<ScopeData<'_>>(15) = Block (parent: Idx::<ScopeData<'_>>(13), bindings: [Idx::<Binding<'_>>(5)])
+  Idx::<ScopeData<'_>>(15) = Block (parent: Idx::<ScopeData<'_>>(13), bindings: [Idx::<Binding<'_>>(6)])
 }
 
 ## Inference: f

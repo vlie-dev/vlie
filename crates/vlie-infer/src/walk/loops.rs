@@ -4,23 +4,23 @@
 //! Normal completion of loops in the forward inference walk.
 
 use rustc_hash::FxHashSet;
-use vlie_hir::{Body, Expr, ExprId, HirNode, LabelId, LiteralKind, UnaryOp, each_child};
+use vlie_hir::{Body, Expr, ExprId, HirNode, LiteralKind, UnaryOp, each_child};
 
 use crate::context::InferenceContext;
 
 /// A conditional loop has a synthetic break. An explicit break exits the
 /// innermost loop or Java switch statement unless it names a label.
-pub(super) fn can_exit<'db>(
-    ctx: &InferenceContext<'db>,
-    id: ExprId<'db>,
-    root: ExprId<'db>,
-    label: Option<LabelId>,
-) -> bool {
+pub(super) fn can_exit<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> bool {
     let java = super::flow::is_java(ctx);
     let body = &ctx.bwsm.body;
+    let label = match body.exprs[id] {
+        Expr::Loop { label, .. } => label,
+        _ => None,
+    };
     // Carry the nearest unlabeled break target with each pending subtree.
     // HIR labels are unique IDs, so a named jump needs no name lookup.
-    let mut pending = vec![(HirNode::Expr(root), id)];
+    let mut pending = Vec::new();
+    each_child(body, HirNode::Expr(id), |child| pending.push((child, id)));
     let mut seen = FxHashSet::default();
     while let Some((node, mut nearest)) = pending.pop() {
         if !seen.insert((node, nearest)) {

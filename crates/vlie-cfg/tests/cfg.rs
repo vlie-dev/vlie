@@ -151,6 +151,143 @@ fn while_loop() {
     );
 }
 
+/// JLS 14.14.1.3: a `continue` runs the update list before the next test.
+#[test]
+fn a_continue_in_a_for_runs_its_update() {
+    check_java_cfg(
+        "class C { void f(int n) { for (int i = 0; i < n; i++) { continue; } } }",
+        ".f",
+        expect![[r#"
+            entry=bb0 exit=bb1 locals=2
+            bb0:
+                expr e0
+                declare v1
+                write v1
+                goto bb2
+            bb1:
+                unreachable
+            bb2:
+                read v1
+                read v0
+                expr e3
+                branch -> bb6 | bb5
+            bb3:
+                read v1
+                write v1
+                goto bb2
+            bb4:
+                goto bb1
+            bb5:
+                goto bb4
+            bb6:
+                goto bb7
+            bb7:
+                goto bb3
+        "#]],
+    );
+}
+
+/// JLS 14.10: a run without assertions skips the condition and the message.
+#[test]
+fn an_assert_can_be_skipped() {
+    check_java_cfg(
+        "class C { void f(int n) { assert n > 0 : n; } }",
+        ".f",
+        expect![[r#"
+            entry=bb0 exit=bb1 locals=1
+            bb0:
+                switch -> bb2, default bb4
+            bb1:
+                unreachable
+            bb2:
+                read v0
+                expr e1
+                expr e2
+                branch -> bb4 | bb3
+            bb3:
+                read v0
+                throw -> bb1
+            bb4:
+                goto bb1
+        "#]],
+    );
+}
+
+/// JLS 14.20.3.1: what `close()` throws on its own goes to the handler
+/// outside, and what it throws while an exception is on its way is
+/// suppressed, so both ends of that copy re-raise the first exception.
+#[test]
+fn a_resource_close_keeps_the_exception_on_its_way() {
+    check_java_cfg(
+        "class C { void f(AutoCloseable r) throws Exception { try (r) { } } }",
+        ".f",
+        expect![[r#"
+            entry=bb0 exit=bb1 locals=2
+            bb0:
+                goto bb2
+            bb1:
+                unreachable
+            bb2:
+                goto bb3
+                exc -> bb1
+            bb3:
+                read v0
+                declare v1
+                write v1
+                goto bb6
+                exc -> bb1
+            bb4:
+                read v1
+                expr e3
+                expr e4
+                branch -> bb8 | bb9
+                exc -> bb1
+            bb5:
+                read v1
+                expr e3
+                expr e4
+                branch -> bb12 | bb13
+                exc -> bb1
+            bb6:
+                goto bb7
+                exc -> bb5
+            bb7:
+                goto bb4
+                exc -> bb5
+            bb8:
+                read v1
+                expr e6
+                goto bb10
+                exc -> bb1
+            bb9:
+                goto bb10
+                exc -> bb1
+            bb10:
+                goto bb15
+                exc -> bb1
+            bb11:
+                throw -> bb1
+                exc -> bb1
+            bb12:
+                read v1
+                expr e6
+                goto bb14
+                exc -> bb11
+            bb13:
+                goto bb14
+                exc -> bb11
+            bb14:
+                goto bb11
+                exc -> bb11
+            bb15:
+                goto bb16
+                exc -> bb1
+            bb16:
+                goto bb1
+        "#]],
+    );
+}
+
 #[test]
 fn try_catch_finally() {
     check_java_cfg(

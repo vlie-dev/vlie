@@ -99,7 +99,7 @@ pub(crate) fn import_directive(node: &SyntaxNode) -> Option<(ImportItem, ImportS
             NodeOrToken::Node(n) if n.kind() == SyntaxKind::KT_NAME_REF => {
                 if let Some(name) = KtNameRef::cast(n)
                     .and_then(|nr| nr.ident_token())
-                    .map(|t| Name::new(t.text()))
+                    .map(|t| Name::new(vlie_parser::identifier_name(t.text())))
                 {
                     path_segs.push(name);
                 }
@@ -107,7 +107,7 @@ pub(crate) fn import_directive(node: &SyntaxNode) -> Option<(ImportItem, ImportS
             NodeOrToken::Node(n) if n.kind() == SyntaxKind::KT_NAME => {
                 alias = KtName::cast(n)
                     .and_then(|nm| nm.ident_token())
-                    .map(|t| Name::new(t.text()));
+                    .map(|t| Name::new(vlie_parser::identifier_name(t.text())));
             }
             NodeOrToken::Token(t) => match t.kind() {
                 // Un-wrapped fallback: bare IDENT path/alias segments.
@@ -118,10 +118,10 @@ pub(crate) fn import_directive(node: &SyntaxNode) -> Option<(ImportItem, ImportS
                     }
                     first_ident = false;
                     if after_as {
-                        alias = Some(Name::new(t.text()));
+                        alias = Some(Name::new(vlie_parser::identifier_name(t.text())));
                         after_as = false;
                     } else {
-                        path_segs.push(Name::new(t.text()));
+                        path_segs.push(Name::new(vlie_parser::identifier_name(t.text())));
                     }
                 }
                 SyntaxKind::KT_AS_KW => after_as = true,

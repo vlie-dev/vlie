@@ -62,7 +62,7 @@ KT_SOURCE_FILE
         KT_BLOCK
           WHITESPACE " "
           L_BRACE "{"
-          KT_BINARY_EXPR
+          KT_ASSIGNMENT_STMT
             KT_NAME_EXPR
               KT_NAME_REF
                 WHITESPACE " "
@@ -93,7 +93,7 @@ Body {
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 23..25, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 28..30, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::CompoundAssign(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 23..30, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::CompoundAssign(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 23..30, kind: KT_ASSIGNMENT_STMT })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 21..32, kind: KT_BLOCK })
     Idx::<Expr<'_>>(4) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 9..32, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..34, kind: KT_BLOCK })

@@ -474,6 +474,7 @@ fn shown(db: &dyn Db, ty: Type<'_>) -> bool {
         TypeKind::Never
         | TypeKind::Unit
         | TypeKind::Primitive(_)
+        | TypeKind::IntegerLiteral(_)
         | TypeKind::TypeParam { .. }
         | TypeKind::Alias { .. } => true,
         TypeKind::Applied { args, outer, .. } => {
@@ -562,7 +563,11 @@ mod tests {
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
         let found = labels(&db, file);
-        assert_eq!(found, [": Int", ": Box", ": Box", ": Box"], "{found:?}");
+        assert_eq!(
+            found,
+            [": Int", ": Box", ": Box", ": Box", "it: Box"],
+            "{found:?}"
+        );
     }
 
     /// An `it` hint goes right after its lambda's `{`, past the trivia the

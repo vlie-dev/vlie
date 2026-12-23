@@ -59,10 +59,11 @@ When a labeled Kotlin break or continue binds to a labeled construct that is not
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/ReturnToLabeledCall.kt]
 
-When a labeled Kotlin return binds to an explicit label on a loop, the syntax analysis MUST report K19006 NotAFunctionLabel.
+When a labeled Kotlin return binds to an explicit label on a loop, a call or any other expression that isn't a function literal or an anonymous function, the syntax analysis MUST report K19006 NotAFunctionLabel.
 
 ## REQ-6507
 
@@ -78,11 +79,11 @@ When a single Kotlin statement carries more than one label, the syntax analysis 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossCrossinlineParamIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNoinlineParamIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNonInlineInsideInlineIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossCrossinlineParamIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNoinlineParamIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNonInlineInsideInlineIsFlagged.kt, tests/diagnostics/kotlin/19-control-flow-jumps/ReturnToOuterFunctionByLabel.kt]
 
-When an unlabeled Kotlin return inside a lambda must cross a lambda frame that is not inline-transparent to reach its function, the flow analysis MUST report K19009 ReturnNotAllowed.
+When an unlabeled Kotlin return, or one labeled with the name of the function around it, must cross a lambda frame that is not inline-transparent to reach its function, the flow analysis MUST report K19009 ReturnNotAllowed. When the function a label names is outside another function or class, the semantic analysis MUST report it.
 
 ## REQ-6510
 

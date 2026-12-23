@@ -223,7 +223,7 @@ impl SyntaxCheck for ModifierListCheck {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -296,7 +296,7 @@ impl SyntaxCheck for DuplicateModifier {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -338,7 +338,7 @@ impl SyntaxCheck for ConflictingModifiers {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -387,7 +387,7 @@ impl SyntaxCheck for ModifierNotApplicable {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(

@@ -217,12 +217,7 @@ impl SyntaxCheck for StructureCheck {
                         .is_some_and(|p| !matches!(p.kind(), CLASS_LITERAL_EXPR | METHOD_REF_EXPR))
                 {
                     let range = array.text_range();
-                    let written: String = array
-                        .descendants_with_tokens()
-                        .filter_map(|e| e.into_token())
-                        .filter(|t| !t.kind().is_trivia())
-                        .map(|t| t.text().to_string())
-                        .collect();
+                    let written = crate::positioning::type_text(&array);
                     out.push(reported_after_construct(
                         Diagnostic::new(DiagnosticKind::JDotClassExpected, range),
                         &array.clone().into(),

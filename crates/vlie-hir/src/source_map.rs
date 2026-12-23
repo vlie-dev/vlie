@@ -7,6 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
 use vlie_common::{Diagnostic, SyntaxKind};
+use vlie_def::Annotation;
 
 use crate::{BindingId, ExprId, PatId, StmtId};
 
@@ -69,19 +70,12 @@ pub struct BodySourceMap<'db> {
     /// the inline function boundary. HIR consumers that process jump expressions should
     /// check this map when `target`/`label` is `None` to see if a resolution is pending.
     pub unresolved_jump_labels: FxHashMap<ExprId<'db>, SmolStr>,
-    /// Explicit labels attached to lowered expressions (`label@ { ... }`), keyed by the
-    /// inner expression so consumers can match `Expr::Return::target` against a labeled
-    /// lambda or anonymous function.
-    pub labeled_exprs: FxHashMap<ExprId<'db>, crate::LabelId>,
     /// Kotlin `Expr::Call` nodes whose last argument was written as a trailing lambda
     /// outside parentheses (`f { ... }`, `f(a) { ... }`).
     pub trailing_lambda_calls: FxHashSet<ExprId<'db>>,
     /// Kotlin `Expr::Lambda` nodes of a `fun` written with an expression body
     /// and no return type, whose type the body gives it.
     pub implicit_return_funs: FxHashSet<ExprId<'db>>,
-    /// The receiver type each Kotlin `Expr::Lambda` of a `fun` declares, for
-    /// a local extension function or a `fun` expression with a receiver.
-    pub fun_receivers: FxHashMap<ExprId<'db>, vlie_def::TypeRef>,
     /// Where the `{` of each Kotlin block written with braces stands, keyed by
     /// its `Expr::Block`, whose own range starts at the node's leading trivia.
     /// A lambda literal's body is written without a block of its own.
@@ -106,7 +100,8 @@ pub struct BodySourceMap<'db> {
     /// reports a pattern control falls into there (JLS 14.11.1).
     pub binding_pattern_heads: FxHashMap<ExprId<'db>, (TextRange, bool)>,
     /// The identifier naming the member of a Java method call or field
-    /// access, keyed by the call or access.
+    /// access, or what a Kotlin call or access selects, keyed by the call or
+    /// access.
     pub member_names: FxHashMap<ExprId<'db>, TextRange>,
     /// Each name two operands of one Java `&&`, `||` or `?:` both introduce
     /// a pattern variable of where neither sees the other's, at the
@@ -138,6 +133,11 @@ pub struct BodySourceMap<'db> {
     /// `Integer` stood in parentheses, which javac's `Attr.visitParens`
     /// rejects for a type or a package.
     pub parenthesized: FxHashMap<ExprId<'db>, TextRange>,
+    /// The annotations before each sized dimension of a Java array creation,
+    /// `@A` in `new int @A [3]` (JLS 9.7.4), keyed by the creation, for one
+    /// that writes some. The creation has an expression for such a dimension
+    /// and no type to hold them. An unsized one's stay on its element type.
+    pub dimension_annotations: FxHashMap<ExprId<'db>, Box<[Box<[Annotation]>]>>,
     /// Names that may capture locals in code outside the body's graphs.
     /// These include anonymous and local class members, object literals,
     /// and Kotlin local function parameter defaults.
@@ -153,6 +153,20 @@ pub struct BodySites<'db> {
     pub java: JavaSites<'db>,
     /// The sites the inference walk reads from Kotlin syntax.
     pub kotlin: KotlinSites<'db>,
+}
+
+impl BodySites<'_> {
+    /// The scope of the local class at `index` in `Body::local_classes`.
+    pub fn local_class_scope(&self, index: usize) -> Option<LocalClassScope> {
+        if let Some(scope) = self.kotlin.local_classes.get(index) {
+            return *scope;
+        }
+        let site = self.java.local_classes.get(index)?.as_ref()?;
+        Some(LocalClassScope {
+            declared: site.declared,
+            block: site.block?,
+        })
+    }
 }
 
 /// Where javac reports a diagnostic about a construct: the construct's range
@@ -368,9 +382,10 @@ pub struct KotlinSites<'db> {
     /// call or the left side of a callable reference, the only places a
     /// class name stands as a qualifier and not a value.
     pub qualifier_names: FxHashSet<ExprId<'db>>,
-    /// The names `it` written in a lambda that declares no parameters,
-    /// which gives them its implicit one.
-    pub implicit_it: FxHashSet<ExprId<'db>>,
+    /// Each name `it` written in a lambda that declares no parameters, whose
+    /// implicit one it names, with the first such name of that lambda, which
+    /// stands for the parameter.
+    pub implicit_it: FxHashMap<ExprId<'db>, ExprId<'db>>,
     /// The lambda literals written without a parameter list, `{ it }` and
     /// `{ true }` but not `{ -> true }` or an anonymous `fun`, which Kotlin
     /// gives the implicit parameter `it` when their target takes one.
@@ -381,6 +396,20 @@ pub struct KotlinSites<'db> {
     /// The names of the dotted chain a simple name heads, the name itself
     /// first, each with its range, `a.b.c` for `a`.
     pub dotted_names: FxHashMap<ExprId<'db>, Box<[(SmolStr, TextRange)]>>,
+    /// Where each local class the body declares stands and is in scope, in
+    /// `Body::local_classes` order; `None` for one whose syntax is gone.
+    pub local_classes: Box<[Option<LocalClassScope>]>,
+}
+
+/// Where the name of a local class is in scope: from its declaration to the
+/// end of the block that holds it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct LocalClassScope {
+    /// The class declaration's range.
+    pub declared: TextRange,
+    /// The range of the block, or in Java also the switch block statement
+    /// group, that holds the declaration.
+    pub block: TextRange,
 }
 
 /// The resource an implicit try-with-resources `close()` closes.
@@ -432,6 +461,14 @@ impl<'db> BodySourceMap<'db> {
         self.binding_names.get(binding).copied()
     }
 
+    /// Whether `binding` is the name of a Kotlin local function.
+    pub fn is_kotlin_local_function(&self, binding: BindingId<'db>) -> bool {
+        self.binding_map_back
+            .get(binding)
+            .and_then(|ptr| ptr.as_ref())
+            .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_FUN_DECL)
+    }
+
     /// The range `expr` was lowered from, or an empty range for a synthetic
     /// expression, which has no syntax of its own. Callers read that
     /// emptiness as the sign of a synthetic expression, so a diagnostic about
@@ -466,12 +503,12 @@ impl<'db> BodySourceMap<'db> {
 
     /// The range a diagnostic about `expr` is reported at.
     ///
-    /// A desugared `for` loop's `iterator()` and `next()` calls, a
+    /// A desugared `for` loop's operations on what it iterates over, a
     /// destructuring `componentN()` call or field access and a
     /// try-with-resources `close()` call have no syntax of their own, and
     /// every diagnostic must point at source text, so this walks toward the
     /// nearest expression that has some: a recorded report site, a call's or
-    /// a field access's receiver, or the declaration a local reference names.
+    /// a field access's receiver, what a `for` operation applies to, or the declaration a local reference names.
     pub fn expr_diagnostic_range(
         &self,
         body: &crate::Body<'db>,
@@ -490,6 +527,7 @@ impl<'db> BodySourceMap<'db> {
                     receiver: Some(r), ..
                 } => expr = *r,
                 crate::Expr::FieldAccess { receiver, .. } => expr = *receiver,
+                crate::Expr::ForEach { source, .. } => expr = *source,
                 crate::Expr::LocalRef(binding) => return self.binding_range(*binding),
                 _ => return range,
             }

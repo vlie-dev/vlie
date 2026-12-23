@@ -14,8 +14,8 @@ use crate::ir::{
 };
 
 use super::{
-    SyntaxElement, allows_preceding_line_suffix, format_token, last_sig_token,
-    needs_space_between_elements, significant_children, verbatim_run,
+    SyntaxElement, allows_preceding_line_suffix, error_continues_line, format_token,
+    last_sig_token, needs_space_between_elements, significant_children, verbatim_run,
 };
 
 /// Formats a brace-delimited block or body (`{ items... }`) with line breaks
@@ -91,6 +91,10 @@ where
             }
         }
         let mut prev_node: Option<SyntaxNode> = None;
+        let newlines_end_statements = matches!(
+            node.kind(),
+            SyntaxKind::KT_BLOCK | SyntaxKind::KT_CLASS_BODY
+        );
         let runs =
             members.chunk_by(|a, b| a.kind() == SyntaxKind::ERROR && b.kind() == SyntaxKind::ERROR);
         for (idx, run) in runs.enumerate() {
@@ -104,6 +108,10 @@ where
                 };
                 if blank {
                     body.push(empty_line());
+                } else if newlines_end_statements
+                    && error_continues_line(prev_node.as_ref(), item, comments)
+                {
+                    body.push(space());
                 } else {
                     body.push(hard_line());
                 }
@@ -300,12 +308,15 @@ fn format_list(
 
     let mut open_tok: Option<SyntaxToken> = None;
     let mut close_tok: Option<SyntaxToken> = None;
+    let mut prefix: Vec<SyntaxElement> = Vec::new();
     let mut inner: Vec<SyntaxElement> = Vec::new();
 
     for child in children {
         match &child {
             NodeOrToken::Token(tok) if tok.kind() == open_kind && open_tok.is_none() => {
                 open_tok = Some(tok.clone());
+                // The annotations of a parenthesized Kotlin type come first.
+                prefix = std::mem::take(&mut inner);
             }
             NodeOrToken::Token(tok) if tok.kind() == close_kind => {
                 if let Some(prev) = close_tok.replace(tok.clone()) {
@@ -317,6 +328,22 @@ fn format_list(
     }
 
     let mut out = Vec::new();
+    for (idx, item) in prefix.iter().enumerate() {
+        out.push(match item {
+            NodeOrToken::Node(child) => format_child(child),
+            NodeOrToken::Token(tok) => format_token(tok, comments),
+        });
+        let next = prefix
+            .get(idx + 1)
+            .cloned()
+            .or_else(|| open_tok.clone().map(NodeOrToken::Token));
+        if let Some(next) = next {
+            out.push(line_suffix_boundary());
+            if needs_space_between_elements(item, &next, comments) {
+                out.push(space());
+            }
+        }
+    }
     if let Some(ref open) = open_tok {
         out.push(format_token(open, comments));
     }

@@ -8,9 +8,7 @@ class C {
 }
 
 ## Diagnostics
-  (count: 2)
-K06001    KUnresolvedTypeRef                   Unresolved reference 'TA' in type position. Import the type, add the dependency, or correct the name.  6:17..6:19    "TA"
-K06004    KUnresolvedReference                 Unresolved reference 'TA'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:22..6:26    "TA()"
+  (count: 0)
 
 ## Lexer
 KT_CLASS_KW                  5  "class"
@@ -129,7 +127,7 @@ Scopes {
 }
 
 ## Inference: C.test
-  61..66      " TA()"               Call                <error>
+  61..66      " TA()"               Call                A
 
 ## FileImportMap
 language: Kotlin

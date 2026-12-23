@@ -413,7 +413,7 @@ fn fun_name(fun: &SyntaxNode) -> Option<SmolStr> {
             n.children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| SmolStr::new(t.text()))
+                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
         })
 }
 
@@ -448,5 +448,5 @@ fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
         .filter_map(|c| c.into_token())
         .filter(|t| t.kind() == SyntaxKind::IDENT)
         .last()
-        .map(|t| SmolStr::new(t.text()))
+        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
 }

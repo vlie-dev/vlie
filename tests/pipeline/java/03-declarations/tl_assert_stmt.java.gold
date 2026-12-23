@@ -105,20 +105,17 @@ SOURCE_FILE
 Body {
   params: []
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 20..55, kind: ASSERT_STMT })
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 20..55, kind: ASSERT_STMT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 27..29, kind: NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 31..33, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Gt, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 27..33, kind: BINARY_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: String("must be positive") }) @Some(CstPtr { range: 35..54, kind: LITERAL_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(2)) @None
-    Idx::<Expr<'_>>(5) = Expr::New(Named { qualifier: [], name: Name("AssertionError"), type_args: [], qualifier_args: [], nullable: NotNull }, [Idx::<Expr<'_>>(3)], []) @None
-    Idx::<Expr<'_>>(6) = Expr::Throw(Idx::<Expr<'_>>(5)) @None
-    Idx::<Expr<'_>>(7) = Expr::If(Idx::<Expr<'_>>(4), Idx::<Expr<'_>>(6), None) @Some(CstPtr { range: 20..55, kind: ASSERT_STMT })
-    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 18..57, kind: BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::Assert(Idx::<Expr<'_>>(2), Some(Idx::<Expr<'_>>(3))) @Some(CstPtr { range: 20..55, kind: ASSERT_STMT })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 18..57, kind: BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(8))
+  body_expr: Some(Idx::<Expr<'_>>(5))
 }
 
 ## Scopes (F.f)
@@ -133,10 +130,7 @@ Scopes {
   31..33      " 0"                  Literal             Int
   27..33      " x > 0"              BinaryOp            Boolean
   35..54      " \"must be positive\""  Literal             String
-  <no range>  <?>                   UnaryOp             Boolean
-  <no range>  <?>                   New                 AssertionError
-  <no range>  <?>                   Throw               Nothing
-  20..55      " assert x > 0 : \"must be positive\";"  If                  Unit
+  20..55      " assert x > 0 : \"must be positive\";"  Assert              Unit
   18..57      " { assert x > 0 : \"must be positive\"; }"  Block               Unit
 
 ## FileImportMap

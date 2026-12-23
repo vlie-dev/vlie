@@ -15,7 +15,7 @@
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind, JvmString, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_types::constant::Constant;
 
@@ -73,9 +73,9 @@ impl SemanticVisitor for StringConstantLimitsVisitor {
                 ));
             } else if let Some(wide) = strings
                 .iter()
-                .find(|s| modified_utf8_len(&s.value) > MAX_STRING_LENGTH)
+                .find(|s| s.value.to_modified_utf8().len() > MAX_STRING_LENGTH)
             {
-                let start: String = wide.value.chars().take(20).collect();
+                let start: String = wide.value.to_string_lossy().chars().take(20).collect();
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::ConstantStringEncodingTooLong,
                     class_position(&class),
@@ -97,7 +97,7 @@ struct Emitted {
     /// field's value, 1 for a method's, a constructor's or an instance
     /// initializer's code, 2 for the class's `static` initialization.
     rank: u8,
-    value: SmolStr,
+    value: JvmString,
     utf16_len: usize,
 }
 
@@ -150,7 +150,7 @@ fn emitted_strings(cx: &SemanticContext<'_>, root: &SyntaxNode) -> Vec<Emitted> 
                 rank: generation_rank(&node, &class),
                 class,
                 range,
-                utf16_len: value.encode_utf16().count(),
+                utf16_len: value.utf16_len(),
                 value: value.clone(),
             });
         }
@@ -216,23 +216,6 @@ fn generation_rank(node: &SyntaxNode, class: &SyntaxNode) -> u8 {
     }
 }
 
-/// The length of `value` in the modified UTF-8 of a class file (JVMS 4.4.7):
-/// one byte for U+0001 to U+007F, two for U+0000 and up to U+07FF, three for
-/// the rest of the basic plane, and six for a supplementary character, which
-/// is written as two surrogates.
-fn modified_utf8_len(value: &str) -> usize {
-    value
-        .chars()
-        .map(|c| match c as u32 {
-            0 => 2,
-            1..=0x7F => 1,
-            0x80..=0x7FF => 2,
-            0x800..=0xFFFF => 3,
-            _ => 6,
-        })
-        .sum()
-}
-
 /// Where javac reports a class's pool overflow: the class's header, or the
 /// `new` expression up to an anonymous body, or the enum constant's name.
 fn class_position(class: &SyntaxNode) -> rowan::TextRange {
@@ -248,18 +231,4 @@ fn class_position(class: &SyntaxNode) -> rowan::TextRange {
         };
     }
     vlie_parser::positioning::declaration_header(class)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::modified_utf8_len;
-
-    #[test]
-    fn modified_utf8_counts_nul_and_supplementary_characters_as_a_class_file_does() {
-        assert_eq!(modified_utf8_len("a"), 1);
-        assert_eq!(modified_utf8_len("\0"), 2);
-        assert_eq!(modified_utf8_len("\u{e9}"), 2);
-        assert_eq!(modified_utf8_len("\u{4e00}"), 3);
-        assert_eq!(modified_utf8_len("\u{1F600}"), 6);
-    }
 }

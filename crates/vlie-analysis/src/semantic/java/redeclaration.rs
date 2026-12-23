@@ -287,18 +287,14 @@ fn pattern_variables<'db>(
 
     let bwsm = vlie_hir::function_body(db, func);
     let scopes = &bwsm.scopes;
-    if !scopes
-        .scopes
-        .iter()
-        .any(|(_, s)| s.kind == ScopeKind::Pattern)
-    {
+    if !scopes.iter().any(|(_, s)| s.kind == ScopeKind::Pattern) {
         return;
     }
     // A binding's declaring scope is the first that lists it: a pattern's
     // own scope for a pattern variable, which the scopes that see it list
     // later.
     let mut declared_in: FxHashMap<BindingId<'db>, ScopeIdx<'db>> = FxHashMap::default();
-    for (idx, data) in scopes.scopes.iter() {
+    for (idx, data) in scopes.iter() {
         for &b in &data.bindings {
             declared_in.entry(b).or_insert(idx);
         }
@@ -306,7 +302,8 @@ fn pattern_variables<'db>(
     let is_pattern = |b: BindingId<'db>| {
         declared_in
             .get(&b)
-            .is_some_and(|&s| scopes.scopes[s].kind == ScopeKind::Pattern)
+            .and_then(|&s| scopes.get(s))
+            .is_some_and(|scope| scope.kind == ScopeKind::Pattern)
     };
     // Where each local's declaration stands. A local declared in a switch
     // group is held by the switch block's scope, so later groups see it, and
@@ -340,7 +337,9 @@ fn pattern_variables<'db>(
         let named_alike = |other: BindingId<'db>| {
             written_at(other) < written_at(binding) && bwsm.body.bindings[other].name == *name
         };
-        let own = &scopes.scopes[declaring];
+        let Some(own) = scopes.get(declaring) else {
+            continue;
+        };
         // A pattern declaring the name twice, as `R(String s, String s)` does.
         let mut kind = (own.kind == ScopeKind::Pattern
             && own
@@ -361,9 +360,8 @@ fn pattern_variables<'db>(
             _ => own.parent,
         };
         while kind.is_none()
-            && let Some(idx) = current
+            && let Some(data) = current.and_then(|idx| scopes.get(idx))
         {
-            let data = &scopes.scopes[idx];
             current = data.parent;
             if let Some(introduction) = &data.introduced_by {
                 if !vlie_resolve::completion::introduction_in_force(

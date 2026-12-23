@@ -1,4 +1,5 @@
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=fccfbdf9c1d80f89
 interface Loggable
 interface Cacheable
 

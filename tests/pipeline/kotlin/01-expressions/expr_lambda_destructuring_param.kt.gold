@@ -120,21 +120,22 @@ Body {
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 25..26, kind: IDENT })
-    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 28..29, kind: IDENT })
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(7)), mut: false) @Some(CstPtr { range: 9..41, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 28..29, kind: IDENT })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(8)), mut: false) @Some(CstPtr { range: 9..41, kind: KT_PROPERTY_DECL })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
     Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "component1", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "component2", args: [], type_args: []) @None
-    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 33..35, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 37..39, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::BinaryOp(Idx::<Expr<'_>>(3), Add, Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 33..39, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: Some(Idx::<Expr<'_>>(5)), ) @Some(CstPtr { range: 33..39, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(7) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [None], return_type: None, body: Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 21..41, kind: KT_LAMBDA_EXPR })
-    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 7..43, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "component2", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 33..35, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 37..39, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::BinaryOp(Idx::<Expr<'_>>(4), Add, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 33..39, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: Some(Idx::<Expr<'_>>(6)), ) @Some(CstPtr { range: 33..39, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(8) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [None], return_type: None, body: Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 21..41, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 7..43, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(8))
+  body_expr: Some(Idx::<Expr<'_>>(9))
 }
 
 ## Scopes (f)

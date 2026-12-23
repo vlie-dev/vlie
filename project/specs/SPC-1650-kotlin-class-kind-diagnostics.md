@@ -62,7 +62,7 @@ Theme `14` covers rules that depend on a Kotlin declaration's class kind: `data`
 
 - Structural checks run in `vlie-parser` over the CST; model-level supertype, recursion, and inherited-member checks run in `vlie-analysis` over the resolved item tree; enum comparison and instantiation checks (`K14030`, `K14031`, `K14032`, `K14035`) emit during the `vlie-infer` walk.
 - **Sound-subset boundary:** Following `SPC-1500`'s catalog-wide sound-subset policy (preferring under-reporting over false positives on valid compiling Kotlin code), model-level class-kind checks stay silent on unresolved or opaque supertypes, unresolved or unsupported callees, or unassigned modules (detailed per code below). Theme `14` widens these sound subsets only when shared semantic infrastructure—classpath member tables, module identity, constant evaluation, and full K2/HIR checks—makes the skipped cases decidable and corpus comparison against `kotlinc` introduces zero false positives.
-- `K14018`, `K14026`, `K14028`, and `K14036` share `KotlinSupertypeListVisitor` with `K13002` (`SPC-1640`) on `KT_SUPER_TYPE_LIST`. Final-class supertypes route to `K13002` before the enum/value-class checks run so each invalid supertype edge emits one diagnostic.
+- `K14018`, `K14026`, `K14028`, and `K14036` share `KotlinSupertypeListVisitor` with `K13002` and `K13013`–`K13018` (`SPC-1640`) on `KT_SUPER_TYPE_LIST`. Final-class supertypes route to `K13016` before the enum/value-class checks run so each invalid supertype edge emits one diagnostic.
 - Hand-offs to other themes:
 - Multiple `vararg` parameters on constructors or functions: `K02023` (`SPC-1530`).
 - `when` exhaustiveness over sealed hierarchies: theme `22` (`SPC-1730`).

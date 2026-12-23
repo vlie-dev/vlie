@@ -156,16 +156,18 @@ Body {
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 81..117, kind: KT_PROPERTY_DECL })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Annotated { annotations: [Annotation { name: Name("RequiresOptIn"), qualifier: None, arguments: [], use_site: None }], inner: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull } }, init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 41..81, kind: KT_PROPERTY_DECL })
-    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Annotated { annotations: [Annotation { name: Name("Suppress"), qualifier: None, arguments: [AnnotationArgument { name: None, class_literal: None, enum_constant: None, boolean: None, number: None, string_value: Some("FOO"), elements: None, annotation: None }], use_site: None }], inner: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull } }, init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 81..117, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Annotated { annotations: [Annotation { name: Name("RequiresOptIn"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull } }, init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 41..81, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Annotated { annotations: [Annotation { name: Name("Suppress"), qualifier: None, arguments: [AnnotationArgument { name: None, class_literal: None, enum_constant: None, boolean: None, number: None, string_value: Some("FOO"), elements: None, annotation: None }], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull } }, init: Some(Idx::<Expr<'_>>(4)), mut: false) @Some(CstPtr { range: 81..117, kind: KT_PROPERTY_DECL })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("ok") }) @None
     Idx::<Expr<'_>>(1) = Expr::StringConcat([Idx::<Expr<'_>>(0)]) @Some(CstPtr { range: 76..81, kind: KT_STRING_TEMPLATE_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 115..117, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 39..119, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: String("FOO") }) @None
+    Idx::<Expr<'_>>(3) = Expr::StringConcat([Idx::<Expr<'_>>(2)]) @Some(CstPtr { range: 103..108, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 115..117, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 39..119, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(3))
+  body_expr: Some(Idx::<Expr<'_>>(5))
 }
 
 ## Scopes (main)
@@ -179,6 +181,8 @@ Scopes {
 ## Inference: main
   <no range>  <?>                   Literal             String
   76..81      " \"ok\""             StringConcat        String
+  <no range>  <?>                   Literal             String
+  103..108    "\"FOO\""             StringConcat        String
   115..117    " 1"                  Literal             Int
   39..119     " {"                  Block               Unit
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::core::SkipEnd;
 
 // === Function Declaration ===
 
@@ -40,25 +41,13 @@ pub(crate) fn parse_fun_decl(p: &mut Parser, m: crate::parser::marker::Marker, i
         types::parse_type(p);
     }
 
-    // Optional type constraint list
+    // Optional contract clause and type constraint list, in either order
+    let has_contract = parse_contract_clause(p);
     if p.at(SyntaxKind::IDENT) && p.current_text() == "where" {
         types::parse_type_constraint_list(p);
     }
-
-    // Optional contract clause: `contract [...]`
-    if p.at(SyntaxKind::IDENT)
-        && p.current_text() == "contract"
-        && p.nth(1) == SyntaxKind::L_BRACKET
-    {
-        p.bump(); // contract
-        p.bump(); // [
-        while !p.at(SyntaxKind::R_BRACKET) && !p.at(SyntaxKind::EOF) {
-            expressions::parse_expr(p);
-            if !p.eat(SyntaxKind::COMMA) {
-                break;
-            }
-        }
-        p.kt_expect_in(SyntaxKind::R_BRACKET, DiagnosticKind::KExpectedRBracket);
+    if !has_contract {
+        parse_contract_clause(p);
     }
 
     // Optional body (block or `= expr`). An `inline` function's body stays in full, with
@@ -85,6 +74,46 @@ pub(crate) fn parse_fun_decl(p: &mut Parser, m: crate::parser::marker::Marker, i
         SyntaxKind::KT_ANONYMOUS_FUN_EXPR
     };
     m.complete(p, kind);
+}
+
+/// Parse the `contract [effect, ...]` clause of a function or an accessor.
+/// Returns `false`, consuming nothing, when there is none.
+pub(super) fn parse_contract_clause(p: &mut Parser) -> bool {
+    if !p.at(SyntaxKind::IDENT)
+        || p.current_text() != "contract"
+        || p.nth(1) != SyntaxKind::L_BRACKET
+    {
+        return false;
+    }
+    p.bump(); // contract
+    p.with_disabled_newlines(|p| {
+        p.bump(); // [
+        while !p.at(SyntaxKind::R_BRACKET) && !p.at_end() {
+            expressions::parse_required_expr(p);
+            if !p.eat(SyntaxKind::COMMA) {
+                break;
+            }
+        }
+        if p.kt_expect_in(SyntaxKind::R_BRACKET, DiagnosticKind::KExpectedRBracket) {
+            return;
+        }
+        // Skip what isn't an effect, up to the clause's end or the body. A skip
+        // that stops at its token budget goes on in the next `ERROR` node, so
+        // the function keeps its body.
+        let at_clause_end = |p: &Parser| {
+            matches!(
+                p.current(),
+                SyntaxKind::R_BRACKET
+                    | SyntaxKind::L_BRACE
+                    | SyntaxKind::R_BRACE
+                    | SyntaxKind::EQ
+                    | SyntaxKind::SEMICOLON
+            )
+        };
+        while p.skip_to_recovery_point(at_clause_end) == SkipEnd::Budget {}
+        p.eat(SyntaxKind::R_BRACKET);
+    });
+    true
 }
 
 /// Parse a function's block body or `= expr` body, skipping it in diet mode.
@@ -185,13 +214,9 @@ pub(crate) fn parse_fun_name_and_receiver(p: &mut Parser) -> bool {
             || p.nth(1) == SyntaxKind::SAFE_DOT)
         || p.at(SyntaxKind::L_PAREN)
     {
-        // Special case: parenthesized receiver type `(FnType).name(...)`.
-        // Normalizer does NOT wrap paren-type receivers in KT_RECEIVER_TYPE — emit directly.
+        // A parenthesized receiver type ends at its own `)`: `(FnType).name(...)`.
         if p.at(SyntaxKind::L_PAREN) && looks_like_paren_receiver(p) {
-            types::parse_paren_type(p);
-            if !p.eat(SyntaxKind::DOT) {
-                p.kt_expect_in(SyntaxKind::SAFE_DOT, DiagnosticKind::KExpectedDot);
-            }
+            parse_extension_receiver(p);
             if p.at(SyntaxKind::IDENT) {
                 kt_parse_name(p); // function name
                 return true;
@@ -365,16 +390,13 @@ pub(super) fn parse_extension_receiver(p: &mut Parser) {
         types::split_safe_dot_nullable(p, ty);
     }
     receiver.complete(p, SyntaxKind::KT_RECEIVER_TYPE);
-    if !p.eat(SyntaxKind::SAFE_DOT) {
-        p.kt_expect_in(SyntaxKind::DOT, DiagnosticKind::KExpectedDot);
-    }
+    p.kt_expect_in(SyntaxKind::DOT, DiagnosticKind::KExpectedDot);
 }
 
 fn parse_receiver_type(p: &mut Parser) -> Option<crate::parser::marker::CompletedMarker> {
-    // Parenthesized receiver type: `(T & Any).foo()` or `(A) -> B`
+    // Parenthesized receiver type: `(T & Any).foo()` or `((A) -> B)?.foo()`
     if p.at(SyntaxKind::L_PAREN) {
-        // Use the full type parser for parenthesized types since they're self-delimiting
-        return types::parse_type(p);
+        return Some(types::parse_paren_type(p));
     }
     // Simple/qualified receiver type — all segments go into a single KT_USER_TYPE.
     if !p.at(SyntaxKind::IDENT) {
@@ -472,6 +494,7 @@ pub(crate) fn parse_fun_param_list(p: &mut Parser) {
 
 /// Parse a single function parameter: `vararg name: Type = default`
 pub(crate) fn parse_fun_param(p: &mut Parser) {
+    let saved_ctx = p.context_error_code;
     let m = p.start();
     // Optional parameter modifiers (annotations + modifier keywords that precede another modifier or name:)
     parse_param_modifiers_full(p);
@@ -494,4 +517,5 @@ pub(crate) fn parse_fun_param(p: &mut Parser) {
         expressions::parse_required_expr(p);
     }
     m.complete(p, SyntaxKind::KT_PARAM);
+    p.context_error_code = saved_ctx;
 }

@@ -54,7 +54,7 @@ pub(super) fn inferred_local(
     written: &TypeRef,
     at: Option<rowan::TextSize>,
 ) -> Option<LocalKind> {
-    let TypeRef::Named { type_args, .. } = written else {
+    let TypeRef::Named { type_args, .. } = written.unannotated() else {
         return None;
     };
     if !type_args.is_empty() {

@@ -95,15 +95,16 @@ Body {
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..45, kind: KT_PROPERTY_DECL })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 9..45, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 9..45, kind: KT_PROPERTY_DECL })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::MethodRef(type_ref: None, method: "ref") @Some(CstPtr { range: 31..43, kind: KT_CALLABLE_REF })
-    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(0)), ) @Some(CstPtr { range: 29..45, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(2) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 21..45, kind: KT_FUN_DECL })
-    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..47, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Missing @Some(CstPtr { range: 31..43, kind: KT_CALLABLE_REF })
+    Idx::<Expr<'_>>(1) = Expr::ClassRef(Expr(Idx::<Expr<'_>>(0))) @Some(CstPtr { range: 31..43, kind: KT_CALLABLE_REF })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 29..45, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 21..45, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..47, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(3))
+  body_expr: Some(Idx::<Expr<'_>>(4))
 }
 
 ## Scopes (f)
@@ -115,7 +116,8 @@ Scopes {
 }
 
 ## Inference: f
-  31..43      ""                    MethodRef           <error>
+  31..43      ""                    Missing             <error>
+  31..43      ""                    ClassRef            <error>
   29..45      " {"                  Block               <error>
   21..45      " fun f() {"          Lambda              () -> Unit
   7..47       " {"                  Block               Unit

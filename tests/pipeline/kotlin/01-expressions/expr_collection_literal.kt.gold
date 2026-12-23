@@ -4,7 +4,8 @@ fun f() {
 }
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K27016    KCollectionLiteralNotEnabled         Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'.  2:13..2:22    "[1, 2, 3]"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

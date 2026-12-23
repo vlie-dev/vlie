@@ -179,12 +179,16 @@ KT_SOURCE_FILE
               KT_ANNOTATION
                 WHITESPACE " "
                 AT "@"
-                IDENT "Ann"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
               KT_ANNOTATION
                 WHITESPACE " "
                 AT "@"
                 L_BRACKET "["
-                IDENT "Ann"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
                 R_BRACKET "]"
               KT_LAMBDA_EXPR
                 WHITESPACE " "
@@ -213,12 +217,16 @@ KT_SOURCE_FILE
               KT_ANNOTATION
                 WHITESPACE " "
                 AT "@"
-                IDENT "Ann"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
               KT_ANNOTATION
                 WHITESPACE " "
                 AT "@"
                 L_BRACKET "["
-                IDENT "Ann"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
                 R_BRACKET "]"
               KT_LABELED_EXPR
                 KT_NAME
@@ -254,27 +262,42 @@ Body {
     Idx::<Binding<'_>>(0) = "block" @Some(CstPtr { range: 30..49, kind: KT_PARAM })
     Idx::<Binding<'_>>(1) = "v" @Some(CstPtr { range: 9..53, kind: KT_PROPERTY_DECL })
     Idx::<Binding<'_>>(2) = "foo" @Some(CstPtr { range: 53..135, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(3) = "x" @Some(CstPtr { range: 87..89, kind: KT_LAMBDA_PARAM })
+    Idx::<Binding<'_>>(4) = "x" @Some(CstPtr { range: 124..126, kind: KT_LAMBDA_PARAM })
+  ]
+  labels: [
+    Idx::<Label>(0) = "label"
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 30..49, kind: KT_PARAM })
     Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..53, kind: KT_PROPERTY_DECL })
-    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 53..135, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 87..89, kind: KT_LAMBDA_PARAM })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 124..126, kind: KT_LAMBDA_PARAM })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 53..135, kind: KT_FUN_DECL })
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 9..53, kind: KT_PROPERTY_DECL })
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 65..96, kind: KT_CALL_EXPR })
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 53..135, kind: KT_FUN_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 65..96, kind: KT_CALL_EXPR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(13)), mut: false) @Some(CstPtr { range: 53..135, kind: KT_FUN_DECL })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 50..53, kind: KT_BLOCK })
     Idx::<Expr<'_>>(1) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Function { context: [], receiver: None, params: [Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }], ret: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, suspend: false, nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 21..53, kind: KT_FUN_DECL })
-    Idx::<Expr<'_>>(2) = Expr::Call(method: "bar", args: [], type_args: []) @Some(CstPtr { range: 65..96, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Call(method: "bar", args: [], type_args: []) @Some(CstPtr { range: 96..133, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: Some(Idx::<Expr<'_>>(3)), ) @Some(CstPtr { range: 63..135, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 53..135, kind: KT_FUN_DECL })
-    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 7..137, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 92..94, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 92..94, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::Lambda(params: [Idx::<Pat<'_>>(2)], param_types: [None], return_type: None, body: Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 85..96, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Annotated(Idx::<Expr<'_>>(4), [AnnotationRef { name: "Ann", qualifier: None, arguments: [] }, AnnotationRef { name: "Ann", qualifier: None, arguments: [] }]) @Some(CstPtr { range: 73..96, kind: KT_ANNOTATED_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Call(method: "bar", args: [Idx::<Expr<'_>>(5)], type_args: []) @Some(CstPtr { range: 65..96, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 129..131, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(7)), ) @Some(CstPtr { range: 129..131, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(9) = Expr::Lambda(params: [Idx::<Pat<'_>>(3)], param_types: [None], return_type: None, label: Idx::<Label>(0), body: Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 123..133, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Annotated(Idx::<Expr<'_>>(9), [AnnotationRef { name: "Ann", qualifier: None, arguments: [] }, AnnotationRef { name: "Ann", qualifier: None, arguments: [] }]) @Some(CstPtr { range: 104..133, kind: KT_ANNOTATED_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::Call(method: "bar", args: [Idx::<Expr<'_>>(10)], type_args: []) @Some(CstPtr { range: 96..133, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: Some(Idx::<Expr<'_>>(11)), ) @Some(CstPtr { range: 63..135, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(13) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 53..135, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 7..137, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(6))
+  body_expr: Some(Idx::<Expr<'_>>(14))
 }
 
 ## Scopes (f)
@@ -285,12 +308,18 @@ Scopes {
   Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
   Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2)])
   Idx::<ScopeData<'_>>(4) = Lambda (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+  Idx::<ScopeData<'_>>(5) = Lambda (parent: Idx::<ScopeData<'_>>(4), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(6) = Lambda (parent: Idx::<ScopeData<'_>>(4), bindings: [Idx::<Binding<'_>>(4)])
 }
 
 ## Inference: f
   50..53      " {}"                 Block               Unit
   21..53      " fun bar(block: (Int) -> Int) {}"  Lambda              ((Int) -> Int) -> Unit
+  85..96      " { x -> x }"         Lambda              <error>
+  73..96      " @Ann @[Ann] { x -> x }"  Annotated           <error>
   65..96      ""                    Call                <error>
+  123..133    "{ x -> x }"          Lambda              <error>
+  104..133    " @Ann @[Ann] label@{ x -> x }"  Annotated           <error>
   96..133     ""                    Call                <error>
   63..135     " {"                  Block               <error>
   53..135     ""                    Lambda              () -> Unit

@@ -26,7 +26,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use vlie_hir::{
-    BinaryOp, BindingId, Body, BodyScopes, Expr, ExprId, LabelId, Pat, PatId, Stmt, UnaryOp,
+    BinaryOp, BindingId, Body, BodyScopes, ClassRefTarget, Expr, ExprId, ForEachOp, LabelId, Pat,
+    PatId, Stmt, UnaryOp,
 };
 
 use crate::cfg::{
@@ -134,6 +135,16 @@ struct LabeledBlockFrame<'db> {
     finally_depth: usize,
 }
 
+/// The parts of an [`Expr::Try`].
+struct TryParts<'a, 'db> {
+    body: ExprId<'db>,
+    catches: &'a [vlie_hir::CatchClause<'db>],
+    finally: Option<ExprId<'db>>,
+    /// Whether `finally` closes a resource, and so suppresses what it throws
+    /// while an exception is on its way (JLS 14.20.3.1).
+    closes_resource: bool,
+}
+
 struct CfgBuilder<'a, 'db> {
     body: &'a Body<'db>,
     scopes: &'a BodyScopes<'db>,
@@ -184,6 +195,8 @@ struct CfgBuilder<'a, 'db> {
     nested: Vec<NestedGraph<'db>>,
     /// See [`Cfg::lambda_body`].
     lambda_body: bool,
+    /// The lambda whose body the graph lowers, if it is one's.
+    enclosing_lambda: Option<ExprId<'db>>,
     kotlin: Option<KotlinFlow<'a, 'db>>,
 }
 
@@ -241,13 +254,26 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             params: &body.params,
             nested: Vec::new(),
             lambda_body: false,
+            enclosing_lambda: None,
             kotlin: None,
         }
     }
 
     fn build(&mut self) {
-        let entry = self.entry;
+        let mut entry = self.entry;
         let exit = self.exit;
+        let body = self.body;
+        let defaults = match self.enclosing_lambda.map(|lambda| &body.exprs[lambda]) {
+            Some(Expr::Lambda {
+                signature: Some(signature),
+                ..
+            }) => &signature.param_defaults[..],
+            Some(_) => &[],
+            None => &body.param_defaults[..],
+        };
+        for &(_, default) in defaults {
+            entry = self.lower_param_default(default, entry);
+        }
         match self.root {
             Some(body_expr) => {
                 if let Some(cont) = self.lower_expr(body_expr, entry) {
@@ -256,6 +282,29 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             }
             None => self.set_goto(entry, exit),
         }
+    }
+
+    /// Lower a parameter's default value, which only a call that omits the
+    /// argument evaluates, and return where both kinds of call go on.
+    fn lower_param_default(
+        &mut self,
+        default: ExprId<'db>,
+        from: BasicBlockId<'db>,
+    ) -> BasicBlockId<'db> {
+        let omitted = self.new_block();
+        let join = self.new_block();
+        self.set_terminator(
+            from,
+            Terminator::Switch {
+                scrutinee: default,
+                arms: Box::new([(None, omitted)]),
+                default: Some(join),
+            },
+        );
+        if let Some(end) = self.lower_expr(default, omitted) {
+            self.set_goto(end, join);
+        }
+        join
     }
 
     /// Cut the code after a Kotlin `try`-`finally` that control reaches but
@@ -307,6 +356,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 }
             });
         }
+        // An accessor's `field` holds a value whenever the accessor runs.
+        let field = self.body.backing_field.filter(|_| !self.lambda_body);
+        params.extend(field.and_then(|b| local_index.get(&b).copied()));
         params.sort_unstable();
         params.dedup();
 
@@ -392,32 +444,37 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     fn local_of(&self, expr: ExprId<'db>) -> Option<BindingId<'db>> {
         match &self.body.exprs[expr] {
             Expr::LocalRef(b) => Some(*b),
-            Expr::Path(p) if p.segments.len() == 1 => self.resolve_local(expr, &p.segments[0]),
+            Expr::Path(p) if p.segments.len() == 1 => self
+                .scopes
+                .local_named(expr, &p.segments[0])
+                .or_else(|| self.property_under_construction(&p.segments[0])),
+            Expr::FieldAccess { receiver, name }
+                if self.is_instance_under_construction(*receiver) =>
+            {
+                self.property_under_construction(name)
+            }
             _ => None,
         }
     }
 
-    /// Walk the scope chain from `expr`'s scope outward, returning the innermost
-    /// binding named `name`.
-    fn resolve_local(&self, expr: ExprId<'db>, name: &str) -> Option<BindingId<'db>> {
-        let mut scope = self
-            .scopes
-            .expr_scopes
-            .get(&expr)
-            .copied()
-            .unwrap_or(self.scopes.root);
-        loop {
-            let data = &self.scopes.scopes[scope];
-            for &b in &data.bindings {
-                if self.body.bindings[b].name == name {
-                    return Some(b);
-                }
+    /// Whether `expr` is `this`, or `this@C` in the initialization of `C`.
+    fn is_instance_under_construction(&self, expr: ExprId<'db>) -> bool {
+        match &self.body.exprs[expr] {
+            Expr::This { qualifier } => {
+                qualifier.is_none() || *qualifier == self.body.initialized_class
             }
-            {
-                let p = data.parent?;
-                scope = p;
-            }
+            _ => false,
         }
+    }
+
+    /// The property `name` that this body, a Kotlin class's initialization,
+    /// initializes. A lambda may run after the initialization, so what it
+    /// reads and writes is the finished instance's member.
+    fn property_under_construction(&self, name: &str) -> Option<BindingId<'db>> {
+        if self.lambda_body {
+            return None;
+        }
+        self.body.property_named(name)
     }
 
     /// Route an abrupt exit through the `finally` blocks it leaves behind.
@@ -549,6 +606,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             | Expr::This { .. }
             | Expr::Super { .. }
             | Expr::ClassLiteral(_)
+            | Expr::ClassRef(ClassRefTarget::Type(_))
             | Expr::MethodRef { receiver: None, .. }
             | Expr::Foreign(_) => {
                 self.emit(current, CfgOp::Expr(expr));
@@ -559,7 +617,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Expr::MethodRef {
                 receiver: Some(receiver),
                 ..
-            } => self.lower_unary_op(expr, receiver, current),
+            }
+            | Expr::ClassRef(ClassRefTarget::Expr(receiver)) => {
+                self.lower_unary_op(expr, receiver, current)
+            }
             Expr::LocalRef(_) | Expr::Path(_) => {
                 // A read of a local, or an opaque path (field / global).
                 match self.local_of(expr) {
@@ -584,7 +645,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 if let Some(r) = receiver {
                     cur = self.lower_expr(r, cur)?;
                 } else if self.kotlin.is_some()
-                    && let Some(b) = self.resolve_local(expr, &method_name)
+                    && let Some(b) = self.scopes.local_named(expr, &method_name)
                 {
                     // A Kotlin call `g(..)` with no receiver whose name is a
                     // local in scope calls that local's `invoke`, reading it
@@ -713,6 +774,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 inner.root = Some(body);
                 inner.params = params;
                 inner.lambda_body = true;
+                inner.enclosing_lambda = Some(expr);
                 inner.kotlin = self.kotlin.as_ref().map(|flow| KotlinFlow {
                     finallys: Vec::new(),
                     compound_assign_rebinds: flow.compound_assign_rebinds,
@@ -834,13 +896,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 then_branch,
                 else_branch,
             } => self.lower_if(expr, condition, then_branch, else_branch, current),
-            Expr::Loop { body, label } => {
-                if self.body.do_while_loops.contains(&expr) {
-                    self.lower_do_while_loop(body, label, current)
-                } else {
-                    self.lower_loop(body, label, current)
-                }
+            Expr::Loop { body, step, label } => self.lower_loop(body, step, label, current),
+            Expr::Assert { condition, message } => {
+                Some(self.lower_assert(condition, message, current))
             }
+            Expr::ForEach { source, .. } => self.lower_unary_op(expr, source, current),
             Expr::Match {
                 scrutinee,
                 arms,
@@ -850,7 +910,16 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 body,
                 catches,
                 finally,
-            } => self.lower_try(body, &catches, finally, current),
+                resource,
+            } => self.lower_try(
+                &TryParts {
+                    body,
+                    catches: &catches,
+                    finally,
+                    closes_resource: resource.is_some(),
+                },
+                current,
+            ),
 
             // ── jumps (diverging) ──
             Expr::Return { value, .. } => {
@@ -1175,27 +1244,37 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
+    /// Lower a loop. A `continue` goes to its `step`, as the end of `body`
+    /// does, and to the top of `body` when it has none (JLS 14.16).
     fn lower_loop(
         &mut self,
         body: ExprId<'db>,
+        step: Option<ExprId<'db>>,
         label: Option<LabelId>,
         current: BasicBlockId<'db>,
     ) -> Option<BasicBlockId<'db>> {
         let header = self.new_block();
         self.set_goto(current, header);
+        let step = step.map(|step| (step, self.new_block()));
+        let next = step.map_or(header, |(_, block)| block);
         let break_target = self.new_block();
         let seq = self.alloc_break_seq();
         self.loop_stack.push(LoopFrame {
             label,
-            continue_target: header,
+            continue_target: next,
             break_target,
             finally_depth: self.finally_stack.len(),
             seq,
         });
-        let body_cont = self.lower_expr(body, header);
-        if let Some(b) = body_cont {
-            // Back edge to the header.
-            self.set_goto(b, header);
+        if let Some(end) = self.lower_expr(body, header) {
+            self.set_goto(end, next);
+        }
+        // Without a jump or a fall-through to it, the step is dead, as an
+        // update list after a body that always returns is.
+        if let Some((step, block)) = step
+            && let Some(end) = self.lower_expr(step, block)
+        {
+            self.set_goto(end, header);
         }
         self.loop_stack.pop();
         // `break_target` may be predecessor-less (an infinite loop with no
@@ -1203,59 +1282,36 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         Some(break_target)
     }
 
-    /// `do`/`while` (see `Body::do_while_loops`): identical to [`Self::lower_loop`]
-    /// except that `continue`'s target is the condition-test block, not the
-    /// loop's entry block — the one place a `do`-`while`'s `loop { body; if
-    /// (!cond) break }` desugaring isn't just `lower_loop` with the two
-    /// halves of `body` swapped (JLS §14.16).
-    ///
-    /// `body` is always the `Expr::Block { stmts: [body_stmt, if_stmt], .. }`
-    /// `lower_do_while_stmt` builds — asserted, not pattern-matched away,
-    /// because a mismatch here would silently fall back to `lower_loop`'s
-    /// wrong `continue` target for a `do`-`while`, exactly the bug this
-    /// function exists to fix.
-    fn lower_do_while_loop(
+    /// Lower `assert condition : message`. A run with assertions disabled
+    /// evaluates neither, so what the condition assigns isn't definitely
+    /// assigned after the statement (JLS 16.2.10).
+    fn lower_assert(
         &mut self,
-        body: ExprId<'db>,
-        label: Option<LabelId>,
+        condition: ExprId<'db>,
+        message: Option<ExprId<'db>>,
         current: BasicBlockId<'db>,
-    ) -> Option<BasicBlockId<'db>> {
-        let vlie_hir::Expr::Block { stmts, .. } = &self.body.exprs[body] else {
-            unreachable!("do-while's `body` is always a Block — see Body::do_while_loops");
+    ) -> BasicBlockId<'db> {
+        let enabled = self.new_block();
+        let failed = self.new_block();
+        let after = self.new_block();
+        self.set_terminator(
+            current,
+            Terminator::Switch {
+                scrutinee: condition,
+                arms: Box::new([(None, enabled)]),
+                default: Some(after),
+            },
+        );
+        self.lower_condition_folding(enabled, condition, after, failed, false);
+        let thrown = match message {
+            Some(message) => self.lower_expr(message, failed),
+            None => Some(failed),
         };
-        let &[body_stmt, cond_stmt] = stmts.as_ref() else {
-            unreachable!("do-while's `body` Block always has exactly [body_stmt, if_stmt]");
-        };
-
-        let header = self.new_block();
-        self.set_goto(current, header);
-        // `continue`'s real target (JLS §14.16): the condition test, not the
-        // top of `body_stmt`. Pre-allocated so a `continue` lowered while
-        // still inside `body_stmt` already sees the right block.
-        let cond_block = self.new_block();
-        let break_target = self.new_block();
-        let seq = self.alloc_break_seq();
-        self.loop_stack.push(LoopFrame {
-            label,
-            continue_target: cond_block,
-            break_target,
-            finally_depth: self.finally_stack.len(),
-            seq,
-        });
-        let body_cont = self.lower_stmt(body_stmt, header);
-        if let Some(b) = body_cont {
-            self.set_goto(b, cond_block);
+        if let Some(end) = thrown {
+            let target = self.handler_stack.last().copied().unwrap_or(self.exit);
+            self.set_terminator(end, Terminator::Throw { target });
         }
-        let cond_cont = self.lower_stmt(cond_stmt, cond_block);
-        if let Some(c) = cond_cont {
-            // The condition held (didn't break): loop back to the top of `body`.
-            self.set_goto(c, header);
-        }
-        self.loop_stack.pop();
-        // `break_target` may be predecessor-less (`body_stmt` diverges on every
-        // path and never reaches the condition test), in which case code after
-        // the loop is correctly unreachable.
-        Some(break_target)
+        after
     }
 
     /// Java case constants and Kotlin condition expressions are ordinary
@@ -1330,6 +1386,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         current: BasicBlockId<'db>,
     ) -> Option<BasicBlockId<'db>> {
         let cur = self.lower_expr(scrutinee, current)?;
+        // Only Java's switch expression takes its value from `yield`s, which
+        // a Kotlin `when` in value position has none of.
+        let yields = is_expression && self.kotlin.is_none();
         // JLS 16.2.9: locals declared directly inside a switch block start
         // definitely unassigned on every entry to the switch (including each
         // iteration of an enclosing loop), so a write in one `case` does not
@@ -1364,7 +1423,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         // A switch *expression* needs a join block up front so `yield` inside an
         // arm can diverge to it; the same block is the switch's value
         // continuation.
-        let expr_join = if is_expression {
+        let expr_join = if yields {
             let j = self.new_block();
             self.switch_join_stack.push((j, false));
             Some(j)
@@ -1443,7 +1502,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             // `finally` lowered after a body that never completes still
             // continues. A bare-expression arrow arm implicitly yields its
             // value, so only block bodies are candidates.
-            if is_expression && matches!(self.body.exprs[arm.body], Expr::Block { .. }) {
+            if yields && matches!(self.body.exprs[arm.body], Expr::Block { .. }) {
                 self.switch_arm_blocks.push((outer, arm.body));
             }
             conts.push(cont);
@@ -1513,11 +1572,15 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     fn lower_try(
         &mut self,
-        body: ExprId<'db>,
-        catches: &[vlie_hir::CatchClause<'db>],
-        finally: Option<ExprId<'db>>,
+        parts: &TryParts<'_, 'db>,
         current: BasicBlockId<'db>,
     ) -> Option<BasicBlockId<'db>> {
+        let TryParts {
+            body,
+            catches,
+            finally,
+            closes_resource,
+        } = *parts;
         let has_finally = finally.is_some();
         let finally_normal = if has_finally {
             Some(self.new_block())
@@ -1640,11 +1703,21 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
         if let Some(fin_entry) = finally_exc {
             let f = finally.expect("invariant: finally_exc is Some only when finally is Some");
-            if let Some(b) = self.lower_expr(f, fin_entry) {
-                // After the exceptional-path finally, re-raise to the enclosing
-                // handler / exit.
+            // After the exceptional-path finally, re-raise to the enclosing
+            // handler / exit. What closing a resource throws here is
+            // suppressed, so it goes on to the same re-raise.
+            let raise = closes_resource.then(|| self.new_block());
+            self.handler_stack.extend(raise);
+            let end = self.lower_expr(f, fin_entry);
+            if raise.is_some() {
+                self.handler_stack.pop();
+            }
+            if let (Some(raise), Some(end)) = (raise, end) {
+                self.set_goto(end, raise);
+            }
+            if let Some(from) = raise.or(end) {
                 self.set_terminator(
-                    b,
+                    from,
                     Terminator::Throw {
                         target: outer_handler,
                     },
@@ -1655,16 +1728,15 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.join(&conts)
     }
 
-    /// Whether `init` is the step an enhanced `for` loop's desugaring takes
-    /// for its variable, `$iter.next()` (see `lower_for_each_stmt`).
+    /// Whether `init` takes the next element of an enhanced `for`, which
+    /// gives the loop's variable its value.
     fn is_for_each_step(&self, init: ExprId<'db>) -> bool {
         matches!(
-            &self.body.exprs[init],
-            Expr::Call { receiver: Some(r), method_name, args, .. }
-                if method_name == vlie_resolve::ConventionName::Next.as_str()
-                    && args.is_empty()
-                    && matches!(&self.body.exprs[*r],
-                        Expr::LocalRef(b) if self.body.bindings[*b].name == "$iter")
+            self.body.exprs[init],
+            Expr::ForEach {
+                op: ForEachOp::Next,
+                ..
+            }
         )
     }
 

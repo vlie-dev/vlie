@@ -1228,6 +1228,12 @@ impl<'t> Parser<'t> {
         self.source.adjacent(self.pos)
     }
 
+    /// Whether the current token directly follows the previous meaningful one,
+    /// with no whitespace, comment, or newline between them.
+    pub(crate) fn follows_previous_directly(&self) -> bool {
+        self.pos > 0 && self.source.adjacent(self.pos - 1)
+    }
+
     /// Is there a newline in the trivia immediately before the `n`th meaningful
     /// token ahead of the current position (0 = current token)? Unlike
     /// `at_newline_boundary`, this ignores `newline_depth` — callers doing
@@ -1333,6 +1339,8 @@ fn can_end_expression(kind: SyntaxKind) -> bool {
         kind,
         SyntaxKind::INT_LITERAL
             | SyntaxKind::LONG_LITERAL
+            | SyntaxKind::UINT_LITERAL
+            | SyntaxKind::ULONG_LITERAL
             | SyntaxKind::FLOAT_LITERAL
             | SyntaxKind::DOUBLE_LITERAL
             | SyntaxKind::CHAR_LITERAL

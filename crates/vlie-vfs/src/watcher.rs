@@ -187,15 +187,14 @@ mod tests {
         watcher.polling = true;
         watcher.watch(dir.path()).unwrap();
         std::fs::write(dir.path().join("A.java"), "class A {}").unwrap();
-        let event = next();
-        assert!(event.path.ends_with("A.java"), "{:?}", event.path);
+        // The new file also modifies the root, which a poll may report first.
+        while !next().path.ends_with("A.java") {}
         (watcher.handler)(Err(notify::Error::generic("lost events")));
-        let walk = loop {
+        loop {
             let event = next();
-            if event.path == dir.path() {
-                break event;
+            if event.path == dir.path() && event.kind == ChangeKind::Created {
+                break;
             }
-        };
-        assert_eq!(walk.kind, ChangeKind::Created);
+        }
     }
 }

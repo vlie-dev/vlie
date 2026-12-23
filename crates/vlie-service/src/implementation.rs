@@ -122,11 +122,11 @@ pub(crate) fn declared_type<'db>(
         DeclOrigin::Bytecode => declaration().member_type_ref(db, member.index)?,
         _ => return None,
     };
-    let ty = match ty {
-        vlie_def::TypeRef::Array { element } => *element,
+    let ty = match ty.unannotated() {
+        vlie_def::TypeRef::Array { element } => element,
         ty => ty,
     };
-    resolve_in(db, member.owner, &ty)
+    resolve_in(db, member.owner, ty)
 }
 
 /// The implementations of the type or method at `offset` (REQ-8608): every
@@ -327,7 +327,8 @@ fn matching_methods<'db>(
             .into_iter()
             .filter(|(_, node)| node.kind() == vlie_common::SyntaxKind::METHOD_DECL)
             .filter(|(_, node)| {
-                crate::navigation::header_name(node).is_some_and(|n| n.text() == name.as_str())
+                crate::navigation::header_name(node)
+                    .is_some_and(|n| crate::navigation::names(&n, &name))
             })
             .map(|(index, _)| MemberId::new(owner, index))
             .collect();
@@ -463,7 +464,7 @@ fn written_erasure<'db>(
     written: &vlie_def::TypeRef,
     enclosing: &[smol_str::SmolStr],
 ) -> Option<String> {
-    match written {
+    match written.unannotated() {
         vlie_def::TypeRef::Named { .. } => {
             let tid = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
                 db, imports, written, enclosing,
@@ -481,7 +482,7 @@ fn written_erasure<'db>(
 /// Whether the type `written` in source, by its simple name, is the one the
 /// descriptor `erasure` names; an array matches element by element.
 fn written_matches(written: &vlie_def::TypeRef, erasure: &str) -> bool {
-    match written {
+    match written.unannotated() {
         vlie_def::TypeRef::Named { name, .. } => erasure.strip_suffix(';').is_some_and(|binary| {
             binary.ends_with(&format!("/{name}"))
                 || binary.ends_with(&format!("${name}"))
@@ -513,6 +514,7 @@ fn substituted_erasure<'db>(
         qualifier, name, ..
     } = param_type_refs(db, view, sup.owner, sup.index)
         .get(index)?
+        .unannotated()
         .clone()
     else {
         return None;

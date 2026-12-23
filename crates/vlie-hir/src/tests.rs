@@ -10,21 +10,7 @@ fn new_db() -> vlie_salsa::VlieDatabase {
 
 #[test]
 fn body_empty() {
-    let body: Body<'static> = Body {
-        exprs: Arena::new(),
-        pats: Arena::new(),
-        stmts: Arena::new(),
-        bindings: Arena::new(),
-        labels: Arena::new(),
-        params: Box::new([]),
-        body_expr: None,
-        anonymous_classes: Box::new([]),
-        local_classes: Box::new([]),
-        for_update_exprs: Box::new([]),
-        loop_condition_tests: Box::new([]),
-        do_while_loops: Box::new([]),
-        statement_exprs: Box::new([]),
-    };
+    let body: Body<'static> = Body::default();
     assert!(body.exprs.is_empty());
     assert!(body.params.is_empty());
 }
@@ -296,16 +282,8 @@ fn validate_body_detects_dangling_expr_id() {
         exprs,
         pats,
         stmts,
-        bindings: Arena::default(),
-        labels: Arena::default(),
-        params: Box::new([]),
         body_expr: Some(e0),
-        anonymous_classes: Box::new([]),
-        local_classes: Box::new([]),
-        for_update_exprs: Box::new([]),
-        loop_condition_tests: Box::new([]),
-        do_while_loops: Box::new([]),
-        statement_exprs: Box::new([]),
+        ..Body::default()
     };
     let violations = validate_body(&body);
     assert!(
@@ -323,18 +301,8 @@ fn validate_body_detects_safe_call_with_wrong_target() {
     let safe = exprs.alloc(Expr::SafeCall { receiver, call });
     let body = Body {
         exprs,
-        pats: Arena::default(),
-        stmts: Arena::default(),
-        bindings: Arena::default(),
-        labels: Arena::default(),
-        params: Box::new([]),
         body_expr: Some(safe),
-        anonymous_classes: Box::new([]),
-        local_classes: Box::new([]),
-        for_update_exprs: Box::new([]),
-        loop_condition_tests: Box::new([]),
-        do_while_loops: Box::new([]),
-        statement_exprs: Box::new([]),
+        ..Body::default()
     };
     let violations = validate_body(&body);
     assert_eq!(violations.len(), 1, "{violations:?}");
@@ -415,6 +383,151 @@ fn annotation_element_values_are_bodies_of_their_own() {
     assert!(bodies.iter().all(|b| !listed.contains(b)));
 }
 
+/// The annotation values `func` holds: those on what its body declares, or
+/// the whole body of the annotations a class declared in a body has on its
+/// parts that are no body of their own.
+fn inner_annotation_values<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    func: FunctionLoc<'db>,
+) -> Vec<ExprId<'db>> {
+    let body = &function_body(db, func).body;
+    let own = func
+        .inner_step(db)
+        .is_some_and(|step| step.member == InnerMember::Annotations);
+    if !own {
+        return body.annotation_arguments().collect();
+    }
+    let Some(Expr::Block { stmts, .. }) = body.body_expr.map(|e| &body.exprs[e]) else {
+        panic!("an annotation body is a block");
+    };
+    stmts
+        .iter()
+        .map(|&s| match body.stmts[s] {
+            Stmt::Expr(e) => e,
+            _ => panic!("a value is an expression"),
+        })
+        .collect()
+}
+
+/// REQ-6891: a Kotlin declaration's annotation body holds the values its
+/// whole header gives, and one on what a body declares gives them to that
+/// body.
+#[test]
+fn kotlin_annotation_values_are_in_a_body() {
+    use vlie_salsa::TestDb;
+    let (mut db, sf) = TestDb::single_kotlin(
+        "@file:A(1)\n\
+         package p\n\
+         annotation class A(vararg val v: Int)\n\
+         @A(2) class C<@A(3) T> @A(4) constructor(@A(5) val p: Int) : @A(6) Any() {\n  \
+         @A(7) val q: @A(8) Int = 1\n    @A(9) get\n  \
+         @[A(10) A(v = [11])] fun f(@A(12) x: List<@A(13) Int>) {\n    \
+         @A(14) val l = 1\n    @A(15) fun g() {}\n    @A(16) class L { @A(17) fun h() {} }\n    \
+         @A(18) l\n    class M(@A(22) val a: Int) { @A(23) val b = 0 }\n    \
+         val o = object { @A(24) val c = 0 }\n  }\n  \
+         enum class E { @A(19) X }\n}\n\
+         @A(20) typealias L = Int\n@A(21) val t = 0\n@A fun none() {}\n",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let ints = |func: FunctionLoc<'_>, values: Vec<ExprId<'_>>| -> Vec<i64> {
+        let body = &function_body(db, func).body;
+        let mut pending = values;
+        pending.reverse();
+        let mut out = Vec::new();
+        while let Some(value) = pending.pop() {
+            match &body.exprs[value] {
+                Expr::Literal(Literal {
+                    kind: LiteralKind::Int(n),
+                }) => out.push(*n),
+                Expr::ArrayInit { elements, .. } => pending.extend(elements.iter().rev()),
+                _ => panic!("a value is an integer"),
+            }
+        }
+        out
+    };
+    let own: Vec<(bool, Annotated, Vec<i64>)> = file_annotation_bodies(db, sf)
+        .into_iter()
+        .map(|func| {
+            let body = &function_body(db, func).body;
+            let Some(Expr::Block { stmts, .. }) = body.body_expr.map(|e| &body.exprs[e]) else {
+                panic!("an annotation body is a block");
+            };
+            let values = stmts
+                .iter()
+                .map(|&s| match body.stmts[s] {
+                    Stmt::Expr(e) => e,
+                    _ => panic!("a value is an expression"),
+                })
+                .collect();
+            (
+                func.in_file_scope(db),
+                func.annotated(db).unwrap(),
+                ints(func, values),
+            )
+        })
+        .collect();
+    assert_eq!(
+        own.iter().map(|(_, _, v)| v.clone()).collect::<Vec<_>>(),
+        [
+            vec![1],
+            vec![2, 3, 6],
+            vec![4, 5],
+            vec![7, 8, 9],
+            vec![10, 11, 12, 13],
+            vec![19],
+            vec![20],
+            vec![21],
+        ],
+        "{own:?}"
+    );
+    assert_eq!(own[0].1, Annotated::Package);
+    let mut inside: Vec<i64> = file_functions(db, sf)
+        .into_iter()
+        .chain(file_field_initializers(db, sf))
+        .flat_map(|func| ints(func, inner_annotation_values(db, func)))
+        .collect();
+    inside.sort_unstable();
+    assert_eq!(inside, [14, 15, 16, 17, 18, 22, 23, 24]);
+}
+
+/// The annotations on what a Java body declares give their values to it,
+/// and an inner class member's to the member's body.
+#[test]
+fn java_annotation_values_inside_a_body_are_in_that_body() {
+    use vlie_salsa::TestDb;
+    let (mut db, sf) = TestDb::single_java(
+        "@interface A { int value(); }\n\
+         class C { void f(java.util.List<String> xs) {\n  \
+         @A(1) int a = 0, b;\n  @A(2) class L { @A(3) int g, h; @A(4) void m(@A(5) int p) {} }\n  \
+         for (@A(6) String s : xs) {}\n  \
+         try (@A(7) java.io.Closeable r = null) {} catch (@A(8) Exception e) {}\n  \
+         java.util.function.IntUnaryOperator u = (@A(9) int p) -> p;\n  \
+         record R(@A(10) int c) {}\n  enum E { @A(11) X { @A(12) void m() {} } }\n} }",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let mut inside: Vec<i64> = file_functions(db, sf)
+        .into_iter()
+        .chain(file_field_initializers(db, sf))
+        .flat_map(|func| {
+            let bwsm = function_body(db, func);
+            let body = &bwsm.body;
+            inner_annotation_values(db, func)
+                .into_iter()
+                .map(|value| match &body.exprs[value] {
+                    Expr::Literal(Literal {
+                        kind: LiteralKind::Int(n),
+                    }) => *n,
+                    _ => panic!("a value is an integer"),
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    inside.sort_unstable();
+    assert_eq!(inside, (1..=12).collect::<Vec<_>>());
+}
+
 /// Each `BodyOwner` interns to a body whose owner, member, annotations and
 /// scope read back as written, and the same address interns to one body.
 #[test]
@@ -480,12 +593,10 @@ fn function_body_has_scope_root() {
     let func_loc = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func_loc);
     // Root scope must be Function kind
-    assert_eq!(
-        bwsm.scopes.scopes[bwsm.scopes.root].kind,
-        ScopeKind::Function
-    );
+    let root = bwsm.scopes.get(bwsm.scopes.root);
+    assert_eq!(root.map(|scope| scope.kind), Some(ScopeKind::Function));
     // At least the root scope (Function) plus a Block scope for the method body
-    assert!(bwsm.scopes.scopes.len() >= 2);
+    assert!(bwsm.scopes.iter().count() >= 2);
 }
 
 /// Regression test for a gap found in review: every Java/Kotlin lowering path that
@@ -504,16 +615,9 @@ fn lambda_param_lands_in_lambda_scope_not_enclosing_scope() {
             FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
         let bwsm = function_body(db.db(), func_loc);
         assert!(
-            bwsm.scopes
-                .scopes
-                .iter()
-                .any(|(_, s)| s.kind == ScopeKind::Lambda),
+            bwsm.scopes.iter().any(|(_, s)| s.kind == ScopeKind::Lambda),
             "{source_desc}: expected a Lambda scope, found kinds: {:?}",
-            bwsm.scopes
-                .scopes
-                .iter()
-                .map(|(_, s)| s.kind)
-                .collect::<Vec<_>>()
+            bwsm.scopes.iter().map(|(_, s)| s.kind).collect::<Vec<_>>()
         );
     }
 
@@ -534,6 +638,55 @@ fn lambda_param_lands_in_lambda_scope_not_enclosing_scope() {
         TestDb::single_kotlin("fun m(): Int { fun inner(x: Int) = x + 1\nreturn inner(1) }");
     db.seal_workspace();
     assert_has_lambda_scope(&db, sf, "Kotlin local fun decl");
+}
+
+/// The `is_expression` of each `when` in `body`, a Kotlin function's body, in
+/// source order.
+fn kotlin_whens_used_as_expressions(body: &str) -> Vec<bool> {
+    use vlie_salsa::TestDb;
+
+    let (mut db, sf) = TestDb::single_kotlin(&format!("fun m(x: Int): Any? {{\n{body}\n}}"));
+    db.seal_workspace();
+    let function = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), function);
+    let mut whens: Vec<_> = bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, e)| match e {
+            Expr::Match { is_expression, .. } => {
+                let ptr = bwsm.source_map.expr_map_back.get(id)?.as_ref()?;
+                Some((ptr.range.start(), *is_expression))
+            }
+            _ => None,
+        })
+        .collect();
+    whens.sort();
+    whens.into_iter().map(|(_, used)| used).collect()
+}
+
+/// A `when` is an expression where its value is used, which the last statement
+/// of a lambda or of a branch of a used expression is too.
+#[test]
+fn a_kotlin_when_is_an_expression_where_its_value_is_used() {
+    let when = "when (x) { else -> 1 }";
+    for (body, used) in [
+        (format!("val y = {when}"), true),
+        (format!("return {when}"), true),
+        (format!("run {{ {when} }}"), true),
+        (format!("val y = if (x > 0) {{ {when} }} else 2"), true),
+        (format!("if ({when} > 0) return 1"), true),
+        (format!("for (i in {when}) return 1"), true),
+        (format!("{when}\nreturn 1"), false),
+        (when.to_string(), false),
+        (format!("run {{ {when}\n1 }}"), false),
+        (format!("if (x > 0) {{ {when} }}\nreturn 1"), false),
+        (format!("while (true) {when}"), false),
+        (format!("do {{ {when} }} while (x > 0)"), false),
+        (format!("try {{ return 1 }} finally {{ {when} }}"), false),
+    ] {
+        assert_eq!(kotlin_whens_used_as_expressions(&body), [used], "{body}");
+    }
 }
 
 /// Regression test: a Java lambda's `Expr::Lambda::param_types` used to be
@@ -665,48 +818,34 @@ fn class_init_body_keeps_each_init_block_a_block() {
     assert_eq!(braces, expected);
 }
 
-/// Every declaration that writes a default value or an accessor has a body
-/// of its own that holds those expressions and binds the parameters they
-/// read, at any depth.
+/// Each accessor with a body is a body of its own, at any depth, and a
+/// declaration's default values are part of the declaration's own body, each
+/// beside the parameter it belongs to.
 #[test]
-fn kotlin_default_values_and_accessors_are_bodies() {
+fn kotlin_default_values_and_accessors_are_lowered() {
     let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
         "fun f(p: Int = 1, q: Int = p, r: Int) {}\nfun none(p: Int) {}\n\
-         val plain = 1\nclass C(a: Int = 2) {\n  constructor(b: Int, c: Int = b) : this(b)\n  \
+         class C {\n  constructor(b: Int, c: Int = b)\n  \
          class N { var x: Int\n    get() = 3\n    set(v) { v } }\n}\n",
     );
     db.seal_workspace();
-    let bodies: Vec<(BodyOwner, usize, Vec<SmolStr>)> = file_kotlin_declaration_values(db.db(), sf)
-        .into_iter()
-        .map(|func| {
-            let body = &function_body(db.db(), func).body;
-            assert!(validate_body(body).is_empty());
-            let Some(Expr::Block { stmts, .. }) = body.body_expr.map(|e| &body.exprs[e]) else {
-                panic!("a block");
-            };
-            let names = body.bindings.iter().map(|(_, b)| b.name.clone()).collect();
-            (func.owner(db.db()), stmts.len(), names)
-        })
-        .collect();
-    let shape: Vec<(bool, usize, Vec<&str>)> = bodies
-        .iter()
-        .map(|(owner, values, names)| {
-            (
-                matches!(owner, BodyOwner::Accessors(_)),
-                *values,
-                names.iter().map(SmolStr::as_str).collect(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        shape,
-        [
-            (false, 2, vec!["p", "q", "r"]),
-            (false, 1, vec!["a"]),
-            (false, 1, vec!["b", "c"]),
-            (true, 2, vec!["v"]),
-        ]
-    );
+    let mut accessors = Vec::new();
+    let mut defaults = Vec::new();
+    for func in file_functions(db.db(), sf) {
+        let body = &function_body(db.db(), func).body;
+        assert!(validate_body(body).is_empty());
+        let named = |pat: PatId<'_>| match &body.pats[pat] {
+            Pat::Bind { binding, .. } => body.bindings[*binding].name.clone(),
+            _ => SmolStr::default(),
+        };
+        if let BodyOwner::Accessor { setter, .. } = func.owner(db.db()) {
+            let params: Vec<SmolStr> = body.params.iter().map(|&pat| named(pat)).collect();
+            accessors.push((setter, params));
+        }
+        defaults.extend(body.param_defaults.iter().map(|&(pat, _)| named(pat)));
+    }
+    assert_eq!(accessors, [(false, vec![]), (true, vec!["v".into()])]);
+    assert_eq!(defaults, ["p", "q", "c"]);
 }
 
 /// An accessor's own names are in scope in that accessor alone: the getter
@@ -717,19 +856,19 @@ fn a_setter_parameter_is_out_of_scope_in_the_getter() {
         "class C { var x: Int\n  get() = value\n  set(value) { value } }",
     );
     db.seal_workspace();
-    let owners = file_kotlin_declaration_values(db.db(), sf);
-    let [accessors] = owners[..] else {
-        panic!("one body, got {}", owners.len());
-    };
-    let body = function_body(db.db(), accessors);
-    let bound: Vec<bool> = body
-        .body
-        .exprs
-        .iter()
-        .filter(|(_, expr)| matches!(expr, Expr::Path(_)))
-        .map(|(id, _)| {
-            let scope = body.scopes.expr_scopes[&id];
-            body.scopes.bindings_named(scope, "value").next().is_some()
+    let bound: Vec<bool> = file_functions(db.db(), sf)
+        .into_iter()
+        .flat_map(|accessor| {
+            let body = function_body(db.db(), accessor);
+            body.body
+                .exprs
+                .iter()
+                .filter(|(_, expr)| matches!(expr, Expr::Path(_)))
+                .map(|(id, _)| {
+                    let scope = body.scopes.expr_scopes[&id];
+                    body.scopes.bindings_named(scope, "value").next().is_some()
+                })
+                .collect::<Vec<bool>>()
         })
         .collect();
     assert_eq!(bound, [false, true]);
@@ -976,7 +1115,7 @@ fn kotlin_sites_record_qualifiers_and_implicit_it() {
     let it = path_named("it");
     assert!(sites.qualifier_names.contains(&xs));
     assert!(!sites.qualifier_names.contains(&it));
-    assert!(sites.implicit_it.contains(&it));
+    assert!(sites.implicit_it.contains_key(&it));
     let names: Vec<&str> = sites.dotted_names[&xs]
         .iter()
         .map(|(name, _)| name.as_str())
@@ -1000,7 +1139,7 @@ fn kotlin_sites_record_every_implicit_it_of_a_lambda() {
         .exprs
         .iter()
         .filter(|(_, e)| matches!(e, Expr::Path(p) if p.segments.last().is_some_and(|s| s == "it")))
-        .map(|(id, _)| sites.kotlin.implicit_it.contains(&id))
+        .map(|(id, _)| sites.kotlin.implicit_it.contains_key(&id))
         .collect();
     assert_eq!(its, [true, true, false]);
 }
@@ -1118,8 +1257,10 @@ fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() 
     let has_prim_array_lit = bwsm.body.exprs.iter().any(|(_, e)| {
         matches!(
             e,
-            Expr::ClassLiteral(TypeRef::Array { element })
-                if matches!(element.as_ref(), TypeRef::Primitive(PrimitiveType::Int))
+            Expr::ClassLiteral(TypeRef::Annotated { annotations, inner, .. })
+                if annotations[0].name.as_str() == "A"
+                    && matches!(&**inner, TypeRef::Array { element }
+                        if matches!(element.as_ref(), TypeRef::Primitive(PrimitiveType::Int)))
         )
     });
     assert!(
@@ -1129,8 +1270,10 @@ fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() 
     let has_class_array_lit = bwsm.body.exprs.iter().any(|(_, e)| {
         matches!(
             e,
-            Expr::ClassLiteral(TypeRef::Array { element })
-                if matches!(element.as_ref(), TypeRef::Named { name, .. } if name.as_str() == "C")
+            Expr::ClassLiteral(TypeRef::Annotated { annotations, inner, .. })
+                if annotations[0].name.as_str() == "A"
+                    && matches!(&**inner, TypeRef::Array { element }
+                        if matches!(element.as_ref(), TypeRef::Named { name, .. } if name.as_str() == "C"))
         )
     });
     assert!(

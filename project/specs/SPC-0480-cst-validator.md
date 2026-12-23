@@ -2,7 +2,7 @@
 id: SPC-0480
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states:
   [
     REQ-1860,
@@ -68,7 +68,7 @@ pub fn builtin_syntax_checks(language: Language) -> &'static [Box<dyn SyntaxChec
 ```
 
 - Built-in registries (`analysis::java::all_checks` and `analysis::kotlin::all_checks`) wrap every check with `kind_scoped_check` so each check declares its exact `SyntaxKind` triggers and is lazily initialized via `OnceLock`.
-- `builtin_syntax_checks` (`analysis/mod.rs:734-740`) returns the built-in registry for `Language::Java` and `Language::Kotlin`, and returns `&[]` for `Language::KotlinScript` and other languages.
+- `builtin_syntax_checks` (`analysis/mod.rs:734-740`) returns the built-in registry for `Language::Java`, one registry for `Language::Kotlin` and `Language::KotlinScript`, and `&[]` for other languages. In a script a statement's parent may be `KT_SOURCE_FILE`, where its value isn't required.
 - `ParentMap::ancestors(node)` wraps `node.ancestors.skip(1)` so callers never treat a node as its own ancestor.
 - `gated_by` lets `run_enabled_checks` skip configurable checks when every diagnostic they report is disabled in the file's resolved configuration (`REQ-3915`). `codes` drives per-code visit accounting (`REQ-3916`).
 
@@ -139,8 +139,9 @@ Note: orphaned `catch`/`finally`/`else`/`case`/`default` and not-a-statement exp
 
 - **Modifiers and declarations**: `ModifierListCheck` (`K02009`–`K02011`), `PropertyDeclCheck` (`K02012`–`K02017`, `K02019`), `GetterWithExplicitParameters` (`K02018`), `FunDeclCheck` (`K02020`–`K02022`), `MultipleVarargParameters` (`K02023`), `ReifiedWithoutInline` (`K09001`), `VarianceOnTypeParameter`, `LocalVariableWithTypeParameters`, `DefaultValueInOverride`, `ValOrVarOnParameter`, `InlineParameterModifierWithoutInline`.
 - **Classes, objects, enums, data/value/annotation/fun interfaces** (23 checks in `class_object`): `MultipleCompanionObjects` (`K14001`), `ObjectDeclCheck` (`K14002`), `InitBlockContextCheck` (`K24001`), `ClassDeclCheck` (`K14003`, `K14004`), `ConstructorInObjectOrInterface`, `DataClassInvalidParameter`, `DataClassOwnMemberConflict`, the four `FunInterface*` checks, `TypeParametersInEnum`, `TypeParametersInObject`, `AnnotationClassMember`, `AnnotationClassSupertype`, `LocalAnnotationClass`, `LocalValueClass`, `InnerValueClass`, the three `ValueClass*` checks, `NonPrivateOrProtectedConstructorInSealed`, `NonPrivateConstructorInEnum`, `DelegationSuperCallInEnumConstructor`, `SupertypeInitializedWithoutPrimaryConstructor`, `EnumEntryConstructorArityMismatch`.
-- **Control flow, labels, `when`, literals, and syntax shape**: `ControlFlowCheck` (`K19001`–`K19003`; labeled jumps skip control-flow checks `REQ-1950`), `DuplicateLabel` (`K19008`, `Severity::Warning`), `LoopLabelTarget` (`K19004` for undefined `break@`/`continue@`; undefined `return@` falls to resolution `K06002`), `ReturnLabelTarget`, `when::*` (6 checks: `MultipleElseBranches` `K22002`, `ElseBranchNotLast` `K22003`, `DestructuringInWhenSubject`, `EmptyWhenExpression`, `NoElseInWhen`, `WhenStructureError`), `IntegerOverflow` (`K00016`; unsigned literals must fit `u64` `REQ-5516`), `FloatRangeCheck` (`K00018`, `K00019`; `kt_float_range` in `analysis/kotlin/literals.rs` parses `f32` literals as `f64` and checks `is_subnormal`), and 7 `syntax_shape::*` checks (`SuperIsNotAnExpression`, `AssignmentInExpressionContext`, `WrappedLhsInAssignment`, `VariableExpected`, `InvalidIfAsExpression`, `MultipleLabelsForbidden`, `ReturnInFunctionWithExpressionBody`).
-- **Version gates (10 checks in `version_gates.rs`)**: `ClassModifierVersionCheck` (`K27001`–`K27003`), `DataObjectVersionCheck` (`K27004`), `WhenGuardVersionCheck` (`K27005`), `ContextReceiverVersionCheck` (`K27006`), `DefinitelyNonNullTypeVersionCheck` (`K27007`), `RangeUntilOperatorVersionCheck` (`K27008`), `NestedTypeAliasVersionCheck` (`K27009`), `TrailingCommaVersionCheck` (`K27010`), `MultiDollarInterpolationVersionCheck` (`K27011`), and `JvmAnnotationInInterfaceCompanionVersionCheck` (`K27012`).
+- **Control flow, labels, `when`, literals, and syntax shape**: `ControlFlowCheck` (`K19001`–`K19003`; labeled jumps skip control-flow checks `REQ-1950`), `DuplicateLabel` (`K19008`, `Severity::Warning`), `LoopLabelTarget` (`K19004` for undefined `break@`/`continue@`; undefined `return@` falls to resolution `K06002`), `ReturnLabelTarget` (`K19006` for a `return@` to a label on a loop, a call or another expression that is no function), `when::*` (6 checks: `MultipleElseBranches` `K22002`, `ElseBranchNotLast` `K22003`, `DestructuringInWhenSubject`, `EmptyWhenExpression`, `NoElseInWhen`, `WhenStructureError`), `IntegerOverflow` (`K00016`; signed literals against `Long.MAX_VALUE`, unsigned ones against `ULong.MAX_VALUE`, `REQ-5516`), `FloatRangeCheck` (`K00018`, `K00019`; `kt_float_range` in `analysis/kotlin/literals.rs` reads every literal, an `f` one included, as `f64` and checks `is_infinite` and `is_subnormal`), and 7 `syntax_shape::*` checks (`SuperIsNotAnExpression`, `AssignmentInExpressionContext`, `WrappedLhsInAssignment`, `VariableExpected`, `InvalidIfAsExpression`, `MultipleLabelsForbidden`, `ReturnInFunctionWithExpressionBody`).
+- **Version gates (8 checks in `version_gates.rs`)**: `ClassModifierVersionCheck` (`K27001`–`K27003`), `DataObjectVersionCheck` (`K27004`), `WhenGuardVersionCheck` (`K27005`), `ContextReceiverVersionCheck` (`K27006`), `DefinitelyNonNullTypeVersionCheck` (`K27007`), `RangeUntilOperatorVersionCheck` (`K27008`), `NestedTypeAliasVersionCheck` (`K27009`), and `JvmAnnotationInInterfaceCompanionVersionCheck` (`K27012`).
+- **Feature gates (`feature_gates.rs`)**: `FeatureGateCheck` walks one table of language features (`K27010`, `K27011`, `K27014`–`K27017`).
 
 ### Testing
 

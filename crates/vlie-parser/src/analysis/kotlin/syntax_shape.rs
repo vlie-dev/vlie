@@ -25,34 +25,6 @@ fn has_token(node: &SyntaxNode, kind: SyntaxKind) -> bool {
         .any(|e| e.as_token().map(|t| t.kind() == kind).unwrap_or(false))
 }
 
-/// Returns true if `kind` is a simple or compound assignment operator.
-fn is_assignment_op(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::EQ
-            | SyntaxKind::PLUS_EQ
-            | SyntaxKind::MINUS_EQ
-            | SyntaxKind::STAR_EQ
-            | SyntaxKind::SLASH_EQ
-            | SyntaxKind::PERCENT_EQ
-    )
-}
-
-/// Returns true if `node` is an assignment. The parser produces a
-/// `KT_ASSIGNMENT_STMT` for a statement-position simple assignment, but a
-/// `KT_BINARY_EXPR` carrying an assignment operator when the left-hand side is
-/// parenthesized or the assignment is written in expression position.
-fn is_assignment(node: &SyntaxNode) -> bool {
-    match node.kind() {
-        SyntaxKind::KT_ASSIGNMENT_STMT => true,
-        SyntaxKind::KT_BINARY_EXPR => node
-            .children_with_tokens()
-            .filter_map(|e| e.into_token())
-            .any(|t| is_assignment_op(t.kind())),
-        _ => false,
-    }
-}
-
 /// The left-hand side (first child expression) of an assignment `node`.
 fn assignment_lhs(node: &SyntaxNode) -> Option<SyntaxNode> {
     node.children().next()
@@ -72,7 +44,7 @@ impl SyntaxCheck for SuperIsNotAnExpression {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -125,7 +97,7 @@ impl SyntaxCheck for AssignmentInExpressionContext {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -136,7 +108,7 @@ impl SyntaxCheck for AssignmentInExpressionContext {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if !is_assignment(node) {
+        if node.kind() != SyntaxKind::KT_ASSIGNMENT_STMT {
             return;
         }
         let Some(parent) = node.parent() else {
@@ -169,7 +141,7 @@ impl SyntaxCheck for WrappedLhsInAssignment {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -181,7 +153,7 @@ impl SyntaxCheck for WrappedLhsInAssignment {
         out: &mut Vec<Diagnostic>,
     ) {
         vlie_common::counters::record_check(DiagnosticKind::KWrappedLhsInAssignment);
-        if !is_assignment(node) {
+        if node.kind() != SyntaxKind::KT_ASSIGNMENT_STMT {
             return;
         }
         let Some(lhs) = assignment_lhs(node) else {
@@ -231,10 +203,7 @@ fn is_definitely_not_lvalue(kind: SyntaxKind) -> bool {
 /// augmented assignment (`+=`, `-=`, `*=`, `/=`, `%=`) which in Kotlin can
 /// invoke an operator function (`plusAssign`, etc.) on any receiver expression.
 fn is_simple_assignment(node: &SyntaxNode) -> bool {
-    matches!(
-        node.kind(),
-        SyntaxKind::KT_ASSIGNMENT_STMT | SyntaxKind::KT_BINARY_EXPR
-    ) && has_token(node, SyntaxKind::EQ)
+    node.kind() == SyntaxKind::KT_ASSIGNMENT_STMT && has_token(node, SyntaxKind::EQ)
 }
 
 /// K21003 — the left-hand side of a simple assignment (`=`) is not an
@@ -261,7 +230,7 @@ impl SyntaxCheck for VariableExpected {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -300,7 +269,7 @@ impl SyntaxCheck for InvalidIfAsExpression {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -366,7 +335,7 @@ impl SyntaxCheck for MultipleLabelsForbidden {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -421,7 +390,7 @@ impl SyntaxCheck for ReturnInFunctionWithExpressionBody {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(

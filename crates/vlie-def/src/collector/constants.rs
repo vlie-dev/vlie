@@ -28,6 +28,8 @@ pub(super) fn number(value: &SyntaxNode) -> Option<SmolStr> {
             token.kind(),
             SyntaxKind::INT_LITERAL
                 | SyntaxKind::LONG_LITERAL
+                | SyntaxKind::UINT_LITERAL
+                | SyntaxKind::ULONG_LITERAL
                 | SyntaxKind::FLOAT_LITERAL
                 | SyntaxKind::DOUBLE_LITERAL
                 | SyntaxKind::BIG_INT_LITERAL

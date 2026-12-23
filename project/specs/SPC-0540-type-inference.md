@@ -21,11 +21,14 @@ states:
     REQ-8381,
     REQ-8382,
     REQ-8384,
+    REQ-6889,
     REQ-8468,
     REQ-8480,
     REQ-8556,
     REQ-9102,
     REQ-9753,
+    REQ-6912,
+    REQ-6939,
   ]
 ---
 
@@ -83,7 +86,7 @@ flowchart TD
 - Wrapped by `inferred_member_return_type`, which converts Kotlin inferred return types to JVM types via `java_view::kotlin_type_for_java` when read from a `SourceView::Jvm` view.
 - **`type_diagnostics(db, file: SourceFile) -> Arc<[Diagnostic]>`**:
 - Tracked with `lru = 128` and `returns(clone)`.
-- Runs `implicit_return_type_diagnostics`, then `type_parameter_misuse_diagnostics` (`K09016`), then `inference` for every `file_functions` and `file_field_initializers` body, and finally `member_delegate_diagnostics` (`K16007`, `K16016`, `K16017`).
+- Runs `implicit_return_type_diagnostics`, then `type_parameter_misuse_diagnostics` (`K09016`), then `inference` for every `file_functions` and `file_field_initializers` body.
 
 Bodies participating in a cycle run at least twice (seed plus recovered pass) and cycle-dependent types collapse to `Error`. Cross-thread cycle recovery is monitored through `vlie_infer::cycle_initials` (`counters::CYCLE_SEEDS`, baseline 3 on `pmd` across all job counts) and `crates/vlie-analysis/tests/jobs_invariance.rs`. Revisit this cycle-recovery strategy if `cycle_initials` or `jobs_invariance` reveals worker-count-dependent results or if a corpus project shows non-converging or expensive cycle iteration.
 
@@ -113,11 +116,18 @@ Per-function tracked queries bound edit invalidation to one body, and a single b
 - **Literals**: Produce `IntLiteral`, `LongLiteral`, `FloatLiteral`, or `DoubleLiteral` per suffix, resolved via unification or at fixup.
 - **Java operators and conditionals**: A single static Java operator table in `vlie_types::constant` (`REQ-9734`) applies JLS 5.6 unary and binary numeric promotion and JLS 15.25 conditional typing, including `byte` with `char` promoting to `int`, constant narrowing via `vlie_resolve::constant`, a conditional of two operands of one wrapper class typed as that wrapper (compared by class, not by interned type identity, which also carries nullability), as are the results of a standalone switch expression, wrapper unboxing (with `==` treating wrappers as references when paired with references per JLS 15.21), and HIR retention of unary `+` so `+b` promotes.
 - **Java raw-type field access**: In `field_type_through_receiver` (`crates/vlie-infer/src/walk/resolve.rs`), non-static instance fields reached through a raw receiver or raw supertype take their erased declared type (`member_of_raw_type` and `erasure`, JLS 4.8, `REQ-2347`), while static fields (including interface and annotation fields) keep their declared type.
-- **Class literals**: Java `Foo.class` and Kotlin `Foo::class.java` type as `java.lang.Class<Foo>` (REQ-8468).
+- **Class literals**: Java `Foo.class` types as `java.lang.Class<Foo>` (`REQ-8468`). Kotlin `Foo::class` types as `kotlin.reflect.KClass<Foo>` for a bare, nested, qualified or generic type name, and `x::class` as `KClass<out X>` for a value of type `X` (`walk/class_ref.rs`). The `kotlin.jvm` properties `java` and `javaObjectType` on a `KClass<T>` type as `Class<T>`, and `javaPrimitiveType` as `Class<T>?`. No type argument of these is nullable or a platform type (`REQ-6889`).
 - **Calls and method references**: Collect candidates, run overload resolution and constraint solving (`SPC-0550`, `SPC-0570`), resolve method references against SAM targets (REQ-8381), and apply required boxing/widening conversions (REQ-8384).
+- **Kotlin extension candidates** (`takes_receiver` in `walk/call.rs`): A call `x.f(...)` that no member answers searches the scopes for the nearest `f` that takes `x`. An extension takes a receiver of its own receiver type. One on its own type parameter takes a receiver that meets each of the parameter's bounds.
+- **Kotlin members out of reach** (`kotlin_member_hidden`, `kotlin_property_hidden`, `walk/resolve.rs`): An extension in scope comes before a member that the body can't access and before a private member reached through a subclass of the class that declares it. This holds for calls, property reads and property writes. The type of a hidden property isn't read before the extension is tried, as it can depend on the body.
+- **Kotlin calls of a value** (`walk/invoke.rs`): A property or local is called through its function type or an `invoke` operator, a member's or an extension's. Only a function type with a receiver is called as `x.f(...)`, and also as `f(x, ...)`. For an explicit receiver its own members come first, then its extension properties, then a value in scope, then a member property of an implicit receiver. A local whose value can't be called hides no function of its name.
+- **Kotlin constructor calls** (`walk/call.rs`): A class's constructors are candidates beside the functions of its name, so `f(x)` creates the class `f` when no function `f` takes `x`. `Outer.Nested(x)` creates a nested class before it calls a function of `Outer`'s companion, and calls the `invoke` of a nested object after it. `outer.Inner(x)` creates an inner class (REQ-6912). The constructor's parameters give the arguments of a call, of a supertype call and of an object expression their expected types, except a parameter that names one of the class's type parameters (REQ-6939).
+- **Java getters by bare name** (`implicit_java_getter`): In Kotlin a bare `name` reads the getter `getName()` of an implicit receiver of a Java class, before any declaration outside that receiver (REQ-9917).
+- **Members of classes declared in a Kotlin body** (`walk/receivers.rs`): A member of an object expression or a local class has its class as receiver, then the receivers of the function literals and of the extension its declaration stands in. An extension declared as such a member has its own receiver first.
+- **Kotlin `throw`**: The operand is expected to be a `Throwable`.
 - **Lambdas**: Type immediately when expected parameter types are known; otherwise defer to Phase 2 (REQ-8382).
 - **Branch and loop inference** uses the forward smart-cast walk in `SPC-0560`. It intersects facts at joins, propagates facts from a sole continuing branch and treats only non-null `Never` as divergence. Java `if (x instanceof String s)` binds `s: String` in the true branch without narrowing `x` (REQ-8480). Record patterns populate `record_component_types`.
-- **Safe calls and elvis**: Propagate nullability and suppress `K12004` on `safe_call_inner` expressions.
+- **Safe calls and elvis**: Propagate nullability, type a safe call's receiver without its null (REQ-6939), and suppress `K12004` on `safe_call_inner` expressions.
 - **Let bindings**: On an initializer unification/assignability failure, emit a type-mismatch or lossy-conversion diagnostic and retain the declared type (REQ-2208).
 - **Error recovery**: Unresolved names (REQ-2206), ambiguous overloads (REQ-2207), and type mismatches record `TypeKind::Error` after emitting a diagnostic so later operations absorb without cascading.
 
@@ -127,7 +137,7 @@ Per-function tracked queries bound edit invalidation to one body, and a single b
 
 ### Phase 3: Body-level post-passes
 
-After `walk_body` finishes and before `fixup`, `inference_inner` runs ten post-passes over the completed `InferenceContext`:
+After `walk_body` finishes and before `fixup`, `inference_inner` runs eleven post-passes over the completed `InferenceContext`:
 
 1. `check_exceptions`: Checked-exception flow (`J23001`, `J23003`, `SPC-0650`).
 2. `check_unexpected_type`: Type-name-as-value misuse (`J08006`).
@@ -138,7 +148,8 @@ After `walk_body` finishes and before `fixup`, `inference_inner` runs ten post-p
 7. `check_switch_labels`: Combined Java switch-label checks (`J22003`–`J22008`, `J22012`–`J22019`), including JEP 507 preview primitive selectors (`boolean`, `long`, `float`, `double`), canonical `NaN` and signed-zero duplicate detection, constant-label compatibility, and unconditionally-exact pattern dominance and unconditionality (`REQ-9753`).
 8. `check_final_field_assignments`: Invalid assignments to `final` fields (`J21006`).
 9. `check_guard_assignments`: Assignments to outer variables inside switch guards (`J21008`).
-10. `record_implicit_return_calls`: The expressions of a Kotlin body typed by a function that omits its return type, for `K10001` at call sites (`SPC-1610`): calls, operators, callable references and uses of locals that hold one's value. It also adds each referenced function to `implicit_returns_read`. It runs last, on the completed call and reference resolutions.
+10. `check_dsl_scopes`: Kotlin names read through an implicit receiver that a DSL marker hides (`K06004`, `SPC-0560`).
+11. `record_implicit_return_calls`: The expressions of a Kotlin body typed by a function that omits its return type, for `K10001` at call sites (`SPC-1610`): calls, operators, callable references and uses of locals that hold one's value. It also adds each referenced function to `implicit_returns_read`. It runs last, on the completed call and reference resolutions.
 
 ### Phase 4: Fixup and compact `InferenceResult`
 
@@ -160,7 +171,7 @@ During fixup:
 - `J01107` (`JIllegalParenthesizedExpression`) is emitted for parenthesized type names.
 - Resolution maps convert `(TypeId, member_index)` and `ResolvedName` entries into `DefId`s using `member_def_id` (REQ-2211):
 - **Inline fields on `InferenceResult`**: `expr_types: ExprTypeMap`, `call_resolutions: SparseMap`, `path_resolutions: SparseMap`, `field_resolutions: SparseMap`, `binding_types: SparseMap`, `diagnostics: Box<[Diagnostic]>`.
-- **Boxed rare tables (`extras: Option<Box<InferenceExtras>>`)**: `method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, `implicit_returns_read`, `implicit_return_calls`, and `compound_assign_operators`.
+- **Boxed rare tables (`extras: Option<Box<InferenceExtras>>`)**: `method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, `implicit_returns_read`, `implicit_return_calls`, `compound_assign_operators`, and `lambda_receivers`.
 - **`compound_assign_operators` contract (`SparseMap<ExprId, CompoundAssignOperator>`)**: For a Kotlin compound assignment `x op= e`, `vlie-infer` (`walk/assign_operator.rs`) records, for a Kotlin built-in target type, the operator the language gives it: `Value` for numbers, `Char`, `String` and read-only collections, and `Assign` for mutable collections, `java.util` ones and their subtypes included, since JVM signatures erase the read-only and mutable split. For any other type it looks up the assignment operator (`plusAssign`, …) and the value operator (`plus`, …) among the target type's members and the extension functions in scope, and records `Assign` when the assignment operator alone applies to `e`, or both apply and the value operator's result isn't assignable to `x`; `Value` when the value operator alone applies and its result is assignable. An ambiguous or unresolved assignment records nothing. `InferenceResult::compound_assign_operator(expr)` reads it, and flow lowers the write it implies (`SPC-0620`).
 - **`type_names` contract (`SparseMap<ExprId, TypeName>`)**: `vlie-infer` records `TypeName::Type(TypeId)` for bare type paths (`infer_path`) and nested-type or package-qualified type segments (`infer_field_access`), and `TypeName::ClassLiteral(TypeId)` for class literals (`Expr::ClassLiteral`, peeling array dimensions to the element class). `InferenceResult::type_name(expr)` returns both variants so `vlie_service::spelling::resolutions` maps them to `DefKind::Type` (filtering out bare type paths already present in `path_resolutions`), whereas `InferenceResult::named_type(expr)` excludes `ClassLiteral` so completion distinguishes static type qualifiers from `Class<?>` values. Storing `type_names` in boxed `InferenceExtras` keeps empty bodies zero-cost and preserves Salsa backdating; move `type_names` to a dedicated navigation query if it adds more than 2% peak memory on corpus `vlie check` runs.
 

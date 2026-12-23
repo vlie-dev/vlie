@@ -434,7 +434,7 @@ fn open_covered<'db>(
             Pat::Bind { .. } | Pat::Destructure { .. } => return None,
             Pat::TypeTest { .. } if restricts(db, func, arm) => {}
             Pat::TypeTest { type_ref, .. } => {
-                if let vlie_def::TypeRef::Primitive(def_prim) = type_ref {
+                if let vlie_def::TypeRef::Primitive(def_prim) = type_ref.unannotated() {
                     if !java_preview {
                         return None;
                     }
@@ -525,7 +525,7 @@ fn resolve_pattern_type<'db>(
     fim: &FileImportMap<'db>,
     type_ref: &vlie_def::TypeRef,
 ) -> Option<Type<'db>> {
-    if let vlie_def::TypeRef::Primitive(p) = type_ref {
+    if let vlie_def::TypeRef::Primitive(p) = type_ref.unannotated() {
         return map_def_primitive(*p).map(|prim| Type::new_primitive(db, prim));
     }
     let tid = resolve_type_ref_to_id(db, fim, type_ref)?;

@@ -334,6 +334,9 @@ pub(crate) struct InferenceSession<'db> {
     /// Whether a `?` argument reduces as its capture against a `? extends T`
     /// parameter. Set only when the session decides applicability.
     pub capture_star_arguments: bool,
+    /// Whether `α?` differs from `α`, as in Kotlin. Java's nullness marks
+    /// take no part in inference.
+    pub nullable_occurrences: bool,
     /// Whether the session compares two methods' declared parameter types
     /// (JLS 18.5.4), whose wildcards no capture replaced, so a wildcard
     /// argument on the left is contained by no type on the right
@@ -365,6 +368,7 @@ impl<'db> InferenceSession<'db> {
             capture_failed: false,
             next_raw_id: 0,
             capture_star_arguments: false,
+            nullable_occurrences: false,
             uncaptured_wildcards: false,
             unsettled: false,
         }
@@ -413,7 +417,13 @@ impl<'db> InferenceSession<'db> {
     /// The variable `t` denotes, if it is one of this session's.
     pub(crate) fn var_of(&self, db: &'db dyn Db, t: Type<'db>) -> Option<InferVarId> {
         match t.kind(db) {
-            TypeKind::InferVar { id, .. } if self.index_of.contains_key(id) => Some(*id),
+            TypeKind::InferVar { id, .. }
+                if self.index_of.contains_key(id)
+                    && !(self.nullable_occurrences
+                        && t.nullability(db) == Nullability::Nullable) =>
+            {
+                Some(*id)
+            }
             _ => None,
         }
     }
@@ -793,7 +803,7 @@ impl<'db> InferenceSession<'db> {
         }
         let replace = |x: Type<'db>| self.replace_var(db, x, id, with);
         let kind = match t.kind(db) {
-            TypeKind::InferVar { .. } => return with,
+            TypeKind::InferVar { .. } => return self.occurrence(db, t, with),
             TypeKind::Applied { base, args, outer } => TypeKind::Applied {
                 base: *base,
                 args: args
@@ -827,15 +837,39 @@ impl<'db> InferenceSession<'db> {
         Type::new(db, kind, t.nullability(db))
     }
 
+    /// What `with` gives for the variable at its occurrence `var`, `α` or
+    /// `α?`.
+    fn occurrence(&self, db: &'db dyn Db, var: Type<'db>, with: Type<'db>) -> Type<'db> {
+        if self.nullable_occurrences && var.nullability(db) == Nullability::Nullable {
+            crate::context::nullable_type(db, with)
+        } else {
+            with
+        }
+    }
+
+    /// The variable `id` when `t` is `id?`, in a system that tells it from
+    /// `id`.
+    pub(crate) fn nullable_var_of(&self, db: &'db dyn Db, t: Type<'db>) -> Option<InferVarId> {
+        match t.kind(db) {
+            TypeKind::InferVar { id, .. }
+                if self.nullable_occurrences && t.nullability(db) == Nullability::Nullable =>
+            {
+                self.index_of.contains_key(id).then_some(*id)
+            }
+            _ => None,
+        }
+    }
+
     /// Substitute every fixed variable into `t`.
     pub(crate) fn substitute(&self, db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
         if !t.has_infer_var(db) {
             return t;
         }
         match t.kind(db) {
-            TypeKind::InferVar { id, .. } => {
-                self.var(*id).and_then(|v| v.instantiation).unwrap_or(t)
-            }
+            TypeKind::InferVar { id, .. } => match self.var(*id).and_then(|v| v.instantiation) {
+                Some(instantiation) => self.occurrence(db, t, instantiation),
+                None => t,
+            },
             TypeKind::Applied { base, args, outer } => {
                 let new_args: Box<[TypeArg<'db>]> = args
                     .iter()

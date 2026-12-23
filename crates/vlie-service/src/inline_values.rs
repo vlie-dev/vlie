@@ -50,9 +50,7 @@ pub fn inline_values(
     };
     let body = vlie_hir::function_body(db, func);
     let mut visible = FxHashMap::default();
-    let mut current = Some(scope);
-    while let Some(index) = current {
-        let data = &body.scopes.scopes[index];
+    for (_, data) in body.scopes.enclosing(scope) {
         for &binding in &data.bindings {
             if let Some(&declared) = body.source_map.binding_names.get(binding)
                 && declared.start() < at_start
@@ -62,7 +60,6 @@ pub fn inline_values(
                     .or_insert((func, binding, declared));
             }
         }
-        current = data.parent;
     }
     let inference = vlie_infer::inference(db, func);
     // A captured local belongs to its enclosing function's binding arena.

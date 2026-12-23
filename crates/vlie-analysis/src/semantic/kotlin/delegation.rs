@@ -24,7 +24,7 @@ fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
             n.children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| SmolStr::new(t.text()))
+                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
         })
 }
 
@@ -61,7 +61,7 @@ fn annotation_name(annotation: &SyntaxNode) -> Option<SmolStr> {
                     nr.children_with_tokens()
                         .filter_map(|c| c.into_token())
                         .find(|t| t.kind() == SyntaxKind::IDENT)
-                        .map(|t| SmolStr::new(t.text()))
+                        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
                 })
         })
 }
@@ -80,7 +80,8 @@ fn annotation_use_site_target(annotation: &SyntaxNode) -> Option<SmolStr> {
         return None;
     }
     let second = tokens.next()?;
-    (second.kind() == SyntaxKind::COLON).then(|| SmolStr::new(first.text()))
+    (second.kind() == SyntaxKind::COLON)
+        .then(|| SmolStr::new(vlie_parser::identifier_name(first.text())))
 }
 
 /// Every `KT_ANNOTATION` attached to `node`, including bare type-position

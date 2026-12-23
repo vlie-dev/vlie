@@ -66,7 +66,7 @@ Body {
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Return(target: None) @Some(CstPtr { range: 14..21, kind: KT_JUMP_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(0)), ) @Some(CstPtr { range: 14..21, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(2) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 12..23, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Lambda(params: [], param_types: [], return_type: None, label: Idx::<Label>(0), body: Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 12..23, kind: KT_LAMBDA_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 7..25, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(3))

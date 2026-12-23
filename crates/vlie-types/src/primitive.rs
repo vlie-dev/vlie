@@ -21,6 +21,18 @@ pub enum PrimitiveType {
 }
 
 impl PrimitiveType {
+    /// Every primitive type.
+    pub const ALL: [Self; 8] = [
+        Self::Boolean,
+        Self::Byte,
+        Self::Short,
+        Self::Int,
+        Self::Long,
+        Self::Float,
+        Self::Double,
+        Self::Char,
+    ];
+
     /// Fully-qualified name of the boxed wrapper class, e.g. `java.lang.Integer`.
     pub fn boxed_class_name(self) -> &'static str {
         match self {
@@ -33,6 +45,37 @@ impl PrimitiveType {
             PrimitiveType::Double => "java.lang.Double",
             PrimitiveType::Char => "java.lang.Character",
         }
+    }
+
+    /// The simple name of the Kotlin value type this primitive represents on
+    /// the JVM, `Int` for `int`.
+    pub fn kotlin_name(self) -> &'static str {
+        match self {
+            PrimitiveType::Boolean => "Boolean",
+            PrimitiveType::Byte => "Byte",
+            PrimitiveType::Short => "Short",
+            PrimitiveType::Int => "Int",
+            PrimitiveType::Long => "Long",
+            PrimitiveType::Float => "Float",
+            PrimitiveType::Double => "Double",
+            PrimitiveType::Char => "Char",
+        }
+    }
+
+    /// The primitive the wrapper class `name` boxes, `Int` for
+    /// `java.lang.Integer`.
+    pub fn from_boxed_class_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|primitive| primitive.boxed_class_name() == name)
+    }
+
+    /// The primitive that represents the value type `kotlin.<name>` on the
+    /// JVM.
+    pub fn from_kotlin_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|primitive| primitive.kotlin_name() == name)
     }
 
     /// Name of the Kotlin specialized array class for this primitive's

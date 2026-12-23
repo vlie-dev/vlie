@@ -23,11 +23,11 @@ use rustc_hash::FxHashMap;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{Item, MemberItem, Modifiers, queries::item_tree};
 use vlie_hir::{
-    BindingId, Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult,
-    LabelId, Stmt, file_functions, function_body,
+    BindingId, Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode,
+    InferenceResult, LabelId, each_child, each_pat_expr, file_functions, function_body,
 };
 use vlie_infer::inference;
-use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, resolve_target_versions};
 
 /// A frame on the jump-resolution stack: an enclosing loop, or a lambda /
 /// anonymous-function boundary.
@@ -73,6 +73,7 @@ const JAVA_CODES: &[DiagnosticKind] = &[
 /// are. `KUnreachableCode` and `KTailRecursionInTry` are configurable and
 /// count themselves.
 const KOTLIN_CODES: &[DiagnosticKind] = &[
+    DiagnosticKind::KBreakContinueInInlineLambdaBelowMinVersion,
     DiagnosticKind::KNonLocalBreakInNonInlineLambda,
     DiagnosticKind::KNonLocalContinueInNonInlineLambda,
     DiagnosticKind::KNoReturnInFunctionWithBlockBody,
@@ -98,17 +99,20 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
     };
     vlie_common::counters::record_stage(codes, 1);
     let mut out = Vec::new();
-    if let Some(root) = bwsm.body.body_expr {
+    if bwsm.body.roots().next().is_some() {
         let mut frames = Vec::new();
         let mut walker = Walker {
             db,
+            func,
             body: &bwsm.body,
             source_map: &bwsm.source_map,
             infer: &infer,
             is_kotlin: is_kotlin_file(db, func),
             out: &mut out,
         };
-        walker.walk(root, &mut frames);
+        for root in bwsm.body.roots() {
+            walker.walk(root, &mut frames);
+        }
 
         // A broken parse leaves `Expr::Missing` nodes; error recovery around
         // them can make a diagnostic that depends on *which paths the CFG
@@ -341,9 +345,28 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // type-free (it consumes only `CfgOp::Decl`/`Read`/`Write`), so it is
             // sound for Kotlin without inference — and, per the poison-lattice
             // note above, unaffected by a `Missing` node elsewhere in the body.
+            // The arguments of a superclass's constructor run before the
+            // instance exists, so a property of it that one reads is K24005,
+            // not an unassigned variable.
+            let before_instance: Vec<rowan::TextRange> = bwsm
+                .body
+                .constructor_delegations
+                .iter()
+                .filter_map(|(call, _)| expr_range(&bwsm.source_map, *call))
+                .collect();
+            let is_property = |binding| bwsm.body.properties.contains(&binding);
             for err in crate::definite_assignment(&cfg).errors {
                 if let Some(range) = expr_range(&bwsm.source_map, err.use_expr) {
                     let name = bwsm.body.bindings[err.binding].name.clone();
+                    // A local around the class hides its property.
+                    if is_property(err.binding)
+                        && (before_instance
+                            .iter()
+                            .any(|call| call.contains_range(range))
+                            || vlie_resolve::captures_local(db, func, &name))
+                    {
+                        continue;
+                    }
                     out.push(Diagnostic::with_args(
                         DiagnosticKind::KUninitializedVariable,
                         range,
@@ -504,7 +527,7 @@ fn kotlin_function_returns_value<'db>(
     let sf = db.lookup_file(func.file(db))?;
     let tree = item_tree(db, sf);
     let f = func.function_item(db, tree)?;
-    if f.has_expression_body {
+    if f.has_expression_body || !f.has_body {
         return None;
     }
     let ty = non_unit_named(f.return_type.as_ref()?)?;
@@ -516,7 +539,7 @@ fn kotlin_function_returns_value<'db>(
 /// for `Unit`/`Nothing` and for any non-`Named` type ref (array/function/error),
 /// which are conservatively not flagged.
 fn non_unit_named(tr: &vlie_def::TypeRef) -> Option<String> {
-    match tr {
+    match tr.unannotated() {
         vlie_def::TypeRef::Named { name, .. } => {
             let n = name.as_str();
             if n == "Unit" || n == "Nothing" {
@@ -608,6 +631,7 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
 
 struct Walker<'a, 'db> {
     db: &'db dyn Db,
+    func: FunctionLoc<'db>,
     body: &'a Body<'db>,
     source_map: &'a BodySourceMap<'db>,
     infer: &'a InferenceResult<'db>,
@@ -621,10 +645,13 @@ struct Walker<'a, 'db> {
 impl<'a, 'db> Walker<'a, 'db> {
     fn walk(&mut self, expr: ExprId<'db>, frames: &mut Vec<Frame>) {
         match &self.body.exprs[expr] {
-            Expr::Loop { body, label } => {
+            Expr::Loop { body, step, label } => {
                 frames.push(Frame::Loop(*label));
-                let body = *body;
+                let (body, step) = (*body, *step);
                 self.walk(body, frames);
+                if let Some(step) = step {
+                    self.walk(step, frames);
+                }
                 frames.pop();
             }
             Expr::Break { label, value } => {
@@ -673,9 +700,10 @@ impl<'a, 'db> Walker<'a, 'db> {
                 }
                 let args: Vec<ExprId<'db>> = args.to_vec();
                 for (i, arg) in args.iter().enumerate() {
-                    if let Expr::Lambda { body, .. } = &self.body.exprs[*arg] {
+                    let literal = unannotated(self.body, *arg);
+                    if let Expr::Lambda { body, .. } = &self.body.exprs[literal] {
                         let body = *body;
-                        frames.push(self.lambda_frame(*arg, expr, i));
+                        frames.push(self.lambda_frame(literal, expr, i));
                         self.walk(body, frames);
                         frames.pop();
                     } else {
@@ -686,17 +714,26 @@ impl<'a, 'db> Walker<'a, 'db> {
             // A lambda *not* in call-argument position (e.g. stored in a
             // variable, or a local function's own initializer) is never
             // inline-transparent.
-            Expr::Lambda { body, .. } => {
+            Expr::Lambda {
+                body, signature, ..
+            } => {
                 let body = *body;
+                let defaults: Vec<ExprId<'db>> = signature
+                    .iter()
+                    .flat_map(|s| s.param_defaults.iter().map(|&(_, default)| default))
+                    .collect();
                 frames.push(if self.is_local_function_literal(expr) {
                     Frame::LocalFunction
                 } else {
                     Frame::Lambda { transparent: false }
                 });
+                for default in defaults {
+                    self.walk(default, frames);
+                }
                 self.walk(body, frames);
                 frames.pop();
             }
-            other => self.walk_children(other.clone(), frames),
+            _ => self.walk_children(expr, frames),
         }
     }
 
@@ -736,139 +773,9 @@ impl<'a, 'db> Walker<'a, 'db> {
     }
 
     /// Recurse into every child expression of a node with no jump-frame effect.
-    fn walk_children(&mut self, node: Expr<'db>, frames: &mut Vec<Frame>) {
-        let mut visit = |w: &mut Self, e: ExprId<'db>| w.walk(e, frames);
-        match node {
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                visit(self, condition);
-                visit(self, then_branch);
-                if let Some(e) = else_branch {
-                    visit(self, e);
-                }
-            }
-            Expr::Block { stmts, tail, .. } => {
-                for s in stmts.iter() {
-                    match &self.body.stmts[*s] {
-                        vlie_hir::Stmt::Let {
-                            initializer,
-                            delegate,
-                            ..
-                        } => {
-                            if let Some(i) = initializer {
-                                visit(self, *i);
-                            }
-                            if let Some(d) = delegate {
-                                visit(self, *d);
-                            }
-                        }
-                        vlie_hir::Stmt::Expr(e) => visit(self, *e),
-                    }
-                }
-                if let Some(t) = tail {
-                    visit(self, t);
-                }
-            }
-            Expr::Match {
-                scrutinee, arms, ..
-            } => {
-                visit(self, scrutinee);
-                for arm in arms.iter() {
-                    if let Some(g) = arm.guard {
-                        visit(self, g);
-                    }
-                    visit(self, arm.body);
-                }
-            }
-            Expr::Try {
-                body,
-                catches,
-                finally,
-            } => {
-                visit(self, body);
-                for c in catches.iter() {
-                    visit(self, c.body);
-                }
-                if let Some(f) = finally {
-                    visit(self, f);
-                }
-            }
-            Expr::BinaryOp { lhs, rhs, .. }
-            | Expr::Assign {
-                target: lhs,
-                value: rhs,
-            }
-            | Expr::CompoundAssign {
-                target: lhs,
-                value: rhs,
-                ..
-            }
-            | Expr::Index {
-                base: lhs,
-                index: rhs,
-            }
-            | Expr::SafeCall {
-                receiver: lhs,
-                call: rhs,
-            }
-            | Expr::Elvis {
-                expr: lhs,
-                fallback: rhs,
-            }
-            | Expr::Synchronized {
-                lock: lhs,
-                body: rhs,
-            } => {
-                visit(self, lhs);
-                visit(self, rhs);
-            }
-            Expr::UnaryOp { expr: e, .. }
-            | Expr::Cast { expr: e, .. }
-            | Expr::TypeCheck { expr: e, .. }
-            | Expr::NotNullAssert(e)
-            | Expr::SuspendPoint(e)
-            | Expr::Dynamic(e)
-            | Expr::Opaque { expr: e, .. }
-            | Expr::Spread(e)
-            | Expr::Throw(e)
-            | Expr::Yield { value: e }
-            | Expr::FieldAccess { receiver: e, .. }
-            | Expr::PreIncrement { target: e }
-            | Expr::PreDecrement { target: e }
-            | Expr::PostIncrement { target: e }
-            | Expr::PostDecrement { target: e }
-            | Expr::Annotated { expr: e, .. } => visit(self, e),
-            // `Expr::Return` is intercepted directly in `walk` (its value, if
-            // any, is walked there before the frame-stack check), so it never
-            // reaches this fallback.
-            Expr::New { args, outer, .. } => {
-                if let Some(o) = outer {
-                    visit(self, o);
-                }
-                for a in args.iter() {
-                    visit(self, *a);
-                }
-            }
-            Expr::ArrayNew {
-                dimensions,
-                initializer,
-                ..
-            } => {
-                for a in dimensions.iter().chain(initializer.iter()) {
-                    visit(self, *a);
-                }
-            }
-            Expr::NewAnonymous { args, .. }
-            | Expr::ArrayInit { elements: args, .. }
-            | Expr::StringConcat(args) => {
-                for a in args.iter() {
-                    visit(self, *a);
-                }
-            }
-            _ => {}
+    fn walk_children(&mut self, expr: ExprId<'db>, frames: &mut Vec<Frame>) {
+        for child in child_exprs(self.body, expr) {
+            self.walk(child, frames);
         }
     }
 
@@ -891,11 +798,14 @@ impl<'a, 'db> Walker<'a, 'db> {
             return;
         }
         let mut crossed_opaque = false;
+        let mut crossed_inline = false;
         let mut found_target = false;
         for frame in frames.iter().rev() {
             match frame {
                 Frame::Lambda { transparent } => {
-                    if !transparent {
+                    if *transparent {
+                        crossed_inline = true;
+                    } else {
                         crossed_opaque = true;
                     }
                 }
@@ -918,15 +828,17 @@ impl<'a, 'db> Walker<'a, 'db> {
 
         // No enclosing loop at all is a "jump outside loop" — reported by the
         // syntax analysis (K19001/K19002), not here.
-        if found_target && crossed_opaque {
-            let Some(range) = self.expr_range(jump) else {
-                return;
-            };
-            let kind = if is_break {
-                DiagnosticKind::KNonLocalBreakInNonInlineLambda
-            } else {
-                DiagnosticKind::KNonLocalContinueInNonInlineLambda
-            };
+        let gated = crossed_inline
+            && !resolve_target_versions(self.db, self.func.file(self.db))
+                .kotlin_feature_enabled("BreakContinueInInlineLambdas");
+        let kind = match (crossed_opaque, is_break) {
+            _ if !found_target => return,
+            (true, true) => DiagnosticKind::KNonLocalBreakInNonInlineLambda,
+            (true, false) => DiagnosticKind::KNonLocalContinueInNonInlineLambda,
+            (false, _) if gated => DiagnosticKind::KBreakContinueInInlineLambdaBelowMinVersion,
+            (false, _) => return,
+        };
+        if let Some(range) = self.expr_range(jump) {
             self.out.push(Diagnostic::new(kind, range));
         }
     }
@@ -1329,22 +1241,7 @@ fn collect_unreferenced_resources<'db>(
         {
             continue;
         }
-        let mut scope = scopes.expr_scopes.get(&e).copied().unwrap_or(scopes.root);
-        loop {
-            let data = &scopes.scopes[scope];
-            if let Some(&b) = data
-                .bindings
-                .iter()
-                .find(|&&b| bwsm.body.bindings[b].name == path.segments[0])
-            {
-                referenced.insert(b);
-                break;
-            }
-            match data.parent {
-                Some(parent) => scope = parent,
-                None => break,
-            }
-        }
+        referenced.extend(scopes.local_named(e, &path.segments[0]));
     }
     let classes = (0..bwsm.body.anonymous_classes.len())
         .map(|i| vlie_hir::InnerClass::Anonymous(i as u32))
@@ -1744,31 +1641,11 @@ struct CaptureCollector<'a, 'db> {
 }
 
 impl<'a, 'db> CaptureCollector<'a, 'db> {
-    /// Resolve a single-segment name at `expr` to the innermost enclosing local,
-    /// walking the scope chain (mirrors the CFG builder's `resolve_local`).
-    fn resolve_local(&self, expr: ExprId<'db>, name: &str) -> Option<BindingId<'db>> {
-        let mut scope = self
-            .scopes
-            .expr_scopes
-            .get(&expr)
-            .copied()
-            .unwrap_or(self.scopes.root);
-        loop {
-            let data = &self.scopes.scopes[scope];
-            for &b in &data.bindings {
-                if self.body.bindings[b].name == name {
-                    return Some(b);
-                }
-            }
-            scope = data.parent?;
-        }
-    }
-
     /// The local an expression names, if any.
     fn local_at(&self, expr: ExprId<'db>) -> Option<BindingId<'db>> {
         match &self.body.exprs[expr] {
             Expr::LocalRef(b) => Some(*b),
-            Expr::Path(p) if p.segments.len() == 1 => self.resolve_local(expr, &p.segments[0]),
+            Expr::Path(p) if p.segments.len() == 1 => self.scopes.local_named(expr, &p.segments[0]),
             _ => None,
         }
     }
@@ -1862,7 +1739,25 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
                 self.maybe_assignment(target);
                 self.walk(target);
             }
-            other => self.walk_children(other.clone(), expr),
+            // A guard reads its locals by a rule of its own.
+            Expr::Match {
+                scrutinee, arms, ..
+            } => {
+                let (scrutinee, arms) = (*scrutinee, arms.clone());
+                self.walk(scrutinee);
+                for arm in arms.iter() {
+                    each_pat_expr(self.body, arm.pat, |condition| self.walk(condition));
+                    if let Some(guard) = arm.guard {
+                        self.walk_guard(guard);
+                    }
+                    self.walk(arm.body);
+                }
+            }
+            _ => {
+                for child in child_exprs(self.body, expr) {
+                    self.walk(child);
+                }
+            }
         }
     }
 
@@ -1902,157 +1797,25 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
             _ => {}
         }
     }
+}
 
-    fn walk_children(&mut self, node: Expr<'db>, _expr: ExprId<'db>) {
-        match node {
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                self.walk(condition);
-                self.walk(then_branch);
-                if let Some(e) = else_branch {
-                    self.walk(e);
-                }
-            }
-            Expr::Block { stmts, tail, .. } => {
-                for s in stmts.iter() {
-                    match &self.body.stmts[*s] {
-                        Stmt::Let {
-                            initializer,
-                            delegate,
-                            ..
-                        } => {
-                            if let Some(i) = initializer {
-                                self.walk(*i);
-                            }
-                            if let Some(d) = delegate {
-                                self.walk(*d);
-                            }
-                        }
-                        Stmt::Expr(e) => self.walk(*e),
-                    }
-                }
-                if let Some(t) = tail {
-                    self.walk(t);
-                }
-            }
-            Expr::Match {
-                scrutinee, arms, ..
-            } => {
-                self.walk(scrutinee);
-                for arm in arms.iter() {
-                    if let Some(g) = arm.guard {
-                        self.walk_guard(g);
-                    }
-                    self.walk(arm.body);
-                }
-            }
-            Expr::Try {
-                body,
-                catches,
-                finally,
-            } => {
-                self.walk(body);
-                for c in catches.iter() {
-                    self.walk(c.body);
-                }
-                if let Some(f) = finally {
-                    self.walk(f);
-                }
-            }
-            Expr::Call {
-                receiver,
-                args,
-                outer,
-                ..
-            } => {
-                if let Some(o) = outer {
-                    self.walk(o);
-                }
-                if let Some(r) = receiver {
-                    self.walk(r);
-                }
-                for a in args.iter() {
-                    self.walk(*a);
-                }
-            }
-            Expr::Loop { body, .. } => self.walk(body),
-            Expr::BinaryOp { lhs, rhs, .. }
-            | Expr::Assign {
-                target: lhs,
-                value: rhs,
-            }
-            | Expr::CompoundAssign {
-                target: lhs,
-                value: rhs,
-                ..
-            }
-            | Expr::Index {
-                base: lhs,
-                index: rhs,
-            }
-            | Expr::SafeCall {
-                receiver: lhs,
-                call: rhs,
-            }
-            | Expr::Elvis {
-                expr: lhs,
-                fallback: rhs,
-            }
-            | Expr::Synchronized {
-                lock: lhs,
-                body: rhs,
-            } => {
-                self.walk(lhs);
-                self.walk(rhs);
-            }
-            Expr::UnaryOp { expr: e, .. }
-            | Expr::Cast { expr: e, .. }
-            | Expr::TypeCheck { expr: e, .. }
-            | Expr::NotNullAssert(e)
-            | Expr::SuspendPoint(e)
-            | Expr::Dynamic(e)
-            | Expr::Opaque { expr: e, .. }
-            | Expr::Spread(e)
-            | Expr::Throw(e)
-            | Expr::Yield { value: e }
-            | Expr::FieldAccess { receiver: e, .. }
-            | Expr::PreIncrement { target: e }
-            | Expr::PreDecrement { target: e }
-            | Expr::PostIncrement { target: e }
-            | Expr::PostDecrement { target: e }
-            | Expr::Annotated { expr: e, .. } => self.walk(e),
-            Expr::Return { value: Some(v), .. } => self.walk(v),
-            Expr::Break { value: Some(v), .. } => self.walk(v),
-            Expr::New { args, outer, .. } => {
-                if let Some(o) = outer {
-                    self.walk(o);
-                }
-                for a in args.iter() {
-                    self.walk(*a);
-                }
-            }
-            Expr::ArrayNew {
-                dimensions,
-                initializer,
-                ..
-            } => {
-                for a in dimensions.iter().chain(initializer.iter()) {
-                    self.walk(*a);
-                }
-            }
-            Expr::NewAnonymous { args, .. }
-            | Expr::ArrayInit { elements: args, .. }
-            | Expr::StringConcat(args) => {
-                for a in args.iter() {
-                    self.walk(*a);
-                }
-            }
-            _ => {}
-        }
+/// The child expressions of `expr`, those of a block's statements included,
+/// in source order.
+fn child_exprs<'db>(body: &Body<'db>, expr: ExprId<'db>) -> Vec<ExprId<'db>> {
+    let mut children = Vec::new();
+    each_child(body, HirNode::Expr(expr), |child| match child {
+        HirNode::Expr(child) => children.push(child),
+        HirNode::Stmt(_) => each_child(body, child, |inner| children.extend(inner.as_expr())),
+    });
+    children
+}
+
+/// The expression `expr` annotates, itself when it has no annotation.
+fn unannotated<'db>(body: &Body<'db>, mut expr: ExprId<'db>) -> ExprId<'db> {
+    while let Expr::Annotated { expr: inner, .. } = &body.exprs[expr] {
+        expr = *inner;
     }
+    expr
 }
 
 /// Size this crate's memo capacities for `budget`.

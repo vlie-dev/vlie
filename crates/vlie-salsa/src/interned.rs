@@ -46,7 +46,10 @@ pub struct TypeId {
     #[get(origin_ref)]
     #[returns(ref)]
     pub origin: DeclOrigin,
-    #[returns(clone)]
+    /// The type's name, borrowed from the interned value; see
+    /// [`TypeId::fqn`] for an owned copy.
+    #[get(fqn_ref)]
+    #[returns(ref)]
     pub fqn: FqName,
 }
 
@@ -61,6 +64,12 @@ impl<'db> TypeId<'db> {
     )]
     pub fn new(db: &'db dyn crate::Db, origin: DeclOrigin, fqn: FqName) -> Self {
         Self::new_raw(db, origin.in_declaring_file(db), fqn)
+    }
+
+    /// An owned copy of [`TypeId::fqn_ref`], for a caller that keeps or takes
+    /// apart the name.
+    pub fn fqn(self, db: &'db dyn crate::Db) -> FqName {
+        self.fqn_ref(db).clone()
     }
 
     /// An owned copy of [`TypeId::origin_ref`], for a caller that keeps or

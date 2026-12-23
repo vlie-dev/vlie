@@ -4,6 +4,7 @@
 //! Typed AST wrappers for Kotlin CST nodes.
 
 pub mod generated;
+pub mod labels;
 
 pub use generated::*;
 

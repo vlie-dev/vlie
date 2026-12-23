@@ -48,6 +48,7 @@ ItemTree {
                                         use_site: None,
                                     },
                                 ],
+                                outward: 0,
                                 inner: Named {
                                     qualifier: [],
                                     name: Name(
@@ -92,6 +93,7 @@ ItemTree {
                 ),
                 has_delegate: false,
                 has_initializer: true,
+                explicit_field: None,
                 annotations: [],
                 receiver_type: None,
                 context_params: [],
@@ -169,6 +171,7 @@ ItemTree {
                             setter_visibility: None,
                             has_delegate: false,
                             has_initializer: true,
+                            explicit_field: None,
                             annotations: [],
                             receiver_type: None,
                             context_params: [],
@@ -195,6 +198,7 @@ ItemTree {
                             setter_visibility: None,
                             has_delegate: false,
                             has_initializer: true,
+                            explicit_field: None,
                             annotations: [],
                             receiver_type: None,
                             context_params: [],
@@ -233,6 +237,7 @@ ItemTree {
                                     use_site: None,
                                 },
                             ],
+                            outward: 0,
                             inner: Named {
                                 qualifier: [],
                                 name: Name(
@@ -262,6 +267,7 @@ ItemTree {
                                 use_site: None,
                             },
                         ],
+                        outward: 0,
                         inner: Named {
                             qualifier: [],
                             name: Name(

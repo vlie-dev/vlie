@@ -86,6 +86,7 @@ fn format_target(db: &dyn vlie_salsa::Db, target: &ImportTarget<'_>) -> String {
                 "Member(<owner>, member_index: <classpath>)".to_string()
             }
         }
+        ImportTarget::TypeAlias(_) => "TypeAlias(<resolved>)".to_string(),
         ImportTarget::Unresolved => "Unresolved".to_string(),
     }
 }

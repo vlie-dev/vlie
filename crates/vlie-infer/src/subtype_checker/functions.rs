@@ -1,0 +1,193 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Subtyping of function types.
+//!
+//! A Kotlin function type is a class type: `A.(B) -> C` and `(A, B) -> C` are
+//! both `kotlin.Function2<A, B, C>`, and a `suspend` one a
+//! `SuspendFunctionN`. [`TypeKind::Function`] keeps the way the type was
+//! written, so the rules here read one form as the other. A Java body's
+//! function type is that of a lambda or method reference, which converts to
+//! a functional interface and is a subtype of none (JLS 15.27.3).
+
+use vlie_salsa::Db;
+use vlie_salsa::TypeId;
+use vlie_types::{Type, TypeArg, TypeKind};
+
+/// The parts of the Kotlin function type `ty` as its class's type arguments,
+/// the receiver first and the result last, and whether it is a `suspend` one.
+fn class_arguments<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<(Box<[TypeArg<'db>]>, bool)> {
+    let TypeKind::Function {
+        receiver,
+        params,
+        ret,
+        suspend,
+    } = ty.kind(db)
+    else {
+        return None;
+    };
+    let args = receiver
+        .iter()
+        .chain(params)
+        .chain([ret])
+        .map(|part| TypeArg::Invariant(*part))
+        .collect();
+    Some((args, *suspend))
+}
+
+/// Whether `class` is a class a Kotlin function type stands for.
+pub(super) fn is_function_class<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
+    let fqn = class.fqn_ref(db);
+    let [name] = &*fqn.class_path else {
+        return false;
+    };
+    let family = match fqn.package.as_str() {
+        "kotlin" => "Function",
+        "kotlin.coroutines" => "SuspendFunction",
+        _ => return false,
+    };
+    name.strip_prefix(family)
+        .is_some_and(|arity| !arity.is_empty() && arity.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The class type the Kotlin function type `ty` is, with `ty`'s nullability.
+pub(crate) fn function_class<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Option<Type<'db>> {
+    let (args, suspend) = class_arguments(db, ty)?;
+    let family = if suspend {
+        "SuspendFunction"
+    } else {
+        "Function"
+    };
+    let name = format!("{family}{}", args.len() - 1);
+    let class = crate::kotlin_view::kotlin_class(db, view, &name, args)?;
+    Some(Type::new(db, class.kind(db).clone(), ty.nullability(db)))
+}
+
+/// The type of a callable reference that gives the Kotlin function type
+/// `ty`: `kotlin.reflect.KFunction1<Int, String>` for `(Int) -> String`.
+pub(crate) fn reflected_function_class<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Option<Type<'db>> {
+    let (args, suspend) = class_arguments(db, ty)?;
+    let family = if suspend {
+        "KSuspendFunction"
+    } else {
+        "KFunction"
+    };
+    let name = format!("{family}{}", args.len() - 1);
+    let base = vlie_def::resolve_type_id_in_view(db, view, "kotlin.reflect", &name)?;
+    let kind = TypeKind::Applied {
+        base,
+        args,
+        outer: None,
+    };
+    Some(Type::new(db, kind, ty.nullability(db)))
+}
+
+impl<'db> super::SubtypeChecker<'db> {
+    /// Whether the function type `sub` is a subtype of the class type `sup`,
+    /// as `(Int) -> String` is one of `kotlin.Function<Any>`.
+    pub(super) fn check_function_against_class(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool {
+        crate::kotlin_view::is_kotlin(self.view)
+            && function_class(self.db, self.view, sub)
+                .is_some_and(|class| self.check_subtype(class, sup))
+    }
+
+    /// Whether the class type `sub` is a subtype of the function type `sup`,
+    /// as a class that implements `(Int) -> String` is.
+    pub(super) fn check_class_against_function(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool {
+        crate::kotlin_view::is_kotlin(self.view)
+            && function_class(self.db, self.view, sup)
+                .is_some_and(|class| self.check_subtype(sub, class))
+    }
+
+    /// Rule 11: a function type takes its parameters contravariantly and
+    /// gives its result covariantly. An extension function type's receiver is
+    /// its first parameter.
+    pub(super) fn check_function_subtype(
+        &mut self,
+        sub_kind: &TypeKind<'db>,
+        sup_kind: &TypeKind<'db>,
+    ) -> bool {
+        let (
+            TypeKind::Function {
+                receiver: sub_receiver,
+                params: sub_params,
+                ret: sub_ret,
+                suspend: sub_suspend,
+            },
+            TypeKind::Function {
+                receiver: sup_receiver,
+                params: sup_params,
+                ret: sup_ret,
+                suspend: sup_suspend,
+            },
+        ) = (sub_kind, sup_kind)
+        else {
+            return false;
+        };
+        let sub_params = || sub_receiver.iter().chain(sub_params);
+        let sup_params = || sup_receiver.iter().chain(sup_params);
+        sub_suspend == sup_suspend
+            && sub_params().count() == sup_params().count()
+            && sub_params()
+                .zip(sup_params())
+                .all(|(sub, sup)| self.check_subtype(*sup, *sub))
+            && self.check_subtype(*sub_ret, *sup_ret)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::ClassViewKey;
+    use vlie_salsa::TestDb;
+    use vlie_types::{Nullability, PrimitiveType};
+
+    use super::*;
+    use crate::SubtypeChecker;
+
+    fn function<'db>(
+        db: &'db dyn Db,
+        receiver: Option<Type<'db>>,
+        params: &[Type<'db>],
+        ret: Type<'db>,
+    ) -> Type<'db> {
+        Type::new(
+            db,
+            TypeKind::Function {
+                receiver,
+                params: params.into(),
+                ret,
+                suspend: false,
+            },
+            Nullability::NotNull,
+        )
+    }
+
+    /// `A.(B) -> C`, `(A, B) -> C` and `Function2<A, B, C>` are one type.
+    #[test]
+    fn a_function_type_is_its_class() {
+        let db = TestDb::new();
+        let db = db.db();
+        let view = ClassViewKey::POOL;
+        let [int, long, char] = [PrimitiveType::Int, PrimitiveType::Long, PrimitiveType::Char]
+            .map(|p| crate::kotlin_view::value_type(db, view, p));
+        let extension = function(db, Some(int), &[long], char);
+        let plain = function(db, None, &[int, long], char);
+        let class = function_class(db, view, plain).expect("Function2 is built in");
+        let mut checker = SubtypeChecker::new(db, view);
+        for (a, b) in [(extension, plain), (plain, class), (extension, class)] {
+            assert!(checker.is_subtype(a, b));
+            assert!(checker.is_subtype(b, a));
+        }
+        let other = function(db, None, &[int], char);
+        assert!(!checker.is_subtype(other, class));
+        assert!(!checker.is_assignable(other, class));
+    }
+}

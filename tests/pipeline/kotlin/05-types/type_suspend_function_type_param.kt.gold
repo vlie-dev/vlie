@@ -197,18 +197,28 @@ Body {
     Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 58..108, kind: KT_PARAM })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 109..112, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 57..57, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 55..58, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 107..107, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 105..108, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 109..112, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(0))
+  body_expr: Some(Idx::<Expr<'_>>(4))
 }
 
 ## Scopes (f)
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
 }
 
 ## Inference: f
+  57..57      ""                    Block               Unit
+  55..58      " {}"                 Lambda              (suspend () -> Unit) -> Unit
+  107..107    ""                    Block               Unit
+  105..108    " {}"                 Lambda              (suspend (Int) -> String) -> Unit
   109..112    " {}"                 Block               Unit
 
 ## FileImportMap

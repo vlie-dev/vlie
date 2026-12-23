@@ -206,9 +206,7 @@ pub(super) fn omissible<'db>(
 /// `omissible` of the last ones, one that returns `Unit` drops the result, a
 /// `suspend` one takes a function that isn't, and one with a receiver takes
 /// the first parameter as it. The error type when a parameter may have to be
-/// left out and `omissible` is unknown. A function type's parts are Kotlin
-/// classes: a literal's or a Java member's JVM primitive stands for the class
-/// Kotlin reads it as.
+/// left out and `omissible` is unknown.
 pub(super) fn reference_type<'db>(
     ctx: &InferenceContext<'db>,
     function: Referenced<'db>,
@@ -231,26 +229,18 @@ pub(super) fn reference_type<'db>(
             Some(omissible) if extra <= omissible => params.truncate(expected.len()),
             _ => {}
         }
-        let drops_result = match expected_ret.kind(ctx.db) {
-            TypeKind::Unit => true,
-            TypeKind::Applied { base, .. } => {
-                vlie_def::kotlin_builtin_type_id(ctx.db, "Unit") == Some(*base)
-            }
-            _ => false,
-        };
-        if drops_result {
+        if crate::kotlin_view::is_unit(ctx.db, expected_ret) {
             ret = expected_ret;
         }
     }
-    let class = |ty| crate::kotlin_view::kotlin_class_of_primitive(ctx.db, ty).unwrap_or(ty);
-    let mut params = params.into_iter().map(class);
+    let mut params = params.into_iter();
     let receiver = takes_receiver.then(|| params.next()).flatten();
     InferTy::Resolved(Type::new(
         ctx.db,
         TypeKind::Function {
             receiver,
             params: params.collect(),
-            ret: class(ret),
+            ret,
             suspend,
         },
         Nullability::NotNull,

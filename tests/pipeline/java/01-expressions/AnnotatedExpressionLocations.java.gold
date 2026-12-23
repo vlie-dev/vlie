@@ -529,7 +529,7 @@ Body {
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["values"] }) @Some(CstPtr { range: 174..181, kind: NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 182..183, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Index(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 174..184, kind: ARRAY_ACCESS_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Cast(Idx::<Expr<'_>>(2), Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 162..184, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Cast(Idx::<Expr<'_>>(2), Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown } }, safe: false) @Some(CstPtr { range: 162..184, kind: CAST_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 147..185, kind: RETURN_STMT })
     Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 145..191, kind: BLOCK })
   ]
@@ -550,7 +550,7 @@ Body {
     Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 213..266, kind: RETURN_STMT })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::MethodRef(type_ref: Some(Named { qualifier: [], name: Name("AnnotatedExpressionLocations"), type_args: [], qualifier_args: [], nullable: Unknown }), method: "new") @Some(CstPtr { range: 228..265, kind: METHOD_REF_EXPR })
+    Idx::<Expr<'_>>(0) = Expr::MethodRef(type_ref: Some(Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("AnnotatedExpressionLocations"), type_args: [], qualifier_args: [], nullable: Unknown } }), method: "new") @Some(CstPtr { range: 228..265, kind: METHOD_REF_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 213..266, kind: RETURN_STMT })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 211..272, kind: BLOCK })
   ]
@@ -578,8 +578,8 @@ Body {
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["flag"] }) @Some(CstPtr { range: 324..329, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::MethodRef(type_ref: Some(Named { qualifier: [], name: Name("AnnotatedExpressionLocations"), type_args: [], qualifier_args: [], nullable: Unknown }), method: "new") @Some(CstPtr { range: 331..368, kind: METHOD_REF_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::MethodRef(type_ref: Some(Named { qualifier: [], name: Name("AnnotatedExpressionLocations"), type_args: [], qualifier_args: [], nullable: Unknown }), method: "new") @Some(CstPtr { range: 370..407, kind: METHOD_REF_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::MethodRef(type_ref: Some(Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("AnnotatedExpressionLocations"), type_args: [], qualifier_args: [], nullable: Unknown } }), method: "new") @Some(CstPtr { range: 331..368, kind: METHOD_REF_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::MethodRef(type_ref: Some(Annotated { annotations: [Annotation { name: Name("B"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("AnnotatedExpressionLocations"), type_args: [], qualifier_args: [], nullable: Unknown } }), method: "new") @Some(CstPtr { range: 370..407, kind: METHOD_REF_EXPR })
     Idx::<Expr<'_>>(3) = Expr::If(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1), Some(Idx::<Expr<'_>>(2))) @Some(CstPtr { range: 324..407, kind: TERNARY_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 309..408, kind: RETURN_STMT })
     Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 307..414, kind: BLOCK })

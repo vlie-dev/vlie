@@ -150,7 +150,7 @@ fn fill_class_permits(
 fn names_class(supertype: &crate::TypeRef, path: &[Name]) -> bool {
     let crate::TypeRef::Named {
         qualifier, name, ..
-    } = supertype
+    } = supertype.unannotated()
     else {
         return false;
     };

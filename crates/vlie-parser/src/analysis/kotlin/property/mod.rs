@@ -225,7 +225,7 @@ impl SyntaxCheck for PropertyDeclCheck {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        crate::analysis::kotlin::LANGUAGES
     }
 
     fn visit(
@@ -371,7 +371,7 @@ impl SyntaxCheck for ValWithSetter {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        crate::analysis::kotlin::LANGUAGES
     }
 
     fn visit(
@@ -414,7 +414,7 @@ impl SyntaxCheck for ConstWithoutInitializer {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        crate::analysis::kotlin::LANGUAGES
     }
 
     fn visit(
@@ -454,7 +454,7 @@ impl SyntaxCheck for ConstInWrongScope {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        crate::analysis::kotlin::LANGUAGES
     }
 
     fn visit(
@@ -494,7 +494,7 @@ impl SyntaxCheck for LateinitOnVal {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        crate::analysis::kotlin::LANGUAGES
     }
 
     fn visit(
@@ -534,7 +534,7 @@ impl SyntaxCheck for LateinitWithInitializer {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        crate::analysis::kotlin::LANGUAGES
     }
 
     fn visit(
@@ -572,7 +572,7 @@ impl SyntaxCheck for GetterWithExplicitParameters {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        crate::analysis::kotlin::LANGUAGES
     }
 
     fn visit(
@@ -629,7 +629,7 @@ impl SyntaxCheck for AbstractPropertyInNonAbstractClass {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        crate::analysis::kotlin::LANGUAGES
     }
 
     fn visit(

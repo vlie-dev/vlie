@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_hir::{Expr, ExprId, LiteralKind, UnaryOp};
+use vlie_hir::{ClassRefTarget, Expr, ExprId, LiteralKind, UnaryOp};
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::SubtypeChecker;
@@ -12,7 +12,7 @@ use super::drive::{
     PostStep, Step, push_post, run_worklist, sched_child, sched_child_with_expected,
     sched_conditional,
 };
-use super::entry::{java_class_type, kotlin_builtin_type, string_type};
+use super::entry::{java_class_type, string_type};
 use super::flow::{clear_narrowings_for_target, is_java, lub_infer, strip_nullable_infer};
 use super::func::{infer_method_ref_combine, schedule_lambda};
 use super::resolve::{
@@ -83,8 +83,7 @@ fn eval_one_counted<'db>(
                 // its condition, which has target type `boolean` as an `if`'s
                 // has (`flow::schedule_if`, JLS 14.10, 14.12-14.14):
                 // `while (inv.getArgument(4))` infers `Boolean` and unboxes.
-                let bool_ty =
-                    InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean));
+                let bool_ty = InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean));
                 super::drive::sched_child_with_expected(stack, *inner, Some(bool_ty));
             } else {
                 super::drive::sched_operand(stack, *inner, java);
@@ -107,10 +106,19 @@ fn eval_one_counted<'db>(
                 );
                 sched_child(stack, *target);
             } else {
-                // The target is a use of the variable, so its resolution
-                // is recorded for requests that read what a name names.
-                sched_child(stack, *value);
-                sched_child(stack, *target);
+                let expected = super::property::assigned_type(ctx, *target);
+                sched_child_with_expected(stack, *value, Some(expected));
+                // The receiver runs before the value. An indexed target is a
+                // call of `set`, so it isn't read as one of `get`.
+                // A name is a use of the variable, so its resolution is
+                // recorded for requests that read what a name names.
+                match &hir.body.exprs[*target] {
+                    Expr::Index { base, index } => {
+                        sched_child(stack, *index);
+                        sched_child(stack, *base);
+                    }
+                    _ => sched_child(stack, *target),
+                }
             }
         }
 
@@ -128,12 +136,27 @@ fn eval_one_counted<'db>(
             sched_child(stack, *target);
         }
 
-        Expr::Loop { body, .. } => {
+        Expr::Loop { body, step, .. } => {
             // The cleared entry also describes a loop that ran zero times.
             super::flow::clear_assigned_narrowings(ctx, *body);
+            if let Some(step) = *step {
+                super::flow::clear_assigned_narrowings(ctx, step);
+            }
             ctx.refinements.save_top();
             push_post(stack, PostStep::Expr(expr_id));
+            if let Some(step) = *step {
+                sched_child(stack, step);
+            }
             sched_child(stack, *body);
+        }
+
+        Expr::Assert { condition, .. } => {
+            super::flow::schedule_if(ctx, stack, expr_id, *condition);
+        }
+
+        Expr::ForEach { source, .. } => {
+            push_post(stack, PostStep::Expr(expr_id));
+            sched_child_with_expected(stack, *source, None);
         }
 
         Expr::Break { value, .. } => {
@@ -143,7 +166,7 @@ fn eval_one_counted<'db>(
             }
         }
 
-        Expr::Return { value, .. } => {
+        Expr::Return { value, target } => {
             // J20004/J20005: reconcile the return value's presence with the
             // enclosing method's declared return kind (pre-child; needs only
             // whether a value is present). Skipped inside lambdas.
@@ -185,7 +208,8 @@ fn eval_one_counted<'db>(
                 if matches!(ctx.fim().language, vlie_common::Language::Java) {
                     super::drive::sched_child_with_expected(stack, v, ctx.return_target());
                 } else {
-                    sched_child(stack, v);
+                    let target = super::func::kotlin_return_target(ctx, expr_id, *target);
+                    super::drive::sched_child_with_expected(stack, v, target);
                 }
             }
         }
@@ -204,7 +228,21 @@ fn eval_one_counted<'db>(
 
         Expr::Throw(e) => {
             push_post(stack, PostStep::Expr(expr_id));
-            sched_child(stack, *e);
+            // What the `throw` itself is expected to be says nothing about
+            // its operand. Kotlin infers a generic call there as a
+            // `Throwable`.
+            let throwable = (!is_java(ctx))
+                .then(|| vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Throwable"))
+                .flatten()
+                .map(|class| {
+                    InferTy::Resolved(crate::supertypes::erased_class_type(
+                        ctx.db,
+                        ctx.view,
+                        class,
+                        Nullability::NotNull,
+                    ))
+                });
+            super::drive::sched_child_with_expected(stack, *e, throwable);
         }
 
         Expr::New { args, outer, .. } => {
@@ -220,10 +258,18 @@ fn eval_one_counted<'db>(
             }
         }
 
-        Expr::NewAnonymous { args, outer, .. } => {
+        Expr::NewAnonymous {
+            base_type,
+            args,
+            outer,
+            ..
+        } => {
             push_post(stack, PostStep::Expr(expr_id));
-            for &arg in args.iter().rev() {
-                super::drive::sched_child_with_expected(stack, arg, None);
+            let expected =
+                super::func::superclass_constructor_signature(ctx, expr_id, base_type, args);
+            for (i, &arg) in args.iter().enumerate().rev() {
+                let expected = expected.as_ref().and_then(|e| e.get(i)?.clone());
+                super::drive::sched_child_with_expected(stack, arg, expected);
             }
             if let Some(o) = *outer {
                 super::drive::sched_child_with_expected(stack, o, None);
@@ -293,6 +339,7 @@ fn eval_one_counted<'db>(
             body,
             catches,
             finally,
+            ..
         } => {
             // Bind each catch variable's type (pre-child); catch bodies reference
             // only their own binding, so binding all up front is equivalent to the
@@ -348,7 +395,8 @@ fn eval_one_counted<'db>(
         | Expr::Dynamic(inner)
         | Expr::Spread(inner)
         | Expr::Annotated { expr: inner, .. }
-        | Expr::Opaque { expr: inner, .. } => {
+        | Expr::Opaque { expr: inner, .. }
+        | Expr::ClassRef(ClassRefTarget::Expr(inner)) => {
             push_post(stack, PostStep::Expr(expr_id));
             sched_child(stack, *inner);
         }
@@ -412,11 +460,13 @@ fn eval_one_counted<'db>(
             // Java they take no target from whatever encloses the operator.
             // An operator that narrows its right operand schedules it once
             // the left is typed.
-            let java = super::flow::is_java(ctx);
+            // Kotlin's arithmetic is a call through its left operand, which
+            // takes none either.
+            let standalone = super::flow::is_java(ctx) || is_arithmetic(*op);
             if !super::flow::narrows_rhs(*op) {
-                super::drive::sched_operand(stack, *rhs, java);
+                super::drive::sched_operand(stack, *rhs, standalone);
             }
-            super::drive::sched_operand(stack, *lhs, java);
+            super::drive::sched_operand(stack, *lhs, standalone);
         }
 
         Expr::If { condition, .. } => {
@@ -441,21 +491,18 @@ fn eval_one_counted<'db>(
             if let Some(t) = *tail {
                 sched_child(stack, t);
             }
-            // A Java block's statements take no target from whatever encloses
+            // A block's statements take no target from whatever encloses
             // the block: only an assignment or invocation context gives a call
             // a target (JLS §15.12), and a statement is neither. Without this, a
             // method's return type, pushed for the whole body, reached every
             // statement-position call. The tail, when there is one, is the
             // block's value and keeps the enclosing frame; `return` and `yield`
             // take their targets from their own stacks.
-            let isolate =
-                matches!(ctx.fim().language, vlie_common::Language::Java) && !stmts.is_empty();
+            let isolate = !stmts.is_empty();
             if isolate {
                 stack.push(Step::PopExpected);
             }
-            for &s in stmts.iter().rev() {
-                super::drive::sched_stmt(stack, s);
-            }
+            super::class_facts::schedule_statements(ctx, stack, expr_id, stmts);
             if isolate {
                 stack.push(Step::PushExpected(None));
             }
@@ -505,20 +552,17 @@ fn eval_one_counted<'db>(
             param_types,
             return_type,
             body,
-            param_defaults,
+            ..
         } => {
             ctx.record_functional_target(expr_id);
             schedule_lambda(
                 ctx,
                 stack,
                 expr_id,
-                super::func::LambdaParts {
-                    params,
-                    param_types,
-                    return_type: return_type.as_ref(),
-                    param_defaults,
-                    body: *body,
-                },
+                params,
+                param_types,
+                return_type.as_ref(),
+                *body,
             );
         }
 
@@ -530,6 +574,7 @@ fn eval_one_counted<'db>(
         | Expr::This { .. }
         | Expr::Super { .. }
         | Expr::ClassLiteral(_)
+        | Expr::ClassRef(ClassRefTarget::Type(_))
         | Expr::Continue { .. } => eval_leaf(ctx, expr_id),
     }
 }
@@ -548,12 +593,14 @@ pub(super) fn post_expr<'db>(
     match &hir.body.exprs[expr_id] {
         Expr::FieldAccess { receiver, name } => {
             let receiver = *receiver;
+            super::receivers::select_super(ctx, receiver, name, None);
             let recv_ty = ctx.receiver_ty(receiver);
             super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
             // K46001: a property access on a Java platform-type receiver
             // (`javaObj.field`) dereferences it as a member call does.
             super::overload::maybe_emit_platform_coercion(ctx, expr_id, &recv_ty);
-            let ty = infer_field_access(ctx, expr_id, receiver, &recv_ty, name);
+            let ty = super::class_ref::java_class_of_kclass(ctx, &recv_ty, name)
+                .unwrap_or_else(|| infer_field_access(ctx, expr_id, receiver, &recv_ty, name));
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -570,7 +617,7 @@ pub(super) fn post_expr<'db>(
                 *base,
                 &base_ty,
             );
-            let ty = infer_index(ctx, expr_id, *base, *index, &base_ty);
+            let ty = infer_index(ctx, expr_id, *base, *index);
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -596,11 +643,16 @@ pub(super) fn post_expr<'db>(
                 return;
             }
             let ty = match op {
-                UnaryOp::Not => {
-                    InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean))
+                UnaryOp::Neg
+                    if !super::flow::is_java(ctx)
+                        && let Some(minimum) =
+                            super::integer_literal::negated_minimum(ctx, *inner) =>
+                {
+                    minimum
                 }
+                UnaryOp::Not => InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean)),
                 UnaryOp::Plus | UnaryOp::Neg if !super::flow::is_java(ctx) => {
-                    super::operator_call::built_in_sign(ctx.db, inner_ty)
+                    super::operator_call::built_in_sign(ctx, inner_ty)
                 }
                 UnaryOp::Plus | UnaryOp::Neg | UnaryOp::BitNot => inner_ty,
             };
@@ -614,6 +666,7 @@ pub(super) fn post_expr<'db>(
             // `int`; a Kotlin assignment is a statement with no value.
             let java = super::flow::is_java(ctx);
             maybe_emit_assign_platform_coercion(ctx, target, value);
+            super::setter_access::check(ctx, target);
             // `x = e` converts `e` to the variable's type (JLS 15.26.1).
             if java {
                 let target_ty = ctx.expr_ty(target);
@@ -624,7 +677,7 @@ pub(super) fn post_expr<'db>(
             let ty = if java {
                 ctx.expr_ty(target)
             } else {
-                InferTy::Resolved(Type::new_unit(ctx.db))
+                InferTy::Resolved(ctx.unit_type())
             };
             ctx.in_progress.record_expr(expr_id, ty);
         }
@@ -638,6 +691,13 @@ pub(super) fn post_expr<'db>(
                 super::assign_operator::record_kotlin_compound_assignment(
                     ctx, expr_id, target, *value, *op,
                 );
+                // `plusAssign` changes the value the property holds and
+                // leaves the property as it is.
+                if ctx.compound_assign_operators.get(&expr_id)
+                    != Some(&vlie_hir::CompoundAssignOperator::Assign)
+                {
+                    super::setter_access::check(ctx, target);
+                }
             }
             clear_narrowings_for_target(ctx, target);
             // JLS §15.26.2: a compound assignment's value — and thus its
@@ -679,14 +739,22 @@ pub(super) fn post_expr<'db>(
                 };
                 super::flow::report_operator_not_applicable(ctx, range, symbol, &[&ty]);
             }
+            super::setter_access::check(ctx, target);
             clear_narrowings_for_target(ctx, target);
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
-        Expr::Loop { body, label } => {
+        Expr::Assert { condition, message } => {
+            super::flow::post_assert_condition(ctx, stack, expr_id, *condition, *message);
+        }
+        Expr::ForEach { source, op } => {
+            let ty = super::call::infer_for_each(ctx, expr_id, *source, *op);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        Expr::Loop { .. } => {
             ctx.refinements.restore_saved();
-            let ty = if super::loops::can_exit(ctx, expr_id, *body, *label) {
-                Type::new_unit(ctx.db)
+            let ty = if super::loops::can_exit(ctx, expr_id) {
+                ctx.unit_type()
             } else {
                 Type::new_never(ctx.db, Nullability::NotNull)
             };
@@ -792,7 +860,10 @@ pub(super) fn post_expr<'db>(
                         .contains(vlie_def::Modifiers::ABSTRACT));
             let mut ty = ty;
             if !is_abstract {
-                let arg_tys: Vec<InferTy<'_>> = args.iter().map(|a| ctx.expr_ty(*a)).collect();
+                let arg_tys: Vec<InferTy<'_>> = args
+                    .iter()
+                    .map(|a| super::integer_literal::given_type(ctx, *a))
+                    .collect();
                 // A diamond creation of a generic class invokes a generic
                 // method over the class's type parameters (JLS 15.9.3):
                 // its constructor selection, then its applicability
@@ -895,6 +966,11 @@ pub(super) fn post_expr<'db>(
                 vlie_salsa::DeclOrigin::Anonymous { anon_index, .. } => Some(anon_index),
                 _ => None,
             };
+            if let Some(index) = anon_index
+                && !super::flow::is_java(ctx)
+            {
+                super::class_facts::record(ctx, vlie_hir::InnerClass::Anonymous(index));
+            }
             // A qualified creation's class is a member type of the outer
             // instance's type (JLS 15.9.1), which only this walk knows, so
             // the body records it as the anonymous class's supertype, for
@@ -958,7 +1034,11 @@ pub(super) fn post_expr<'db>(
             let diamond = crate::supertypes::is_diamond_anonymous(ctx.db, anonymous_type_id);
             let reported = ctx.in_progress.diagnostics.len();
             if let Some(extended) = extended {
-                let arg_tys: Vec<InferTy<'_>> = args.iter().map(|a| ctx.expr_ty(*a)).collect();
+                super::call::check_supertype_constructor(ctx, expr_id, extended, args);
+                let arg_tys: Vec<InferTy<'_>> = args
+                    .iter()
+                    .map(|a| super::integer_literal::given_type(ctx, *a))
+                    .collect();
                 super::call::diagnose_constructor_call(
                     ctx, expr_id, extended, args, &arg_tys, false, diamond,
                 );
@@ -1041,20 +1121,7 @@ pub(super) fn post_expr<'db>(
                 // it to (`resolve_completely` on an unresolved `Var`
                 // falls back to `Object` only when nothing constrained
                 // it, e.g. an empty `{}`).
-                let inferred = ctx.table.resolve_completely(elem_var, None, ctx.db);
-                // A Kotlin literal with no `IntArray` expected is an
-                // `Array<Int>`; `Array(Primitive)` is only a JVM `int[]`.
-                let primitive_expected = matches!(
-                    ctx.current_expected(),
-                    Some(InferTy::Resolved(t))
-                        if crate::kotlin_view::primitive_of_kotlin_array_class(ctx.db, *t).is_some()
-                );
-                if super::flow::is_java(ctx) || primitive_expected {
-                    inferred
-                } else {
-                    crate::kotlin_view::kotlin_class_of_primitive(ctx.db, inferred)
-                        .unwrap_or(inferred)
-                }
+                ctx.table.resolve_completely(elem_var, None, ctx.db)
             };
             // Each element converts to the component type as in an
             // assignment (JLS 10.6).
@@ -1064,54 +1131,15 @@ pub(super) fn post_expr<'db>(
                     super::flow::check_java_assignment(ctx, *e, &t, &InferTy::Resolved(elem));
                 }
             }
-            ctx.in_progress.record_expr(
-                expr_id,
-                InferTy::Resolved(Type::new(
-                    ctx.db,
-                    TypeKind::Array(elem),
-                    Nullability::NotNull,
-                )),
-            );
+            let ty = expected_primitive_array(ctx)
+                .unwrap_or_else(|| Type::new(ctx.db, TypeKind::Array(elem), Nullability::NotNull));
+            ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
 
         Expr::SafeCall { call, .. } => {
             let inner = ctx.expr_ty(*call);
             let ty = match inner {
-                InferTy::Resolved(t) => {
-                    // A primitive result is not made nullable by `?.`, and
-                    // `Error` has only one canonical form — making either
-                    // nullable would be a different type (and `Error` with
-                    // a nullability is not even representable).
-                    if matches!(t.kind(ctx.db), TypeKind::Primitive(_) | TypeKind::Error) {
-                        InferTy::Resolved(t)
-                    } else if matches!(t.kind(ctx.db), TypeKind::Unit) {
-                        // `TypeKind::Unit` (the inferred block/lambda-return
-                        // marker — see Rule 5b in the subtype checker) has
-                        // no nullable form of its own: `Type::new` requires
-                        // it canonically `NotNull`. `x?.f()` where `f()`
-                        // returns `Unit` really does produce `Unit?`
-                        // (JLS/Kotlin: a safe call's result is nullable
-                        // whenever the receiver might be null), so bridge
-                        // to the real, nullable-capable `Applied{kotlin.Unit}`
-                        // representation instead of tagging the marker kind
-                        // directly — the same bridge Rule 5b already treats
-                        // as equivalent for subtyping.
-                        InferTy::Resolved(
-                            kotlin_builtin_type(ctx.db, "Unit")
-                                .map(|unit| {
-                                    Type::new(
-                                        ctx.db,
-                                        unit.kind(ctx.db).clone(),
-                                        Nullability::Nullable,
-                                    )
-                                })
-                                .unwrap_or(t),
-                        )
-                    } else {
-                        let kind = t.kind(ctx.db);
-                        InferTy::Resolved(Type::new(ctx.db, kind.clone(), Nullability::Nullable))
-                    }
-                }
+                InferTy::Resolved(t) => InferTy::Resolved(crate::context::nullable_type(ctx.db, t)),
                 other => other,
             };
             ctx.in_progress.record_expr(expr_id, ty);
@@ -1123,7 +1151,7 @@ pub(super) fn post_expr<'db>(
         } => {
             let lhs = ctx.expr_ty(*lhs_e);
             let rhs = ctx.expr_ty(*fallback);
-            let lhs_nonnull = strip_nullable_infer(lhs, ctx.db);
+            let lhs_nonnull = strip_nullable_infer(ctx, lhs);
             let ty = lub_infer(ctx, lhs_nonnull, rhs);
             ctx.in_progress.record_expr(expr_id, ty);
         }
@@ -1131,8 +1159,7 @@ pub(super) fn post_expr<'db>(
         Expr::NotNullAssert(inner) => {
             let ty = match ctx.expr_ty(*inner) {
                 InferTy::Resolved(t) => {
-                    let kind = t.kind(ctx.db);
-                    InferTy::Resolved(Type::new(ctx.db, kind.clone(), Nullability::NotNull))
+                    InferTy::Resolved(crate::kotlin_view::non_null(ctx.db, ctx.view, t))
                 }
                 other => other,
             };
@@ -1147,6 +1174,7 @@ pub(super) fn post_expr<'db>(
             body,
             catches,
             finally,
+            ..
         } => {
             let mut ty = ctx.expr_ty(*body);
             let finally_diverges = finally.is_some_and(|f| {
@@ -1215,14 +1243,7 @@ pub(super) fn post_expr<'db>(
         }
 
         Expr::StringConcat(_) => {
-            // A Kotlin string template types as `kotlin.String` so it matches a
-            // Kotlin `String` declaration; Java concatenation is `java.lang.String`.
-            let ty = if ctx.fim().language.is_kotlin() {
-                super::entry::kotlin_builtin_type(ctx.db, "String")
-                    .unwrap_or_else(|| string_type(ctx.db, ctx.view))
-            } else {
-                string_type(ctx.db, ctx.view)
-            };
+            let ty = string_type(ctx.db, ctx.view);
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
 
@@ -1237,12 +1258,16 @@ pub(super) fn post_expr<'db>(
                 target_type,
                 ctx.expr_position(expr_id),
             );
+            let ty = super::bare_type::complete(ctx, &operand_ty, ty);
             super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
             super::flow::check_inconvertible_cast(ctx, expr_id, &operand_ty, ty);
             // A Kotlin safe cast `x as? T` yields `T?`: it produces `null`
-            // rather than throwing when the operand is not a `T`. A target
-            // that doesn't resolve stays `Error`, which has no nullable form.
-            let result = if *safe { ty.or_null(ctx.db) } else { ty };
+            // rather than throwing when the operand is not a `T`.
+            let result = if *safe {
+                crate::context::nullable_type(ctx.db, ty)
+            } else {
+                ty
+            };
             ctx.in_progress
                 .record_expr(expr_id, InferTy::Resolved(result));
         }
@@ -1261,6 +1286,7 @@ pub(super) fn post_expr<'db>(
                 target_type,
                 ctx.expr_position(expr_id),
             );
+            let narrow_ty = super::bare_type::complete(ctx, &ctx.expr_ty(tested), narrow_ty);
             ctx.in_progress.type_ref_resolutions.insert(
                 vlie_hir::TypeRefSource::TypeCheck { expr: expr_id },
                 narrow_ty,
@@ -1311,7 +1337,7 @@ pub(super) fn post_expr<'db>(
             }
             ctx.in_progress.record_expr(
                 expr_id,
-                InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean)),
+                InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean)),
             );
         }
 
@@ -1342,7 +1368,7 @@ pub(super) fn post_expr<'db>(
                 vlie_resolve::ConventionName::Contains,
                 &[*subject],
             );
-            let boolean = Type::new_primitive(ctx.db, vlie_types::PrimitiveType::Boolean);
+            let boolean = ctx.value_type(PrimitiveType::Boolean);
             ctx.in_progress
                 .record_expr(expr_id, InferTy::Resolved(boolean));
         }
@@ -1356,7 +1382,7 @@ pub(super) fn post_expr<'db>(
         Expr::Block { tail, .. } => {
             let ty = match *tail {
                 Some(t) => ctx.expr_ty(t),
-                None => InferTy::Resolved(Type::new_unit(ctx.db)),
+                None => InferTy::Resolved(ctx.unit_type()),
             };
             ctx.in_progress.record_expr(expr_id, ty);
         }
@@ -1383,6 +1409,10 @@ pub(super) fn post_expr<'db>(
 
         Expr::Lambda { body, .. } => super::func::post_lambda(ctx, expr_id, *body),
 
+        Expr::ClassRef(ClassRefTarget::Expr(of)) => {
+            super::class_ref::infer_class_ref_expr(ctx, expr_id, *of);
+        }
+
         // A leaf, and a method reference with no receiver expression, is
         // typed when `eval_one` meets it and schedules no step.
         Expr::MethodRef { receiver: None, .. }
@@ -1394,6 +1424,7 @@ pub(super) fn post_expr<'db>(
         | Expr::This { .. }
         | Expr::Super { .. }
         | Expr::ClassLiteral(_)
+        | Expr::ClassRef(ClassRefTarget::Type(_))
         | Expr::Continue { .. } => {}
     }
 }
@@ -1435,7 +1466,10 @@ fn checked_receiver_type<'db>(
                 classes.iter().find(|(class, _)| class == base)
             };
             let Some((_, crossed)) = owner else {
-                let Expr::Super { qualifier: Some(q) } = expr else {
+                let Expr::Super {
+                    qualifier: Some(q), ..
+                } = expr
+                else {
                     // NotAnEnclosingClassCheck owns qualified this.
                     return ty;
                 };
@@ -1532,7 +1566,7 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
         Expr::This { qualifier } if !is_java(ctx) => {
-            let ty = super::receivers::kotlin_this(ctx, qualifier.as_deref())
+            let ty = super::receivers::kotlin_this(ctx, expr_id, qualifier.as_deref())
                 .map_or_else(|| ctx.error_ty(), |(_, ty)| InferTy::Resolved(ty));
             ctx.in_progress.record_expr(expr_id, ty);
         }
@@ -1557,14 +1591,25 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
             }
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
-        Expr::Super { qualifier } => {
+        Expr::Super {
+            qualifier,
+            supertype,
+        } if !is_java(ctx) => {
+            let ty = super::receivers::kotlin_super(
+                ctx,
+                expr_id,
+                qualifier.as_deref(),
+                supertype.as_ref(),
+            )
+            .map_or_else(|| ctx.error_ty(), InferTy::Resolved);
+            ctx.in_progress.record_expr(expr_id, ty);
+        }
+        Expr::Super { qualifier, .. } => {
             let mut super_ty = enclosing_superclass_type(ctx, qualifier.as_deref());
-            if is_java(ctx) {
-                let owner = qualifier
-                    .as_deref()
-                    .map(|q| receiver_qualifier(ctx, expr_id, q));
-                super_ty = checked_receiver_type(ctx, expr_id, owner, super_ty);
-            }
+            let owner = qualifier
+                .as_deref()
+                .map(|q| receiver_qualifier(ctx, expr_id, q));
+            super_ty = checked_receiver_type(ctx, expr_id, owner, super_ty);
             if qualifier.is_some() {
                 super::resolve::report_redundant_super_interface(ctx, expr_id, super_ty);
             }
@@ -1619,6 +1664,9 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
             let ty = InferTy::Resolved(java_class_type(ctx.db, ctx.view, inner));
             ctx.in_progress.record_expr(expr_id, ty);
         }
+        Expr::ClassRef(ClassRefTarget::Type(type_ref)) => {
+            super::class_ref::infer_class_ref_type(ctx, expr_id, type_ref);
+        }
         Expr::Continue { .. } => {
             let ty = InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull));
             ctx.in_progress.record_expr(expr_id, ty);
@@ -1628,6 +1676,7 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
         | Expr::FieldAccess { .. }
         | Expr::Index { .. }
         | Expr::MethodRef { .. }
+        | Expr::ClassRef(ClassRefTarget::Expr(_))
         | Expr::BinaryOp { .. }
         | Expr::UnaryOp { .. }
         | Expr::Assign { .. }
@@ -1638,6 +1687,8 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
         | Expr::PostDecrement { .. }
         | Expr::If { .. }
         | Expr::Loop { .. }
+        | Expr::Assert { .. }
+        | Expr::ForEach { .. }
         | Expr::Break { .. }
         | Expr::Return { .. }
         | Expr::Yield { .. }
@@ -1712,6 +1763,27 @@ fn expected_array_component<'db>(
         },
         _ => None,
     }
+}
+
+/// The array class of a primitive type, such as `kotlin.IntArray`, that the
+/// context expects of a Kotlin collection literal, which then makes one:
+/// `[0]` is an `IntArray` where an annotation parameter declares one.
+fn expected_primitive_array<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
+    if super::flow::is_java(ctx) {
+        return None;
+    }
+    let InferTy::Resolved(expected) = ctx.current_expected()? else {
+        return None;
+    };
+    let TypeKind::Applied { base, .. } = expected.kind(ctx.db) else {
+        return None;
+    };
+    let fqn = base.fqn(ctx.db);
+    let [class] = &fqn.class_path[..] else {
+        return None;
+    };
+    let element = class.strip_suffix("Array")?;
+    (fqn.package == "kotlin" && !element.is_empty()).then_some(*expected)
 }
 
 /// `ty` with each type parameter of its generic class given the erasure of
@@ -1999,47 +2071,64 @@ fn maybe_emit_assign_platform_coercion<'db>(
 // ── Literals ─────────────────────────────────────────────────────────────
 
 fn infer_literal<'db>(ctx: &InferenceContext<'db>, kind: &LiteralKind) -> InferTy<'db> {
-    // Kotlin models `String`, `Char`, and `Boolean` as classes, and a Kotlin
-    // declared type resolves them to `kotlin.*` builtin ids. Type the
-    // corresponding literals to the same builtin so a valid `val s: String = "x"`
-    // does not read as a mismatch. Integer and float literals stay flexible
-    // (`IntLiteral`/`FloatLiteral`) so they adapt to the expected numeric type.
-    if ctx.fim().language.is_kotlin() {
-        match kind {
-            LiteralKind::String(_) => {
-                if let Some(t) = super::entry::kotlin_builtin_type(ctx.db, "String") {
-                    return InferTy::Resolved(t);
-                }
-            }
-            LiteralKind::Char(_) => {
-                if let Some(t) = super::entry::kotlin_builtin_type(ctx.db, "Char") {
-                    return InferTy::Resolved(t);
-                }
-            }
-            LiteralKind::Bool(_) => {
-                if let Some(t) = super::entry::kotlin_builtin_type(ctx.db, "Boolean") {
-                    return InferTy::Resolved(t);
-                }
-            }
-            _ => {}
-        }
-    }
     match kind {
-        LiteralKind::Unit => InferTy::Resolved(Type::new_unit(ctx.db)),
-        LiteralKind::Bool(_) => {
-            InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Boolean))
+        LiteralKind::Unit => InferTy::Resolved(ctx.unit_type()),
+        LiteralKind::Bool(_) => InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean)),
+        LiteralKind::Int(value) => super::integer_literal::literal_type(ctx, *value),
+        // A Kotlin number of any other kind has its one type.
+        LiteralKind::Long(_) | LiteralKind::Float(_) | LiteralKind::Double(_)
+            if !super::flow::is_java(ctx) =>
+        {
+            InferTy::Resolved(ctx.value_type(match kind {
+                LiteralKind::Long(_) => PrimitiveType::Long,
+                LiteralKind::Float(_) => PrimitiveType::Float,
+                _ => PrimitiveType::Double,
+            }))
         }
-        LiteralKind::Int(_) => InferTy::IntLiteral,
         LiteralKind::Long(_) => InferTy::LongLiteral,
         LiteralKind::Float(_) => InferTy::FloatLiteral,
         LiteralKind::Double(_) => InferTy::DoubleLiteral,
-        LiteralKind::Char(_) => InferTy::Resolved(Type::new_primitive(ctx.db, PrimitiveType::Char)),
+        LiteralKind::Char(_) => InferTy::Resolved(ctx.value_type(PrimitiveType::Char)),
         LiteralKind::String(_) => InferTy::Resolved(string_type(ctx.db, ctx.view)),
         LiteralKind::Null if super::flow::is_java(ctx) => {
             InferTy::Resolved(Type::java_null_type(ctx.db))
         }
         LiteralKind::Null => InferTy::Resolved(Type::null_type(ctx.db)),
+        LiteralKind::UInt(value) => unsigned_literal(ctx, *value),
+        LiteralKind::ULong(_) => {
+            InferTy::Resolved(crate::kotlin_view::builtin(ctx.db, ctx.view, "ULong"))
+        }
     }
+}
+
+/// Whether `op` computes a number.
+fn is_arithmetic(op: vlie_hir::BinaryOp) -> bool {
+    use vlie_hir::BinaryOp as Op;
+    matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod)
+}
+
+/// The type of a Kotlin literal `value` with the suffix `u`: the unsigned
+/// type the context expects when it holds the value, or else `UInt`, and
+/// `ULong` for a value past its 32 bits.
+fn unsigned_literal<'db>(ctx: &InferenceContext<'db>, value: u64) -> InferTy<'db> {
+    use vlie_salsa::WellKnownType as W;
+    let named = |name| InferTy::Resolved(crate::kotlin_view::builtin(ctx.db, ctx.view, name));
+    if let Some(InferTy::Resolved(expected)) = ctx.current_expected() {
+        for (class, name, max) in [
+            (W::KotlinUByte, "UByte", u64::from(u8::MAX)),
+            (W::KotlinUShort, "UShort", u64::from(u16::MAX)),
+            (W::KotlinULong, "ULong", u64::MAX),
+        ] {
+            if value <= max && expected.is_bare(ctx.db, class) {
+                return named(name);
+            }
+        }
+    }
+    named(if u32::try_from(value).is_ok() {
+        "UInt"
+    } else {
+        "ULong"
+    })
 }
 
 /// The type of a Java unary operation by the operator table (JLS 15.15),
@@ -2072,7 +2161,7 @@ fn java_unary_type<'db>(
         {
             None
         }
-        R::Primitive(p) => Some(InferTy::Resolved(Type::new_primitive(ctx.db, p))),
+        R::Primitive(p) => Some(InferTy::Resolved(ctx.value_type(p))),
         R::NotApplicable => {
             let inner = match &ctx.bwsm.body.exprs[expr_id] {
                 Expr::UnaryOp { expr, .. } => Some(*expr),
@@ -2203,44 +2292,6 @@ fn check_java_compound_assignment<'db>(
                 ));
         }
         _ => {}
-    }
-}
-
-/// The value of a Kotlin integer literal, `1` or `-1`, for the narrowing-fit
-/// check. Kotlin bodies have no constant evaluator results, so this is their
-/// whole reading; Java reads `vlie_resolve::constant` instead.
-pub(super) fn literal_int_value<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-) -> Option<i64> {
-    match &ctx.bwsm.body.exprs[expr_id] {
-        Expr::Literal(lit) => match lit.kind {
-            LiteralKind::Int(v) => Some(v),
-            _ => None,
-        },
-        Expr::UnaryOp {
-            expr,
-            op: UnaryOp::Neg,
-        } => match &ctx.bwsm.body.exprs[*expr] {
-            Expr::Literal(lit) => match lit.kind {
-                LiteralKind::Int(v) => Some(-v),
-                _ => None,
-            },
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Whether constant integer `value` fits in JLS §5.2's narrowing target
-/// `prim` (`byte`, `short`, or `char` — the three types narrowing applies
-/// to for integer literal assignment conversion).
-pub(super) fn narrow_int_literal_fits(value: i64, prim: PrimitiveType) -> bool {
-    match prim {
-        PrimitiveType::Byte => i8::try_from(value).is_ok(),
-        PrimitiveType::Short => i16::try_from(value).is_ok(),
-        PrimitiveType::Char => u16::try_from(value).is_ok(),
-        _ => true,
     }
 }
 

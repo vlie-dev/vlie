@@ -103,12 +103,12 @@ KT_SOURCE_FILE
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 20..26, kind: KT_PARAM })
-    Idx::<Binding<'_>>(1) = "f" @Some(CstPtr { range: 9..57, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(0) = "f" @Some(CstPtr { range: 9..57, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 20..26, kind: KT_PARAM })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 20..26, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 9..57, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 20..26, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..57, kind: KT_FUN_DECL })
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 9..57, kind: KT_FUN_DECL })
@@ -126,8 +126,8 @@ Body {
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
-  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
-  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
 }
 
 ## Inference: f

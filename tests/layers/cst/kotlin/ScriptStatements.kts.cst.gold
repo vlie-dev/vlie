@@ -1,0 +1,120 @@
+## Source
+plugins {
+    kotlin("jvm") version "2.4.20"
+}
+
+group = "org.example"
+
+tasks.named<Test>("test") {
+    useJUnitPlatform()
+}
+
+val port: Int = 8080
+
+## CST
+KT_SOURCE_FILE
+  KT_CALL_EXPR
+    KT_NAME_EXPR
+      KT_NAME_REF
+        IDENT "plugins"
+    KT_LAMBDA_EXPR
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_BLOCK
+        KT_INFIX_EXPR
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "kotlin"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_STRING_TEMPLATE_EXPR
+                  STRING_TEMPLATE_START "\""
+                  STRING_TEMPLATE_PART "jvm"
+                  STRING_TEMPLATE_END "\""
+              R_PAREN ")"
+          WHITESPACE " "
+          IDENT "version"
+          KT_STRING_TEMPLATE_EXPR
+            WHITESPACE " "
+            STRING_TEMPLATE_START "\""
+            STRING_TEMPLATE_PART "2.4.20"
+            STRING_TEMPLATE_END "\""
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_ASSIGNMENT_STMT
+    KT_NAME_EXPR
+      KT_NAME_REF
+        NEWLINE "\n"
+        NEWLINE "\n"
+        IDENT "group"
+    WHITESPACE " "
+    EQ "="
+    KT_STRING_TEMPLATE_EXPR
+      WHITESPACE " "
+      STRING_TEMPLATE_START "\""
+      STRING_TEMPLATE_PART "org.example"
+      STRING_TEMPLATE_END "\""
+  KT_CALL_EXPR
+    KT_CALL_EXPR
+      KT_CALL_EXPR
+        KT_DOT_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              NEWLINE "\n"
+              NEWLINE "\n"
+              IDENT "tasks"
+          DOT "."
+          KT_NAME_REF
+            IDENT "named"
+        KT_TYPE_ARG_LIST
+          LT "<"
+          KT_TYPE_PROJECTION
+            KT_USER_TYPE
+              KT_NAME_REF
+                IDENT "Test"
+          GT ">"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        KT_VALUE_ARG
+          KT_STRING_TEMPLATE_EXPR
+            STRING_TEMPLATE_START "\""
+            STRING_TEMPLATE_PART "test"
+            STRING_TEMPLATE_END "\""
+        R_PAREN ")"
+    KT_LAMBDA_EXPR
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_BLOCK
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "    "
+              IDENT "useJUnitPlatform"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "port"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "8080"
+  NEWLINE "\n"

@@ -51,6 +51,7 @@ When the bounds on a Kotlin inference variable for a call with only concrete arg
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt, tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires_002.kt, tests/diagnostics/kotlin/10-type-inference/SelfBoundedTypeParameterIsClean.kt]
 
 When a solved Kotlin type argument is not a subtype of its type parameter's concrete resolved declared bound, the type inference MUST report K10005 InferredTypeViolatesBounds at most once for that type parameter.
 
@@ -60,9 +61,9 @@ When a solved Kotlin type argument is not a subtype of its type parameter's conc
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt]
+- tests: [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt, tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt]
 
-When a Kotlin lambda parameter has no declared type, the lambda has no expected function type, and the parameter's type stays wholly unconstrained after inference, the type inference MUST report K10006 CannotInferParameterType at that parameter.
+When a Kotlin lambda parameter has no declared type, neither the lambda nor a call it is nested in as an argument has an expected type, and the parameter's type stays wholly unconstrained after inference, the type inference MUST report K10006 CannotInferParameterType at that parameter.
 
 ## REQ-6057
 

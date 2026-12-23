@@ -92,8 +92,6 @@ Body {
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(0)), mut: false) @Some(CstPtr { range: 16..26, kind: KT_PROPERTY_DECL })
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(2)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 24..26, kind: KT_LITERAL_EXPR })
@@ -103,11 +101,10 @@ Body {
     Idx::<Expr<'_>>(4) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(5) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(3)) @None
     Idx::<Expr<'_>>(6) = Expr::If(Idx::<Expr<'_>>(5), Idx::<Expr<'_>>(4), None) @None
-    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @None
-    Idx::<Expr<'_>>(8) = Expr::Loop(body: Idx::<Expr<'_>>(7), ) @Some(CstPtr { range: 9..41, kind: KT_DO_WHILE_STMT })
-    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(8)), ) @Some(CstPtr { range: 7..43, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(7) = Expr::Loop(body: Idx::<Expr<'_>>(2), step: Idx::<Expr<'_>>(6), ) @Some(CstPtr { range: 9..41, kind: KT_DO_WHILE_STMT })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(7)), ) @Some(CstPtr { range: 7..43, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(9))
+  body_expr: Some(Idx::<Expr<'_>>(8))
 }
 
 ## Scopes (f)
@@ -126,7 +123,6 @@ Scopes {
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
-  <no range>  <?>                   Block               Unit
   9..41       " do{ -> val i = 1 } while(false)"  Loop                Unit
   7..43       " { do{ -> val i = 1 } while(false) }"  Block               Unit
 

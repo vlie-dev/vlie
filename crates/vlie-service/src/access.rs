@@ -91,13 +91,7 @@ impl<'db> Access<'db> {
                 let DeclOrigin::Source(source) = owner.origin(db) else {
                     return false;
                 };
-                let module = |file| {
-                    db.file_compilations()
-                        .and_then(|fc| fc.compilation_of(db, file))
-                        .map(|id| id.module)
-                        .or_else(|| db.module_assignments().and_then(|a| a.module_of(db, file)))
-                };
-                module(source) == module(here)
+                vlie_salsa::can_read_internal(db, here, source)
             }
             Visibility::Private => {
                 if !matches!(owner.origin(db), DeclOrigin::Source(f)

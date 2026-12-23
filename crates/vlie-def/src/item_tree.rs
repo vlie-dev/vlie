@@ -594,6 +594,8 @@ pub struct PropertyItem {
     /// `true` when the property uses `by` delegation.
     pub has_delegate: bool,
     pub has_initializer: bool,
+    /// The property's explicit backing field, `field: Type = value`.
+    pub explicit_field: Option<ExplicitBackingField>,
 
     pub annotations: Box<[Annotation]>,
     /// Kotlin extension property receiver type.
@@ -601,6 +603,15 @@ pub struct PropertyItem {
     /// Kotlin `context(...)` parameters (Kotlin 2.4+). Empty for Kotlin
     /// properties without a `context(...)` clause.
     pub context_params: Box<[ParamItem]>,
+}
+
+/// A Kotlin property's explicit backing field. Code inside the class or file
+/// that declares the property reads the field through the property's name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+pub struct ExplicitBackingField {
+    /// `None` when the field's type is its initializer's.
+    pub type_ref: Option<TypeRef>,
+    pub has_initializer: bool,
 }
 
 /// One explicitly written property accessor.
@@ -619,6 +630,26 @@ pub struct PropertyAccessor {
 }
 
 impl PropertyItem {
+    /// Whether the declaration gives the property its value: an initializer,
+    /// its own or its explicit field's, or a delegate.
+    pub fn has_value(&self) -> bool {
+        self.has_initializer
+            || self.has_delegate
+            || self
+                .explicit_field
+                .as_ref()
+                .is_some_and(|field| field.has_initializer)
+    }
+
+    /// The type written for the property's stored value, `None` when the
+    /// value itself gives it.
+    pub fn stored_type_ref(&self) -> Option<&TypeRef> {
+        match &self.explicit_field {
+            Some(field) => field.type_ref.as_ref(),
+            None => self.type_ref.as_ref(),
+        }
+    }
+
     /// Whether this property has a backing field that the constructor / an `init`
     /// block must assign on every path (the `MustBeInitialized` candidate).
     ///
@@ -633,8 +664,7 @@ impl PropertyItem {
     pub fn requires_backing_field_init(&self) -> bool {
         !self.modifiers.contains(Modifiers::ABSTRACT)
             && !self.modifiers.contains(Modifiers::LATEINIT)
-            && !self.has_initializer
-            && !self.has_delegate
+            && !self.has_value()
             && !self.has_getter
             && self.receiver_type.is_none()
     }
@@ -882,9 +912,15 @@ pub enum TypeRef {
     },
     /// Kotlin's explicit non-null intersection `T & Any`.
     DefinitelyNonNull(#[rkyv(omit_bounds)] Box<TypeRef>),
-    /// Annotations written directly on a Kotlin type projection.
+    /// Annotations written on a type or a Kotlin type projection (JLS
+    /// 9.7.4). They leave the type what it is, so a reader that asks only
+    /// what a type is reads through them ([`TypeRef::unannotated`]).
     Annotated {
         annotations: Box<[Annotation]>,
+        /// How many classes out of the one `inner` names the annotations
+        /// stand on: `@A` in `@A Outer.@B Inner` stands one class out. 0 for
+        /// the type itself.
+        outward: u32,
         #[rkyv(omit_bounds)]
         inner: Box<TypeRef>,
     },
@@ -906,12 +942,20 @@ pub enum TypeRef {
 
 impl TypeRef {
     /// The classifier and arguments beneath any type-use annotations.
-    pub(crate) fn unannotated(&self) -> &Self {
+    pub fn unannotated(&self) -> &Self {
         let mut ty = self;
         while let TypeRef::Annotated { inner, .. } = ty {
             ty = inner;
         }
         ty
+    }
+
+    /// [`Self::unannotated`], to change what is beneath the annotations.
+    pub fn unannotated_mut(&mut self) -> &mut Self {
+        match self {
+            TypeRef::Annotated { inner, .. } => inner.unannotated_mut(),
+            ty => ty,
+        }
     }
 
     /// The class type `qualifier.name` with no type arguments and unknown
@@ -928,12 +972,50 @@ impl TypeRef {
         }
     }
 
+    /// The class this function type is an application of, as kotlinc defines
+    /// a function type: `kotlin.Function2<A, B, R>` for `(A, B) -> R` and
+    /// for `A.(B) -> R`, and `kotlin.coroutines.SuspendFunctionN` for a
+    /// `suspend` one. `None` for a type that is no function type.
+    pub fn function_class(&self) -> Option<TypeRef> {
+        let TypeRef::Function {
+            context,
+            receiver,
+            params,
+            ret,
+            suspend,
+            nullable,
+        } = self.unannotated()
+        else {
+            return None;
+        };
+        let type_args: Box<[TypeRef]> = context
+            .iter()
+            .chain(receiver.as_deref())
+            .chain(params)
+            .chain([&**ret])
+            .cloned()
+            .collect();
+        let arity = type_args.len() - 1;
+        let (package, name): (&[&str], _) = if *suspend {
+            (&["kotlin", "coroutines"], "SuspendFunction")
+        } else {
+            (&["kotlin"], "Function")
+        };
+        Some(TypeRef::Named {
+            qualifier: package.iter().copied().map(Name::new).collect(),
+            name: Name::new(smol_str::format_smolstr!("{name}{arity}")),
+            type_args,
+            qualifier_args: Box::default(),
+            nullable: *nullable,
+        })
+    }
+
     /// Whether this is the simple type name `var`. Written as a local's or a
     /// lambda parameter's type, it asks for the type to be inferred from the
     /// release that restricts `var` (JLS 14.4.1, 15.27.1) and names a type
     /// `var` below it (JLS 3.9), so the stage that knows the release decides.
     pub fn is_var(&self) -> bool {
-        matches!(self, TypeRef::Named { qualifier, name, type_args, .. }
+        matches!(self.unannotated(), TypeRef::Named { qualifier, name, type_args, .. }
             if qualifier.is_empty() && type_args.is_empty() && name.as_str() == "var")
     }
 
@@ -947,7 +1029,7 @@ impl TypeRef {
             qualifier,
             qualifier_args,
             ..
-        } = self
+        } = self.unannotated()
         else {
             return None;
         };

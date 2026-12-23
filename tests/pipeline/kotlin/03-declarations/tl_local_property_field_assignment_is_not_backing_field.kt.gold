@@ -56,7 +56,7 @@ KT_SOURCE_FILE
           KT_NAME_REF
             WHITESPACE " "
             IDENT "Int"
-      KT_BINARY_EXPR
+      KT_ASSIGNMENT_STMT
         KT_NAME_EXPR
           KT_NAME_REF
             NEWLINE "\n"
@@ -86,7 +86,7 @@ Body {
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["field"] }) @Some(CstPtr { range: 20..30, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 32..34, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::Assign(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 20..34, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Assign(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 20..34, kind: KT_ASSIGNMENT_STMT })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 7..36, kind: KT_BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(3))

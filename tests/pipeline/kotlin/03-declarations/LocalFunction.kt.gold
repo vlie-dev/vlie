@@ -276,19 +276,19 @@ Body {
   params: [Idx::<Pat<'_>>(0)]
   bindings: [
     Idx::<Binding<'_>>(0) = "n" @Some(CstPtr { range: 10..16, kind: KT_PARAM })
-    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 40..46, kind: KT_PARAM })
-    Idx::<Binding<'_>>(2) = "double" @Some(CstPtr { range: 24..55, kind: KT_FUN_DECL })
-    Idx::<Binding<'_>>(3) = "x" @Some(CstPtr { range: 71..77, kind: KT_PARAM })
-    Idx::<Binding<'_>>(4) = "triple" @Some(CstPtr { range: 55..112, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(1) = "double" @Some(CstPtr { range: 24..55, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(2) = "x" @Some(CstPtr { range: 40..46, kind: KT_PARAM })
+    Idx::<Binding<'_>>(3) = "triple" @Some(CstPtr { range: 55..112, kind: KT_FUN_DECL })
+    Idx::<Binding<'_>>(4) = "x" @Some(CstPtr { range: 71..77, kind: KT_PARAM })
     Idx::<Binding<'_>>(5) = "a" @Some(CstPtr { range: 112..134, kind: KT_PROPERTY_DECL })
     Idx::<Binding<'_>>(6) = "b" @Some(CstPtr { range: 134..156, kind: KT_PROPERTY_DECL })
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 10..16, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 40..46, kind: KT_PARAM })
-    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 24..55, kind: KT_FUN_DECL })
-    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 71..77, kind: KT_PARAM })
-    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 55..112, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 40..46, kind: KT_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 24..55, kind: KT_FUN_DECL })
+    Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 71..77, kind: KT_PARAM })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 55..112, kind: KT_FUN_DECL })
     Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 112..134, kind: KT_PROPERTY_DECL })
     Idx::<Pat<'_>>(6) = Pat::Bind(Idx::<Binding<'_>>(6)) @Some(CstPtr { range: 134..156, kind: KT_PROPERTY_DECL })
   ]
@@ -326,10 +326,10 @@ Body {
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
-  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(2)])
-  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
-  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(4)])
-  Idx::<ScopeData<'_>>(4) = Lambda (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(4) = Lambda (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(4)])
   Idx::<ScopeData<'_>>(5) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(5)])
   Idx::<ScopeData<'_>>(6) = Block (parent: Idx::<ScopeData<'_>>(5), bindings: [Idx::<Binding<'_>>(6)])
 }

@@ -1,0 +1,18 @@
+## Source
+//! language-version: 2.1
+//! verdict: kotlinc 2.4.20 reject h=fb5df2c149447883 UNSUPPORTED_FEATURE@8:29 UNSUPPORTED_FEATURE@9:29
+inline fun once(block: () -> Unit) = block()
+
+fun scan(values: IntArray) {
+    for (value in values) {
+        once {
+            if (value == 0) continue //~ K27013 inline-continue-without-opt-in
+            if (value == 1) break //~ K27013 inline-break-without-opt-in
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K27013    KBreakContinueInInlineLambdaBelowMinVersion  A 'break' or 'continue' out of an inline lambda requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the loop.  8:29..8:37    "continue"
+K27013    KBreakContinueInInlineLambdaBelowMinVersion  A 'break' or 'continue' out of an inline lambda requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the loop.  9:29..9:34    "break"

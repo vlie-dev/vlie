@@ -1,11 +1,14 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=995486e062ff881d DELEGATE_SPECIAL_FUNCTION_MISSING@4:22 CONST_VAL_WITH_DELEGATE@4:25
 class Cell
 
 const val value: Int by Cell()
 //~^ K02013
+//~^^ K16006
                   // ^^^^^^^^^ K16011
 
 ## Diagnostics
-  (count: 2)
-K02013    KConstWithoutInitializer             A 'const val' must have an initializer. Add '= <constant expression>'.  3:1..3:31     "const val value: Int by Cell()"
-K16011    KConstDelegatedProperty              Property 'value' is 'const', so it cannot be delegated. Remove 'const' or the 'by' clause.  3:22..3:31    "by Cell()"
+  (count: 3)
+K02013    KConstWithoutInitializer             A 'const val' must have an initializer. Add '= <constant expression>'.  4:1..4:31     "const val value: Int by Cell()"
+K16011    KConstDelegatedProperty              Property 'value' is 'const', so it cannot be delegated. Remove 'const' or the 'by' clause.  4:22..4:31    "by Cell()"
+K16006    KDelegateOperatorMissing             The delegate of this property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  4:25..4:31    "Cell()"

@@ -10,11 +10,11 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_002.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_003.kt]
+- tests: [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_002.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_003.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt]
 
-When two Kotlin callable or property declarations in one scope share a name, the semantic analysis MUST report K05001 Redeclaration at every colliding site.
+When two Kotlin callable or property declarations in one scope share a name, the semantic analysis MUST report K05001 Redeclaration at every colliding site. A declaration deprecated with `DeprecationLevel.HIDDEN` MUST NOT collide.
 
 ## REQ-5802
 
@@ -30,8 +30,8 @@ When two Kotlin classifiers among classes, objects, and typealiases share a name
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsGenericAndNullable.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsInClass.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsSameParams.kt]
+- tests: [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsGenericAndNullable.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsInClass.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsSameParams.kt, tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt]
 
-When two Kotlin functions in one scope share a name and a fully resolved parameter-type and receiver signature, the semantic analysis MUST report K05003 ConflictingOverloads at each declaration after the first.
+When two Kotlin functions in one scope share a name, the number of their type parameters, and a fully resolved parameter-type and receiver signature, the semantic analysis MUST report K05003 ConflictingOverloads at each declaration after the first. A function deprecated with `DeprecationLevel.HIDDEN` MUST NOT conflict.

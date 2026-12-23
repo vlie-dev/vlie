@@ -570,7 +570,9 @@ fn read_import(node: &SyntaxNode, text: &str) -> Option<Import> {
         match token.kind() {
             SyntaxKind::SEMICOLON => break,
             SyntaxKind::KT_AS_KW => {
-                alias = rest.next().map(|t| SmolStr::new(t.text()));
+                alias = rest
+                    .next()
+                    .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())));
                 break;
             }
             _ => {

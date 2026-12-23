@@ -1,0 +1,88 @@
+## Source
+// ===== file: Lib.kt =====
+// MODULE: lib
+package lib
+class Made internal constructor(val a: Int) { constructor(s: String) : this(1) }
+open class Base internal constructor(val a: Int)
+class Shown {
+    var size: Int = 1
+        internal set
+    internal class Inner
+    internal object Single { val v = 1 }
+    companion object {
+        internal const val LIMIT = 1
+        internal fun make() = 1
+    }
+}
+var top: Int = 1
+    internal set
+internal typealias Hidden = String
+typealias Open = String
+internal object Alone { fun f() = 1 }
+class Named { internal companion object { val z = 1 } }
+// ===== file: App.kt =====
+// MODULE: app -> lib
+package app
+import lib.*
+fun use(p: Shown) {
+    Made(1)
+ // ^^^^ K04002
+    Made("")
+    p.size = 2
+   // ^^^^ K04003
+    p.size += 1
+   // ^^^^ K04003
+    p.size++
+   // ^^^^ K04003
+    println(p.size)
+    top = 3
+ // ^^^ K04003
+    println(Shown.LIMIT)
+               // ^^^^^ K04002
+    println(Shown.make())
+               // ^^^^ K04002
+    val a = Shown.Inner()
+               // ^^^^^ K04004
+    println(Shown.Single.v)
+               // ^^^^^^ K04004
+    val b: Shown.Inner? = null
+              // ^^^^^ K04004
+    val c: Hidden = ""
+        // ^^^^^^ K04004
+    val d: Open = ""
+    println(Alone.f())
+         // ^^^^^ K04004
+    println(Named.z)
+         // ^^^^^ K04004
+    println(Named.Companion.z)
+               // ^^^^^^^^^ K04004
+    println(lib.Alone.f())
+             // ^^^^^ K04004
+    val e: lib.Hidden = ""
+            // ^^^^^^ K04004
+}
+class Sub : Base(1)
+         // ^^^^ K04002
+val o = object : Base(1) {}
+              // ^^^^ K04002
+
+## Diagnostics
+  (count: 18)
+K04002    KInvisibleReference                  Cannot access 'Made()': it is internal in 'Made'. Widen its visibility, or move the access into scope.  27:5..27:9    "Made"
+K04003    KInvisibleSetter                     Cannot assign to 'size': its setter is internal in 'Shown'. Widen the setter visibility, or assign where the setter is visible.  30:7..30:11   "size"
+K04003    KInvisibleSetter                     Cannot assign to 'size': its setter is internal in 'Shown'. Widen the setter visibility, or assign where the setter is visible.  32:7..32:11   "size"
+K04003    KInvisibleSetter                     Cannot assign to 'size': its setter is internal in 'Shown'. Widen the setter visibility, or assign where the setter is visible.  34:7..34:11   "size"
+K04003    KInvisibleSetter                     Cannot assign to 'top': its setter is internal in 'Lib.kt'. Widen the setter visibility, or assign where the setter is visible.  37:5..37:8    "top"
+K04002    KInvisibleReference                  Cannot access 'LIMIT': it is internal in 'Companion'. Widen its visibility, or move the access into scope.  39:19..39:24  "LIMIT"
+K04002    KInvisibleReference                  Cannot access 'make': it is internal in 'Companion'. Widen its visibility, or move the access into scope.  41:19..41:23  "make"
+K04004    KInaccessibleType                    'Inner' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  43:19..43:24  "Inner"
+K04004    KInaccessibleType                    'Single' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  45:19..45:25  "Single"
+K04004    KInaccessibleType                    'Inner' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  47:18..47:23  "Inner"
+K04004    KInaccessibleType                    'Hidden' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  49:12..49:18  "Hidden"
+K04004    KInaccessibleType                    'Alone' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  52:13..52:18  "Alone"
+K04004    KInaccessibleType                    'Companion' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  54:13..54:18  "Named"
+K04004    KInaccessibleType                    'Companion' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  56:19..56:28  "Companion"
+K04004    KInaccessibleType                    'Alone' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  58:17..58:22  "Alone"
+K04004    KInaccessibleType                    'Hidden' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  60:16..60:22  "Hidden"
+K04002    KInvisibleReference                  Cannot access 'Base()': it is internal in 'Base'. Widen its visibility, or move the access into scope.  63:13..63:17  "Base"
+K04002    KInvisibleReference                  Cannot access 'Base()': it is internal in 'Base'. Widen its visibility, or move the access into scope.  65:18..65:22  "Base"

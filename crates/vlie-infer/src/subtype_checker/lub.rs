@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use salsa::plumbing::AsId;
-use vlie_salsa::{Db, DeclOrigin, FqName, TypeId, WellKnownType};
+use vlie_def::Variance;
+use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
-use super::primitives::{common_primitive_widening, is_kotlin_builtin_primitive_class};
+use super::primitives::common_primitive_widening;
 use crate::supertypes;
 
 impl<'db> super::SubtypeChecker<'db> {
@@ -46,6 +47,10 @@ impl<'db> super::SubtypeChecker<'db> {
             return a;
         }
 
+        if let Some(common) = self.integer_literal_supertype(a, b) {
+            return common;
+        }
+
         // If one is a subtype of the other, return the supertype
         if self.check_subtype(a, b) {
             return b;
@@ -59,23 +64,6 @@ impl<'db> super::SubtypeChecker<'db> {
             && let Some(common) = common_primitive_widening(*ap, *bp)
         {
             return Type::new_primitive(self.db, common);
-        }
-
-        // Kotlin builtin identity: a JVM primitive and the Kotlin class it denotes
-        // (`kotlin.Int` ≡ `int`) are the same type, so their LUB is that type — not
-        // `Object`. A literal argument types as `Primitive(P)` while a declared
-        // Kotlin `P` types as `Applied { kotlin.P }`; without this, solving a
-        // generic type parameter against both (`val x: Int = id(5)`) would widen to
-        // `Object` and mis-fire a type mismatch.
-        if let (TypeKind::Primitive(p), TypeKind::Applied { base, .. }) = (&a_kind, &b_kind)
-            && is_kotlin_builtin_primitive_class(*p, base, self.db)
-        {
-            return b;
-        }
-        if let (TypeKind::Applied { base, .. }, TypeKind::Primitive(p)) = (&a_kind, &b_kind)
-            && is_kotlin_builtin_primitive_class(*p, base, self.db)
-        {
-            return a;
         }
 
         // Nullability union: if either is nullable, result is nullable
@@ -190,6 +178,7 @@ impl<'db> super::SubtypeChecker<'db> {
                     // fallback at the end of this function still returns
                     // `Object` when truly nothing more specific matches.
                     && !a_sup.is_bare(self.db, WellKnownType::JavaLangObject)
+                    && !a_sup.is_bare(self.db, WellKnownType::KotlinAny)
                     && b_supertypes.iter().any(|b_sup| {
                         if let TypeKind::Applied {
                             base: b_sup_base, ..
@@ -228,8 +217,7 @@ impl<'db> super::SubtypeChecker<'db> {
             return Type::new(self.db, TypeKind::Array(common_elem), result_nullability);
         }
 
-        // Fallback: Object (neither is a subtype of the other, no common ancestor found)
-        // Construct Object as Type::Applied { base: object_type_id, args: [] }
+        // Neither is a subtype of the other and no ancestor is common to both.
         self.get_or_create_object_type(result_nullability)
     }
 
@@ -254,7 +242,8 @@ impl<'db> super::SubtypeChecker<'db> {
                 TypeKind::Error | TypeKind::Never | TypeKind::InferVar { .. }
             )
         };
-        let operands = distinct(types.iter().copied().filter(|t| !transparent(t)));
+        let mut operands = distinct(types.iter().copied().filter(|t| !transparent(t)));
+        self.settle_integer_literals(&mut operands);
         if operands.is_empty() {
             return types
                 .first()
@@ -355,6 +344,7 @@ impl<'db> super::SubtypeChecker<'db> {
         // (JLS 4.10.2). Each entry keeps the supertype itself, so its
         // arguments and its enclosing type both reach the merge.
         let view = self.view;
+        let serializable = self.java_serializable();
         let closure = |db: &'db dyn Db, t: Type<'db>| {
             let mut out: Vec<(TypeId<'db>, Type<'db>)> = Vec::new();
             let mut queue: Vec<Type<'db>> = match t.kind(db) {
@@ -378,6 +368,15 @@ impl<'db> super::SubtypeChecker<'db> {
                             .copied(),
                     );
                 }
+            }
+            // A Kotlin builtin's declaration doesn't name the Java
+            // interface its JVM class implements.
+            if let Some(serializable) = serializable
+                && out
+                    .iter()
+                    .any(|(base, _)| super::is_serializable_builtin(db, *base))
+            {
+                out.push(serializable);
             }
             out
         };
@@ -447,25 +446,23 @@ impl<'db> super::SubtypeChecker<'db> {
         }
     }
 
-    /// Find the `java.lang.Object` TypeId in `self.view` or create a synthetic one.
+    /// `java.io.Serializable` as a supertype of the Kotlin builtins whose JVM
+    /// classes implement it, `None` where the platform has none.
+    fn java_serializable(&self) -> Option<(TypeId<'db>, Type<'db>)> {
+        let (db, view) = (self.db, self.view);
+        if !crate::kotlin_view::is_kotlin(view) || !view.target_platform(db).uses_jvm() {
+            return None;
+        }
+        let base = vlie_def::resolve_type_id_in_view(db, view, "java.io", "Serializable")?;
+        let ty = crate::supertypes::erased_class_type(db, view, base, Nullability::NotNull);
+        Some((base, ty))
+    }
+
+    /// The class every reference type is a subtype of, `java.lang.Object` or
+    /// Kotlin's `kotlin.Any`, with `nullability`.
     pub(super) fn get_or_create_object_type(&self, nullability: Nullability) -> Type<'db> {
-        let base = vlie_def::resolve_type_id_in_view(self.db, self.view, "java.lang", "Object")
-            .unwrap_or_else(|| {
-                TypeId::new(
-                    self.db,
-                    DeclOrigin::Error,
-                    FqName::from_segments("java.lang", &["Object"]),
-                )
-            });
-        Type::new(
-            self.db,
-            TypeKind::Applied {
-                base,
-                args: Box::new([]),
-                outer: None,
-            },
-            nullability,
-        )
+        let top = crate::kotlin_view::top_class(self.db, self.view);
+        Type::new(self.db, top.kind(self.db).clone(), nullability)
     }
 }
 
@@ -536,11 +533,16 @@ impl<'db> super::SubtypeChecker<'db> {
         {
             Box::new([])
         } else {
+            let declared = crate::kotlin_view::is_kotlin(self.view)
+                .then(|| vlie_hir::class_type_params(db, self.view, base));
             (0..arity)
                 .map(|i| {
                     let at: Vec<TypeArg<'db>> =
                         shapes.iter().map(|(args, _)| args[i].clone()).collect();
-                    self.merge_type_arguments(&sups, &at)
+                    let variance = declared
+                        .as_ref()
+                        .and_then(|declared| Some(declared.get(i)?.variance));
+                    self.merge_type_arguments(&sups, &at, variance)
                 })
                 .collect()
         };
@@ -573,19 +575,51 @@ impl<'db> super::SubtypeChecker<'db> {
     /// the recursion meets the set `merging` it is already merging. An
     /// invariant argument that carries no information, an `Error`, the null
     /// type or an unsolved variable, gives way to the others.
+    ///
+    /// `variance` is the one a Kotlin class declares for the parameter, which
+    /// each argument has without writing it: `List<Int>` and `List<String>`
+    /// merge to the `List` of their elements' common supertype.
     fn merge_type_arguments(
         &mut self,
         merging: &[Type<'db>],
         args: &[TypeArg<'db>],
+        variance: Option<Variance>,
     ) -> TypeArg<'db> {
+        let promoted: Vec<TypeArg<'db>> = args
+            .iter()
+            .map(|arg| {
+                if self.carries_no_information(arg) {
+                    arg.clone()
+                } else {
+                    super::promote_by_declared_variance(variance, arg)
+                }
+            })
+            .collect();
+        match (self.merge_projections(merging, &promoted), variance) {
+            (TypeArg::Covariant(ty), Some(Variance::Covariant))
+            | (TypeArg::Contravariant(ty), Some(Variance::Contravariant)) => TypeArg::Invariant(ty),
+            (merged, _) => merged,
+        }
+    }
+
+    /// Whether `arg` is an invariant argument that says nothing about its
+    /// position.
+    fn carries_no_information(&self, arg: &TypeArg<'db>) -> bool {
+        matches!(arg, TypeArg::Invariant(t) if matches!(
+            t.kind(self.db),
+            TypeKind::Error | TypeKind::Never | TypeKind::InferVar { .. }
+        ))
+    }
+
+    /// [`Self::merge_type_arguments`] of arguments that carry their
+    /// variance.
+    fn merge_projections(&mut self, merging: &[Type<'db>], args: &[TypeArg<'db>]) -> TypeArg<'db> {
         let db = self.db;
-        let no_information = |a: &TypeArg<'db>| {
-            matches!(a, TypeArg::Invariant(t) if matches!(
-                t.kind(db),
-                TypeKind::Error | TypeKind::Never | TypeKind::InferVar { .. }
-            ))
-        };
-        let mut candidates = distinct(args.iter().filter(|a| !no_information(a)).cloned());
+        let mut candidates = distinct(
+            args.iter()
+                .filter(|a| !self.carries_no_information(a))
+                .cloned(),
+        );
         if candidates.is_empty() {
             return args[0].clone();
         }

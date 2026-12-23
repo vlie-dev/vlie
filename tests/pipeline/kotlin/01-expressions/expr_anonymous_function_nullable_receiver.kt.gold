@@ -6,8 +6,7 @@ fun f() {
 }
 
 ## Diagnostics
-  (count: 1)
-K07001    KNoThis                              'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver.  3:27..3:31    "this"
+  (count: 0)
 
 ## Lexer
 KT_FUN_KW                    3  "fun"
@@ -138,7 +137,7 @@ Body {
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::This() @Some(CstPtr { range: 57..62, kind: KT_THIS_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 43..62, kind: KT_ANONYMOUS_FUN_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, receiver_type: Some(Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }), type_params: [], body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 43..62, kind: KT_ANONYMOUS_FUN_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 29..64, kind: KT_BLOCK })
     Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 21..64, kind: KT_FUN_DECL })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 7..66, kind: KT_BLOCK })
@@ -157,8 +156,8 @@ Scopes {
 }
 
 ## Inference: f
-  57..62      " this"               This                Object
-  43..62      " fun Any?.() = this"  Lambda              () -> Object
+  57..62      " this"               This                Any
+  43..62      " fun Any?.() = this"  Lambda              () -> Any
   29..64      " {"                  Block               Unit
   21..64      " fun f() {"          Lambda              () -> Unit
   7..66       " {"                  Block               Unit

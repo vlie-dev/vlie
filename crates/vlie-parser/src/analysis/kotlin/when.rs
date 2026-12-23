@@ -14,12 +14,18 @@ use crate::ast::kotlin::KtWhenExpr;
 use crate::parser::{AstNode, SyntaxNode};
 
 /// Returns true if `KT_WHEN_ENTRY` is an `else` branch.
+/// Whether `entry` is taken whenever no earlier one is. A guarded
+/// `else if c ->` is not: it may be skipped, and entries may follow it.
 fn is_else_entry(entry: &SyntaxNode) -> bool {
-    entry.children_with_tokens().any(|e| {
-        e.into_token()
-            .map(|t| t.kind() == SyntaxKind::KT_ELSE_KW)
-            .unwrap_or(false)
-    })
+    let mut has_else = false;
+    for child in entry.children_with_tokens() {
+        match child.kind() {
+            SyntaxKind::KT_ELSE_KW => has_else = true,
+            SyntaxKind::KT_WHEN_GUARD => return false,
+            _ => {}
+        }
+    }
+    has_else
 }
 
 use super::is_value_required;
@@ -36,7 +42,7 @@ impl SyntaxCheck for EmptyWhenExpression {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -81,7 +87,7 @@ impl SyntaxCheck for MultipleElseBranches {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -126,7 +132,7 @@ impl SyntaxCheck for ElseBranchNotLast {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -167,7 +173,7 @@ impl SyntaxCheck for DestructuringInWhenSubject {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -222,7 +228,7 @@ impl SyntaxCheck for NoElseInWhen {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -297,7 +303,7 @@ impl SyntaxCheck for WhenStructureError {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -386,6 +392,13 @@ mod tests {
         let diags = check_kotlin("val x = when(y) { else -> 1; 2 -> 3 }", ElseBranchNotLast);
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].kind, DiagnosticKind::KElseBranchNotLast);
+    }
+
+    #[test]
+    fn a_guarded_else_is_no_else_branch() {
+        let source = "val x = when(y) { else if a -> 1; else if b -> 2; 3 -> 3; else -> 4 }";
+        assert!(check_kotlin(source, MultipleElseBranches).is_empty());
+        assert!(check_kotlin(source, ElseBranchNotLast).is_empty());
     }
 
     #[test]

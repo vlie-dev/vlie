@@ -109,7 +109,7 @@ impl SyntaxCheck for ObjectDeclCheck {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -174,7 +174,7 @@ impl SyntaxCheck for InitBlockContextCheck {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -220,7 +220,7 @@ impl SyntaxCheck for ClassDeclCheck {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -403,7 +403,7 @@ impl SyntaxCheck for ConstructorInObjectOrInterface {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -464,7 +464,7 @@ impl SyntaxCheck for DataClassInvalidParameter {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -527,7 +527,7 @@ impl SyntaxCheck for FunInterfaceInvalidMembers {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -611,7 +611,7 @@ impl SyntaxCheck for FunInterfaceAbstractProperty {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -656,7 +656,7 @@ impl SyntaxCheck for FunInterfaceAbstractMethodWithTypeParameters {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -706,7 +706,7 @@ impl SyntaxCheck for FunInterfaceAbstractMethodWithDefaultValue {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -760,7 +760,7 @@ impl SyntaxCheck for TypeParametersInEnum {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -801,7 +801,7 @@ impl SyntaxCheck for TypeParametersInObject {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -842,7 +842,7 @@ impl SyntaxCheck for AnnotationClassMember {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -902,7 +902,7 @@ impl SyntaxCheck for AnnotationClassSupertype {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -989,7 +989,7 @@ impl SyntaxCheck for LocalAnnotationClass {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1034,7 +1034,7 @@ impl SyntaxCheck for LocalValueClass {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1143,7 +1143,7 @@ impl SyntaxCheck for DataClassOwnMemberConflict {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1233,7 +1233,7 @@ impl SyntaxCheck for ValueClassNotFinal {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1290,7 +1290,7 @@ impl SyntaxCheck for InnerValueClass {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1333,7 +1333,7 @@ impl SyntaxCheck for ValueClassInvalidMember {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1420,7 +1420,7 @@ impl SyntaxCheck for EnumEntryConstructorArityMismatch {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1574,7 +1574,7 @@ impl SyntaxCheck for SupertypeInitializedWithoutPrimaryConstructor {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1646,7 +1646,7 @@ impl SyntaxCheck for ValueClassInvalidParameters {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1697,7 +1697,7 @@ impl SyntaxCheck for NonPrivateConstructorInEnum {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1756,7 +1756,7 @@ impl SyntaxCheck for NonPrivateOrProtectedConstructorInSealed {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1815,7 +1815,7 @@ impl SyntaxCheck for DelegationSuperCallInEnumConstructor {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1865,7 +1865,7 @@ impl SyntaxCheck for MultipleCompanionObjects {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1910,7 +1910,7 @@ impl SyntaxCheck for CompanionObjectInInvalidContext {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -1964,7 +1964,7 @@ impl SyntaxCheck for InitBlockInInvalidContext {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -2020,7 +2020,7 @@ impl SyntaxCheck for AbstractOrOpenModifierOnEnum {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(
@@ -2060,7 +2060,7 @@ impl SyntaxCheck for DataClassWithoutPrimaryConstructor {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Kotlin]
+        super::LANGUAGES
     }
 
     fn visit(

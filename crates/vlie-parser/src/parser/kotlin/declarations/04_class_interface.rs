@@ -210,6 +210,7 @@ pub(crate) fn parse_class_param(p: &mut Parser) {
 
 /// Parse supertype list: `: Base(args), Interface`
 pub(crate) fn parse_super_type_list(p: &mut Parser) {
+    let saved_ctx = p.context_error_code;
     let m = p.start();
     p.bump(); // :
     if p.context_error_code.is_none() {
@@ -220,6 +221,7 @@ pub(crate) fn parse_super_type_list(p: &mut Parser) {
         parse_super_type_entry(p);
     }
     m.complete(p, SyntaxKind::KT_SUPER_TYPE_LIST);
+    p.context_error_code = saved_ctx;
 }
 
 /// Public wrapper for object literal parsing.
@@ -287,7 +289,7 @@ pub(crate) fn parse_class_body_inner(p: &mut Parser, is_enum: bool) {
                     continue;
                 }
                 // Enum entries (if this is an enum class)
-                if p.at(SyntaxKind::IDENT) && is_enum_entry_start(p) {
+                if is_enum && is_enum_entry_start(p) {
                     parse_enum_entry(p);
                     continue;
                 }

@@ -7,9 +7,7 @@ fun f() {
 }
 
 ## Diagnostics
-  (count: 2)
-K22003    KElseBranchNotLast                   An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it.  3:5..3:29     "else if b is Int -> true"
-K22002    KMultipleElseBranches                A 'when' can have at most one 'else' branch. Remove the extra 'else'.  4:5..4:18     "else -> false"
+  (count: 0)
 
 ## Lexer
 KT_FUN_KW                    3  "fun"
@@ -227,7 +225,7 @@ Scopes {
   80..85      " true"               Literal             Boolean
   97..103     " false"              Literal             Boolean
   45..105     " when (a) {"         Match               Boolean
-  21..105     " fun f(a: Any, b: Any) = when (a) {"  Lambda              (Any, Any) -> <error>
+  21..105     " fun f(a: Any, b: Any) = when (a) {"  Lambda              (Any, Any) -> Boolean
   7..107      " {"                  Block               Unit
 
 ## FileImportMap

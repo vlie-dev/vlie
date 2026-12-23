@@ -27,5 +27,5 @@ fun use(): Int =
   (count: 4)
 K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  12:1..12:16   "import a.secret"
 K04002    KInvisibleReference                  Cannot access 'hidden': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  14:1..14:16   "import a.hidden"
-K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  19:5..19:13   "secret()"
+K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  19:5..19:11   "secret"
 K04002    KInvisibleReference                  Cannot access 'hidden': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  21:9..21:15   "hidden"

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-lexical
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # Kotlin Diagnostics Lexical requirements
@@ -60,11 +60,11 @@ When a Kotlin block comment reaches the end of the file before its nesting depth
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/00-lexical/InvalidEscape.kt]
+- tests: [tests/diagnostics/kotlin/00-lexical/InvalidEscape.kt, tests/diagnostics/kotlin/00-lexical/FormFeedEscape.kt]
 
-When the character after a backslash in a Kotlin string or char literal is none of n, t, r, backslash, single quote, double quote, dollar, b, f, or u, the lexer MUST report K00006 InvalidEscape.
+When the character after a backslash in a Kotlin string or char literal is none of n, t, r, backslash, single quote, double quote, dollar, b, or u, the lexer MUST report K00006 InvalidEscape. A form feed has no escape in Kotlin, so `\f` is invalid.
 
 ## REQ-5507
 
@@ -140,11 +140,11 @@ When a Kotlin floating-point exponent marker and its optional sign are followed 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/00-lexical/NumericUnderscoreSequence.kt]
 
-When a Kotlin decimal, hex, or binary literal contains two consecutive underscores or ends in an underscore, the lexer MUST report K00014 NumericUnderscoreSequence.
+When the digits of a Kotlin decimal, hex, or binary integer literal start or end with an underscore, the lexer MUST report K00014 NumericUnderscoreSequence. A run of underscores between two digits is valid.
 
 ## REQ-5515
 
@@ -160,39 +160,41 @@ When a Kotlin binary literal contains a digit from 2 through 9, the lexer MUST r
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/00-lexical/IntegerOverflow.kt, tests/diagnostics/kotlin/00-lexical/UnsignedIntegerOverflow.kt, tests/diagnostics/kotlin/00-lexical/UnsignedAndFloat32LiteralsAccepted.kt]
+- tests: [tests/diagnostics/kotlin/00-lexical/IntegerOverflow.kt, tests/diagnostics/kotlin/00-lexical/SignedHexPastLongMax.kt, tests/diagnostics/kotlin/00-lexical/UnsignedOverflow.kt, tests/diagnostics/kotlin/00-lexical/UnsignedLiteralsAreClean.kt, tests/diagnostics/kotlin/00-lexical/UnsignedIntegerOverflow.kt, tests/diagnostics/kotlin/00-lexical/UnsignedAndFloat32LiteralsAccepted.kt]
 
-When a signed Kotlin decimal integer literal does not fit a 64-bit signed integer, or a hex or binary literal does not fit 64 unsigned bits, the syntax analysis MUST report K00016 IntegerOverflow. When a Kotlin integer literal carries an unsigned suffix (`u` or `uL`), the syntax analysis MUST report K00016 IntegerOverflow only when its value does not fit 64 unsigned bits, because a `u` literal that exceeds `UInt` promotes to `ULong`.
+When a signed Kotlin integer literal in any radix exceeds `Long.MAX_VALUE`, or one with an unsigned suffix (`u` or `uL`) exceeds `ULong.MAX_VALUE`, the syntax analysis MUST report K00016 IntegerOverflow. The operand of a unary minus is judged by itself. The syntax analysis MUST NOT report a literal that fits, including an unsuffixed one promoted to `Long` or `ULong`.
 
 ## REQ-5517
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/00-lexical/MalformedFpLit.kt]
+- tests: [tests/diagnostics/kotlin/00-lexical/MalformedFpLit.kt, tests/diagnostics/kotlin/00-lexical/FractionalUnderscoreIsClean.kt]
 
-When the fractional part of a Kotlin floating-point literal contains an underscore, the lexer MUST report K00017 MalformedFpLit.
+When the whole part, the fraction, or the exponent of a Kotlin floating-point literal starts or ends with an underscore, the lexer MUST report K00017 MalformedFpLit. An underscore between two digits of any part is valid.
 
 ## REQ-5518
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/00-lexical/FloatOverflow.kt, tests/diagnostics/kotlin/00-lexical/UnsignedAndFloat32LiteralsAccepted.kt]
 
-When a Kotlin floating-point literal parses to infinity, the syntax analysis MUST report K00018 FloatOverflow.
+When a Kotlin floating-point literal rounds to infinity as a `Double`, with or without an `f` suffix, the syntax analysis MUST report K00018 FloatOverflow.
 
 ## REQ-5519
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/00-lexical/FloatUnderflow.kt]
 
-When a positive Kotlin floating-point literal parses to a subnormal value, the syntax analysis MUST report K00019 FloatUnderflow.
+When a positive Kotlin floating-point literal rounds to a subnormal value as a `Double`, with or without an `f` suffix, the syntax analysis MUST report K00019 FloatUnderflow.
 
 ## REQ-5524
 
@@ -218,9 +220,9 @@ The lexer MUST accept every UTF-16 code unit expressed as a four-digit Kotlin Un
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/00-lexical/LexerInvalidUnicodeOverflow.kt, tests/diagnostics/kotlin/00-lexical/PairedSurrogateEscapesAreClean.kt]
+- tests: [tests/diagnostics/kotlin/00-lexical/LexerInvalidUnicodeOverflow.kt, tests/diagnostics/kotlin/00-lexical/PairedSurrogateEscapesAreClean.kt, tests/diagnostics/kotlin/00-lexical/UnicodeEscapeEndsAfterFourDigits.kt]
 
 The lexer MUST end a Kotlin Unicode escape after four hex digits. Further hex digits are string content inside a string. In a char literal they MUST produce K00026 LexerInvalidUnicodeOverflow because the literal can hold only one UTF-16 code unit.
 
@@ -248,9 +250,9 @@ When a Kotlin string interpolation block opened with a dollar brace is not close
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/00-lexical/LiteralDollarsInStringTemplates.kt, crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/diagnostics/kotlin/00-lexical/LiteralDollarsInStringTemplates.kt, tests/diagnostics/kotlin/00-lexical/MultiDollarInterpolation.kt, crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
 
 The lexer MUST treat dollar signs as ordinary Kotlin string content unless they form the interpolation prefix immediately before an identifier, a backtick identifier, or an opening brace. In a run longer than the required prefix, only the trailing dollar signs can start interpolation.
 
@@ -308,8 +310,8 @@ When a Kotlin integer literal carries a lowercase l long suffix, bare or after a
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/00-lexical/LeadingZeroDecimalFloatIsFlagged.kt, tests/diagnostics/kotlin/00-lexical/LeadingZeroDecimalIntIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/00-lexical/LeadingZeroDecimalIntIsFlagged.kt, tests/diagnostics/kotlin/00-lexical/LeadingZeroDecimalFloatIsClean.kt]
 
-When a Kotlin decimal integer or floating-point literal starts with a zero followed by more decimal digits, the lexer MUST report K00035 LeadingZeroInDecimalLiteral.
+When a Kotlin decimal integer literal starts with a zero followed by more decimal digits, the lexer MUST report K00035 LeadingZeroInDecimalLiteral. A floating-point literal may start with zeros.

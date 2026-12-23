@@ -176,7 +176,7 @@ enum EscapeContext {
 
 fn lex_kotlin_escape(cursor: &mut Cursor, context: EscapeContext) -> Option<DiagnosticKind> {
     match cursor.first() {
-        'n' | 'r' | 't' | '\\' | '\'' | '"' | '$' | 'b' | 'f' => {
+        'n' | 'r' | 't' | '\\' | '\'' | '"' | '$' | 'b' => {
             cursor.advance();
             None
         }

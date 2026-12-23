@@ -364,55 +364,19 @@ fn type_is_subtype_of_intersection_only_if_subtype_of_all() {
     assert!(chk.is_subtype(s, intersection));
 }
 
-// ── Rule 5b: Unit representation bridge ────────────────────────────────
+// ── Unit and void ──────────────────────────────────────────────────────
 
 fn kotlin_unit_applied_ty<'db>(db: &'db dyn Db) -> Type<'db> {
     applied_ty(db, make_type_id(db, "kotlin", "Unit"), &[])
 }
 
 #[test]
-fn builtin_unit_is_subtype_of_applied_kotlin_unit() {
+fn java_void_and_kotlin_unit_are_unrelated() {
     let db = new_db();
+    let (void, unit) = (unit_ty(db.db()), kotlin_unit_applied_ty(db.db()));
     let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
-    assert!(chk.is_subtype(unit_ty(db.db()), kotlin_unit_applied_ty(db.db())));
-}
-
-#[test]
-fn applied_kotlin_unit_is_subtype_of_builtin_unit() {
-    let db = new_db();
-    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
-    assert!(chk.is_subtype(kotlin_unit_applied_ty(db.db()), unit_ty(db.db())));
-}
-
-#[test]
-fn function_types_with_mixed_unit_representations_are_assignable() {
-    let db = new_db();
-    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
-    // An inferred `() -> Unit` lambda (built-in `TypeKind::Unit` return) must be
-    // assignable to a declared `b: () -> Unit` parameter (`Applied{kotlin.Unit}`
-    // return, from resolving the `Unit` `TypeRef`) — see K11003's
-    // `TrailingLambdaIsClean` regression.
-    let inferred = Type::new(
-        db.db(),
-        TypeKind::Function {
-            receiver: None,
-            params: Box::new([]),
-            ret: unit_ty(db.db()),
-            suspend: false,
-        },
-        Nullability::NotNull,
-    );
-    let declared = Type::new(
-        db.db(),
-        TypeKind::Function {
-            receiver: None,
-            params: Box::new([]),
-            ret: kotlin_unit_applied_ty(db.db()),
-            suspend: false,
-        },
-        Nullability::NotNull,
-    );
-    assert!(chk.is_assignable(inferred, declared));
+    assert!(!chk.is_assignable(void, unit));
+    assert!(!chk.is_assignable(unit, void));
 }
 
 #[test]
@@ -1639,48 +1603,51 @@ fn class_is_subtype_of_declared_interface() {
     );
 }
 
+/// `int` is a type only Java has, and Kotlin reads one as `kotlin.Int`
+/// before a check meets it, so no rule relates the two.
 #[test]
-fn kotlin_builtin_int_assignable_both_directions() {
+fn a_java_primitive_and_the_kotlin_class_are_unrelated() {
     let db = new_db();
     let db = db.db();
-    let prim = int_ty(db);
-    let kotlin_int = applied_ty(db, make_type_id(db, "kotlin", "Int"), &[]);
-    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
-    assert!(
-        chk.is_assignable(prim, kotlin_int),
-        "Primitive(Int) must be assignable to Applied kotlin.Int"
-    );
-    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
-    assert!(
-        chk.is_assignable(kotlin_int, prim),
-        "Applied kotlin.Int must be assignable to Primitive(Int)"
-    );
+    for name in ["Int", "Long"] {
+        let class = applied_ty(db, make_type_id(db, "kotlin", name), &[]);
+        let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+        assert!(!chk.is_subtype(int_ty(db), class), "int to {name}");
+        assert!(!chk.is_subtype(class, int_ty(db)), "{name} to int");
+    }
 }
 
 #[test]
-fn kotlin_builtin_boolean_assignable() {
+fn a_kotlin_number_has_no_widening() {
     let db = new_db();
     let db = db.db();
-    let prim = Type::new_primitive(db, PrimitiveType::Boolean);
-    let kotlin_bool = applied_ty(db, make_type_id(db, "kotlin", "Boolean"), &[]);
+    let int = crate::kotlin_view::value_type(db, ClassViewKey::POOL, PrimitiveType::Int);
+    let long = crate::kotlin_view::value_type(db, ClassViewKey::POOL, PrimitiveType::Long);
     let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
-    assert!(chk.is_assignable(prim, kotlin_bool));
+    assert!(chk.is_assignable(int, int));
+    assert!(!chk.is_assignable(int, long));
 }
 
+/// `kotlin.Unit` and `kotlin.Int` are classes, so each has a nullable form
+/// and is an `Any`.
 #[test]
-fn kotlin_builtin_rule_is_java_inert() {
-    // A JVM primitive must NOT be assignable to java.lang.Integer via this rule —
-    // that path stays the boxing rule, and an unrelated java type never matches.
+fn kotlin_value_types_are_nullable_subtypes_of_any() {
     let db = new_db();
     let db = db.db();
-    let prim = int_ty(db);
-    // A kotlin.Int primitive rule must not fire for a mismatched primitive/class.
-    let kotlin_long = applied_ty(db, make_type_id(db, "kotlin", "Long"), &[]);
-    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
-    assert!(
-        !chk.is_assignable(prim, kotlin_long),
-        "Primitive(Int) must NOT be assignable to Applied kotlin.Long via the builtin rule"
-    );
+    let view = ClassViewKey::POOL;
+    let any = crate::kotlin_view::top_class(db, view);
+    for ty in [
+        crate::kotlin_view::value_type(db, view, PrimitiveType::Int),
+        crate::kotlin_view::unit_type(db, view),
+    ] {
+        let nullable = crate::context::nullable_type(db, ty);
+        assert_eq!(nullable.nullability(db), Nullability::Nullable);
+        let mut chk = SubtypeChecker::new(db, view);
+        assert!(chk.is_subtype(ty, any));
+        assert!(chk.is_subtype(ty, nullable));
+        assert!(!chk.is_subtype(nullable, any));
+        assert!(!chk.is_subtype(nullable, ty));
+    }
 }
 
 #[test]
@@ -1786,6 +1753,123 @@ fn declared_variance_does_not_override_use_site_projection() {
         super::promote_by_declared_variance(Some(Variance::Covariant), &contra),
         TypeArg::Contravariant(_)
     ));
+}
+
+/// A Java collection stands for both of the Kotlin interfaces it maps to,
+/// which are two types.
+#[test]
+fn a_read_only_collection_is_no_mutable_one() {
+    let db = new_db();
+    let db = db.db();
+    let view = ClassViewKey::POOL;
+    let string = crate::kotlin_view::builtin(db, view, "String");
+    let builtin = |name| vlie_def::kotlin_builtin_type_id(db, name).expect("a builtin");
+    let mut chk = SubtypeChecker::new(db, view);
+    for (package, java, read_only, mutable, arity) in [
+        ("java.lang", "Iterable", "Iterable", "MutableIterable", 1),
+        (
+            "java.util",
+            "Collection",
+            "Collection",
+            "MutableCollection",
+            1,
+        ),
+        ("java.util", "List", "List", "MutableList", 1),
+        ("java.util", "Set", "Set", "MutableSet", 1),
+        ("java.util", "Map", "Map", "MutableMap", 2),
+        ("java.util", "Iterator", "Iterator", "MutableIterator", 1),
+        (
+            "java.util",
+            "ListIterator",
+            "ListIterator",
+            "MutableListIterator",
+            1,
+        ),
+    ] {
+        let of = |base| applied_ty(db, base, &vec![TypeArg::Invariant(string); arity]);
+        let (read, write) = (of(builtin(read_only)), of(builtin(mutable)));
+        let java = of(make_type_id(db, package, java));
+        assert!(chk.is_subtype(write, read), "{mutable} <: {read_only}");
+        assert!(!chk.is_subtype(read, write), "{read_only} </: {mutable}");
+        for kotlin in [read, write] {
+            assert!(chk.is_subtype(java, kotlin), "{read_only} from Java");
+            assert!(chk.is_subtype(kotlin, java), "{read_only} to Java");
+        }
+    }
+}
+
+/// `suspend (A) -> B` is a `SuspendFunction1<A, B>`, `(A) -> B` a
+/// `Function1<A, B>`, and neither is the other.
+#[test]
+fn a_suspend_function_type_is_its_suspend_function_class() {
+    let db = new_db();
+    let db = db.db();
+    let view = ClassViewKey::POOL;
+    let string = crate::kotlin_view::builtin(db, view, "String");
+    let any = crate::kotlin_view::builtin(db, view, "Any");
+    let builtin = |name| vlie_def::kotlin_builtin_type_id(db, name).expect("a builtin");
+    let class = |name, param, ret| {
+        applied_ty(
+            db,
+            builtin(name),
+            &[TypeArg::Invariant(param), TypeArg::Invariant(ret)],
+        )
+    };
+    let function = |suspend, param, ret| {
+        Type::new(
+            db,
+            TypeKind::Function {
+                receiver: None,
+                params: Box::new([param]),
+                ret,
+                suspend,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let mut chk = SubtypeChecker::new(db, view);
+    for (suspend, own, other) in [
+        (false, "Function1", "SuspendFunction1"),
+        (true, "SuspendFunction1", "Function1"),
+    ] {
+        let written = function(suspend, any, string);
+        assert!(chk.is_subtype(written, class(own, any, string)));
+        assert!(chk.is_subtype(class(own, any, string), written));
+        // Contravariant in the parameter, covariant in the result.
+        assert!(chk.is_subtype(written, class(own, string, any)));
+        assert!(!chk.is_subtype(function(suspend, string, any), class(own, any, string)));
+        assert!(!chk.is_subtype(written, class(other, any, string)));
+        assert!(!chk.is_subtype(class(other, any, string), written));
+    }
+}
+
+/// Kotlin's common supertype keeps a `List` of the elements' common
+/// supertype, whose parameter is declared `out`, while a `MutableList`'s
+/// argument becomes a projection.
+#[test]
+fn common_supertype_reads_declared_variance() {
+    let mut db = new_db();
+    let (sf, _) = db.add_kotlin("class C");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, sf.file_id(db));
+    let string = crate::kotlin_view::builtin(db, view, "String");
+    let any = crate::kotlin_view::builtin(db, view, "Any");
+    let list = |name, element| {
+        let base = vlie_def::kotlin_builtin_type_id(db, name).expect("a builtin");
+        applied_ty(db, base, &[TypeArg::Invariant(element)])
+    };
+    let mut chk = SubtypeChecker::new(db, view);
+    fn args<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<TypeArg<'db>> {
+        match ty.kind(db) {
+            TypeKind::Applied { args, .. } => args.to_vec(),
+            other => panic!("a class type, not {other:?}"),
+        }
+    }
+    let read = chk.common_supertype(list("List", string), list("List", any));
+    assert!(matches!(args(db, read)[..], [TypeArg::Invariant(t)] if t == any));
+    let write = chk.common_supertype(list("MutableList", string), list("MutableList", any));
+    assert!(matches!(args(db, write)[..], [TypeArg::Covariant(t)] if t == any));
 }
 
 #[test]

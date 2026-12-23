@@ -22,6 +22,7 @@ pub mod queries;
 pub mod token_cache;
 
 pub use lexer::java::token_stream;
+pub use lexer::kotlin_literal::identifier_name;
 pub use lexer::{LexOutput, Token};
 pub use line_index::LineIndex;
 pub use parser::reparse::{
@@ -30,6 +31,7 @@ pub use parser::reparse::{
 pub use parser::{
     AstNode, Diagnostic, JavaFile, KotlinFile, Parse, ParseMode, SyntaxNode, SyntaxToken, VlieLang,
     is_java_module_info_path, parse_java, parse_java_at, parse_java_module, parse_java_raw,
-    parse_kotlin, parse_kotlin_raw,
+    parse_kotlin, parse_kotlin_raw, parse_kotlin_script,
 };
+pub use queries::parse_text;
 pub use vlie_common::DiagnosticKind;

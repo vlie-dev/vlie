@@ -1,3 +1,4 @@
+//! expect: none
 // Kotlin's backtick escaping (`` `when` ``, needed to reference a name that
 // collides with a keyword) does not change the identifier itself — it is
 // purely syntax. The lexer keeps the backticks as part of the raw token
@@ -9,5 +10,4 @@ fun `when`(x: Int): Int = x
 
 fun test() {
     val result = `when`(1)
-              // ^^^^^^^^^ K06004
 }

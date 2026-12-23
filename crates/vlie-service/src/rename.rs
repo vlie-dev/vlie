@@ -361,7 +361,7 @@ fn canonical_parameter<'db>(
         .filter(|c| c.kind() == vlie_common::SyntaxKind::PARAM_LIST)
         .flat_map(|list| list.children())
         .filter_map(|param| crate::navigation::header_name(&param))
-        .find(|token| token.text() == name.as_str())?;
+        .find(|token| crate::navigation::names(token, name.as_str()))?;
     symbol_at(db, source, parameter.text_range().start())
 }
 
@@ -446,7 +446,7 @@ fn conflict<'db>(
                     .into_iter()
                     .zip(types)
                     .map(|(erasure, ty)| {
-                        let erasure = erasure.or_else(|| match &ty {
+                        let erasure = erasure.or_else(|| match ty.unannotated() {
                             vlie_def::TypeRef::Named { name, .. } => {
                                 crate::moniker::type_variable_erasure(
                                     db,
@@ -580,8 +580,9 @@ fn in_scope<'db>(
     binding: vlie_hir::BindingId<'db>,
     scope: vlie_hir::ScopeIdx<'db>,
 ) -> bool {
-    std::iter::successors(Some(scope), |&i| body.scopes.scopes[i].parent)
-        .any(|i| body.scopes.scopes[i].bindings.contains(&binding))
+    body.scopes
+        .enclosing(scope)
+        .any(|(_, data)| data.bindings.contains(&binding))
 }
 
 fn visible_in_expression<'db>(
@@ -614,7 +615,6 @@ fn scopes_overlap<'db>(
     };
     let (earlier, later) = if at(a) < at(b) { (a, b) } else { (b, a) };
     body.scopes
-        .scopes
         .iter()
         .any(|(scope, data)| data.bindings.contains(&later) && in_scope(body, earlier, scope))
 }
@@ -630,7 +630,7 @@ fn simple_names<'a>(
         .filter_map(rowan::NodeOrToken::into_token)
         .filter(move |token| {
             token.kind() == vlie_common::SyntaxKind::IDENT
-                && token.text() == name
+                && crate::navigation::names(token, name)
                 && range.contains_range(token.text_range())
         })
         .filter(is_simple_name)
@@ -656,7 +656,7 @@ fn is_simple_name(token: &vlie_parser::SyntaxToken) -> bool {
 /// The erasure of `ty` as the source spells it, without type arguments, for
 /// a parameter whose type doesn't resolve; `None` for a form it can't spell.
 fn written_erasure(ty: &vlie_def::TypeRef) -> Option<String> {
-    match ty {
+    match ty.unannotated() {
         vlie_def::TypeRef::Named {
             qualifier, name, ..
         } => Some(
@@ -758,6 +758,7 @@ fn fqn_name(db: &dyn Db, tid: vlie_salsa::TypeId<'_>) -> Option<SmolStr> {
 mod identifier;
 mod occurrences;
 pub use identifier::is_identifier;
+pub(crate) use identifier::kotlin_quoted;
 use occurrences::text_occurrences;
 
 #[cfg(test)]

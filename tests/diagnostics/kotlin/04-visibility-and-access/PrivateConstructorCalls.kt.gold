@@ -1,0 +1,22 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=259386ff0b51d1e4 INVISIBLE_REFERENCE@8:17 INVISIBLE_REFERENCE@9:24 INVISIBLE_REFERENCE@11:5 INVISIBLE_REFERENCE@13:5
+class Hidden private constructor(val s: String)
+class Mixed internal constructor(val n: Int) { private constructor(s: String) : this(1) }
+open class Base private constructor(val n: Int) {
+    class Inside : Base(1)
+    companion object { fun make() = Base(1) }
+}
+class Outside : Base(1) //~ K04002 supertype-call
+val literal = object : Base(1) {} //~ K04002 object-literal
+fun use() {
+    Hidden("x") //~ K04002 only-constructor
+    Mixed(1)
+    Mixed("x") //~ K04002 the-one-that-takes-the-argument
+}
+
+## Diagnostics
+  (count: 4)
+K04002    KInvisibleReference                  Cannot access 'Base()': it is private in 'Base'. Widen its visibility, or move the access into scope.  8:17..8:21    "Base"
+K04002    KInvisibleReference                  Cannot access 'Base()': it is private in 'Base'. Widen its visibility, or move the access into scope.  9:24..9:28    "Base"
+K04002    KInvisibleReference                  Cannot access 'Hidden()': it is private in 'Hidden'. Widen its visibility, or move the access into scope.  11:5..11:11   "Hidden"
+K04002    KInvisibleReference                  Cannot access 'Mixed()': it is private in 'Mixed'. Widen its visibility, or move the access into scope.  13:5..13:10   "Mixed"

@@ -109,7 +109,7 @@ Scopes {
   <no range>  <?>                   Literal             String
   21..25      " \"a\""              StringConcat        String
   21..29      " \"a\".\"b\""        FieldAccess         <error>
-  21..34      " \"a\".\"b\"::foo"   MethodRef           Object
+  21..34      " \"a\".\"b\"::foo"   MethodRef           <error>
   7..36       " {"                  Block               Unit
 
 ## FileImportMap

@@ -147,7 +147,7 @@ Body {
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Call(method: "foo", args: [], type_args: []) @Some(CstPtr { range: 45..51, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["x"] }) @None
+    Idx::<Expr<'_>>(1) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None
     Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 62..64, kind: KT_NAME_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Match(Idx::<Expr<'_>>(1), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }]) @Some(CstPtr { range: 31..66, kind: KT_WHEN_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: Some(Idx::<Expr<'_>>(3)), ) @None
@@ -164,12 +164,12 @@ Scopes {
   Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
   Idx::<ScopeData<'_>>(2) = When (parent: Idx::<ScopeData<'_>>(1), bindings: [])
   Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(0)])
-  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
 }
 
 ## Inference: f
   45..51      " foo()"              Call                <error>
-  <no range>  <?>                   Path                <error>
+  <no range>  <?>                   LocalRef            <error>
   62..64      " x"                  Path                <error>
   31..66      " when (val x = foo()) { else -> x }"  Match               <error>
   <no range>  <?>                   Block               <error>

@@ -126,6 +126,22 @@ pub(crate) fn allows_preceding_line_suffix(el: &SyntaxElement) -> bool {
     )
 }
 
+/// Whether the `ERROR` region `item` starts on the line where `prev` ends. In
+/// Kotlin a line break there would end the statement the region interrupts,
+/// so the next parse would read the region as code of its own.
+pub(crate) fn error_continues_line(
+    prev: Option<&SyntaxNode>,
+    item: &SyntaxElement,
+    comments: &Comments,
+) -> bool {
+    match (prev, item) {
+        (Some(prev), NodeOrToken::Node(error)) if error.kind() == SyntaxKind::ERROR => {
+            crate::comments::newlines_between_nodes(prev, error, comments) == 0
+        }
+        _ => false,
+    }
+}
+
 /// Recovery can split one expression, even a string, across sibling nodes.
 /// Preserve their intervening trivia and attach only the outer comments.
 pub(crate) fn verbatim_run(
@@ -316,6 +332,19 @@ pub(crate) fn last_sig_token(el: &SyntaxElement) -> Option<SyntaxToken> {
     }
 }
 
+/// Whether `prev` and `next` lex as other tokens when nothing separates them:
+/// `- -x` negates twice while `--x` mutates `x`, and `1.0.. .5` is a range
+/// while `1.0...5` is not.
+pub(crate) fn tokens_would_join(prev: &SyntaxToken, next: &SyntaxToken) -> bool {
+    match prev.kind() {
+        SyntaxKind::MINUS => matches!(next.kind(), SyntaxKind::MINUS | SyntaxKind::MINUS_MINUS),
+        SyntaxKind::PLUS => matches!(next.kind(), SyntaxKind::PLUS | SyntaxKind::PLUS_PLUS),
+        SyntaxKind::BANG => matches!(next.kind(), SyntaxKind::BANG | SyntaxKind::BANG_BANG),
+        SyntaxKind::RANGE => next.text().starts_with('.'),
+        _ => false,
+    }
+}
+
 /// Returns whether a single ASCII space belongs between two adjacent sibling
 /// elements in general expression/declaration contexts.
 pub(crate) fn needs_space_between_elements(
@@ -332,16 +361,7 @@ pub(crate) fn needs_space_between_elements(
     let pk = prev_tok.kind();
     let nk = next_tok.kind();
 
-    // Adjacent prefix operators must still lex as separate tokens. In
-    // particular, "- -x" negates twice while "--x" mutates x.
-    if matches!(
-        (pk, nk),
-        (
-            SyntaxKind::MINUS,
-            SyntaxKind::MINUS | SyntaxKind::MINUS_MINUS
-        ) | (SyntaxKind::PLUS, SyntaxKind::PLUS | SyntaxKind::PLUS_PLUS)
-            | (SyntaxKind::BANG, SyntaxKind::BANG | SyntaxKind::BANG_BANG)
-    ) {
+    if tokens_would_join(&prev_tok, &next_tok) {
         return true;
     }
 
@@ -425,6 +445,11 @@ pub(crate) fn needs_space_between_elements(
     if pk == SyntaxKind::GT && (is_word_like(nk) || nk == SyntaxKind::L_BRACE) {
         return true;
     }
+    // Kotlin reads `@A(x)` as an annotation's arguments, and `@A (x)` as a
+    // parenthesized type or expression that `@A` annotates.
+    if nk == SyntaxKind::L_PAREN && kotlin_modifies_next(prev) {
+        return true;
+    }
     // Space before `(` only after control-flow keywords.
     if nk == SyntaxKind::L_PAREN {
         return matches!(
@@ -464,6 +489,20 @@ pub(crate) fn needs_space_between_elements(
     // Respect `comments` parameter for future context-sensitive checks.
     let _ = comments;
     false
+}
+
+/// Whether `element` is a Kotlin annotation, a modifier list or the `suspend`
+/// of a function type.
+fn kotlin_modifies_next(element: &SyntaxElement) -> bool {
+    match element {
+        NodeOrToken::Node(node) => matches!(
+            node.kind(),
+            SyntaxKind::KT_ANNOTATION
+                | SyntaxKind::KT_ANNOTATION_ENTRY
+                | SyntaxKind::KT_MODIFIER_LIST
+        ),
+        NodeOrToken::Token(token) => token.kind() == SyntaxKind::IDENT && token.text() == "suspend",
+    }
 }
 
 /// Returns whether `kind` is an operator that takes surrounding spaces in

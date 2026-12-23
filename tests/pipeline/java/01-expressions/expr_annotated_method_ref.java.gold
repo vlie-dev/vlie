@@ -245,8 +245,8 @@ Body {
     Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("Runnable"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 192..225, kind: DECLARATOR })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::MethodRef(type_ref: Some(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }), method: "new") @Some(CstPtr { range: 159..174, kind: METHOD_REF_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::MethodRef(type_ref: Some(Named { qualifier: [], name: Name("AnnotatedMethodRef"), type_args: [], qualifier_args: [], nullable: Unknown }), method: "test") @Some(CstPtr { range: 197..225, kind: METHOD_REF_EXPR })
+    Idx::<Expr<'_>>(0) = Expr::MethodRef(type_ref: Some(Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown } }), method: "new") @Some(CstPtr { range: 159..174, kind: METHOD_REF_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::MethodRef(type_ref: Some(Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("AnnotatedMethodRef"), type_args: [], qualifier_args: [], nullable: Unknown } }), method: "test") @Some(CstPtr { range: 197..225, kind: METHOD_REF_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 135..232, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(2))

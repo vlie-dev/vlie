@@ -191,7 +191,7 @@ Scopes {
   56..61      " true"               Literal             Boolean
   69..75      " false"              Literal             Boolean
   37..77      " when(x) { 1, 2, -> true"  Match               Boolean
-  21..77      " fun f(x: Int) = when(x) { 1, 2, -> true"  Lambda              (Int) -> <error>
+  21..77      " fun f(x: Int) = when(x) { 1, 2, -> true"  Lambda              (Int) -> Boolean
   7..79       " {"                  Block               Unit
 
 ## FileImportMap

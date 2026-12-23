@@ -116,7 +116,7 @@ KT_SOURCE_FILE
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "e" @Some(CstPtr { range: 31..58, kind: KT_CATCH_CLAUSE })
+    Idx::<Binding<'_>>(0) = "e" @Some(CstPtr { range: 39..51, kind: KT_PARAM })
     Idx::<Binding<'_>>(1) = "v" @Some(CstPtr { range: 9..58, kind: KT_PROPERTY_DECL })
   ]
   pats: [

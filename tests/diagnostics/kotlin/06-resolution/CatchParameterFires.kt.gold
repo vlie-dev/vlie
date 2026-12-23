@@ -1,0 +1,23 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=5f6b3bca79e074d9 INITIALIZER_TYPE_MISMATCH@9:26 UNRESOLVED_REFERENCE@11:11 UNRESOLVED_REFERENCE@14:13
+// A catch parameter has its declared type, and only its block sees it.
+class Failure(val code: Int) : Exception()
+
+fun use() {
+    try {
+        println()
+    } catch (e: Failure) {
+        val text: String = e.code
+                        // ^^^^^^ K08001
+        e.missing
+     // ^^^^^^^^^ K06004
+    }
+    println(e)
+         // ^ K06004
+}
+
+## Diagnostics
+  (count: 3)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  9:28..9:34    "e.code"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  11:9..11:18   "e.missing"
+K06004    KUnresolvedReference                 Unresolved reference 'e'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  14:13..14:14  "e"

@@ -10,21 +10,21 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranchesIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/22-exhaustiveness/GuardedElseBranch.kt, tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranchesIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Kotlin when contains more than one else branch, the syntax analysis MUST report K22002 MultipleElseBranches at each else after the first.
+When a Kotlin when contains more than one else branch without a guard, the syntax analysis MUST report K22002 MultipleElseBranches at each else after the first.
 
 ## REQ-6653
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLastIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/22-exhaustiveness/GuardedElseBranch.kt, tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLastIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
 
-When an entry follows an else branch in a Kotlin when, the syntax analysis MUST report K22003 ElseBranchNotLast.
+When an entry follows an else branch without a guard in a Kotlin when, the syntax analysis MUST report K22003 ElseBranchNotLast.
 
 ## REQ-6654
 

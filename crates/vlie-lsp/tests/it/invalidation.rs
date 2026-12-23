@@ -67,7 +67,7 @@ fn query_name(event: &str) -> &str {
 /// spells them.
 fn keys_of(db: &TestDb, file: SourceFile) -> Vec<String> {
     let mut keys = vec![format!("({:?})", file.as_id())];
-    for function in vlie_hir::all_file_functions(db.db(), file) {
+    for function in vlie_hir::file_functions(db.db(), file) {
         keys.push(format!("({:?})", function.as_id()));
     }
     keys
@@ -253,16 +253,16 @@ fn commented(language: Language, header: &str, doc: &str, tag: &str) -> String {
     }
 }
 
+/// The offset of the call `f(1)` in a document [`commented`] makes.
+fn call_of_f(text: &str) -> TextSize {
+    TextSize::from(text.find("f(1").expect("the document calls f") as u32)
+}
+
 /// Edits `file` to `text` and returns the names of the queries the requests
-/// then execute.
-fn edit_and_run(
-    db: &mut TestDb,
-    logs: &Logs,
-    file: SourceFile,
-    text: &str,
-    at: TextSize,
-) -> Vec<String> {
+/// then execute, at the same call of `f` wherever the edit moved it.
+fn edit_and_run(db: &mut TestDb, logs: &Logs, file: SourceFile, text: &str) -> Vec<String> {
     db.set_file_text(file, text);
+    let at = call_of_f(text);
     *logs.lock() = Some(Vec::new());
     run_every_class(db, file, at);
     let logged = logs.lock().take().unwrap_or_default();
@@ -288,7 +288,7 @@ fn a_doc_comment_edit_leaves_the_declaration_readers_memoized() {
         let file = db.add_file_lang(&before, language).0;
         db.add_file_lang(library, language);
         db.seal_workspace();
-        let at = TextSize::from(before.find("f(1").unwrap() as u32);
+        let at = call_of_f(&before);
         *logs.lock() = Some(Vec::new());
         for (request, found) in run_every_class(&db, file, at) {
             assert!(found, "{language:?}: {request} found nothing");
@@ -312,7 +312,7 @@ fn a_doc_comment_edit_leaves_the_declaration_readers_memoized() {
             " More words, which are longer.",
             " Longer.",
         );
-        let ran = edit_and_run(&mut db, &logs, file, &edited, at);
+        let ran = edit_and_run(&mut db, &logs, file, &edited);
         assert!(
             ran.iter().any(|name| name == "unversioned_item_tree"),
             "{language:?}: the edit re-extracts the tree, which backdates: {ran:?}"
@@ -344,10 +344,10 @@ fn toggling_a_deprecated_doc_tag_reruns_the_declaration_readers() {
     let file = db.add_file_lang(&before, Language::Java).0;
     db.add_file_lang(library, Language::Java);
     db.seal_workspace();
-    let at = TextSize::from(before.find("f(1").unwrap() as u32);
+    let at = call_of_f(&before);
     run_every_class(&db, file, at);
     let tagged = commented(Language::Java, "", "", "\n * @deprecated Use Edited.");
-    let ran = edit_and_run(&mut db, &logs, file, &tagged, at);
+    let ran = edit_and_run(&mut db, &logs, file, &tagged);
     assert!(ran.iter().any(|name| name == "item_tree"), "{ran:?}");
     for reader in ["file_import_map", "type_decl"] {
         assert!(

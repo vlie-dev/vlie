@@ -60,11 +60,11 @@ When a concrete Kotlin class with a fully readable supertype closure leaves an i
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflictIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflictIsFlagged.kt, tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractPropertyIsNoConflict.kt]
 
-When two unrelated direct supertypes of a Kotlin class each declare a concrete member with the same key and the class declares no member with that key, the semantic analysis MUST report K13006 InheritedMemberConflict.
+When two unrelated direct supertypes of a Kotlin class each declare a concrete member with the same key and the class declares no member with that key, the semantic analysis MUST report K13006 InheritedMemberConflict. An interface property without a getter is not concrete.
 
 ## REQ-6207
 

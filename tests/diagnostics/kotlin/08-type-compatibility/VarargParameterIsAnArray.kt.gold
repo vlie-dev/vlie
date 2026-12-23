@@ -1,0 +1,33 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=fbd4fe8d96559434 INITIALIZER_TYPE_MISMATCH@8:20 INITIALIZER_TYPE_MISMATCH@10:23 INITIALIZER_TYPE_MISMATCH@12:23 INITIALIZER_TYPE_MISMATCH@16:18 INITIALIZER_TYPE_MISMATCH@21:20 INITIALIZER_TYPE_MISMATCH@22:23
+// A `vararg` parameter is an array inside its function, and so is the
+// property a constructor's `vararg val` declares.
+class Names(vararg val names: String)
+class Sizes(vararg val sizes: Int)
+
+fun strings(vararg xs: String) {
+    val first: Int = xs[0] //~ K08001
+    for (x in xs) {
+        val each: Int = x //~ K08001
+    }
+    val count: String = xs.size //~ K08001
+}
+
+fun ints(vararg xs: Int) {
+    val all: Int = xs //~ K08001
+    val same: IntArray = xs
+}
+
+fun properties(n: Names, s: Sizes) {
+    val first: Int = n.names[0] //~ K08001
+    val sizes: String = s.sizes //~ K08001
+}
+
+## Diagnostics
+  (count: 6)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:22..8:27    "xs[0]"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  10:25..10:26  "x"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  12:25..12:32  "xs.size"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'IntArray'. Convert the value, or change the declared type.  16:20..16:22  "xs"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  21:22..21:32  "n.names[0]"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'IntArray'. Convert the value, or change the declared type.  22:25..22:32  "s.sizes"

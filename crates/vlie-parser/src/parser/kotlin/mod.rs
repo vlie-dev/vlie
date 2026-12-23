@@ -11,7 +11,7 @@ pub(crate) mod types;
 
 #[cfg(test)]
 mod tests {
-    use vlie_common::SyntaxKind;
+    use vlie_common::{DiagnosticKind, SyntaxKind};
 
     use super::super::*;
 
@@ -63,6 +63,86 @@ mod tests {
         }
     }
 
+    fn missing_separators(src: &str) -> usize {
+        let tree = parse_kotlin(src, ParseMode::Full);
+        assert_eq!(tree.tree().syntax().text().to_string(), src);
+        tree.errors()
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::KMissingStatementSeparator)
+            .count()
+    }
+
+    #[test]
+    fn statements_on_one_line_need_a_separator() {
+        for (src, expected) in [
+            ("fun f() { val a = 1; val b = 2 }", 0),
+            ("fun f() { val a = 1 // c\n val b = 2 }", 0),
+            ("fun f() { val a = 1 val b = 2 }", 1),
+            ("fun f() { val a = 1 /*\n*/ val b = 2 }", 1),
+            ("fun f() { 1 2 3 }", 1),
+            ("fun f() { 1 2; 3 4 }", 2),
+            ("fun f() { class L {} g() }", 1),
+            ("fun f() { if (a) { } else { } }", 0),
+            ("val g = { 1 2 }", 1),
+        ] {
+            assert_eq!(missing_separators(src), expected, "{src}");
+        }
+    }
+
+    #[test]
+    fn a_declaration_after_a_property_needs_a_separator() {
+        for (src, expected) in [
+            ("val a = 1 val b = 2", 1),
+            ("class C { val a = 1 val b = 2 }", 1),
+            ("class C { val a = 1; val b = 2 }", 0),
+            ("class C { val a get() = 1; val b = 2 }", 0),
+            ("class C { val a: Int; get() = 1 }", 0),
+            ("class C { fun f() {} fun g() {} }", 0),
+            ("class C { val a = 1 }", 0),
+        ] {
+            assert_eq!(missing_separators(src), expected, "{src}");
+        }
+    }
+
+    #[test]
+    fn recovery_from_a_missing_separator_keeps_the_next_declaration() {
+        let tree = parse_kotlin("fun f() { val a = 1 val b = 2 }", ParseMode::Full);
+        let properties = count_node_kind(tree.tree().syntax(), SyntaxKind::KT_PROPERTY_DECL);
+        assert_eq!(properties, 2);
+    }
+
+    #[test]
+    fn a_script_holds_statements_beside_declarations() {
+        let src = "#!/usr/bin/env kotlin\nimport a.b\nval x: Int\n get() = 1\nrun { x }\nfor (i in xs) use(i)\nx = 2\nfun f() {}\n";
+        let expected = [
+            SyntaxKind::KT_IMPORT_DIRECTIVE,
+            SyntaxKind::KT_PROPERTY_DECL,
+            SyntaxKind::KT_CALL_EXPR,
+            SyntaxKind::KT_FOR_STMT,
+            SyntaxKind::KT_ASSIGNMENT_STMT,
+            SyntaxKind::KT_FUN_DECL,
+        ];
+        // A diet parse skips the bodies of declarations, not the statements
+        // beside them.
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let parse = parse_kotlin_script(src, mode);
+            assert_eq!(parse.errors(), [], "{mode:?}");
+            let root = parse.tree().syntax().clone();
+            assert_eq!(root.text(), src);
+            let kinds: Vec<_> = root.children().map(|c| c.kind()).collect();
+            assert_eq!(kinds, expected, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_script_recovers_after_an_unmatched_brace() {
+        let parse = parse_kotlin_script("a()\n}\nval x = 1\n", ParseMode::Full);
+        let codes: Vec<_> = parse.errors().iter().map(|d| d.kind).collect();
+        assert_eq!(codes, [DiagnosticKind::KUnexpectedInStatement]);
+        let root = parse.tree().syntax().clone();
+        assert!(has_node_kind(&root, SyntaxKind::KT_PROPERTY_DECL));
+    }
+
     #[test]
     fn debug_kt_lossless() {
         let src = "val x: @Foo (@Foo () -> Unit) -> Unit = {}";
@@ -107,6 +187,25 @@ mod tests {
             debug.contains("KT_MODIFIER_LIST"),
             "Expected KT_MODIFIER_LIST wrapping annotation before function type:\n{debug}"
         );
+    }
+
+    #[test]
+    fn bracket_annotations_before_expressions_have_an_entry_each() {
+        for src in [
+            "fun f() { val v = @[A B(1)] g() }",
+            "fun f() { g @[A B(1)] { x -> x } }",
+            "fun f() { when (1) { else -> @[A B(1)] { g() } } }",
+        ] {
+            let parse = parse_kotlin(src, ParseMode::Full);
+            let root = parse.tree().syntax().clone();
+            assert_eq!(root.text().to_string(), src, "lossless");
+            assert!(parse.errors().is_empty(), "{src}: {:?}", parse.errors());
+            let entries = root
+                .descendants()
+                .filter(|n| n.kind() == SyntaxKind::KT_ANNOTATION_ENTRY)
+                .count();
+            assert_eq!(entries, 2, "{src}: {root:#?}");
+        }
     }
 
     #[test]
@@ -365,6 +464,41 @@ mod tests {
     }
 
     #[test]
+    fn a_context_clause_cut_off_inside_type_arguments_recovers() {
+        for src in [
+            "@n<@t context(>",
+            "@n<context(",
+            "val x: A<@t context(>",
+            "f<@t context(>()",
+        ] {
+            let parse = parse_kotlin(src, ParseMode::Full);
+            assert_eq!(parse.tree().syntax().text().to_string(), src);
+            assert!(!parse.errors().is_empty(), "{src}");
+        }
+    }
+
+    #[test]
+    fn a_lambda_parameter_of_a_function_type_needs_the_lambda_arrow() {
+        for (src, complete) in [
+            ("val x = {a: (Int) -> Unit -> a}", true),
+            ("val x = {a: (Int) -> Unit, b: Int -> a}", true),
+            ("val x = {a: List<(Int) -> Unit> -> a}", true),
+            ("val x = {a: (Int) -> Unit}", false),
+            ("val x = {a: (Int) -> Unit,", false),
+            ("val x = {a: (Int) ->", false),
+        ] {
+            let parse = parse_kotlin(src, ParseMode::Full);
+            let root = parse.tree();
+            assert_eq!(root.syntax().text().to_string(), src);
+            assert!(
+                has_node_kind(root.syntax(), SyntaxKind::KT_LAMBDA_PARAM_LIST),
+                "{src}"
+            );
+            assert_eq!(parse.errors().is_empty(), complete, "{src}");
+        }
+    }
+
+    #[test]
     fn kotlin_diet_multiple_funs() {
         let src = "fun a() { 1 }\nfun b() { 2 }\nfun c() { 3 }";
         let diet = parse_kotlin(src, ParseMode::Diet);
@@ -587,6 +721,7 @@ mod tests {
             "val z = a and\n    b\nval w = 1\n",
             "val v = foo\n    .bar()\n    ?.baz\n    ?: qux\nval u = 1\n",
             "val t = a &&\n    b ||\n    c\nfun k() {}\n",
+            "val n = 1u\nval o = 2uL\nfun p() {}\n",
             "val r = try {\n    1\n} catch (e: E) {\n    2\n} finally {\n    3\n}\nfun l() {}\n",
             "val q = when (x) {\n    1 -> 2\n    else -> 3\n}\nfun m() {}\n",
         ] {

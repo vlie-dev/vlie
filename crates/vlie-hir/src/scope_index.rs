@@ -141,8 +141,6 @@ pub(crate) struct ScopeIndex<'db> {
     /// For each binding name, the scopes that declare it, each with the one
     /// of its bindings of the name it declares last.
     names: FxHashMap<SmolStr, Nested<Declaration<'db>>>,
-    /// The scopes that hold implicit receivers.
-    receivers: Nested<ScopeIdx<'db>>,
 }
 
 impl<'db> ScopeIndex<'db> {
@@ -150,7 +148,6 @@ impl<'db> ScopeIndex<'db> {
     pub(crate) fn new(scopes: &Arena<ScopeData<'db>>, bindings: &Arena<Binding<'db>>) -> Self {
         let walk = walk_order(scopes);
         let mut names: FxHashMap<SmolStr, Vec<(Span, Declaration<'db>)>> = FxHashMap::default();
-        let mut receivers = Vec::new();
         for &scope in &walk.order {
             let data = &scopes[scope];
             let span = walk.spans[index_of(scope)];
@@ -168,9 +165,6 @@ impl<'db> ScopeIndex<'db> {
                     .or_default()
                     .push((span, (scope, binding)));
             }
-            if !data.implicit_receivers.is_empty() {
-                receivers.push((span, scope));
-            }
         }
         Self {
             spans: walk.spans.into_boxed_slice(),
@@ -178,7 +172,6 @@ impl<'db> ScopeIndex<'db> {
                 .into_iter()
                 .map(|(name, declarations)| (name, Nested::from_sorted(declarations)))
                 .collect(),
-            receivers: Nested::from_sorted(receivers),
         }
     }
 
@@ -194,19 +187,6 @@ impl<'db> ScopeIndex<'db> {
         span.zip(self.names.get(name))
             .into_iter()
             .flat_map(|(span, declarations)| declarations.enclosing(span))
-    }
-
-    /// The scopes that are `scope` or enclose it and hold implicit
-    /// receivers, nearest first. The index must come from this body.
-    pub(crate) fn receiver_scopes(
-        &self,
-        scope: ScopeIdx<'db>,
-    ) -> impl Iterator<Item = ScopeIdx<'db>> + '_ {
-        self.spans
-            .get(index_of(scope))
-            .copied()
-            .into_iter()
-            .flat_map(|span| self.receivers.enclosing(span))
     }
 
     /// Whether `outer` is `scope` or encloses it.
@@ -302,7 +282,6 @@ mod tests {
             parent,
             kind: ScopeKind::Block,
             bindings: bindings.iter().copied().collect(),
-            implicit_receivers: SmallVec::new(),
             introduced_by: None,
         }
     }
@@ -429,6 +408,5 @@ mod tests {
         let index = ScopeIndex::new(&scopes, &bindings);
         let foreign = scope_at(7);
         assert_eq!(index.bindings_named(foreign, "a").count(), 0);
-        assert_eq!(index.receiver_scopes(foreign).count(), 0);
     }
 }

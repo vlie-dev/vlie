@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::{Db, TypeId, WellKnownType};
+use vlie_salsa::{Db, TypeId};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 pub(crate) fn can_widen_primitive(src: PrimitiveType, tgt: PrimitiveType) -> bool {
@@ -103,27 +103,4 @@ pub(crate) fn is_boxed_class<'db>(
             .join(".")
     );
     actual == expected
-}
-
-/// Whether `type_id` names the Kotlin builtin class that denotes the JVM
-/// `primitive` — `kotlin.Int` for `int`, `kotlin.Boolean` for `boolean`, etc. In
-/// Kotlin these are the *same* type, but a parameter/property `x: Int` resolves to
-/// `Applied { kotlin.Int }` while a literal produces `Primitive(Int)`. Keyed on the
-/// `kotlin.*` package so a Java type never matches.
-pub(super) fn is_kotlin_builtin_primitive_class<'db>(
-    primitive: PrimitiveType,
-    type_id: &TypeId<'db>,
-    db: &'db dyn Db,
-) -> bool {
-    let class = match primitive {
-        PrimitiveType::Boolean => WellKnownType::KotlinBoolean,
-        PrimitiveType::Byte => WellKnownType::KotlinByte,
-        PrimitiveType::Short => WellKnownType::KotlinShort,
-        PrimitiveType::Int => WellKnownType::KotlinInt,
-        PrimitiveType::Long => WellKnownType::KotlinLong,
-        PrimitiveType::Float => WellKnownType::KotlinFloat,
-        PrimitiveType::Double => WellKnownType::KotlinDouble,
-        PrimitiveType::Char => WellKnownType::KotlinChar,
-    };
-    type_id.is(db, class)
 }

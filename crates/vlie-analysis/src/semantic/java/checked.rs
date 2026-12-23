@@ -80,7 +80,7 @@ pub(crate) fn subtype<'db>(
 }
 
 fn typeref_simple_name(tr: &TypeRef) -> Option<SmolStr> {
-    match tr {
+    match tr.unannotated() {
         TypeRef::Named { name, .. } => Some(SmolStr::new(name.as_str())),
         _ => None,
     }

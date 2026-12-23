@@ -12,7 +12,11 @@ pub(crate) mod types;
 
 pub(crate) use java::class::is_java_type as java_is_type;
 pub(crate) use types::primitive_from_name;
-pub use types::{java_type_arg_list, java_type_params, java_type_ref, kotlin_type_ref};
+pub use types::{
+    java_array_of, java_dimensions, java_named_type, java_trailing_dimensions, java_type_arg_list,
+    java_type_params, java_type_ref, java_variable_arity, kotlin_merge_where_constraints,
+    kotlin_type_arg_list, kotlin_type_params, kotlin_type_ref,
+};
 
 use vlie_common::{FileId, Language, SyntaxKind};
 use vlie_parser::SyntaxNode;
@@ -120,6 +124,21 @@ pub fn java_anonymous_class_members(file: FileId, body: &SyntaxNode) -> Box<[Mem
     java::class::collect_class_body(&mut col, body, ClassKind::Class)
 }
 
+/// The property the `KT_PROPERTY_DECL` `node` of a class declared inside a
+/// body declares, read the way the item tree reads a member property.
+pub fn kotlin_property_item_from_node(file: FileId, node: &SyntaxNode) -> Option<PropertyItem> {
+    kotlin::decl::collect_property(&mut ItemTreeCollector::new(file), node)
+}
+
+/// The constructor the `KT_SECONDARY_CONSTRUCTOR` `node` of a class declared
+/// inside a body declares, read the way the item tree reads a member one.
+pub fn kotlin_constructor_item_from_node(
+    file: FileId,
+    node: &SyntaxNode,
+) -> Option<ConstructorItem> {
+    kotlin::decl::collect_secondary_constructor(&mut ItemTreeCollector::new(file), node)
+}
+
 /// The members a Kotlin object expression's body declares, read the way the
 /// item tree reads an `object` declaration's body, which a `KT_CLASS_BODY`
 /// of the expression shares with it. An object expression has no declaration
@@ -143,17 +162,24 @@ pub fn kotlin_object_literal_members(file: FileId, body: &SyntaxNode) -> Box<[Me
 /// only ever extracts one already-located method, never the class's other
 /// members.
 ///
-/// Java only today — `node.kind()` must be one of the four Java class-like
-/// declaration kinds a local class can take (`CLASS_DECL`, `INTERFACE_DECL`,
-/// `ENUM_DECL`, `RECORD_DECL`; a local `@interface` is not legal Java).
-/// Kotlin local classes are out of scope for this helper.
+/// `node.kind()` must be one of the four Java class-like declaration kinds a
+/// local class can take (`CLASS_DECL`, `INTERFACE_DECL`, `ENUM_DECL`,
+/// `RECORD_DECL`; a local `@interface` is not legal Java), or Kotlin's
+/// `KT_CLASS_DECL` or `KT_OBJECT_DECL`.
 pub fn class_item_from_node(
     file: FileId,
     node: &SyntaxNode,
     language: Language,
 ) -> Option<ClassItem> {
+    let mut col = ItemTreeCollector::new(file);
     if !matches!(language, Language::Java) {
-        return None;
+        return match node.kind() {
+            SyntaxKind::KT_CLASS_DECL => kotlin::decl::collect_class(&mut col, node),
+            SyntaxKind::KT_OBJECT_DECL => {
+                kotlin::decl::collect_object(&mut col, node, ClassKind::Object)
+            }
+            _ => None,
+        };
     }
     let kind = match node.kind() {
         SyntaxKind::CLASS_DECL => ClassKind::Class,
@@ -162,7 +188,6 @@ pub fn class_item_from_node(
         SyntaxKind::RECORD_DECL => ClassKind::Record,
         _ => return None,
     };
-    let mut col = ItemTreeCollector::new(file);
     java::class::collect_class(&mut col, node, kind)
 }
 
@@ -228,9 +253,11 @@ pub(crate) fn collect_qualified_name(node: &SyntaxNode) -> Box<[Name]> {
                 n.children_with_tokens()
                     .filter_map(|c| c.into_token())
                     .find(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| Name::new(t.text()))
+                    .map(|t| Name::new(vlie_parser::identifier_name(t.text())))
             }
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                Some(Name::new(vlie_parser::identifier_name(t.text())))
+            }
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -456,6 +483,127 @@ mod tests {
             Some(TypeRef::Primitive(PrimitiveType::Boolean)),
             "a doc comment before a modifier-less method must not corrupt its return type"
         );
+    }
+
+    /// `ty` with each annotation where the type model holds it: `@A^n T` for
+    /// one `n` classes out of the class `T` names.
+    fn annotated_shape(ty: &TypeRef) -> String {
+        let list = |types: &[TypeRef]| {
+            types
+                .iter()
+                .map(annotated_shape)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match ty {
+            TypeRef::Annotated {
+                annotations,
+                outward,
+                inner,
+            } => {
+                let mut out = String::new();
+                for annotation in annotations.iter() {
+                    out.push_str(&format!("@{}^{outward} ", annotation.name.as_str()));
+                }
+                out + &annotated_shape(inner)
+            }
+            TypeRef::Array { element } => format!("array({})", annotated_shape(element)),
+            TypeRef::Wildcard {
+                bound: Some((kind, bound)),
+            } => format!("? {kind:?} {}", annotated_shape(bound)),
+            TypeRef::Intersection(parts) => format!("({})", list(parts)),
+            TypeRef::Named {
+                name, type_args, ..
+            } if type_args.is_empty() => name.as_str().to_string(),
+            TypeRef::Named {
+                name, type_args, ..
+            } => format!("{}<{}>", name.as_str(), list(type_args)),
+            other => format!("{other:?}"),
+        }
+    }
+
+    /// REQ-1003: a Java type keeps each type-use annotation on the class,
+    /// dimension, argument or bound it stands on (JLS 9.7.4).
+    #[test]
+    fn java_type_keeps_its_type_use_annotations() {
+        let tree = java_tree(
+            "class C<T extends @A Object & @B Runnable> extends @A Base implements @B I {
+                List<@A String> argument;
+                List<? extends @A String> bound;
+                String @A [] @B [] dimensions;
+                String @A [] trailing @B [], second;
+                Outer.@B Inner member;
+                a.b.@A Outer.@B Inner both;
+                <U> @A String result() throws @B E { return null; }
+                void variable(String @A ... xs, String @A [] @B ... ys) {}
+                @A String declaration;
+            }",
+        );
+        let Some(Item::Class(class)) = tree.items.first() else {
+            panic!("no class");
+        };
+        let field = |name: &str| {
+            class
+                .members
+                .iter()
+                .find_map(|m| match m {
+                    MemberItem::Field(f) if f.name.as_str() == name => {
+                        Some(annotated_shape(&f.type_ref))
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(field("argument"), "List<@A^0 String>");
+        assert_eq!(field("bound"), "List<? Extends @A^0 String>");
+        assert_eq!(field("dimensions"), "@A^0 array(@B^0 array(String))");
+        // The dimensions after a name stand outside the type's own
+        // (JLS 10.2).
+        assert_eq!(field("trailing"), "@B^0 array(@A^0 array(String))");
+        assert_eq!(field("second"), "@A^0 array(String)");
+        assert_eq!(field("member"), "@B^0 Inner");
+        assert_eq!(field("both"), "@A^1 @B^0 Inner");
+        // An annotation before a declaration's type is the declaration's.
+        assert_eq!(field("declaration"), "String");
+
+        let method = |name: &str| {
+            class
+                .members
+                .iter()
+                .find_map(|m| match m {
+                    MemberItem::Method(f) if f.name.as_str() == name => Some(f),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let result = method("result");
+        assert_eq!(
+            annotated_shape(result.return_type.as_ref().unwrap()),
+            "@A^0 String"
+        );
+        let variable: Vec<String> = method("variable")
+            .params
+            .iter()
+            .map(|p| annotated_shape(&p.type_ref))
+            .collect();
+        assert_eq!(
+            variable,
+            ["@A^0 array(String)", "@A^0 array(@B^0 array(String))"]
+        );
+
+        let supertypes: Vec<String> = class
+            .superclass
+            .iter()
+            .chain(class.interfaces.iter())
+            .map(annotated_shape)
+            .collect();
+        assert_eq!(supertypes, ["@A^0 Base", "@B^0 I"]);
+        let bounds: Vec<String> = class.type_params[0]
+            .bounds
+            .iter()
+            .map(annotated_shape)
+            .collect();
+        assert_eq!(bounds.join(" & "), "(@A^0 Object, @B^0 Runnable)");
     }
 
     #[test]
@@ -1255,6 +1403,32 @@ mod tests {
         ));
         assert!(!first_property_requires_init(
             "class C { val Int.x: Int get() = 0 }"
+        ));
+    }
+
+    #[test]
+    fn kotlin_property_keeps_its_explicit_backing_field() {
+        let field = |src: &str| {
+            let tree = kotlin_tree(src);
+            let Item::Property(p) = &tree.items[0] else {
+                panic!("expected a property")
+            };
+            p.explicit_field.clone()
+        };
+        let typed = field("val x: List<Int>\n    field: MutableList<Int> = mutableListOf()")
+            .expect("an explicit field");
+        assert!(
+            matches!(&typed.type_ref, Some(TypeRef::Named { name, .. }) if name.as_str() == "MutableList")
+        );
+        assert!(typed.has_initializer);
+        let inferred =
+            field("val x: List<Int>\n    field = mutableListOf()").expect("an explicit field");
+        assert_eq!(inferred.type_ref, None);
+        assert!(inferred.has_initializer);
+        assert_eq!(field("val x: Int = 0\n    get() = field"), None);
+        // The field's initializer gives the property its value.
+        assert!(!first_property_requires_init(
+            "class C { val x: List<Int>\n field = mutableListOf() }"
         ));
     }
 

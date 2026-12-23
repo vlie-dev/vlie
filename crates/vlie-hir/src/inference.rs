@@ -6,7 +6,9 @@
 use vlie_common::Diagnostic;
 use vlie_types::Type;
 
-use crate::{BindingId, DefId, ExprId, FunctionLoc, PatId};
+use crate::{
+    BindingId, DefId, ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, PatId, ScopeIdx,
+};
 
 /// A copyable integer-backed key usable in [`SparseMap`] and [`SparseSet`].
 pub trait SparseKey: Copy + Eq {
@@ -333,7 +335,58 @@ pub struct InferenceExtras<'db> {
     /// The operator each Kotlin compound assignment selects, keyed by the
     /// assignment, for one whose selection is decided.
     pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
+    /// The receiver of each Kotlin function literal that has one, by the
+    /// scope of the literal's body, in a body that declares classes: a
+    /// member of such a class inside the literal has it for a receiver too.
+    pub lambda_receivers: SparseMap<ScopeIdx<'db>, Type<'db>>,
+    /// The smart casts in force where a Kotlin body declares each of its
+    /// classes that has any, which its members' bodies start from.
+    pub class_facts: Box<[(InnerClass, Facts<'db>)]>,
 }
+
+/// One fact a type test or a null check establishes about a place.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Narrowing<'db> {
+    /// The place was proven to hold an instance of this type (`is T`).
+    IsType(Type<'db>),
+    /// The type test excluded this type on this path.
+    IsNotType(Type<'db>),
+    /// The place was proven non-null.
+    NotNull,
+    /// The place was proven null, which leaves its type as it is.
+    Null,
+}
+
+/// A place whose type a [`Narrowing`] refines.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum NarrowTarget<'db> {
+    /// A local of the body under inference.
+    Local(BindingId<'db>),
+    /// A local of `owner`, the body around the class the body under
+    /// inference is a member of.
+    Captured {
+        /// The body that declares the local.
+        owner: FunctionLoc<'db>,
+        /// The local in that body.
+        binding: BindingId<'db>,
+    },
+    /// The implicit parameter of a Kotlin lambda, by the first `it` that
+    /// names it.
+    ImplicitIt(ExprId<'db>),
+    /// A property, whose name identifies one slot only within a receiver.
+    Property {
+        /// The class of the receiver.
+        receiver: vlie_salsa::TypeId<'db>,
+        /// Which receiver: a member extension can have two of the very same
+        /// class.
+        kind: ImplicitReceiverKind,
+        /// The property's name.
+        name: smol_str::SmolStr,
+    },
+}
+
+/// The facts that hold at one point of a body.
+pub type Facts<'db> = Box<[(NarrowTarget<'db>, Narrowing<'db>)]>;
 
 /// The operator a Kotlin compound assignment `a op= b` selects (Kotlin
 /// specification, "Compound assignments").
@@ -362,6 +415,8 @@ impl<'db> InferenceExtras<'db> {
             && self.implicit_returns_read.is_empty()
             && self.implicit_return_calls.is_empty()
             && self.compound_assign_operators.is_empty()
+            && self.lambda_receivers.is_empty()
+            && self.class_facts.is_empty()
     }
 }
 
@@ -523,6 +578,15 @@ impl<'db> InferenceResult<'db> {
             .map(|opt| opt.as_deref())
     }
 
+    /// Returns the smart casts in force where the body declares `class`.
+    #[inline]
+    pub fn class_facts(&self, class: InnerClass) -> &[(NarrowTarget<'db>, Narrowing<'db>)] {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.class_facts.iter().find(|(of, _)| *of == class))
+            .map_or(&[], |(_, facts)| facts)
+    }
+
     /// Returns the inferred supertype of anonymous class `anon_idx`, if any.
     #[inline]
     pub fn anonymous_supertype(&self, anon_idx: u32) -> Option<Type<'db>> {
@@ -569,6 +633,15 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .and_then(|extras| extras.compound_assign_operators.get(expr).copied())
+    }
+
+    /// The receiver of the function literal whose body's scope is `scope`
+    /// (see [`InferenceExtras::lambda_receivers`]).
+    #[inline]
+    pub fn lambda_receiver(&self, scope: ScopeIdx<'db>) -> Option<Type<'db>> {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.lambda_receivers.get(scope).copied())
     }
 }
 

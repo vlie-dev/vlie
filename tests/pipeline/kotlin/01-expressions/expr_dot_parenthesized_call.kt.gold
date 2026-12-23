@@ -4,8 +4,7 @@ fun f() {
 }
 
 ## Diagnostics
-  (count: 1)
-K06004    KUnresolvedReference                 Unresolved reference 'invoke'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:13..2:28    "1.(fun() = 1)()"
+  (count: 0)
 
 ## Lexer
 KT_FUN_KW                    3  "fun"
@@ -98,25 +97,30 @@ Body {
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 9..37, kind: KT_PROPERTY_DECL })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 9..37, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 9..37, kind: KT_PROPERTY_DECL })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 21..23, kind: KT_LITERAL_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "invoke", args: [], type_args: []) @Some(CstPtr { range: 21..37, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..39, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 32..34, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 25..34, kind: KT_ANONYMOUS_FUN_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "invoke", args: [Idx::<Expr<'_>>(0)], type_args: []) @Some(CstPtr { range: 21..37, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..39, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(2))
+  body_expr: Some(Idx::<Expr<'_>>(4))
 }
 
 ## Scopes (f)
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
-  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
 }
 
 ## Inference: f
   21..23      " 1"                  Literal             Int
+  32..34      " 1"                  Literal             Int
+  25..34      "fun() = 1"           Lambda              () -> Int
   21..37      " 1.(fun() = 1)()"    Call                <error>
   7..39       " {"                  Block               Unit
 

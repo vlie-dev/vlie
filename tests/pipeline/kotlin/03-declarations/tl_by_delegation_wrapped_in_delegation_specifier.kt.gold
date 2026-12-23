@@ -2,8 +2,9 @@
 class A : I by factory()
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
 K06001    KUnresolvedTypeRef                   Unresolved reference 'I' in type position. Import the type, add the dependency, or correct the name.  1:11..1:12    "I"
+K06004    KUnresolvedReference                 Unresolved reference 'factory'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  1:16..1:25    "factory()"
 
 ## Lexer
 KT_CLASS_KW                  5  "class"

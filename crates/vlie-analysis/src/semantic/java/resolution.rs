@@ -68,7 +68,7 @@ impl SemanticVisitor for JavaUnresolvedDeclarationTypeVisitor {
         let type_ref = vlie_def::java_type_ref(node);
         let TypeRef::Named {
             qualifier, name, ..
-        } = &type_ref
+        } = type_ref.unannotated()
         else {
             return;
         };

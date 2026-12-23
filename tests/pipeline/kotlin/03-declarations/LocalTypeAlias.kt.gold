@@ -7,7 +7,7 @@ fun test() {
 
 ## Diagnostics
   (count: 1)
-K06001    KUnresolvedTypeRef                   Unresolved reference 'Name' in type position. Import the type, add the dependency, or correct the name.  3:15..3:19    "Name"
+K27015    KLocalTypeAliasNotEnabled            Local type aliases are experimental. Enable them with '-Xlocal-type-aliases', or move the typealias to the top level.  2:5..2:28     "typealias Name = String"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

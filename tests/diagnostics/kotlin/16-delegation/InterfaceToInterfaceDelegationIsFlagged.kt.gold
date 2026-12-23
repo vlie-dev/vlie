@@ -1,11 +1,13 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=abe3fb55ed209e43 DELEGATION_IN_INTERFACE@6:24 UNRESOLVED_REFERENCE@6:32
 interface Repo {
     fun get()
 }
 
-interface CachedRepo : Repo by backing
+interface CachedRepo : Repo by backing //~ K06004
                     // ^^^^ K16002
 
 ## Diagnostics
-  (count: 1)
-K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'Repo'.  5:24..5:28    "Repo"
+  (count: 2)
+K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'Repo'.  6:24..6:28    "Repo"
+K06004    KUnresolvedReference                 Unresolved reference 'backing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:32..6:39    "backing"

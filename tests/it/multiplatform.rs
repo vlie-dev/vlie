@@ -465,6 +465,40 @@ fn a_common_file_reaches_its_private_declarations_in_each_compilation() {
     assert_eq!(check(dir.path()), [] as [&str; 0]);
 }
 
+/// A common file uses its private type alias, and the private setter of its
+/// property, in every compilation. Another file of the source set reaches
+/// neither, nor a private class.
+#[test]
+fn a_common_file_reaches_its_private_aliases_and_setters_in_each_compilation() {
+    let own = "package p\n\n\
+        private class Hidden(val n: Int)\n\n\
+        private typealias Alias = Hidden\n\n\
+        var count: Int = 0\n    private set\n\n\
+        private fun use(a: Alias): Int {\n    \
+        count = a.n\n    return Alias(count).n\n}\n\n\
+        fun used(): Int = use(Hidden(1))\n";
+    let other = "package p\n\n\
+        fun set() {\n    count = 1\n}\n\n\
+        fun alias(a: Alias) {}\n\n\
+        fun hidden(h: Hidden) {}\n";
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[
+            ("app/commonMain/Own.kt", own),
+            ("app/commonMain/Other.kt", other),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Other.kt:3 K04003",
+            "app/commonMain/Other.kt:6 K06001",
+            "app/commonMain/Other.kt:8 K04001",
+            "app/commonMain/Other.kt:8 K04004",
+        ]
+    );
+}
+
 /// A function of a common file whose implicit return type depends on itself is
 /// one error, at its declaration, in every compilation that reads the file.
 #[test]

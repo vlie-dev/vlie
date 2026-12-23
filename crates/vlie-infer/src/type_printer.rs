@@ -118,7 +118,12 @@ impl<'db> TypePrinter<'db> {
         let nullability = ty.nullability(self.db);
         // Nullability markers (`!`/`?`) are Kotlin surface syntax; Java has no
         // such annotations, so Java-style output omits them.
-        let suffix = if self.use_kotlin_style {
+        // `I? & J?` is nullable because each part is.
+        let parts_say_so = nullability == Nullability::Nullable
+            && matches!(kind, TypeKind::Intersection(parts) if parts
+                .iter()
+                .all(|part| part.nullability(self.db) == Nullability::Nullable));
+        let suffix = if self.use_kotlin_style && !parts_say_so {
             nullability_suffix(nullability)
         } else {
             ""
@@ -141,6 +146,8 @@ impl<'db> TypePrinter<'db> {
     fn write_kind(&self, out: &mut Parts<'db>, kind: &TypeKind<'db>, depth: usize) {
         match kind {
             TypeKind::Error => out.text("<error>"),
+            // An untyped integer constant reads as its default type.
+            TypeKind::IntegerLiteral(c) => out.text(if c.unsigned { "UInt" } else { "Int" }),
             TypeKind::Never => out.text(if self.use_kotlin_style {
                 "Nothing"
             } else {

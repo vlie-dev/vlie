@@ -8,6 +8,7 @@
 use vlie_common::SyntaxKind;
 use vlie_parser::{
     AstNode, DiagnosticKind, ParseMode, SyntaxNode, parse_java, parse_java_module, parse_kotlin,
+    parse_kotlin_script,
 };
 
 fn count(root: &SyntaxNode, kind: SyntaxKind) -> usize {
@@ -37,6 +38,19 @@ fn kotlin_fuel_exhaustion_keeps_every_byte_in_the_tree() {
     let source = format!("val f = {{ a, {}-> 1 }}\n", "+ ".repeat(200));
     let parse = parse_kotlin(&source, ParseMode::Full);
     assert_eq!(parse.tree().syntax().text().to_string(), source);
+}
+
+#[test]
+fn kotlin_script_error_cap_and_fuel_keep_the_tree_lossless() {
+    for source in [
+        "val x = )\n".repeat(200),
+        format!("val f = {{ a, {}-> 1 }}\n", "+ ".repeat(200)),
+        "} ".repeat(300),
+    ] {
+        let parse = parse_kotlin_script(&source, ParseMode::Full);
+        assert!(parse.errors().len() <= 100, "`{source}`");
+        assert_eq!(parse.tree().syntax().text().to_string(), source);
+    }
 }
 
 #[test]
@@ -131,6 +145,37 @@ fn kotlin_skips_stop_at_the_budget_without_a_second_report() {
         assert_eq!(root.text().to_string(), source);
         assert!(largest_error(&root) <= 50, "`{source}`");
         assert_eq!(parse.errors().len(), 1, "`{source}`: {:?}", parse.errors());
+    }
+}
+
+/// Skips over tokens that could each start an expression, in a statement, a
+/// string's interpolation (nested strings included) and a `contract` clause.
+#[test]
+fn kotlin_statement_skips_stop_at_the_budget_without_a_second_report() {
+    let numbers = "1 ".repeat(120);
+    let strings = "\"s${n}\" ".repeat(30);
+    let sources = [
+        format!("fun f() {{ a() {numbers}\n}}\nval y = 1\n"),
+        format!("val x = \"a${{n {numbers}}}b\"\nval y = 1\n"),
+        format!("val x = \"a${{n {strings}}}b\"\nval y = 1\n"),
+        format!("fun f() contract [a {numbers}] {{}}\nval y = 1\n"),
+    ];
+    for source in sources {
+        for parse in [
+            parse_kotlin(&source, ParseMode::Full),
+            parse_kotlin_script(&source, ParseMode::Full),
+        ] {
+            let root = parse.tree().syntax().clone();
+            assert_eq!(root.text().to_string(), source);
+            assert!(largest_error(&root) <= 50, "`{source}`");
+            assert_eq!(parse.errors().len(), 1, "`{source}`: {:?}", parse.errors());
+            assert!(
+                root.children()
+                    .any(|n| n.kind() == SyntaxKind::KT_PROPERTY_DECL
+                        && n.text().to_string().trim() == "val y = 1"),
+                "`{source}`"
+            );
+        }
     }
 }
 

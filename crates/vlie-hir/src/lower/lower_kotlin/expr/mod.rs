@@ -7,22 +7,21 @@ use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_parser::lexer::float_literal::{double_literal_value, float_literal_value};
+use vlie_parser::lexer::kotlin_literal::kotlin_char_value;
 
 use super::super::{
-    LoweringCtx, child_node, kt_value_arg_expr, kt_value_arg_name, node_ident_text,
-    parse_char_literal, parse_float_literal, parse_float32_literal, parse_kotlin_int_literal,
+    LoweringCtx, child_node, kt_value_arg_expr, kt_value_arg_name, node_ident_range,
+    node_ident_text, parse_kotlin_int_literal, parse_kotlin_unsigned_literal,
 };
-use super::kind::{
-    detect_kt_in_op, is_kt_assign_op, is_kt_binary_op, is_kt_type, kt_binary_op,
-    kt_compound_assign_op, kt_type_ref,
-};
+use super::kind::{detect_kt_in_op, is_kt_type, kt_binary_op, kt_type_args, kt_type_ref};
 use super::lower_kt_block;
 use super::lower_kt_fun_decl_as_lambda;
 use super::stmt::{
     lower_kt_for_stmt, lower_kt_if_expr, lower_kt_jump_expr, lower_kt_labeled_expr,
     lower_kt_try_expr, lower_kt_when_expr, lower_kt_while_stmt,
 };
-use crate::{BinaryOp, Expr, ExprId, Literal, LiteralKind, Path, UnaryOp};
+use crate::{Expr, ExprId, Literal, LiteralKind, Path, UnaryOp};
 
 /// Lower one Kotlin expression, taking one level of the thread's recursion
 /// budget for it (REQ-9889).
@@ -42,10 +41,22 @@ fn lower_expr_at_depth<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
             ctx.alloc_expr_with_ptr(Expr::This { qualifier }, node)
         }
         SyntaxKind::KT_SUPER_EXPR => {
-            let qualifier = node_ident_text(node);
-            ctx.alloc_expr_with_ptr(Expr::Super { qualifier }, node)
+            let qualifier =
+                child_node(node, SyntaxKind::KT_NAME_REF).and_then(|label| node_ident_text(&label));
+            let supertype = node
+                .children()
+                .find(|c| is_kt_type(c.kind()))
+                .map(|t| kt_type_ref(&t));
+            ctx.alloc_expr_with_ptr(
+                Expr::Super {
+                    qualifier,
+                    supertype,
+                },
+                node,
+            )
         }
         SyntaxKind::KT_BINARY_EXPR => lower_kt_binary_expr(ctx, node),
+        SyntaxKind::KT_ASSIGNMENT_STMT => super::stmt::lower_kt_assignment_stmt(ctx, node),
         SyntaxKind::KT_IN_EXPR => lower_kt_in_expr(ctx, node),
         SyntaxKind::KT_UNARY_EXPR => lower_kt_unary_expr(ctx, node),
         SyntaxKind::KT_POSTFIX_EXPR => lower_kt_postfix_expr(ctx, node),
@@ -124,9 +135,19 @@ fn lower_kt_literal_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> 
                     Some(LiteralKind::Int(parse_kotlin_int_literal(text)))
                 }
                 SyntaxKind::LONG_LITERAL => Some(LiteralKind::Long(parse_kotlin_int_literal(text))),
-                SyntaxKind::FLOAT_LITERAL => Some(LiteralKind::Float(parse_float32_literal(text))),
-                SyntaxKind::DOUBLE_LITERAL => Some(LiteralKind::Double(parse_float_literal(text))),
-                SyntaxKind::CHAR_LITERAL => Some(LiteralKind::Char(parse_char_literal(text))),
+                SyntaxKind::UINT_LITERAL => {
+                    Some(LiteralKind::UInt(parse_kotlin_unsigned_literal(text)))
+                }
+                SyntaxKind::ULONG_LITERAL => {
+                    Some(LiteralKind::ULong(parse_kotlin_unsigned_literal(text)))
+                }
+                SyntaxKind::FLOAT_LITERAL => {
+                    Some(LiteralKind::Float(float_literal_value(text).unwrap_or(0.0)))
+                }
+                SyntaxKind::DOUBLE_LITERAL => Some(LiteralKind::Double(
+                    double_literal_value(text).unwrap_or(0.0),
+                )),
+                SyntaxKind::CHAR_LITERAL => Some(LiteralKind::Char(kotlin_char_value(text))),
                 SyntaxKind::BOOL_LITERAL => Some(LiteralKind::Bool(text == "true")),
                 SyntaxKind::KT_TRUE_KW => Some(LiteralKind::Bool(true)),
                 SyntaxKind::KT_FALSE_KW => Some(LiteralKind::Bool(false)),
@@ -151,39 +172,14 @@ fn lower_kt_name_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
 }
 
 fn lower_kt_binary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    // The Kotlin parser emits KT_BINARY_EXPR for both pure binary ops and assignments.
-    // Detect the operator token to dispatch correctly.
-    //
-    // `in`/`!in` are special: they use keyword tokens, and `!in` has BANG immediately
-    // before KT_IN_KW as direct token children of the KT_BINARY_EXPR.
-    let in_op = detect_kt_in_op(node);
-    let op_token = if in_op.is_none() {
-        node.children_with_tokens().find_map(|it| match it {
-            rowan::NodeOrToken::Token(t)
-                if is_kt_binary_op(t.kind())
-                    || t.kind() == SyntaxKind::EQ
-                    || is_kt_assign_op(t.kind()) =>
-            {
-                Some(t.kind())
-            }
-            _ => None,
-        })
-    } else {
-        None
-    };
-    let form = match (in_op, op_token) {
-        (Some(op), _) => KtBinaryForm::Binary(op),
-        (None, Some(SyntaxKind::EQ)) => KtBinaryForm::Assign,
-        (None, Some(kind)) if is_kt_assign_op(kind) => KtBinaryForm::Compound(
-            // kind was gated by is_kt_assign_op, so kt_compound_assign_op is always Some.
-            kt_compound_assign_op(kind).expect("invariant: kind passes is_kt_assign_op"),
-        ),
-        (None, kind) => match kind.and_then(kt_binary_op) {
-            Some(op) => KtBinaryForm::Binary(op),
-            // No recognized operator (e.g. CST error recovery): produce Missing before
-            // lowering an operand, so no operand is left unreachable in the arena.
-            None => return ctx.alloc_expr_with_ptr(Expr::Missing, node),
-        },
+    let op = node
+        .children_with_tokens()
+        .filter_map(|it| it.into_token())
+        .find_map(|t| kt_binary_op(t.kind()));
+    // A node with no recognized operator comes from error recovery. Decided
+    // before the operands, so none is left unreachable in the arena.
+    let Some(op) = op else {
+        return ctx.alloc_expr_with_ptr(Expr::Missing, node);
     };
     let mut children = node.children();
     let lhs = children
@@ -194,26 +190,7 @@ fn lower_kt_binary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> E
         .next()
         .map(|c| lower_expr(ctx, &c))
         .unwrap_or_else(|| ctx.absent_expr(node));
-    let expr = match form {
-        KtBinaryForm::Binary(op) => Expr::BinaryOp { lhs, rhs, op },
-        KtBinaryForm::Assign => Expr::Assign {
-            target: lhs,
-            value: rhs,
-        },
-        KtBinaryForm::Compound(op) => Expr::CompoundAssign {
-            target: lhs,
-            value: rhs,
-            op,
-        },
-    };
-    ctx.alloc_expr_with_ptr(expr, node)
-}
-
-/// What a `KT_BINARY_EXPR`'s operator token makes of it.
-enum KtBinaryForm {
-    Binary(BinaryOp),
-    Assign,
-    Compound(BinaryOp),
+    ctx.alloc_expr_with_ptr(Expr::BinaryOp { lhs, rhs, op }, node)
 }
 
 /// Lower a `KT_IN_EXPR` node — `x in range` or `x !in range`.
@@ -400,9 +377,20 @@ fn lower_kt_infix_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
     )
 }
 
-/// The `(receiver, method_name, is_safe)` a `KT_CALL_EXPR`'s callee syntax
-/// implies — factored out of [`lower_kt_call_expr`] so the
-/// explicit-type-argument case below can recurse into it.
+/// What the callee syntax of a call calls.
+struct CallTarget<'db> {
+    /// The value the function is selected on, or the function value itself
+    /// for an `invoke`.
+    receiver: Option<ExprId<'db>>,
+    name: SmolStr,
+    /// `x` of `x.(f)(1)`, the receiver that the function value `f` takes as
+    /// its first argument.
+    leading_argument: Option<ExprId<'db>>,
+    /// The value whose `null` makes a `?.` call `null`.
+    safe_on: Option<ExprId<'db>>,
+}
+
+/// The target a `KT_CALL_EXPR`'s callee syntax implies.
 ///
 /// `f<T> { lambda }` (a type argument list with no parenthesized value-args
 /// of its own, immediately followed by a trailing lambda or further call
@@ -419,38 +407,102 @@ fn call_target<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
     callee_node: Option<&SyntaxNode>,
-) -> (Option<ExprId<'db>>, SmolStr, bool) {
+) -> CallTarget<'db> {
+    let invoke = |function| CallTarget {
+        receiver: Some(function),
+        name: SmolStr::new_inline("invoke"),
+        leading_argument: None,
+        safe_on: None,
+    };
     let Some(callee) = callee_node else {
-        return (
-            Some(ctx.absent_expr(node)),
-            SmolStr::new_inline("invoke"),
-            false,
-        );
+        return invoke(ctx.absent_expr(node));
     };
     match callee.kind() {
-        SyntaxKind::KT_NAME_EXPR => {
-            let name = node_ident_text(callee).unwrap_or_else(|| SmolStr::new_inline("invoke"));
-            (None, name, false)
-        }
+        SyntaxKind::KT_NAME_EXPR => CallTarget {
+            receiver: None,
+            name: node_ident_text(callee).unwrap_or_else(|| SmolStr::new_inline("invoke")),
+            leading_argument: None,
+            safe_on: None,
+        },
         SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR => {
-            let base = callee
-                .children()
+            let is_safe = callee.kind() == SyntaxKind::KT_SAFE_ACCESS_EXPR;
+            let mut children = callee.children();
+            let base = children
                 .next()
                 .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.absent_expr(callee));
-            let name = node_ident_text(callee).unwrap_or_else(|| SmolStr::new_inline("invoke"));
-            let is_safe = callee.kind() == SyntaxKind::KT_SAFE_ACCESS_EXPR;
-            (Some(base), name, is_safe)
+                .unwrap_or_else(|| ctx.absent_expr(node));
+            let safe_on = is_safe.then_some(base);
+            // `x.(f)()` and `x.{ }()` select no member: they call a value.
+            let function = children.find(|c| {
+                matches!(
+                    c.kind(),
+                    SyntaxKind::KT_PAREN_EXPR | SyntaxKind::KT_LAMBDA_EXPR
+                )
+            });
+            if let Some(function) = function {
+                let function = lower_expr(ctx, &function);
+                // The call runs only when `x` of `x?.(f)()` is not null.
+                let argument = if is_safe {
+                    ctx.alloc_expr(Expr::NotNullAssert(base), None)
+                } else {
+                    base
+                };
+                return CallTarget {
+                    leading_argument: Some(argument),
+                    safe_on,
+                    ..invoke(function)
+                };
+            }
+            CallTarget {
+                receiver: Some(base),
+                name: node_ident_text(callee).unwrap_or_else(|| SmolStr::new_inline("invoke")),
+                leading_argument: None,
+                safe_on,
+            }
         }
         SyntaxKind::KT_CALL_EXPR if child_node(callee, SyntaxKind::KT_VALUE_ARG_LIST).is_none() => {
             call_target(ctx, node, callee.children().next().as_ref())
         }
-        _ => (
-            Some(lower_expr(ctx, callee)),
-            SmolStr::new_inline("invoke"),
-            false,
-        ),
+        _ => invoke(lower_expr(ctx, callee)),
     }
+}
+
+/// The type arguments of a call. `f<T> { }` holds them on an inner call node
+/// with no value arguments, which [`call_target`] looks through.
+fn call_type_args(
+    node: &SyntaxNode,
+    flattened: Option<&SyntaxNode>,
+    target: Option<&SyntaxNode>,
+) -> Box<[TypeRef]> {
+    let bare_callee = target.filter(|t| {
+        t.kind() == SyntaxKind::KT_CALL_EXPR
+            && child_node(t, SyntaxKind::KT_VALUE_ARG_LIST).is_none()
+    });
+    [Some(node), flattened, bare_callee]
+        .into_iter()
+        .flatten()
+        .map(kt_type_args)
+        .find(|args| !args.is_empty())
+        .unwrap_or_default()
+        .into_boxed_slice()
+}
+
+/// Lower the arguments of the `KT_VALUE_ARG_LIST` `list`, each with the name
+/// it is passed by.
+pub(crate) fn lower_value_args<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    list: Option<&SyntaxNode>,
+) -> (Vec<ExprId<'db>>, Vec<Option<SmolStr>>) {
+    list.into_iter()
+        .flat_map(|list| list.children())
+        .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
+        .map(|arg| {
+            let value = kt_value_arg_expr(&arg)
+                .map(|c| lower_expr(ctx, &c))
+                .unwrap_or_else(|| ctx.absent_expr(&arg));
+            (value, kt_value_arg_name(&arg))
+        })
+        .unzip()
 }
 
 fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
@@ -484,9 +536,18 @@ fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
     // trailing lambda (inside one `Expr::SafeCall` when `?.` is present).
     let find_trailing_lambda = |n: &SyntaxNode| {
         n.children().skip(1).find(|c| {
-            c.kind() == SyntaxKind::KT_LAMBDA_EXPR
-                || (c.kind() == SyntaxKind::KT_LABELED_EXPR
-                    && child_node(c, SyntaxKind::KT_LAMBDA_EXPR).is_some())
+            // Its annotations and its label come before it, in this order.
+            let mut lambda = c.clone();
+            while matches!(
+                lambda.kind(),
+                SyntaxKind::KT_ANNOTATED_EXPR | SyntaxKind::KT_LABELED_EXPR
+            ) {
+                let Some(inner) = lambda.last_child() else {
+                    return false;
+                };
+                lambda = inner;
+            }
+            lambda.kind() == SyntaxKind::KT_LAMBDA_EXPR
         })
     };
     let own_arg_list = child_node(node, SyntaxKind::KT_VALUE_ARG_LIST);
@@ -503,54 +564,42 @@ fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
             inner.children().next(),
             child_node(inner, SyntaxKind::KT_VALUE_ARG_LIST),
         ),
-        None => (callee_node, own_arg_list),
+        None => (callee_node.clone(), own_arg_list),
     };
-    let (receiver, method_name, is_safe) = call_target(ctx, node, target_node.as_ref());
+    let CallTarget {
+        receiver,
+        name: method_name,
+        leading_argument,
+        safe_on,
+    } = call_target(ctx, node, target_node.as_ref());
+    let type_args = call_type_args(node, flattened_inner, target_node.as_ref());
 
-    let value_arg_nodes: Vec<SyntaxNode> = arg_list_node
-        .map(|al| {
-            al.children()
-                .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut arg_names: Vec<Option<SmolStr>> =
-        value_arg_nodes.iter().map(kt_value_arg_name).collect();
-    let mut args: Vec<ExprId<'db>> = value_arg_nodes
-        .iter()
-        .map(|a| {
-            kt_value_arg_expr(a)
-                .map(|c| lower_expr(ctx, &c))
-                .unwrap_or_else(|| ctx.absent_expr(node))
-        })
-        .collect();
+    let (mut args, mut arg_names) = lower_value_args(ctx, arg_list_node.as_ref());
+    if let Some(argument) = leading_argument {
+        args.insert(0, argument);
+        arg_names.insert(0, None);
+    }
 
-    // Trailing lambda (plain `{ ... }` or explicitly labeled `label@{ ... }`)
+    // Trailing lambda: `{ ... }`, `label@{ ... }` or `@Ann { ... }`
     let has_trailing_lambda = own_lambda.is_some();
     if let Some(trailing) = own_lambda {
-        let lambda_id = if trailing.kind() == SyntaxKind::KT_LAMBDA_EXPR {
-            lambda::lower_kt_lambda_expr(ctx, &trailing)
-        } else {
-            lower_kt_labeled_expr(ctx, &trailing)
-        };
-        args.push(lambda_id);
+        args.push(lower_expr(ctx, &trailing));
         arg_names.push(None);
     }
 
-    if is_safe {
+    if let Some(receiver_id) = safe_on {
         // Safe-navigated method call: `receiver?.method(args)` is `Call`
         // short-circuited by `receiver`'s nullness, exactly like a
         // safe-navigated property access — the `Call` itself carries the
         // real method signature so overload resolution/name lookup runs
         // the same as it would for the equivalent non-null `.` call.
-        let receiver_id = receiver.expect("KT_SAFE_ACCESS_EXPR callee always has a receiver");
         let call = ctx.alloc_expr(
             Expr::Call {
                 receiver,
                 method_name,
                 args: args.into_boxed_slice(),
                 arg_names: arg_names.into_boxed_slice(),
-                type_args: Box::new([]),
+                type_args,
                 outer: None,
             },
             None,
@@ -558,6 +607,7 @@ fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
         if has_trailing_lambda {
             ctx.source_map.trailing_lambda_calls.insert(call);
         }
+        record_member_name(ctx, call, target_node.as_ref());
         return ctx.alloc_expr_with_ptr(
             Expr::SafeCall {
                 receiver: receiver_id,
@@ -573,7 +623,7 @@ fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
             method_name,
             args: args.into_boxed_slice(),
             arg_names: arg_names.into_boxed_slice(),
-            type_args: Box::new([]),
+            type_args,
             outer: None,
         },
         node,
@@ -581,7 +631,59 @@ fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
     if has_trailing_lambda {
         ctx.source_map.trailing_lambda_calls.insert(call);
     }
+    record_member_name(ctx, call, target_node.as_ref());
     call
+}
+
+/// Record where the class whose constructor `expr` calls for the supertype
+/// `specifier` is named.
+pub(super) fn record_supertype_name<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    expr: ExprId<'db>,
+    specifier: &SyntaxNode,
+) {
+    let name = specifier
+        .children()
+        .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)
+        .and_then(|class| {
+            class
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::KT_NAME_REF)
+                .last()
+        })
+        .and_then(|name| node_ident_range(&name));
+    if let Some(name) = name {
+        ctx.source_map.member_names.insert(expr, name);
+    }
+}
+
+/// Record where the name that the call or access `expr` selects is written:
+/// the name of `target`, the callee of a call, its type arguments aside, or
+/// the access itself. An `invoke` of any other value is written nowhere.
+fn record_member_name<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    expr: ExprId<'db>,
+    target: Option<&SyntaxNode>,
+) {
+    let mut target = target.cloned();
+    while let Some(callee) = target {
+        target = match callee.kind() {
+            SyntaxKind::KT_NAME_EXPR
+            | SyntaxKind::KT_DOT_EXPR
+            | SyntaxKind::KT_SAFE_ACCESS_EXPR => {
+                if let Some(name) = node_ident_range(&callee) {
+                    ctx.source_map.member_names.insert(expr, name);
+                }
+                return;
+            }
+            SyntaxKind::KT_CALL_EXPR
+                if child_node(&callee, SyntaxKind::KT_VALUE_ARG_LIST).is_none() =>
+            {
+                callee.children().next()
+            }
+            _ => return,
+        };
+    }
 }
 
 fn lower_kt_dot_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
@@ -594,52 +696,10 @@ fn lower_kt_dot_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
     };
     let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
 
-    // `X::class.java` is Kotlin's own documented equivalent of Java's
-    // `X.class` (kotlinc specializes this exact idiom at compile time), and
-    // recognized here as a single unit: `X::class` alone has no real HIR
-    // representation of `kotlin.reflect.KClass` to fall back on — the
-    // callable-reference lowering below sees a *value*-position identifier
-    // before `::`, not a type, and mints a bogus `MethodRef` to a
-    // nonexistent method literally named "ref". Without this, `X::class
-    // .java` never resolved to `Class<X>`, so `mock(I::class.java)` (a
-    // generic `mock(Class<T>): T`) had nothing to infer `T` from — the
-    // single largest remaining false-positive source in mockito's own
-    // Kotlin test suite (every `mock(SomeType::class.java)` call).
-    if name == "java"
-        && let Some(type_ref) = kt_callable_ref_class_literal_type(&receiver_node)
-    {
-        return ctx.alloc_expr_with_ptr(Expr::ClassLiteral(type_ref), node);
-    }
-
     let receiver = lower_expr(ctx, &receiver_node);
-    ctx.alloc_expr_with_ptr(Expr::FieldAccess { receiver, name }, node)
-}
-
-/// If `node` is a `KT_CALLABLE_REF` shaped like `SimpleName::class` (a class
-/// literal referring to a type by its bare, unqualified name — the common
-/// case, and the only one this recognizes), returns that type's `TypeRef`.
-/// `None` for every other callable-reference shape (`x::foo`, `X::bar`, a
-/// qualified `a.b.X::class`, …), which fall through to ordinary
-/// method-reference lowering unchanged.
-fn kt_callable_ref_class_literal_type(node: &SyntaxNode) -> Option<TypeRef> {
-    if node.kind() != SyntaxKind::KT_CALLABLE_REF {
-        return None;
-    }
-    let has_class_kw = node
-        .children_with_tokens()
-        .any(|c| matches!(c, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::KT_CLASS_KW));
-    if !has_class_kw {
-        return None;
-    }
-    let first = node.children().next()?;
-    let name = if is_kt_type(first.kind()) {
-        return Some(kt_type_ref(&first));
-    } else if first.kind() == SyntaxKind::KT_NAME_EXPR {
-        node_ident_text(&first)?
-    } else {
-        return None;
-    };
-    Some(TypeRef::named([], vlie_def::Name::new(name.as_str())))
+    let access = ctx.alloc_expr_with_ptr(Expr::FieldAccess { receiver, name }, node);
+    record_member_name(ctx, access, Some(node));
+    access
 }
 
 fn lower_kt_safe_access_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
@@ -655,6 +715,7 @@ fn lower_kt_safe_access_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
     // keeps `SafeCall::call` a `FieldAccess` by construction.
     let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
     let access = ctx.alloc_expr(Expr::FieldAccess { receiver, name }, None);
+    record_member_name(ctx, access, Some(node));
     ctx.alloc_expr_with_ptr(
         Expr::SafeCall {
             receiver,
@@ -694,3 +755,4 @@ fn lower_kt_index_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
 }
 
 mod lambda;
+pub(super) use lambda::lower_anonymous_class;

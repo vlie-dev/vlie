@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a58c562abf5955e5 INITIALIZER_TYPE_MISMATCH@5:25 INITIALIZER_TYPE_MISMATCH@9:36
+fun use() {
+    fun String.local() {
+        val text: String = this@local
+        val number: Int = this@local //~ K08001
+    }
+    "".local()
+}
+fun String.top() { val number: Int = this@top } //~ K08001
+
+## Diagnostics
+  (count: 2)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:27..5:37    "this@local"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:38..9:46    "this@top"

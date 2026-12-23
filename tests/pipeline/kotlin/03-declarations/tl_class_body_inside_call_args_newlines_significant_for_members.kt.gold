@@ -5,9 +5,10 @@ fun f() = foo(object: I {
 })
 
 ## Diagnostics
-  (count: 2)
+  (count: 3)
 K06004    KUnresolvedReference                 Unresolved reference 'foo'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  1:11..4:3     "foo(object: I {\n    override val x = bar\n    override fun g() {}\n})"
 K06001    KUnresolvedTypeRef                   Unresolved reference 'I' in type position. Import the type, add the dependency, or correct the name.  1:23..1:24    "I"
+K06004    KUnresolvedReference                 Unresolved reference 'bar'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:22..2:25    "bar"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

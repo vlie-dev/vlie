@@ -46,6 +46,14 @@ pub(super) fn kt_type_after_colon(node: &SyntaxNode) -> Option<TypeRef> {
     None
 }
 
+/// The type arguments written in `node`'s own `KT_TYPE_ARG_LIST`.
+pub(super) fn kt_type_args(node: &SyntaxNode) -> Vec<TypeRef> {
+    node.children()
+        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_ARG_LIST)
+        .flat_map(|list| vlie_def::kotlin_type_arg_list(&list))
+        .collect()
+}
+
 // ── Operator helpers ──────────────────────────────────────────────────────────
 
 /// Detect `in` / `!in` operator tokens as direct children of a `KT_BINARY_EXPR`.
@@ -78,27 +86,6 @@ pub(super) fn detect_kt_in_op(node: &SyntaxNode) -> Option<BinaryOp> {
     None
 }
 
-pub(super) fn is_kt_binary_op(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::PLUS
-            | SyntaxKind::MINUS
-            | SyntaxKind::STAR
-            | SyntaxKind::SLASH
-            | SyntaxKind::PERCENT
-            | SyntaxKind::AMP_AMP
-            | SyntaxKind::PIPE_PIPE
-            | SyntaxKind::EQ_EQ
-            | SyntaxKind::BANG_EQ
-            | SyntaxKind::EQ_EQ_EQ
-            | SyntaxKind::BANG_EQ_EQ
-            | SyntaxKind::LT
-            | SyntaxKind::GT
-            | SyntaxKind::LT_EQ
-            | SyntaxKind::GT_EQ
-    )
-}
-
 pub(super) fn kt_binary_op(kind: SyntaxKind) -> Option<BinaryOp> {
     Some(match kind {
         SyntaxKind::PLUS => BinaryOp::Add,
@@ -108,25 +95,16 @@ pub(super) fn kt_binary_op(kind: SyntaxKind) -> Option<BinaryOp> {
         SyntaxKind::PERCENT => BinaryOp::Mod,
         SyntaxKind::AMP_AMP => BinaryOp::And,
         SyntaxKind::PIPE_PIPE => BinaryOp::Or,
-        SyntaxKind::EQ_EQ | SyntaxKind::EQ_EQ_EQ => BinaryOp::Eq,
-        SyntaxKind::BANG_EQ | SyntaxKind::BANG_EQ_EQ => BinaryOp::Ne,
+        SyntaxKind::EQ_EQ => BinaryOp::Eq,
+        SyntaxKind::EQ_EQ_EQ => BinaryOp::RefEq,
+        SyntaxKind::BANG_EQ => BinaryOp::Ne,
+        SyntaxKind::BANG_EQ_EQ => BinaryOp::RefNe,
         SyntaxKind::LT => BinaryOp::Lt,
         SyntaxKind::GT => BinaryOp::Gt,
         SyntaxKind::LT_EQ => BinaryOp::Le,
         SyntaxKind::GT_EQ => BinaryOp::Ge,
         _ => return None,
     })
-}
-
-pub(super) fn is_kt_assign_op(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::PLUS_EQ
-            | SyntaxKind::MINUS_EQ
-            | SyntaxKind::STAR_EQ
-            | SyntaxKind::SLASH_EQ
-            | SyntaxKind::PERCENT_EQ
-    )
 }
 
 pub(super) fn kt_compound_assign_op(kind: SyntaxKind) -> Option<BinaryOp> {

@@ -872,6 +872,10 @@ pub(crate) fn reduce_with<'db>(
         c
     };
 
+    if let Some(holds) = reduce_nullable_variable(db, sess, c, out) {
+        return holds;
+    }
+
     if let Some(id) = sess.var_of(db, c.lhs) {
         // α REL T  →  α <: T (or α = T)
         let bound = match c.rel {
@@ -1031,10 +1035,18 @@ pub(crate) fn reduce_with<'db>(
         (TypeKind::Applied { base: lb, .. }, TypeKind::Applied { base: rb, .. })
             if lb != rb && c.rel == Rel::Subtype =>
         {
-            let projected = crate::parameterized_supertypes(db, sess.view, c.lhs)
-                .iter()
-                .copied()
-                .find(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if base == rb));
+            let platform = sess.view.target_platform(db);
+            let supertypes = crate::parameterized_supertypes(db, sess.view, c.lhs);
+            let of_class = |same: &dyn Fn(vlie_salsa::TypeId<'db>) -> bool| {
+                supertypes
+                    .iter()
+                    .copied()
+                    .find(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if same(*base)))
+            };
+            // A Kotlin `MutableList` is a Java `Collection` under its other
+            // name.
+            let projected = of_class(&|base| base == *rb)
+                .or_else(|| of_class(&|base| vlie_def::same_mapped_type(db, platform, base, *rb)));
             match projected {
                 Some(lhs) => policy.reduce(db, sess, Constraint { lhs, ..c }, out),
                 // No parameterization of `T`'s class among `S`'s supertypes:
@@ -1473,6 +1485,71 @@ fn has_unreadable_bounds<'db>(db: &'db dyn Db, t: Type<'db>) -> bool {
     )
 }
 
+/// Reduce a constraint with Kotlin's `α?` on one side, or answer `None` for
+/// any other. `S <: α?` holds for `null` whatever `α` is, so it bounds `α` by
+/// the non-null part of `S`; `α? <: T` needs a `T` that takes `null` and
+/// bounds `α` by it; and an equality is both. Two variables bound each other
+/// as they are written.
+fn reduce_nullable_variable<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    c: Constraint<'db>,
+    out: &mut Vec<(vlie_types::InferVarId, Bound<'db>)>,
+) -> Option<bool> {
+    let (lhs, rhs) = (
+        sess.nullable_var_of(db, c.lhs),
+        sess.nullable_var_of(db, c.rhs),
+    );
+    if lhs.is_none() && rhs.is_none() {
+        return None;
+    }
+    let takes_null = |t: Type<'db>| {
+        t.nullability(db) != Nullability::NotNull
+            || matches!(
+                t.kind(db),
+                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. }
+            )
+    };
+    let non_null = |t: Type<'db>| Type::new(db, t.kind(db).clone(), Nullability::NotNull);
+    // Two nullable variables relate as the variables do.
+    if let (Some(a), Some(b)) = (lhs, rhs) {
+        let b = sess.var_type(db, b);
+        out.push((
+            a,
+            match c.rel {
+                Rel::Equal => Bound::equal(b, c.source),
+                Rel::Subtype | Rel::Compatible => Bound::upper(b, c.source),
+            },
+        ));
+        return Some(true);
+    }
+    if let Some(var) = lhs {
+        if !takes_null(c.rhs) {
+            return Some(false);
+        }
+        match sess.var_of(db, c.rhs) {
+            Some(above) => out.push((above, Bound::lower(c.lhs, c.source))),
+            None => out.push((var, Bound::upper(c.rhs, c.source))),
+        }
+        if c.rel == Rel::Equal {
+            out.push((var, Bound::lower(non_null(c.rhs), c.source)));
+        }
+    }
+    if let Some(var) = rhs {
+        if c.rel == Rel::Equal {
+            if !takes_null(c.lhs) {
+                return Some(false);
+            }
+            match sess.var_of(db, c.lhs) {
+                Some(above) => out.push((above, Bound::lower(c.rhs, c.source))),
+                None => out.push((var, Bound::upper(c.lhs, c.source))),
+            }
+        }
+        out.push((var, Bound::lower(non_null(c.lhs), c.source)));
+    }
+    Some(true)
+}
+
 /// Decide a ground constraint under Kotlin's rules: nullability is part of the
 /// question, so both sides are compared as they are.
 fn reduce_ground_kotlin<'db>(
@@ -1484,9 +1561,19 @@ fn reduce_ground_kotlin<'db>(
         return true;
     }
     let mut checker = SubtypeChecker::new(db, view);
+    // A platform type `T!` is any type from `T` to `T?`, so it is a subtype
+    // of what its lower bound `T` is one of.
+    let lower = |t: Type<'db>| {
+        if t.nullability(db) == Nullability::Unknown {
+            Type::new(db, t.kind(db).clone(), Nullability::NotNull)
+        } else {
+            t
+        }
+    };
+    let mut is_subtype = |sub: Type<'db>, sup: Type<'db>| checker.is_subtype(lower(sub), sup);
     match c.rel {
-        Rel::Subtype => checker.is_subtype(c.lhs, c.rhs),
-        Rel::Equal => checker.is_subtype(c.lhs, c.rhs) && checker.is_subtype(c.rhs, c.lhs),
+        Rel::Subtype => is_subtype(c.lhs, c.rhs),
+        Rel::Equal => is_subtype(c.lhs, c.rhs) && is_subtype(c.rhs, c.lhs),
         Rel::Compatible => checker.is_assignable(c.lhs, c.rhs),
     }
 }
@@ -2405,8 +2492,8 @@ mod tests {
         // metadata, governs `MutableList<Dog> <: List<α>` and a Java
         // `java.util.List<Dog> <: List<α>`: both give `Dog <: α`. A Kotlin
         // `List<α>` against a Java `java.util.List<Cat>` keeps the read-only
-        // list's `out E`, and against an invariant `MutableList<Cat>` it is
-        // an equality.
+        // list's `out E`, and a Java list against an invariant
+        // `MutableList<α>` is an equality.
         use super::super::BoundKind::{Equal, Lower, Upper};
         use super::super::kotlin::KotlinPolicy;
         let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
@@ -2445,7 +2532,7 @@ mod tests {
         assert_eq!(reduce(list, mutable, false), [(Lower, dog)]);
         assert_eq!(reduce(list, java_list, false), [(Lower, dog)]);
         assert_eq!(reduce(list, java_list, true), [(Upper, dog)]);
-        assert_eq!(reduce(mutable, list, false), [(Equal, dog)]);
+        assert_eq!(reduce(mutable, java_list, false), [(Equal, dog)]);
     }
 
     #[test]

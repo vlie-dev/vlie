@@ -149,7 +149,7 @@ fn observe_names<'db>(
             .collect::<Vec<_>>()
             .join(",")
     };
-    for (scope, _) in body.scopes.scopes.iter() {
+    for (scope, _) in body.scopes.iter() {
         out.push(format!("scope {} {scope:?}", address(db, func)));
         let mut uses = BTreeSet::new();
         for (id, expr) in body.body.exprs.iter() {

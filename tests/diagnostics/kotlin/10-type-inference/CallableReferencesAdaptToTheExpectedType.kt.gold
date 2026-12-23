@@ -35,7 +35,7 @@ fun mismatches(r: R) {
 
 ## Diagnostics
   (count: 4)
-K08001    KTypeMismatch                        Initializer type mismatch: expected '(String) -> Unit', actual '(Int) -> Unit'. Convert the value, or change the declared type.  24:31..24:38  "::three"
-K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> Int', actual '(Int, Int, Int) -> Int'. Convert the value, or change the declared type.  26:24..26:31  "::three"
-K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> String', actual '() -> Int'. Convert the value, or change the declared type.  28:27..28:36  "r::member"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '(String) -> Unit', actual 'KFunction1<Int, Unit>'. Convert the value, or change the declared type.  24:31..24:38  "::three"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> Int', actual 'KFunction3<Int, Int, Int, Int>'. Convert the value, or change the declared type.  26:24..26:31  "::three"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> String', actual 'KFunction0<Int>'. Convert the value, or change the declared type.  28:27..28:36  "r::member"
 K08001    KTypeMismatch                        Initializer type mismatch: expected '(Int) -> Unit', actual '(Int) -> Int'. Convert the value, or change the declared type.  31:28..31:33  "value"

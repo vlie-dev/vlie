@@ -26,7 +26,7 @@ impl Language {
         }
     }
 
-    /// A Kotlin source file: a `.kt` file or a `.kts` script.
+    /// Whether the language is Kotlin, in a source file or a script.
     pub fn is_kotlin(self) -> bool {
         matches!(self, Self::Kotlin | Self::KotlinScript)
     }

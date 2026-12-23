@@ -172,6 +172,7 @@ When a `$` appears in Kotlin code outside a string template, the Kotlin lexer MU
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/kotlin_lexer_errors.rs, tests/pipeline/kotlin/01-expressions/expr_multi_dollar_interp.kt]
 
 When a Kotlin string carries an interpolation prefix of N `$` characters, the Kotlin lexer MUST start an interpolation only at N consecutive `$` characters and lex fewer as literal text.
 

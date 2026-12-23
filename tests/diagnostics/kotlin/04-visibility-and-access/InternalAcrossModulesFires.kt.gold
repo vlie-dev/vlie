@@ -1,0 +1,35 @@
+## Source
+// ===== file: Lib.kt =====
+// MODULE: lib
+package lib
+internal fun helper(): Int = 1
+internal val setting: Int = 1
+internal class Hidden
+class Shown { internal fun inside(): Int = 1 }
+// ===== file: App.kt =====
+// MODULE: app -> lib
+package app
+import lib.*
+import lib.helper
+//~^ K04002
+fun use(shown: Shown) {
+    helper()
+ // ^^^^^^ K04002
+    val a = setting
+         // ^^^^^^^ K04002
+    val b = Hidden()
+         // ^^^^^^ K04004
+    val c: Hidden? = null
+        // ^^^^^^ K04004
+    shown.inside()
+       // ^^^^^^ K04002
+}
+
+## Diagnostics
+  (count: 6)
+K04002    KInvisibleReference                  Cannot access 'helper': it is internal in 'Lib.kt'. Widen its visibility, or move the access into scope.  12:1..12:18   "import lib.helper"
+K04002    KInvisibleReference                  Cannot access 'helper': it is internal in 'Lib.kt'. Widen its visibility, or move the access into scope.  15:5..15:11   "helper"
+K04002    KInvisibleReference                  Cannot access 'setting': it is internal in 'Lib.kt'. Widen its visibility, or move the access into scope.  17:13..17:20  "setting"
+K04004    KInaccessibleType                    'Hidden' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  19:13..19:19  "Hidden"
+K04004    KInaccessibleType                    'Hidden' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  21:12..21:18  "Hidden"
+K04002    KInvisibleReference                  Cannot access 'inside': it is internal in 'Shown'. Widen its visibility, or move the access into scope.  23:11..23:17  "inside"

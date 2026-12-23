@@ -9,10 +9,13 @@ use vlie_parser::SyntaxNode;
 use vlie_parser::ast::java::{
     CallExpr, HasArgList, HasClassBody, HasParamList, LambdaExpr, NewExpr,
 };
+use vlie_parser::lexer::float_literal::{double_literal_value, float_literal_value};
+use vlie_parser::lexer::java_literal::{java_char_value, java_string_value};
 
 use smallvec::SmallVec;
 
 use super::LoweringCtx;
+use super::annotations;
 use super::binary_op_from_kind;
 use super::compound_assign_op;
 use super::introduced_when;
@@ -29,43 +32,12 @@ use super::node_ident_range;
 use super::node_ident_text;
 use super::ptr_of;
 use super::record_conflicts;
+use crate::lower::parse_java_int_literal;
 use crate::lower::util::pattern_is_final;
-use crate::lower::{
-    parse_char_literal, parse_float_literal, parse_float32_literal, parse_java_int_literal,
-};
 use crate::scopes::ScopeKind;
 use crate::{
     AnonMethodInfo, BinaryOp, Binding, Expr, ExprId, Literal, LiteralKind, PatId, Path, UnaryOp,
 };
-
-/// Reinterpret a `NAME_EXPR` (or a dotted `FIELD_ACCESS_EXPR` chain rooted in
-/// one) as a `TypeRef::Named` — the qualifier of a plain reference-type class
-/// literal (`Foo.class`, `a.b.Foo.class`), which the parser cannot tell apart
-/// from a field access at parse time. Collects every `IDENT` token under the
-/// node in document (left-to-right) order; the last is the simple name, the
-/// rest form the qualifier.
-fn name_expr_to_type_ref(node: &SyntaxNode) -> Option<TypeRef> {
-    // An annotation on the type, `@A String.class`, names no segment of it.
-    let idents: Vec<SmolStr> = node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| t.kind() == SyntaxKind::IDENT)
-        .filter(|t| {
-            !t.parent_ancestors()
-                .take_while(|a| a != node)
-                .any(|a| a.kind() == SyntaxKind::ANNOTATION)
-        })
-        .map(|t| SmolStr::new(t.text()))
-        .collect();
-    let (name, qualifier) = idents.split_last()?;
-    Some(TypeRef::named(
-        qualifier
-            .iter()
-            .map(|s| vlie_def::Name::new(s.as_str()))
-            .collect::<Vec<_>>(),
-        vlie_def::Name::new(name.as_str()),
-    ))
-}
 
 /// Lower one Java expression, taking one level of the thread's recursion
 /// budget for it (REQ-9889).
@@ -87,7 +59,13 @@ fn lower_expr_at_depth<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
         }
         SyntaxKind::SUPER_EXPR => {
             let qualifier = keyword_qualifier(node);
-            ctx.alloc_expr_with_ptr(Expr::Super { qualifier }, node)
+            ctx.alloc_expr_with_ptr(
+                Expr::Super {
+                    qualifier,
+                    supertype: None,
+                },
+                node,
+            )
         }
         SyntaxKind::CLASS_LITERAL_EXPR => {
             // `int[].class`/`String[].class` parse their qualifier as a real
@@ -110,7 +88,7 @@ fn lower_expr_at_depth<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
                                 SyntaxKind::NAME_EXPR | SyntaxKind::FIELD_ACCESS_EXPR
                             )
                         })
-                        .and_then(|n| name_expr_to_type_ref(&n))
+                        .and_then(|n| vlie_def::java_named_type(&n))
                 })
                 .unwrap_or(TypeRef::Error);
             ctx.alloc_expr_with_ptr(Expr::ClassLiteral(type_ref), node)
@@ -177,12 +155,16 @@ fn lower_literal_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
                     Some(LiteralKind::Int(parse_java_int_literal(text)))
                 }
                 SyntaxKind::LONG_LITERAL => Some(LiteralKind::Long(parse_java_int_literal(text))),
-                SyntaxKind::FLOAT_LITERAL => Some(LiteralKind::Float(parse_float32_literal(text))),
-                SyntaxKind::DOUBLE_LITERAL => Some(LiteralKind::Double(parse_float_literal(text))),
-                SyntaxKind::CHAR_LITERAL => Some(LiteralKind::Char(parse_char_literal(text))),
-                SyntaxKind::STRING_LITERAL | SyntaxKind::TEXT_BLOCK => Some(LiteralKind::String(
-                    vlie_parser::lexer::java_literal::java_string_value(t.kind(), text).into(),
+                SyntaxKind::FLOAT_LITERAL => {
+                    Some(LiteralKind::Float(float_literal_value(text).unwrap_or(0.0)))
+                }
+                SyntaxKind::DOUBLE_LITERAL => Some(LiteralKind::Double(
+                    double_literal_value(text).unwrap_or(0.0),
                 )),
+                SyntaxKind::CHAR_LITERAL => Some(LiteralKind::Char(java_char_value(text))),
+                SyntaxKind::STRING_LITERAL | SyntaxKind::TEXT_BLOCK => {
+                    Some(LiteralKind::String(java_string_value(t.kind(), text)))
+                }
                 SyntaxKind::BOOL_LITERAL => Some(LiteralKind::Bool(text == "true")),
                 SyntaxKind::NULL_LITERAL => Some(LiteralKind::Null),
                 _ => None,
@@ -966,7 +948,7 @@ fn alloc_anonymous_creation<'db>(
             has_expression_body: false, // Java methods always use block bodies
         })
         .collect();
-    let bodies = super::inner_bodies(class_body);
+    let bodies = super::inner_bodies(class_body, Some(class_body));
     ctx.record_unlowered_capture_names(class_body);
     let anon_type_id =
         ctx.alloc_anonymous_class(base_type, Box::new([]), diamond, node, methods, bodies);
@@ -1070,7 +1052,7 @@ fn has_diamond(node: &SyntaxNode) -> bool {
 }
 
 fn lower_new_array_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    let mut element_type = node
+    let element_type = node
         .children()
         .find(|c| is_java_type(c.kind()))
         .map(|t| java_type_ref(&t))
@@ -1098,33 +1080,32 @@ fn lower_new_array_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> E
     // type as `String[]`. The parser emits every bracket flat into
     // `NEW_ARRAY_EXPR`, so counting `[` tokens gives the real rank; the unsized
     // pairs belong to the element type, leaving inference to wrap once per
-    // sized dimension.
-    let rank = node
-        .children_with_tokens()
-        .filter(|c| c.kind() == SyntaxKind::L_BRACKET)
-        .count();
+    // sized dimension, with the annotations before its brackets (JLS 9.7.4).
+    let mut written = vlie_def::java_dimensions(node.children_with_tokens());
     // A creation with neither a size nor an initializer, `new int[]`, is a
     // syntax error whose tree javac types as its element type, one array layer
     // short of its brackets, so `int[] a = new int[];` also reports `int` is
     // not `int[]`.
-    let unsized_layers = if dimensions.is_empty() && initializer.is_none() {
-        rank.saturating_sub(1)
-    } else {
-        rank
-    };
-    for _ in dimensions.len()..unsized_layers {
-        element_type = TypeRef::Array {
-            element: Box::new(element_type),
-        };
+    if dimensions.is_empty() && initializer.is_none() {
+        written.pop();
     }
-    ctx.alloc_expr_with_ptr(
+    let sized = dimensions.len().min(written.len());
+    let element_type = vlie_def::java_array_of(element_type, &written[sized..]);
+    written.truncate(sized);
+    let creation = ctx.alloc_expr_with_ptr(
         Expr::ArrayNew {
             element_type,
             dimensions: dimensions.into_boxed_slice(),
             initializer,
         },
         node,
-    )
+    );
+    if written.iter().any(|annotations| !annotations.is_empty()) {
+        ctx.source_map
+            .dimension_annotations
+            .insert(creation, written.into_boxed_slice());
+    }
+    creation
 }
 
 fn lower_array_init_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
@@ -1175,6 +1156,9 @@ fn lower_lambda_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
     // parameters, `(int x, y)`, as a type `y` with no name (J01066), so no
     // parameter `y` exists for the body to find.
     let mixed = lambda_params_are_mixed(&param_nodes);
+    for param in &param_nodes {
+        annotations::lower_on_java(ctx, param);
+    }
     let params: Vec<PatId<'db>> = param_nodes
         .iter()
         .map(|p| match node_ident_text(p) {
@@ -1195,16 +1179,7 @@ fn lower_lambda_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
         .map(|p| {
             let declared = java_type_ref(&p.children().find(|c| is_java_type(c.kind()))?);
             // A variable-arity parameter `T... xs` has the type `T[]` (JLS 15.27.1).
-            let vararg = p
-                .children_with_tokens()
-                .any(|c| c.kind() == SyntaxKind::ELLIPSIS);
-            Some(if vararg {
-                TypeRef::Array {
-                    element: Box::new(declared),
-                }
-            } else {
-                declared
-            })
+            Some(vlie_def::java_variable_arity(&declared, p).unwrap_or(declared))
         })
         .collect();
 
@@ -1220,7 +1195,8 @@ fn lower_lambda_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
             param_types: param_types.into_boxed_slice(),
             return_type: None,
             body,
-            param_defaults: Box::new([]),
+            label: None,
+            signature: None,
         },
         node,
     );
@@ -1275,31 +1251,22 @@ fn qualifier_type_ref(node: &SyntaxNode, first: &SyntaxNode, is_ctor: bool) -> O
     }
     // `Class<?>[]::new` is an array constructor reference to the array of a
     // parameterized class (JLS 15.13), one dimension per `[` before the `::`.
-    let dims = node
-        .children_with_tokens()
-        .take_while(|c| c.kind() != SyntaxKind::COLON_COLON)
-        .filter(|c| c.kind() == SyntaxKind::L_BRACKET)
-        .count();
-    let mut segments: Vec<SmolStr> = first
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(t.text()))
-        .collect();
-    let name = segments.pop()?;
-    let named = TypeRef::Named {
-        qualifier: segments
-            .into_iter()
-            .map(|s| vlie_def::Name::new(s.as_str()))
-            .collect(),
-        name: vlie_def::Name::new(name.as_str()),
-        type_args: type_args.into_boxed_slice(),
-        qualifier_args: Box::default(),
-        nullable: vlie_types::Nullability::NotNull,
-    };
-    Some((0..dims).fold(named, |element, _| TypeRef::Array {
-        element: Box::new(element),
-    }))
+    let dimensions = vlie_def::java_dimensions(
+        node.children_with_tokens()
+            .take_while(|c| c.kind() != SyntaxKind::COLON_COLON)
+            .filter(|c| c.as_node() != Some(first)),
+    );
+    let mut class = vlie_def::java_named_type(first)?;
+    if let TypeRef::Named {
+        type_args: own,
+        nullable,
+        ..
+    } = class.unannotated_mut()
+    {
+        *own = type_args.into_boxed_slice();
+        *nullable = vlie_types::Nullability::NotNull;
+    }
+    Some(vlie_def::java_array_of(class, &dimensions))
 }
 
 fn primitive_name_expr_type_ref(node: &SyntaxNode) -> Option<TypeRef> {

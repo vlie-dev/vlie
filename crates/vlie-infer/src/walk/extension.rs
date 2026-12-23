@@ -3,22 +3,20 @@
 
 //! Kotlin extension functions as what a call on a value means.
 //!
-//! An extension is found by its name in scope, from the innermost scope
-//! outward, and is a candidate of a call only when its declared receiver
-//! accepts the value (Kotlin specification, "Call with an explicit
-//! receiver"). A nearer extension of another type doesn't hide a farther
-//! one that takes the value.
+//! [`super::call::extensions_in_scope`] finds an extension by its name, from
+//! the innermost scope outward, among those whose declared receiver accepts
+//! the value (Kotlin specification, "Call with an explicit receiver"). The
+//! calls an operator, a delegate and a value's `invoke` stand for select one
+//! of them here.
 
-use smallvec::SmallVec;
 use vlie_common::FileId;
-use vlie_def::{FunctionItem, Item, MemberItem, TypeRef};
-use vlie_hir::{ExprId, ScopeIdx};
-use vlie_resolve::{AcceptedName, ResolvedName};
+use vlie_def::{FunctionItem, Item, MemberItem};
+use vlie_resolve::ResolvedName;
 use vlie_salsa::DeclOrigin;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use super::call::ReceiverCall;
-use super::candidate::{Candidate, OwnTypeParams, Site};
+use super::candidate::{Candidate, Site};
 use super::overload::{Applicability, CallSelection};
 use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
@@ -54,32 +52,6 @@ pub(super) fn source_function<'a, 'db>(
     }
 }
 
-/// The receiver type the source extension `name` declares, its own type
-/// parameters owned by `type_params` when it is given and unknown otherwise.
-pub(super) fn declared_receiver<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-    type_params: Option<&OwnTypeParams<'db>>,
-) -> Option<Type<'db>> {
-    let (file, function) = source_function(ctx, name)?;
-    let receiver = function.receiver_type.as_ref()?;
-    let imports = vlie_resolve::file_import_map(ctx.db, ctx.db.lookup_file(file)?);
-    Some(match type_params {
-        Some(own) => {
-            let names: Vec<(&str, u16)> = own
-                .names
-                .iter()
-                .enumerate()
-                .map(|(i, name)| (name.as_str(), i as u16))
-                .collect();
-            crate::context::resolve_type_ref_with_type_params(
-                ctx.db, &imports, receiver, &names, own.owner, None,
-            )
-        }
-        None => crate::context::resolve_type_ref_impl(ctx.db, &imports, receiver),
-    })
-}
-
 /// The class the extension `name`, from source or a class file, declares as
 /// its receiver; `None` for one that names no class.
 pub(super) fn receiver_class<'db>(
@@ -95,10 +67,12 @@ pub(super) fn receiver_class<'db>(
     };
     let class = match library {
         Some(written) => vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &written)?,
-        None => match declared_receiver(ctx, name, None)?.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => *base,
-            _ => return None,
-        },
+        None => {
+            let (file, function) = source_function(ctx, name)?;
+            let receiver = function.receiver_type.as_ref()?;
+            let imports = vlie_resolve::file_import_map(ctx.db, ctx.db.lookup_file(file)?);
+            vlie_resolve::resolve_type_ref_to_id(ctx.db, &imports, receiver)?
+        }
     };
     Some(crate::supertypes::erased_class_type(
         ctx.db,
@@ -108,118 +82,17 @@ pub(super) fn receiver_class<'db>(
     ))
 }
 
-/// The extension of `extensions` with the most specific receiver, `None`
-/// when no receiver is a subtype of every other.
-pub(super) fn most_specific_receiver<'a, 'db>(
-    ctx: &InferenceContext<'db>,
-    extensions: &'a [ResolvedName<'db>],
-) -> Option<&'a ResolvedName<'db>> {
-    if let [only] = extensions {
-        return Some(only);
-    }
-    let classes: Vec<Option<Type<'db>>> = extensions
-        .iter()
-        .map(|name| receiver_class(ctx, name))
-        .collect();
-    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-    let best = classes.iter().position(|class| {
-        class.is_some_and(|class| {
-            classes
-                .iter()
-                .all(|other| other.is_none_or(|other| checker.is_subtype(class, other)))
-        })
-    })?;
-    extensions.get(best)
-}
-
-/// The scope the expression `expr_id` is in.
-pub(super) fn scope_of<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> ScopeIdx<'db> {
-    ctx.bwsm
-        .scopes
-        .expr_scopes
-        .get(&expr_id)
-        .copied()
-        .unwrap_or(ctx.bwsm.scopes.root)
-}
-
-/// Whether the written type `receiver` is the type parameter `name` alone.
-pub(super) fn is_type_parameter(receiver: &TypeRef, name: &vlie_def::Name) -> bool {
-    matches!(receiver, TypeRef::Named { qualifier, name: written, .. }
-        if qualifier.is_empty() && written == name)
-}
-
-/// Whether the extension `name` may take a value of type `value` as its
-/// receiver, compared by class, type arguments and nullability left out. A
-/// receiver that names no class, such as a type parameter, takes a value its
-/// bounds take. What can't be read is never ruled out.
-pub(super) fn may_extend<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-    value: Type<'db>,
-) -> bool {
-    let value = crate::kotlin_view::kotlin_class_of_primitive(ctx.db, value).unwrap_or(value);
-    if !matches!(value.kind(ctx.db), TypeKind::Applied { .. }) {
-        return true;
-    }
-    if let ResolvedName::Local(binding) = name {
-        // A value of unknown type may have a function type with a receiver.
-        return match ctx.binding_types.get(binding) {
-            Some(InferTy::Resolved(ty)) => match ty.kind(ctx.db) {
-                TypeKind::Function { receiver, .. } => {
-                    receiver.is_some_and(|receiver| receiver_accepts(ctx, receiver, value))
-                }
-                kind => matches!(kind, TypeKind::Error),
-            },
-            _ => true,
-        };
-    }
-    let Some((file, function)) = source_function(ctx, name) else {
-        let mut library = smallvec::smallvec![name.clone()];
-        super::call::filter_library_receivers(ctx, &mut library, Some(value));
-        return !library.is_empty();
-    };
-    let Some(receiver) = &function.receiver_type else {
-        return false;
-    };
-    let Some(file) = ctx.db.lookup_file(file) else {
-        return true;
-    };
-    let imports = vlie_resolve::file_import_map(ctx.db, file);
-    let accepts = |written: &TypeRef| {
-        class_accepts(
-            ctx,
-            crate::context::resolve_type_ref_impl(ctx.db, &imports, written),
-            value,
-        )
-    };
-    let own = function
-        .type_params
-        .iter()
-        .find(|param| is_type_parameter(receiver, &param.name));
-    match own {
-        Some(param) => param.bounds.iter().all(accepts),
-        None => accepts(receiver),
-    }
-}
-
 /// Whether a function type's `receiver` takes a value of type `value`,
-/// compared by class as [`may_extend`] does.
+/// compared by class, type arguments and nullability left out. What can't be
+/// read is never ruled out.
 pub(super) fn receiver_accepts<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
     value: Type<'db>,
 ) -> bool {
-    let boxed = |ty| crate::kotlin_view::kotlin_class_of_primitive(ctx.db, ty).unwrap_or(ty);
-    let value = boxed(value);
-    !matches!(value.kind(ctx.db), TypeKind::Applied { .. })
-        || class_accepts(ctx, boxed(receiver), value)
-}
-
-/// Whether a value of type `value` is one of the class `receiver` names,
-/// at any type arguments and nullability; true for a receiver that names no
-/// class.
-fn class_accepts<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, value: Type<'db>) -> bool {
-    let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
+    let (TypeKind::Applied { .. }, TypeKind::Applied { base, .. }) =
+        (value.kind(ctx.db), receiver.kind(ctx.db))
+    else {
         return true;
     };
     let class = Type::new(
@@ -232,42 +105,6 @@ fn class_accepts<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, value: T
         Nullability::Nullable,
     );
     SubtypeChecker::new(ctx.db, ctx.view).is_subtype(value, class)
-}
-
-/// The extensions named `name` visible at `scope` that `accepts` takes,
-/// those of the nearest scope that has one.
-pub(super) fn extensions_in_scope<'db>(
-    ctx: &InferenceContext<'db>,
-    scope: ScopeIdx<'db>,
-    name: &str,
-    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let accepts = |candidate: &ResolvedName<'db>| match candidate {
-        // A local value named as the extension is one only when it has a
-        // function type with a receiver.
-        ResolvedName::Local(binding) => {
-            !matches!(
-                ctx.binding_types.get(binding),
-                Some(InferTy::Resolved(ty)) if !matches!(
-                    ty.kind(ctx.db),
-                    TypeKind::Error | TypeKind::Function { receiver: Some(_), .. }
-                )
-            ) && accepts(candidate)
-        }
-        candidate => accepts(candidate),
-    };
-    vlie_resolve::resolve_extension_in_body(
-        ctx.db,
-        ctx.fim(),
-        ctx.func,
-        &ctx.bwsm,
-        scope,
-        AcceptedName {
-            name,
-            accepts: &accepts,
-        },
-        &crate::InferredSupertypes,
-    )
 }
 
 /// The extension `name` as a candidate of a call on a value, its receiver
@@ -305,39 +142,33 @@ pub(super) fn candidate<'db>(
     Some(candidate)
 }
 
-/// The type of the Kotlin call `call` on a value of type `receiver` as a
-/// call of an extension in scope, which the call is resolved to. `None` when
-/// no extension of the name takes the value and the arguments.
+/// The function that the Kotlin call `call` on a value of type `receiver`
+/// means, as an extension in scope, with the call's type. `None` when no
+/// extension of the name takes the value and the arguments.
 pub(super) fn type_extension_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
-) -> Option<InferTy<'db>> {
-    let candidates = extensions_in_scope(
-        ctx,
-        scope_of(ctx, call.expr_id),
-        call.method_name,
-        &|candidate| may_extend(ctx, candidate, receiver),
-    );
-    if let [name @ ResolvedName::Local(binding)] = &candidates[..] {
+) -> Option<(ResolvedName<'db>, InferTy<'db>)> {
+    let names = super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver);
+    if let [name @ ResolvedName::Local(binding)] = &names[..] {
         let result =
             super::call::local_extension_result(ctx, *binding, call.expr_id, call.arg_tys)?;
-        super::call::record_call_resolution(ctx, call.expr_id, name);
-        return Some(InferTy::Resolved(result));
+        return Some((name.clone(), InferTy::Resolved(result)));
     }
     let type_args = super::overload::explicit_type_arg_types(
         ctx,
         call.type_args,
         ctx.expr_position(call.expr_id),
     );
-    let lists = candidates
+    let candidates = names
         .iter()
         .filter_map(|name| candidate(ctx, name))
         .collect();
-    let selection = CallSelection::of_candidates(ctx, lists, call.arg_tys, call.args, &type_args);
+    let selection =
+        CallSelection::of_candidates(ctx, candidates, call.arg_tys, call.args, &type_args);
     let function = selection.applicable_candidate()?.name.clone();
-    super::call::record_call_resolution(ctx, call.expr_id, &function);
-    Some(super::call::infer_call_result(
+    let result = super::call::infer_call_result(
         ctx,
         call.expr_id,
         None,
@@ -348,5 +179,6 @@ pub(super) fn type_extension_call<'db>(
         call.args,
         call.type_args,
         Applicability::Applies,
-    ))
+    );
+    Some((function, result))
 }

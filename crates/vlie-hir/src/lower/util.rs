@@ -4,6 +4,7 @@
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
+use vlie_parser::lexer::kotlin_literal::kotlin_integer_value;
 
 use crate::source_map::CstPtr;
 
@@ -45,25 +46,6 @@ pub(crate) fn kt_value_arg_name(arg: &SyntaxNode) -> Option<SmolStr> {
         .and_then(|n| node_ident_text(&n))
 }
 
-/// Kotlin's backtick escaping (`` `when` ``, used to name a declaration or
-/// reference one after a Kotlin keyword, or one containing characters an
-/// ordinary identifier can't) does not change the identifier itself — it is
-/// purely syntax for spelling a name that would otherwise collide with a
-/// keyword. The lexer keeps the surrounding backticks as part of the raw
-/// `IDENT` token text (like a string literal keeps its quotes), so this must
-/// strip them before the text is used as an actual name: left unstripped,
-/// every backtick-escaped reference carried its backticks into the `Name`
-/// used for resolution and never matched the plain (never backticked, Java
-/// has no such syntax at all) declaration it named — mockito's own
-/// `` `when`(...) ``/`` `verify`(...) `` calls into `org.mockito.Mockito`
-/// reported unresolved (K06004) on every use, since Java's `Mockito.when`
-/// has no backticks in its name to match against.
-pub(crate) fn strip_backtick_escaping(text: &str) -> &str {
-    text.strip_prefix('`')
-        .and_then(|t| t.strip_suffix('`'))
-        .unwrap_or(text)
-}
-
 pub(crate) fn node_ident_text(node: &SyntaxNode) -> Option<SmolStr> {
     // A name may be wrapped in a NAME / NAME_REF (Java) or KT_NAME / KT_NAME_REF
     // (Kotlin) node; fall back to a bare IDENT token.
@@ -81,7 +63,7 @@ pub(crate) fn node_ident_text(node: &SyntaxNode) -> Option<SmolStr> {
         .and_then(|n| {
             n.children_with_tokens().find_map(|it| match it {
                 rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                    Some(SmolStr::new(strip_backtick_escaping(t.text())))
+                    Some(SmolStr::new(vlie_parser::identifier_name(t.text())))
                 }
                 _ => None,
             })
@@ -91,7 +73,7 @@ pub(crate) fn node_ident_text(node: &SyntaxNode) -> Option<SmolStr> {
     }
     node.children_with_tokens().find_map(|it| match it {
         rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-            Some(SmolStr::new(strip_backtick_escaping(t.text())))
+            Some(SmolStr::new(vlie_parser::identifier_name(t.text())))
         }
         _ => None,
     })
@@ -159,53 +141,18 @@ pub(crate) fn parse_java_int_literal(text: &str) -> i64 {
     }
 }
 
-/// The value of a Kotlin integer literal: its magnitude in any radix, or `0`
-/// past `Long`'s range, which Kotlin rejects.
+/// The value of a signed Kotlin integer literal, or `0` past `Long`'s range,
+/// which Kotlin rejects (K00016).
 pub(crate) fn parse_kotlin_int_literal(text: &str) -> i64 {
-    i64::try_from(integer_literal_digits(text).0).unwrap_or(0)
+    kotlin_integer_value(text)
+        .and_then(|value| i64::try_from(value).ok())
+        .unwrap_or(0)
 }
 
-pub(crate) fn parse_float_literal(text: &str) -> f64 {
-    text.trim_end_matches(['f', 'F', 'd', 'D'])
-        .replace('_', "")
-        .parse()
-        .unwrap_or(0.0)
-}
-
-pub(crate) fn parse_float32_literal(text: &str) -> f32 {
-    text.trim_end_matches(['f', 'F'])
-        .replace('_', "")
-        .parse()
-        .unwrap_or(0.0)
-}
-
-/// The UTF-16 code unit a character literal denotes: its escape sequence
-/// (JLS 3.10.7, Kotlin's `\$` among them), an octal escape included, or the
-/// Unicode escape (JLS 3.3) it is written as.
-pub(crate) fn parse_char_literal(text: &str) -> u16 {
-    let inner = text
-        .strip_prefix('\'')
-        .and_then(|s| s.strip_suffix('\''))
-        .unwrap_or(text);
-    let Some(rest) = inner.strip_prefix('\\') else {
-        let mut unit = [0u16; 2];
-        return inner
-            .chars()
-            .next()
-            .map_or(0, |c| c.encode_utf16(&mut unit)[0]);
-    };
-    match rest.chars().next() {
-        Some('n') => 0x0a,
-        Some('t') => 0x09,
-        Some('r') => 0x0d,
-        Some('b') => 0x08,
-        Some('f') => 0x0c,
-        Some('s') => 0x20,
-        Some(c @ ('\\' | '\'' | '"' | '$')) => c as u16,
-        Some('0'..='7') => u16::from_str_radix(rest, 8).unwrap_or(0),
-        Some('u') => u16::from_str_radix(rest.trim_start_matches('u'), 16).unwrap_or(0),
-        _ => 0,
-    }
+/// The value of an unsigned Kotlin integer literal, or `0` past 64 bits,
+/// which Kotlin rejects (K00016).
+pub(crate) fn parse_kotlin_unsigned_literal(text: &str) -> u64 {
+    kotlin_integer_value(text).unwrap_or(0)
 }
 
 pub(crate) fn ptr_of(node: &SyntaxNode) -> CstPtr {
@@ -214,21 +161,7 @@ pub(crate) fn ptr_of(node: &SyntaxNode) -> CstPtr {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_char_literal, parse_java_int_literal, parse_kotlin_int_literal};
-
-    #[test]
-    fn char_escapes_keep_distinct_values() {
-        assert_eq!(parse_char_literal(r"'\013'"), 0x0b);
-        assert_eq!(parse_char_literal(r"'\0'"), 0);
-        assert_eq!(parse_char_literal(r"'\377'"), 0xff);
-        assert_eq!(parse_char_literal(r"'\f'"), 0x0c);
-        assert_eq!(parse_char_literal(r"'\b'"), 0x08);
-        assert_eq!(parse_char_literal(r"'\s'"), 0x20);
-        assert_eq!(parse_char_literal(r"'\''"), 0x27);
-        assert_eq!(parse_char_literal(r"'\u0085'"), 0x85);
-        assert_eq!(parse_char_literal(r"'\uuD800'"), 0xd800);
-        assert_eq!(parse_char_literal("'é'"), 0xe9);
-    }
+    use super::{parse_java_int_literal, parse_kotlin_int_literal, parse_kotlin_unsigned_literal};
 
     #[test]
     fn java_non_decimal_int_literals_denote_their_bits() {
@@ -247,5 +180,22 @@ mod tests {
         assert_eq!(parse_kotlin_int_literal("0xFFFF_FFFF_FFFF_FFFF"), 0);
         assert_eq!(parse_kotlin_int_literal("0b1010_1010"), 0xaa);
         assert_eq!(parse_kotlin_int_literal("1_000L"), 1000);
+        assert_eq!(
+            parse_kotlin_int_literal("0123"),
+            123,
+            "Kotlin has no octal literals"
+        );
+        assert_eq!(parse_kotlin_int_literal("9223372036854775807L"), i64::MAX);
+    }
+
+    #[test]
+    fn kotlin_unsigned_literals_keep_all_64_bits() {
+        assert_eq!(parse_kotlin_unsigned_literal("1u"), 1);
+        assert_eq!(
+            parse_kotlin_unsigned_literal("0xFFFF_FFFF_FFFF_FFFFuL"),
+            u64::MAX
+        );
+        assert_eq!(parse_kotlin_unsigned_literal("4294967296U"), 4_294_967_296);
+        assert_eq!(parse_kotlin_unsigned_literal("0b1u"), 1);
     }
 }

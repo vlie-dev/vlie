@@ -2,7 +2,7 @@
 id: SPC-1670
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-19
 states: [REQ-6351, REQ-6352, REQ-6353, REQ-6354, REQ-6355, REQ-6356, REQ-6357]
 ---
 
@@ -10,13 +10,13 @@ states: [REQ-6351, REQ-6352, REQ-6353, REQ-6354, REQ-6355, REQ-6356, REQ-6357]
 
 ## Status
 
-| Metric            | Value                                                                                                                                                                |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `16` (`delegation`, compiler rule)                                                                                                                                   |
-| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                        |
-| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                    |
-| Gold fixtures     | `34` (`K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 3, `K16007`: 8, `K16014`: 2, `K16015`: 3, the others: 1 each)                       |
-| Emitting crates   | `vlie-analysis` (`semantic/kotlin/inheritance.rs`, `semantic/kotlin/delegation.rs`), `vlie-infer` (`walk/flow.rs`, `walk/member_delegate.rs` via `walk/delegate.rs`) |
+| Metric            | Value                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `16` (`delegation`, compiler rule)                                                                                                                            |
+| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                 |
+| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                             |
+| Gold fixtures     | `43`; a code fires in `K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 5, `K16007`: 9, `K16014`: 2, `K16015`: 3, the others: 1 each |
+| Emitting crates   | `vlie-analysis` (`semantic/kotlin/inheritance.rs`, `semantic/kotlin/delegation.rs`), `vlie-infer` (`walk/flow.rs` via `walk/delegate.rs`)                     |
 
 ## Scope
 
@@ -26,9 +26,9 @@ Theme `16` covers Kotlin `by` delegation: class interface delegation (`class B :
 
 - `K16001`, `K16002`, and `K16005` run in semantic analysis inside `KotlinSupertypeListCheck` (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs`), sharing one supertype-list traversal with `K13002` and `K13013`–`K13018`. `K16002` and `K16005` are pure CST checks; `K16001` resolves the delegated supertype. Colocating these class-delegation checks in `KotlinSupertypeListCheck` ensures a delegated class reports one delegation error rather than a duplicate final-class supertype error (`K13016`), at the trade-off of keeping theme-16 class-delegation checks in theme 13's source file.
 - `K16003` and `K16008`–`K16013` (the facets of an invalid delegated-property declaration) and `K16004` run in semantic analysis (`KotlinDelegatedPropertyDeclarationCheck` and `KotlinDelegateAnnotationTargetCheck` in `crates/vlie-analysis/src/semantic/kotlin/delegation.rs`) as pure CST and modifier checks covering class-level, top-level, and local delegated properties alike.
-- `K16006`, `K16014` and `K16015` (the local operator-contract faults) and `K16007`, `K16016` and `K16017` (the member ones) are model by-products of `vlie-infer`, sharing `crates/vlie-infer/src/walk/delegate.rs::check_delegate_contract`: `K16006` runs during the function-body walk (`crates/vlie-infer/src/walk/flow.rs`) for local delegated properties, and `K16007` runs in `crates/vlie-infer/src/walk/member_delegate.rs` for member delegated properties of top-level classes.
-- **Arity-only sound-subset rationale and trade-off:** `check_delegate_contract` matches `getValue`, `setValue`, and `provideDelegate` by name and arity only because a missing-name or wrong-arity candidate is invalid regardless of parameter types, mirroring the declaration-shape subset rules `K18001`–`K18003` without requiring full overload resolution. The trade-off is under-reporting: a `getValue` or `setValue` with matching arity but incompatible parameter types passes silently, and so does a member property's `getValue` with an incompatible return type.
-- **Extension-fallback ambiguity invariant:** `K06015` ConventionCallAmbiguity applies only over the receiver's own member closure (`members_over_type_closure`); an extension is a candidate only when its receiver accepts the delegate's type. The nearest scope that has one decides, the most specific receiver wins there, and the result is unknown when none is.
+- `K16006`, `K16014` and `K16015` (the local operator-contract faults) and `K16007`, `K16016` and `K16017` (the member ones) are by-products of the body walk in `vlie-infer`. A delegated property is a `Stmt::Let` with a delegate, of a function body or of a class's initialization, and `post_let` (`crates/vlie-infer/src/walk/flow.rs`) checks each with `crates/vlie-infer/src/walk/delegate.rs::check_delegate_contract`: `K16007` for a property of a class at any depth and `K16006` for any other.
+- **Arity-only sound-subset rationale and trade-off:** `check_delegate_contract` matches `getValue`, `setValue`, and `provideDelegate` by name and arity only because a missing-name or wrong-arity candidate is invalid regardless of parameter types, mirroring the declaration-shape subset rules `K18001`–`K18003` without requiring full overload resolution. The trade-off is under-reporting: a `getValue` or `setValue` with matching arity but incompatible parameter types passes silently. The result of `getValue` is compared with the written property type only where neither the delegate nor either type has type arguments left to infer. The result of `setValue` is free.
+- **Extension operators:** the receiver's own and inherited methods come first, then the extension functions of the nearest scope that has one whose receiver type takes the delegate, a local function included (`lookup_operator`). A library property's accessor is no candidate, though the getter of `Lazy.value` compiles to `getValue`. `K06015` ConventionCallAmbiguity needs two methods that different types declare, or two extensions of one scope of which neither has the more specific receiver.
 - A destructuring declaration using `by` delegation reports `K02025` InitializerRequiredForDestructuringDeclaration (theme `02`) and is skipped by `K16003` and `K16004`.
 
 ## Behaviour
@@ -134,48 +134,47 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### K16006 DelegateOperatorMissing
 
-- **Trigger**: for a local delegated property (`Stmt::Let` with `delegate: Some(expr)`), the body walk in `crates/vlie-infer/src/walk/flow.rs` types `expr` and calls `check_delegate_contract`. When `expr` resolves to a concrete `TypeKind::Applied` receiver type:
-- `provideDelegate` (arity `2`) is looked up first across the receiver's member closure (`members_over_type_closure`), falling back to the extensions in scope whose receiver accepts the delegate's type. An applicable candidate's return type redirects the `getValue` and `setValue` lookup to that type, and when that type is unknown nothing is checked or reported.
-- `getValue` (arity `2`) is required; a missing one emits `K16006`, and one with no applicable candidate `K16014`. An extension of another type is no candidate, so the standard library's `Lazy` and `Map` accessors don't hide a missing function. When the nearest scope has several source extensions of the name and none accepts the delegate's type, `K16014` reports, as kotlinc does. A member's return type takes the type arguments of the delegate's type. When the local has a declared type that can't hold it, `check_get_value_result` emits `K16015`. A type that is unknown, still names a type variable, or belongs to a generic class isn't compared.
-- For a `var` (`is_mutable`), `setValue` (arity `3`) is also required and its resolved return type must be `kotlin.Unit`, or `K16015` reports.
-- Candidate matching checks arity only (`params == required_arity` or trailing `vararg`), reading arity from source item trees and class files; an unresolved delegate type is skipped. A library property's accessor is no candidate, though the getter of `Lazy.value` compiles to `getValue`, and an extension is one only of a type its receiver accepts. An operator's return type that names a type variable no receiver solves is unknown. Two or more arity-applicable candidates in the receiver's own member closure, none of whose classes inherits from another's, report `K06015` instead; with a library member among them the result is unknown. (REQ-6356)
+- **Trigger**: The delegate of a local or top-level property lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`). A compiled top-level extension of the same name counts only when its receiver accepts the delegate's type, so the standard library's `Lazy` and `Map` accessors don't hide the missing function. `K16007` is the class-level counterpart. `check_delegate_contract` runs where the delegate has a resolved class type (`REQ-6356`):
+- `provideDelegate` (arity `2`) is looked up first among the methods of the receiver and then among the extensions in scope that take it. The result type of an applicable one is the receiver of `getValue` and `setValue`; when it is unknown, nothing is reported.
+- `getValue` (arity `2`) is required, and `setValue` (arity `3`) too for a `var`.
+- Candidate matching checks arity only (`params == required_arity` or trailing `vararg`), reading arity from source item trees. Candidates that tie report `K06015` instead.
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
-- **Message template**: `"The delegate of this local property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
+- **Message template**: `"The delegate of this property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]` in `kind.rs`.
 
 ### K16014 DelegateOperatorNoneApplicable
 
-- **Trigger**: A local delegated property's delegate has a `getValue` or `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`) (`REQ-6356`).
+- **Trigger**: The delegate of a local or top-level property has a `getValue` or `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`), or the nearest scope with extensions of the name has several that source declares, none for the delegate's type (`REQ-6356`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
-- **Message template**: `"No '{0}' function of the delegate of this local property applies to the property access. Change its parameters to accept the receiver and the property."`
+- **Message template**: `"No '{0}' function of the delegate of this property applies to the property access. Change its parameters to accept the receiver and the property."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"]` in `kind.rs`.
 
 ### K16015 DelegateOperatorReturnTypeMismatch
 
-- **Trigger**: A local delegated property's `getValue` returns a type its declared type can't hold, or its `setValue` returns a type other than `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6356`).
+- **Trigger**: The `getValue` of a local or top-level delegated property returns a type that isn't a subtype of the property's written type (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6356`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
-- **Message template**: `"The '{0}' function of the delegate of this local property returns '{1}', but it must return '{2}'. Change its return type to '{2}'."`
+- **Message template**: `"The 'getValue' function of the delegate of this property returns '{0}', but the property's type is '{1}'. Change one of the two types."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` in `kind.rs`.
 
 ### K16007 DelegatedPropertyMemberOperatorMissing
 
-- **Trigger**: A class-level delegated property's delegate lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`): the member-property generalization of `K16006`. Model by-product of inference over the delegate expression scoped from the class's constructor-init body (`REQ-6357`).
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/member_delegate.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
+- **Trigger**: A class-level delegated property's delegate lacks a `getValue` or `setValue` convention function (`DELEGATE_SPECIAL_FUNCTION_MISSING`): the check of `K16006`, for a delegated property that a class or object declares, at any depth and in a class declared in a body too. The delegate is typed as part of the class's initialization body (`function_body` at `FunctionLoc::class_init`), where the primary constructor's parameters and the earlier properties are in scope with their types (`REQ-6357`).
+- **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
 - **Message template**: `"The delegate of this class-level property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]` in `kind.rs`.
 
 ### K16016 DelegatedPropertyMemberOperatorNoneApplicable
 
 - **Trigger**: A class-level delegated property's delegate has a `getValue` or `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`) (`REQ-6357`).
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/member_delegate.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
+- **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
 - **Message template**: `"No '{0}' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"]` in `kind.rs`.
 
 ### K16017 DelegatedPropertyMemberOperatorReturnTypeMismatch
 
-- **Trigger**: A class-level delegated property's `setValue` returns a type other than `Unit` (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6357`).
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/member_delegate.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
-- **Message template**: `"The '{0}' function of the delegate of this class-level property returns '{1}', but it must return '{2}'. Change its return type to '{2}'."`
+- **Trigger**: A class-level delegated property's `getValue` returns a type that isn't a subtype of the property's written type (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6357`).
+- **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
+- **Message template**: `"The 'getValue' function of the delegate of this class-level property returns '{0}', but the property's type is '{1}'. Change one of the two types."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` in `kind.rs`.
 
 ## Failure paths

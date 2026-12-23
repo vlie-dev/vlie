@@ -80,9 +80,11 @@ fn parse_destructuring_entries(
         // Name-based destructuring renames a selected property:
         // `local: Type = selectedProperty`.
         if p.eat(SyntaxKind::EQ) {
-            p.context_error_code = Some(DiagnosticKind::KExpectedIdentifier);
+            let saved = p
+                .context_error_code
+                .replace(DiagnosticKind::KExpectedIdentifier);
             declarations::kt_parse_name_ref(p);
-            p.context_error_code = Some(DiagnosticKind::KUnexpectedInDestructuringPattern);
+            p.context_error_code = saved;
         }
         comp_m.complete(p, SyntaxKind::KT_DESTRUCTURING_COMPONENT);
         if p.at(SyntaxKind::COMMA) {
@@ -91,8 +93,7 @@ fn parse_destructuring_entries(
             break;
         }
     }
-    p.context_error_code = Some(expected_close);
-    p.kt_expect(close);
+    p.kt_expect_in(close, expected_close);
     m.complete(p, SyntaxKind::KT_DESTRUCTURING_DECL);
 }
 

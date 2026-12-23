@@ -144,6 +144,9 @@ pub(crate) fn parse_context_receiver_list(p: &mut Parser) {
     p.bump(); // context
     p.with_disabled_newlines(|p| {
         p.bump(); // (
+        if p.at(SyntaxKind::R_PAREN) {
+            p.error_diagnostic(DiagnosticKind::KUnexpectedInParameterList);
+        }
         while !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
             let before = p.current_pos();
             let param = p.start();
@@ -169,13 +172,15 @@ pub(crate) fn parse_context_receiver_list(p: &mut Parser) {
             if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
                 p.bump();
             }
-            let has_content = p.at(SyntaxKind::IDENT);
-            if p.at(SyntaxKind::IDENT) {
-                p.bump(); // param name or type name
-            }
-            if p.eat(SyntaxKind::COLON) {
-                types::parse_type(p);
-            }
+            let has_content = if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::COLON {
+                p.bump(); // parameter name
+                p.bump(); // :
+                types::expect_type(p);
+                true
+            } else {
+                // A legacy context receiver is any type: `context(Scope<T>, a.b.Logger)`.
+                types::parse_type(p).is_some()
+            };
             if p.eat(SyntaxKind::EQ) {
                 expressions::parse_expr(p);
             }

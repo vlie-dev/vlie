@@ -226,7 +226,6 @@ pub(crate) fn parse_when_condition(p: &mut Parser) {
                 let em = p.start();
                 p.error_diagnostic(DiagnosticKind::KUnexpectedInWhenCondition);
                 em.complete(p, SyntaxKind::ERROR);
-                p.context_error_code = Some(DiagnosticKind::KUnexpectedInWhenCondition);
             }
         }
         SyntaxKind::KT_IS_KW => {
@@ -235,7 +234,6 @@ pub(crate) fn parse_when_condition(p: &mut Parser) {
                 let em = p.start();
                 p.error_diagnostic(DiagnosticKind::KUnexpectedInWhenCondition);
                 em.complete(p, SyntaxKind::ERROR);
-                p.context_error_code = Some(DiagnosticKind::KUnexpectedInWhenCondition);
             }
         }
         SyntaxKind::BANG
@@ -248,7 +246,6 @@ pub(crate) fn parse_when_condition(p: &mut Parser) {
                     let em = p.start();
                     p.error_diagnostic(DiagnosticKind::KUnexpectedInWhenCondition);
                     em.complete(p, SyntaxKind::ERROR);
-                    p.context_error_code = Some(DiagnosticKind::KUnexpectedInWhenCondition);
                 }
             } else {
                 p.bump(); // is
@@ -256,7 +253,6 @@ pub(crate) fn parse_when_condition(p: &mut Parser) {
                     let em = p.start();
                     p.error_diagnostic(DiagnosticKind::KUnexpectedInWhenCondition);
                     em.complete(p, SyntaxKind::ERROR);
-                    p.context_error_code = Some(DiagnosticKind::KUnexpectedInWhenCondition);
                 }
             }
         }
@@ -265,7 +261,6 @@ pub(crate) fn parse_when_condition(p: &mut Parser) {
                 let em = p.start();
                 p.error_diagnostic(DiagnosticKind::KUnexpectedInWhenCondition);
                 em.complete(p, SyntaxKind::ERROR);
-                p.context_error_code = Some(DiagnosticKind::KUnexpectedInWhenCondition);
             }
         }
     }

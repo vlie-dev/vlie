@@ -17,7 +17,6 @@ fun <T> build(block: Box<T>.() -> Unit): Box<T> {
 
 fun use() {
     val result = build {
-              // ^^^^^^^ K10003
         val v = get()
         leak(v)
           // ^ K10008

@@ -71,20 +71,11 @@ pub fn declaration_hash_of_text(
     language: vlie_common::Language,
 ) -> DeclarationHash {
     use vlie_common::Language;
-    let green = match language {
-        Language::Java => vlie_parser::parse_java_at(path, text, vlie_parser::ParseMode::Full)
-            .green()
-            .clone(),
-        Language::Kotlin | Language::KotlinScript => {
-            vlie_parser::parse_kotlin(text, vlie_parser::ParseMode::Full)
-                .green()
-                .clone()
-        }
-        Language::Unknown | Language::Scala | Language::Groovy | Language::Clojure => {
-            return DeclarationHash(Xxh3::new().digest());
-        }
-    };
-    hash_declarations(&SyntaxNode::new_root(green))
+    if language != Language::Java && !language.is_kotlin() {
+        return DeclarationHash(Xxh3::new().digest());
+    }
+    let parsed = vlie_parser::parse_text(path, text, language, vlie_parser::ParseMode::Full);
+    hash_declarations(&parsed.cst())
 }
 
 /// Hash the significant tokens under `root`, each body block replaced by a

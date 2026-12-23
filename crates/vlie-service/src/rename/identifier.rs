@@ -91,6 +91,17 @@ const KOTLIN_KEYWORDS: &[&str] = &[
     "while",
 ];
 
+/// `name` in the backticks Kotlin needs around a name that isn't an
+/// identifier by itself, such as a keyword or a test's sentence. `None` when
+/// it needs none, or holds a character that backticks don't allow either.
+pub(crate) fn kotlin_quoted(name: &str) -> Option<String> {
+    let quotable = !name.is_empty()
+        && !name.contains([
+            '`', '.', ';', ':', '\\', '/', '[', ']', '<', '>', '\r', '\n',
+        ]);
+    (quotable && !is_identifier(name, Language::Kotlin)).then(|| format!("`{name}`"))
+}
+
 /// Whether `name` is an identifier `language` accepts unquoted, and so a
 /// name a declaration can take.
 pub fn is_identifier(name: &str, language: Language) -> bool {

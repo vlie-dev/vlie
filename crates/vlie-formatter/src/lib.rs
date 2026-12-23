@@ -232,18 +232,10 @@ pub fn format_source_at(
     language: Language,
     options: &FormatOptions,
 ) -> Result<Printed, FormatError> {
-    let green = match language {
-        Language::Java => vlie_parser::parse_java_at(path, source, ParseMode::Full)
-            .green()
-            .clone(),
-        Language::Kotlin | Language::KotlinScript => {
-            vlie_parser::parse_kotlin(source, ParseMode::Full)
-                .green()
-                .clone()
-        }
-        other => return Err(FormatError::UnsupportedLanguage(other)),
-    };
-    let root = SyntaxNode::new_root(green);
+    if language != Language::Java && !language.is_kotlin() {
+        return Err(FormatError::UnsupportedLanguage(language));
+    }
+    let root = vlie_parser::parse_text(path, source, language, ParseMode::Full).cst();
     format_node_with_source(&root, source, language, options)
 }
 

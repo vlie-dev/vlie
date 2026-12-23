@@ -4,6 +4,7 @@
 //! Lexer infrastructure: public API, types, and per-language entry points.
 
 pub(crate) mod cursor;
+pub mod float_literal;
 pub mod java;
 pub(crate) mod java_cursor;
 pub mod java_literal;

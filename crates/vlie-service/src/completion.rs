@@ -477,11 +477,33 @@ pub fn completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completion
         kept.push(item);
     }
     let incomplete = cut_short || kept.len() > room;
+    if kotlin {
+        kept.iter_mut().for_each(quote_name);
+    }
     Completions {
         items: capped(kept, required),
         replace,
         incomplete,
     }
+}
+
+/// Have `item` insert its name in backticks when Kotlin reads it as a name
+/// only so: a function named by a sentence, or a Java member named `in`.
+fn quote_name(item: &mut CompletionItem) {
+    if item.kind == CompletionKind::Keyword || item.insert.is_some() {
+        return;
+    }
+    let Some(quoted) = crate::rename::kotlin_quoted(&item.label) else {
+        return;
+    };
+    if let Some(arguments) = item
+        .snippet
+        .as_deref()
+        .and_then(|snippet| snippet.strip_prefix(item.label.as_str()))
+    {
+        item.snippet = Some(format!("{quoted}{arguments}"));
+    }
+    item.insert = Some(quoted);
 }
 
 /// Rank distinct candidates, keep the best `GATHERED` of them whatever order
@@ -701,7 +723,7 @@ fn typed_prefix(root: &SyntaxNode, offset: TextSize) -> (String, TextRange) {
             let start = token.text_range().start();
             let length = usize::from(offset - start);
             (
-                token.text()[..length].to_owned(),
+                token.text()[..length].trim_start_matches('`').to_owned(),
                 TextRange::new(start, offset),
             )
         }
@@ -1705,7 +1727,12 @@ fn still_declaring(node: &SyntaxNode, last: &SyntaxToken, at: TextSize) -> bool 
         // A Kotlin local function is available recursively in its body.
         SyntaxKind::KT_FUN_DECL => false,
         // A type pattern's parent can be the entire switch arm.
-        SyntaxKind::DECLARATOR | SyntaxKind::NAME | SyntaxKind::TYPE_PATTERN => holds_last(node),
+        // A Kotlin parameter's default value reads the parameters before it.
+        SyntaxKind::DECLARATOR
+        | SyntaxKind::NAME
+        | SyntaxKind::TYPE_PATTERN
+        | SyntaxKind::KT_PARAM
+        | SyntaxKind::KT_CLASS_PARAM => holds_last(node),
         SyntaxKind::KT_PROPERTY_DECL => {
             let ended = node.text_range().end() == last.text_range().end()
                 && last.kind() != SyntaxKind::EQ
@@ -3598,6 +3625,17 @@ mod tests {
         for (site, text) in [
             ("val n = ", "class C(seed: Int) { val n =  }"),
             ("init { ", "class C(seed: Int) { init {  } }"),
+            ("extra: Int = ", "class C(seed: Int, extra: Int = 0) { }"),
+            (
+                " : Base(",
+                "open class Base(n: Int)\nclass C(seed: Int) : Base(0) { }",
+            ),
+            ("init { ", "fun f() { class L(seed: Int) { init {  } } }"),
+            ("m() { ", "fun f(seed: Int) { class L { fun m() {  } } }"),
+            (
+                "get() { ",
+                "fun f(seed: Int) = object { val n: Int get() { return 1 } }",
+            ),
         ] {
             let mut db = TestDb::new();
             let file = db.add_kotlin(text).0;
@@ -3609,6 +3647,29 @@ mod tests {
                 labels(&found)
             );
         }
+    }
+
+    /// A name Kotlin reads only in backticks is listed by its name and
+    /// inserted with them, before a snippet's arguments too.
+    #[test]
+    fn a_kotlin_name_that_needs_backticks_is_inserted_in_them() {
+        let text = "fun `adds two`(n: Int) {}\nclass Box { val `in` = 1 }\nfun f(plain: Int, `is`: Int, b: Box) {\n    \n    b.\n}\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let inserted = |site: &str, label: &str| {
+            let found = completion(db.db(), file, end_of(text, site));
+            let item = found
+                .items
+                .iter()
+                .find(|i| i.label == label && i.kind != CompletionKind::Keyword)
+                .unwrap_or_else(|| panic!("{label}: {:?}", labels(&found)));
+            (item.insert.clone(), item.snippet.clone())
+        };
+        let gap = "b: Box) {\n    ";
+        assert_eq!(inserted(gap, "is").0.as_deref(), Some("`is`"));
+        assert_eq!(inserted(gap, "plain").0, None);
+        assert_eq!(inserted("    b.", "in").0.as_deref(), Some("`in`"));
     }
 
     /// REQ-9106: future local scopes must leave the extension receiver's

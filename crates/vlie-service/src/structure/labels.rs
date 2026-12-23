@@ -25,104 +25,14 @@ pub fn linked_label_ranges(
         return Vec::new();
     };
     let Some(target) = label_target(&token) else {
-        return script_label_ranges(&root, &token);
+        return Vec::new();
     };
     target
         .descendants_with_tokens()
         .filter_map(|element| element.into_token())
-        .filter(|t| t.kind() == SyntaxKind::IDENT && t.text() == token.text())
+        .filter(|t| t.kind() == SyntaxKind::IDENT && crate::navigation::same_name(t, &token))
         .filter(|t| label_target(t).as_ref() == Some(&target))
         .map(|t| t.text_range())
-        .collect()
-}
-
-/// The declaration and uses of the label `token` names among the top-level
-/// statements of a Kotlin script, which the parser keeps as flat tokens in
-/// recovery nodes. A declaration `name@` scopes over the braces of the loop
-/// or lambda that follows it (or the rest of its line without braces), and a
-/// `break@`, `continue@`, `return@` or `this@` use binds to the innermost
-/// declaration of its name whose scope holds it.
-fn script_label_ranges(root: &SyntaxNode, token: &SyntaxToken) -> Vec<TextRange> {
-    use SyntaxKind::*;
-    let top_level = |t: &SyntaxToken| {
-        t.parent()
-            .is_some_and(|p| p.kind() == ERROR && p.parent().as_ref() == Some(root))
-    };
-    if !top_level(token) {
-        return Vec::new();
-    }
-    let tokens: Vec<SyntaxToken> = root
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| top_level(t) && !t.kind().is_trivia())
-        .collect();
-    let name = token.text();
-    let is_use = |i: usize| {
-        i >= 2
-            && tokens[i - 1].kind() == AT
-            && matches!(
-                tokens[i - 2].kind(),
-                KT_BREAK_KW | KT_CONTINUE_KW | KT_RETURN_KW | KT_THIS_KW
-            )
-    };
-    // Each declaration with the offset where its scope ends.
-    let mut scopes: Vec<(usize, TextSize)> = Vec::new();
-    for (i, t) in tokens.iter().enumerate() {
-        if t.kind() != IDENT || t.text() != name || is_use(i) {
-            continue;
-        }
-        if tokens.get(i + 1).map(|n| n.kind()) != Some(AT)
-            || i.checked_sub(1).is_some_and(|p| tokens[p].kind() == AT)
-        {
-            continue;
-        }
-        let (mut parens, mut depth, mut end) = (0usize, 0usize, None);
-        for next in &tokens[i + 2..] {
-            match next.kind() {
-                L_PAREN => parens += 1,
-                R_PAREN => parens = parens.saturating_sub(1),
-                L_BRACE if parens == 0 => depth += 1,
-                R_BRACE if parens == 0 && depth > 0 => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = Some(next.text_range().end());
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        scopes.push((i, end.unwrap_or_else(|| root.text_range().end())));
-    }
-    let binding = |at: usize| {
-        let offset = tokens[at].text_range().start();
-        scopes
-            .iter()
-            .rev()
-            .find(|&&(decl, end)| decl < at && offset < end)
-            .map(|&(decl, _)| decl)
-    };
-    let own = tokens.iter().position(|t| t == token);
-    let Some(own) = own else {
-        return Vec::new();
-    };
-    let target = if is_use(own) {
-        binding(own)
-    } else {
-        scopes.iter().find(|&&(decl, _)| decl == own).map(|s| s.0)
-    };
-    let Some(target) = target else {
-        return Vec::new();
-    };
-    tokens
-        .iter()
-        .enumerate()
-        .filter(|&(i, t)| {
-            t.kind() == IDENT
-                && t.text() == name
-                && (i == target || (is_use(i) && binding(i) == Some(target)))
-        })
-        .map(|(_, t)| t.text_range())
         .collect()
 }
 
@@ -141,8 +51,7 @@ fn label_name(node: &SyntaxNode) -> Option<SyntaxToken> {
 
 /// Like the syntax validators, bind to the closest enclosing declaration.
 /// No function is needed to start the search, so initializers and accessors
-/// obey the same rule as methods; top-level script statements, which the
-/// parser keeps as flat recovery tokens, bind in `script_label_ranges`.
+/// obey the same rule as methods, and so do a script's top-level statements.
 fn label_target(token: &SyntaxToken) -> Option<SyntaxNode> {
     use SyntaxKind::*;
     let mut node = token.parent()?;
@@ -164,7 +73,8 @@ fn label_target(token: &SyntaxToken) -> Option<SyntaxNode> {
     for ancestor in node.ancestors() {
         match ancestor.kind() {
             LABELED_STMT | KT_LABELED_EXPR
-                if label_name(&ancestor).is_some_and(|t| t.text() == token.text()) =>
+                if label_name(&ancestor)
+                    .is_some_and(|t| crate::navigation::same_name(&t, token)) =>
             {
                 return Some(ancestor);
             }
@@ -295,8 +205,8 @@ mod tests {
         );
     }
 
-    /// REQ-9851: top-level script statements, which the parser keeps as
-    /// recovery tokens, bind labels by their braces.
+    /// REQ-9851: top-level script statements bind labels as those of a
+    /// function do.
     #[test]
     fn script_labels_bind_at_the_top_level() {
         let text = "a@ while (true) { break@a }\na@ for (i in 1..2) { continue@a }\nval a = 1\n";

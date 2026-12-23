@@ -476,7 +476,7 @@ fn kt_ident_of(node: &SyntaxNode) -> Option<SmolStr> {
     node.descendants_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(t.text()))
+        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
 }
 
 /// The `KT_CLASS_BODY` of a Kotlin class declaration, if present.

@@ -5,7 +5,7 @@
 
 #[cfg(test)]
 mod absent_operator_tests;
-mod expr;
+pub(super) mod expr;
 mod field_init;
 mod introduction;
 mod kind;
@@ -28,6 +28,7 @@ use vlie_parser::{AstNode, SyntaxNode};
 pub(super) use super::{
     LoweringCtx, child_node, child_nodes, node_ident_range, node_ident_text, ptr_of,
 };
+use crate::lower::annotations;
 use crate::scopes::ScopeKind;
 use crate::{AnonMethodInfo, Binding, Expr, ExprId, LocalClassInfo, Pat, PatId, Stmt, StmtId};
 
@@ -220,84 +221,14 @@ pub(crate) fn lower_field_initializer<'db>(
     Some(lower_expr(ctx, &init))
 }
 
-/// Lower the element values of `annotations` and the element values
-/// `defaults` holds, an annotation interface element's default after its
-/// `default`, into one block of expression statements (ADR-0766), or `None`
-/// when they give no value. An element's key isn't an expression, and an
-/// annotation's name isn't one either: navigation resolves both from the
-/// header.
-pub(crate) fn lower_annotation_values<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    annotations: &[SyntaxNode],
-    defaults: &[SyntaxNode],
-) -> Option<ExprId<'db>> {
-    let mut stmts = Vec::new();
-    for annotation in annotations {
-        lower_annotation(ctx, annotation, &mut stmts);
-    }
-    for value in defaults {
-        lower_element_value(ctx, value, &mut stmts);
-    }
-    if stmts.is_empty() {
-        return None;
-    }
-    Some(ctx.alloc_expr(
-        Expr::Block {
-            stmts: stmts.into_boxed_slice(),
-            tail: None,
-            label: None,
-        },
-        None,
-    ))
-}
-
-/// Lower the element values of the annotation `node` into `stmts`.
-fn lower_annotation<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    node: &SyntaxNode,
-    stmts: &mut Vec<StmtId<'db>>,
-) {
-    for element in node
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
-    {
-        let keyed = element
-            .children_with_tokens()
-            .any(|e| e.kind() == SyntaxKind::EQ);
-        for (i, value) in element.children().enumerate() {
-            if keyed && i == 0 && value.kind() == SyntaxKind::NAME_REF {
-                continue;
-            }
-            lower_element_value(ctx, &value, stmts);
-        }
-    }
-}
-
-/// Lower the element value `node` into `stmts`: a nested annotation's own
-/// values, or an expression. The elements of an array of values are each a
-/// node of their own.
-fn lower_element_value<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    node: &SyntaxNode,
-    stmts: &mut Vec<StmtId<'db>>,
-) {
-    match node.kind() {
-        SyntaxKind::ANNOTATION => lower_annotation(ctx, node, stmts),
-        // A body or a statement after a value is a recovery the parser
-        // made, which holds no value.
-        SyntaxKind::BLOCK | SyntaxKind::IF_STMT | SyntaxKind::ERROR => {}
-        _ => {
-            let expr = lower_expr(ctx, node);
-            stmts.push(ctx.alloc_stmt(Stmt::Expr(expr), None));
-        }
-    }
-}
-
 /// The field initializers and initializer blocks a Java anonymous or local
 /// class body declares, each a body of its own (JLS 8.3.2, 8.6, 8.7).
-pub(crate) fn inner_bodies(class_body: &SyntaxNode) -> crate::InnerBodies {
-    let fields = class_body
-        .children()
+pub(crate) fn inner_bodies(
+    class: &SyntaxNode,
+    class_body: Option<&SyntaxNode>,
+) -> crate::InnerBodies {
+    let members = || class_body.into_iter().flat_map(|body| body.children());
+    let fields = members()
         .filter(|c| c.kind() == SyntaxKind::FIELD_DECL)
         .flat_map(|field| {
             let cst_ptr = ptr_of(&field);
@@ -311,13 +242,28 @@ pub(crate) fn inner_bodies(class_body: &SyntaxNode) -> crate::InnerBodies {
                 })
                 .collect::<Vec<_>>()
         })
+        .chain(
+            members()
+                .filter(|c| c.kind() == SyntaxKind::ENUM_CONSTANT)
+                .filter_map(|constant| {
+                    Some(crate::InnerFieldInfo {
+                        name: node_ident_text(&constant)?,
+                        cst_ptr: ptr_of(&constant),
+                    })
+                }),
+        )
         .collect();
-    let initializers = class_body
-        .children()
+    let initializers = members()
         .filter(|c| c.kind() == SyntaxKind::INITIALIZER_BLOCK)
         .map(|c| ptr_of(&c))
         .collect();
     crate::InnerBodies {
+        properties: Box::new([]),
+        class_init: Box::default(),
+        annotations: annotations::on_inner_class_parts(class)
+            .iter()
+            .map(SyntaxNode::text_range)
+            .collect(),
         fields,
         initializers,
     }
@@ -366,13 +312,16 @@ fn register_local_class_inner<'db>(
     parent_local_index: Option<u32>,
     parent_anonymous_index: Option<u32>,
 ) {
+    annotations::lower_on_java(ctx, node);
     let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
     let declaration_site = ptr_of(node);
-    let bodies = child_node(node, SyntaxKind::CLASS_BODY)
-        .map(|body| inner_bodies(&body))
-        .unwrap_or_default();
+    let class_body = node
+        .children()
+        .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY));
+    let bodies = inner_bodies(node, class_body.as_ref());
     // Its methods and constructors, each a body of its own (JLS 8.8).
-    let methods: Box<[AnonMethodInfo]> = child_node(node, SyntaxKind::CLASS_BODY)
+    let methods: Box<[AnonMethodInfo]> = class_body
+        .as_ref()
         .map(|body| {
             body.children()
                 .filter(|c| {
@@ -404,8 +353,7 @@ fn register_local_class_inner<'db>(
         SyntaxKind::ANNOTATION_DECL => vlie_def::ClassKind::AnnotationDecl,
         _ => vlie_def::ClassKind::Class,
     };
-    let my_index = ctx.local_classes.len() as u32;
-    ctx.local_classes.push(LocalClassInfo {
+    let my_index = ctx.alloc_local_class(LocalClassInfo {
         kind,
         name,
         declaration_site,
@@ -419,7 +367,7 @@ fn register_local_class_inner<'db>(
     });
 
     // Member types, registered after the owner so `my_index` is stable.
-    if let Some(body) = child_node(node, SyntaxKind::CLASS_BODY) {
+    if let Some(body) = class_body {
         for child in body.children().filter(|c| {
             matches!(
                 c.kind(),
@@ -612,6 +560,7 @@ fn lower_local_var_decl<'db>(
     node: &SyntaxNode,
     stmts: &mut Vec<StmtId<'db>>,
 ) {
+    annotations::lower_on_java(ctx, node);
     // `int a = 1, b = 2;` → multiple Stmt::Let entries.
     let lv = java::LocalVarDecl::cast(node.clone());
     let type_ref = extract_java_type_ref(node);
@@ -717,22 +666,7 @@ fn lower_local_var_decl<'db>(
 /// JLS 10.2 gives each declarator of `T a[], b;` its own dimensions. A `var`
 /// declaration has no shared type and keeps none.
 fn with_declarator_dims(type_ref: Option<TypeRef>, declarator: &SyntaxNode) -> Option<TypeRef> {
-    let dims = declarator
-        .children()
-        .find(|c| c.kind() == SyntaxKind::DIMENSIONS)
-        .map(|d| {
-            d.children_with_tokens()
-                .filter(|t| t.kind() == SyntaxKind::R_BRACKET)
-                .count()
-        })
-        .unwrap_or(0);
-    let mut type_ref = type_ref?;
-    for _ in 0..dims {
-        type_ref = TypeRef::Array {
-            element: Box::new(type_ref),
-        };
-    }
-    Some(type_ref)
+    Some(vlie_def::java_trailing_dimensions(type_ref?, declarator))
 }
 
 /// Find the initializer expression inside a DECLARATOR: the first child node that

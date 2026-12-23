@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use rowan::NodeOrToken;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
@@ -14,9 +15,11 @@ use vlie_parser::ast::kotlin::{
     KtClassDecl, KtEnumEntry, KtFunDecl, KtObjectDecl, KtPrimaryConstructor, KtPropertyDecl,
     KtTypealiasDecl,
 };
+use vlie_types::Nullability;
 
 use super::annot::kt_annotations;
 use super::modifiers::kt_modifiers;
+use crate::WildcardBound;
 use crate::collector::{
     ClassItem, ClassKind, ConstructorItem, EnumConstantItem, FunctionItem, ItemTreeCollector,
     MemberItem, Modifiers, Name, ParamItem, PropertyItem, TypeAliasItem, TypeRef, Visibility,
@@ -26,7 +29,7 @@ use crate::decl_syntax::{KotlinBody, default_value_node, kotlin_body, parameter_
 
 // ── Class declarations ────────────────────────────────────────────────────────
 
-pub(super) fn collect_class(col: &mut ItemTreeCollector, node: &SyntaxNode) -> Option<ClassItem> {
+pub(crate) fn collect_class(col: &mut ItemTreeCollector, node: &SyntaxNode) -> Option<ClassItem> {
     let class = KtClassDecl::cast(node.clone())?;
     let ast_id = col.alloc_id();
     let (visibility, mut modifiers) = kt_modifiers(node);
@@ -108,7 +111,7 @@ fn delegated_types(node: &SyntaxNode) -> Box<[TypeRef]> {
         .filter_map(|spec| kt_delegation_type(&spec)).collect()
 }
 
-pub(super) fn collect_object(
+pub(crate) fn collect_object(
     col: &mut ItemTreeCollector,
     node: &SyntaxNode,
     kind: ClassKind,
@@ -276,7 +279,11 @@ fn collect_primary_constructor_properties(
             name: kt_name_or_error(p),
             visibility,
             modifiers,
-            type_ref: kt_type_after_colon(p),
+            type_ref: if modifiers.contains(Modifiers::VARARG) {
+                kt_type_after_colon(p).map(vararg_array_ref)
+            } else {
+                kt_type_after_colon(p)
+            },
             is_var,
             // Constructor properties have default accessors. These flags
             // describe explicit accessors, which can change smart-cast stability.
@@ -285,6 +292,7 @@ fn collect_primary_constructor_properties(
             setter_visibility: None,
             has_delegate: false,
             has_initializer: true,
+            explicit_field: None,
             annotations: kt_annotations(p)
                 .into_vec()
                 .into_iter()
@@ -490,6 +498,57 @@ pub(super) fn collect_kt_param_list(node: &SyntaxNode) -> Box<[ParamItem]> {
         .collect()
 }
 
+/// The type of the property a `vararg` constructor parameter declares, whose
+/// written type `element` is that of one argument: `IntArray` for `Int` and
+/// `Array<out String>` for `String`.
+fn vararg_array_ref(element: TypeRef) -> TypeRef {
+    let specialized = match &element {
+        TypeRef::Named {
+            qualifier,
+            name,
+            nullable,
+            ..
+        } if *nullable != Nullability::Nullable
+            && (qualifier.is_empty()
+                || matches!(&qualifier[..], [q] if q.as_str() == "kotlin")) =>
+        {
+            matches!(
+                name.as_str(),
+                "Boolean"
+                    | "Byte"
+                    | "Short"
+                    | "Int"
+                    | "Long"
+                    | "Float"
+                    | "Double"
+                    | "Char"
+                    | "UByte"
+                    | "UShort"
+                    | "UInt"
+                    | "ULong"
+            )
+            .then(|| format_smolstr!("{name}Array"))
+        }
+        _ => None,
+    };
+    let (name, type_args): (_, Box<[TypeRef]>) = match specialized {
+        Some(name) => (name, Box::new([])),
+        None => (
+            SmolStr::new_static("Array"),
+            Box::new([TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, Box::new(element))),
+            }]),
+        ),
+    };
+    TypeRef::Named {
+        qualifier: Box::new([Name::new("kotlin")]),
+        name: Name::new(name),
+        type_args,
+        qualifier_args: Box::new([]),
+        nullable: Nullability::NotNull,
+    }
+}
+
 pub(super) fn kt_param(node: &SyntaxNode) -> ParamItem {
     let (_, modifiers) = kt_modifiers(node);
     let annotations = kt_annotations(node);
@@ -519,7 +578,7 @@ pub(super) fn kt_return_type_of_fun(node: &SyntaxNode) -> Option<TypeRef> {
 
 // ── Property declarations ─────────────────────────────────────────────────────
 
-pub(super) fn collect_property(
+pub(crate) fn collect_property(
     col: &mut ItemTreeCollector,
     node: &SyntaxNode,
 ) -> Option<PropertyItem> {
@@ -576,6 +635,12 @@ pub(super) fn collect_property(
 
     let has_initializer = has_direct_token(node, SyntaxKind::EQ)
         || child_node(node, SyntaxKind::EXPRESSION_BODY_STUB).is_some();
+    let explicit_field = child_node(node, SyntaxKind::KT_BACKING_FIELD).map(|field| {
+        crate::item_tree::ExplicitBackingField {
+            type_ref: kt_type_after_colon(&field),
+            has_initializer: has_direct_token(&field, SyntaxKind::EQ),
+        }
+    });
 
     Some(PropertyItem {
         ast_id,
@@ -591,6 +656,7 @@ pub(super) fn collect_property(
         setter_visibility,
         has_delegate,
         has_initializer,
+        explicit_field,
         annotations,
         receiver_type,
         context_params,
@@ -637,7 +703,7 @@ pub(super) fn kt_property_type(node: &SyntaxNode) -> Option<TypeRef> {
 
 // ── Secondary constructor ─────────────────────────────────────────────────────
 
-pub(super) fn collect_secondary_constructor(
+pub(crate) fn collect_secondary_constructor(
     col: &mut ItemTreeCollector,
     node: &SyntaxNode,
 ) -> Option<ConstructorItem> {
@@ -735,7 +801,9 @@ pub(super) fn kt_name(node: &SyntaxNode) -> Option<Name> {
         .find(|c| c.kind() == SyntaxKind::KT_NAME)
         .and_then(|n| {
             n.children_with_tokens().find_map(|c| match c {
-                NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
+                NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                    Some(Name::new(vlie_parser::identifier_name(t.text())))
+                }
                 _ => None,
             })
         })
@@ -744,7 +812,9 @@ pub(super) fn kt_name(node: &SyntaxNode) -> Option<Name> {
     }
     node.children_with_tokens()
         .filter_map(|c| match c {
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                Some(Name::new(vlie_parser::identifier_name(t.text())))
+            }
             _ => None,
         })
         .next()

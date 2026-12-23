@@ -55,9 +55,8 @@ pub(super) fn record_in_place_lambda_args<'db>(
 
     let trailing_lambda = super::call::trailing_lambda_of(ctx, expr_id);
     let has_explicit_receiver = receiver.is_some();
-    let has_implicit_this = !has_explicit_receiver
-        && (super::receivers::kotlin_this(ctx, None).is_some()
-            || super::call::enclosing_lambda_receiver(ctx, expr_id).is_some());
+    let has_implicit_this =
+        !has_explicit_receiver && super::receivers::kotlin_this(ctx, expr_id, None).is_some();
     let shape = CallShape {
         method_name: method_name.as_str(),
         arg_count: args.len(),

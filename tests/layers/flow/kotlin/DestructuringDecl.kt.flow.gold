@@ -6,32 +6,29 @@ fun foo(): Int {
 }
 
 ## CFG (foo)
-entry=bb0 exit=bb1 locals=3
+entry=bb0 exit=bb1 locals=4
 bb0:
     expr e0
     expr e1
     expr e2
     expr e3
-    expr e4
     declare v0
     write v0
-    expr e0
-    expr e1
-    expr e2
-    expr e3
+    read v0
     expr e5
     declare v1
     write v1
-    expr e0
-    expr e1
-    expr e2
-    expr e3
-    expr e6
+    read v0
+    expr e7
     declare v2
     write v2
-    read v1
-    read v2
+    read v0
     expr e9
+    declare v3
+    write v3
+    read v2
+    read v3
+    expr e12
     return
     dead -> bb2
 bb1:

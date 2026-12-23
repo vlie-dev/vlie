@@ -9,18 +9,22 @@ use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 
 use super::super::super::{
-    LoweringCtx, child_node, kt_value_arg_expr, node_ident_range, node_ident_text, ptr_of,
+    LoweringCtx, child_node, child_nodes, node_ident_range, node_ident_text, ptr_of,
 };
-use super::super::kind::{is_kt_type, kt_type_ref};
-use super::super::{lower_kt_block, lower_kt_block_contents};
-use super::lower_expr;
+use super::super::kind::{is_kt_type, kt_type_args, kt_type_ref};
+use super::super::{Destructured, destructured_component, lower_kt_block, lower_kt_block_contents};
+use super::{lower_expr, lower_value_args};
 use crate::source_map::CstPtr;
-use crate::{AnnotationRef, Binding, Expr, ExprId, Literal, LiteralKind, Pat, PatId, Stmt, StmtId};
+use crate::{
+    AnnotationRef, Binding, ClassRefTarget, Expr, ExprId, Literal, LiteralKind, Pat, PatId, Stmt,
+    StmtId,
+};
 
 pub(super) fn lower_kt_lambda_expr<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
 ) -> ExprId<'db> {
+    let label = ctx.pending_label.take();
     ctx.push_scope(crate::scopes::ScopeKind::Lambda);
     let mut destructure_stmts: Vec<StmtId<'db>> = Vec::new();
     let lowered_params: Vec<(PatId<'db>, Option<TypeRef>)> =
@@ -65,7 +69,8 @@ pub(super) fn lower_kt_lambda_expr<'db>(
             param_types: param_types.into_boxed_slice(),
             return_type: None,
             body,
-            param_defaults: Box::new([]),
+            label,
+            signature: None,
         },
         node,
     );
@@ -140,8 +145,11 @@ fn lower_kt_lambda_param<'db>(
     // also gives the receiver a real range to fall back to via
     // `InferenceContext::expr_diagnostic_range` when a diagnostic must be
     // reported against a synthesized component-access built on it.
-    let receiver = ctx.alloc_expr(Expr::LocalRef(binding), None);
-    lower_kt_lambda_destructuring_components(ctx, &destr, receiver, pre_stmts);
+    let value = Destructured {
+        binding,
+        site: None,
+    };
+    lower_kt_lambda_destructuring_components(ctx, &destr, &value, pre_stmts);
     (pat, None)
 }
 
@@ -151,7 +159,7 @@ fn lower_kt_lambda_param<'db>(
 fn lower_kt_lambda_destructuring_components<'db>(
     ctx: &mut LoweringCtx<'db>,
     destr: &SyntaxNode,
-    receiver: ExprId<'db>,
+    value: &Destructured<'db>,
     stmts: &mut Vec<StmtId<'db>>,
 ) {
     let mut components = destr
@@ -178,7 +186,7 @@ fn lower_kt_lambda_destructuring_components<'db>(
             .filter(|group| !group.is_empty())
             .enumerate()
         {
-            lower_lambda_destructuring_component(ctx, group, index, receiver, stmts);
+            lower_lambda_destructuring_component(ctx, group, index, value, stmts);
         }
         return;
     }
@@ -187,7 +195,7 @@ fn lower_kt_lambda_destructuring_components<'db>(
             .children_with_tokens()
             .filter(|c| c.kind() != SyntaxKind::WHITESPACE)
             .collect();
-        lower_lambda_destructuring_component(ctx, &group, index, receiver, stmts);
+        lower_lambda_destructuring_component(ctx, &group, index, value, stmts);
     }
 }
 
@@ -195,7 +203,7 @@ fn lower_lambda_destructuring_component<'db>(
     ctx: &mut LoweringCtx<'db>,
     group: &[rowan::NodeOrToken<SyntaxNode, vlie_parser::SyntaxToken>],
     index: usize,
-    receiver: ExprId<'db>,
+    value: &Destructured<'db>,
     stmts: &mut Vec<StmtId<'db>>,
 ) {
     // The binding name is a KT_NAME node and the optional rename a KT_NAME_REF node;
@@ -207,11 +215,17 @@ fn lower_lambda_destructuring_component<'db>(
             n.children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| (SmolStr::new(t.text()), t.text_range()))
+                .map(|t| {
+                    (
+                        SmolStr::new(vlie_parser::identifier_name(t.text())),
+                        t.text_range(),
+                    )
+                })
         }
-        rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-            Some((SmolStr::new(t.text()), t.text_range()))
-        }
+        rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some((
+            SmolStr::new(vlie_parser::identifier_name(t.text())),
+            t.text_range(),
+        )),
         _ => None,
     });
     let Some((binding_name, binding_range)) = idents.next() else {
@@ -258,25 +272,12 @@ fn lower_lambda_destructuring_component<'db>(
         },
         Some(binding_ptr.clone()),
     );
-    let value = match selected_name {
-        Some(name) => ctx.alloc_expr(Expr::FieldAccess { receiver, name }, None),
-        None => ctx.alloc_expr(
-            Expr::Call {
-                receiver: Some(receiver),
-                method_name: SmolStr::new(format!("component{}", index + 1)),
-                args: Box::new([]),
-                arg_names: Box::new([]),
-                type_args: Box::new([]),
-                outer: None,
-            },
-            None,
-        ),
-    };
+    let access = destructured_component(ctx, value, index, selected_name);
     stmts.push(ctx.alloc_stmt(
         Stmt::Let {
             pat,
             type_ref,
-            initializer: Some(value),
+            initializer: Some(access),
             delegate: None,
             is_mutable,
         },
@@ -318,70 +319,115 @@ pub(super) fn lower_kt_object_literal<'db>(
         .filter(|(i, _)| *i != class_at)
         .map(|(_, spec)| type_of(spec))
         .collect();
-    let args: Vec<ExprId<'db>> = specifiers
+    let args = specifiers
         .get(class_at)
-        .and_then(|spec| child_node(spec, SyntaxKind::KT_VALUE_ARG_LIST))
-        .map(|al| {
-            al.children()
-                .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
-                .map(|a| {
-                    kt_value_arg_expr(&a)
-                        .map(|c| lower_expr(ctx, &c))
-                        .unwrap_or_else(|| ctx.absent_expr(node))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    // Collect function CstPtrs from KT_CLASS_BODY so anonymous method bodies can
-    // be lowered independently via a FunctionLoc whose path ends in this
-    // object literal and the method.
-    let methods: Box<[crate::AnonMethodInfo]> = child_node(node, SyntaxKind::KT_CLASS_BODY)
-        .map(|body| {
-            body.children()
-                .filter(|c| c.kind() == SyntaxKind::KT_FUN_DECL)
-                .map(|f| {
-                    // A `= expr` body has an EQ token as a direct child of the fun node.
-                    let has_expression_body =
-                        f.children_with_tokens().any(|c| c.kind() == SyntaxKind::EQ);
-                    crate::AnonMethodInfo {
-                        name: node_ident_text(&f).unwrap_or_else(|| SmolStr::new_inline("_")),
-                        cst_ptr: ptr_of(&f),
-                        has_expression_body,
-                    }
-                })
-                .collect::<Vec<_>>()
-                .into_boxed_slice()
-        })
-        .unwrap_or_default();
-
-    if let Some(body) = child_node(node, SyntaxKind::KT_CLASS_BODY) {
-        ctx.record_unlowered_capture_names(&body);
+        .and_then(|spec| child_node(spec, SyntaxKind::KT_VALUE_ARG_LIST));
+    let class_body = child_node(node, SyntaxKind::KT_CLASS_BODY);
+    let creation = lower_anonymous_class(
+        ctx,
+        node,
+        class_body.as_ref(),
+        base_type,
+        other_supertypes,
+        args.as_ref(),
+    );
+    if let Some(superclass) = specifiers.get(class_at) {
+        super::record_supertype_name(ctx, creation, superclass);
     }
-    let anon_type_id = ctx.alloc_anonymous_class(
+    creation
+}
+
+/// Lower the creation at `node` of an instance of an anonymous class with
+/// the body `class_body`: an object literal, or an enum entry with a body.
+/// Its members are bodies of their own, which a `FunctionLoc` reaches
+/// through this class.
+pub(crate) fn lower_anonymous_class<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    class_body: Option<&SyntaxNode>,
+    base_type: TypeRef,
+    other_supertypes: Box<[TypeRef]>,
+    args: Option<&SyntaxNode>,
+) -> ExprId<'db> {
+    let (args, _) = super::lower_value_args(ctx, args);
+    if let Some(class_body) = class_body {
+        ctx.record_unlowered_capture_names(class_body);
+    }
+    let (methods, bodies) = super::super::members::inner_bodies(node, class_body);
+    let anon_index = ctx.anonymous_classes.len() as u32;
+    let anonymous_type_id = ctx.alloc_anonymous_class(
         base_type.clone(),
         other_supertypes,
         false,
         node,
         methods,
-        crate::InnerBodies::default(),
+        bodies,
     );
+    if let Some(class_body) = class_body {
+        super::super::members::register_member_types(ctx, class_body, None, Some(anon_index));
+    }
     ctx.alloc_expr_with_ptr(
         Expr::NewAnonymous {
             base_type,
             args: args.into_boxed_slice(),
             type_args: Box::new([]),
-            anonymous_type_id: anon_type_id,
+            anonymous_type_id,
             outer: None,
         },
         node,
     )
 }
 
+/// The type `Array<Int>` names in `Array<Int>::class` or `Array<Int>::size`.
+/// The parser reads the operand as an expression, where a name with type
+/// arguments and no call's parentheses is a call node, and a qualified one
+/// is a call node around another.
+fn generic_type_operand(node: &SyntaxNode) -> Option<TypeRef> {
+    let is_call = child_node(node, SyntaxKind::KT_VALUE_ARG_LIST).is_some()
+        || child_node(node, SyntaxKind::KT_LAMBDA_EXPR).is_some();
+    if node.kind() != SyntaxKind::KT_CALL_EXPR || is_call {
+        return None;
+    }
+    let mut path = Vec::new();
+    let mut callee = node.children().next()?;
+    if callee.kind() == SyntaxKind::KT_CALL_EXPR {
+        return generic_type_operand(&callee);
+    }
+    while callee.kind() == SyntaxKind::KT_DOT_EXPR {
+        path.push(node_ident_text(&callee)?);
+        callee = callee.children().next()?;
+    }
+    if callee.kind() != SyntaxKind::KT_NAME_EXPR {
+        return None;
+    }
+    path.push(node_ident_text(&callee)?);
+    let mut path = path.iter().rev().map(|n| vlie_def::Name::new(n.as_str()));
+    let name = path.next_back()?;
+    let mut named = TypeRef::named(path.collect::<Box<[_]>>(), name);
+    if let TypeRef::Named { type_args, .. } = &mut named {
+        *type_args = kt_type_args(node).into_boxed_slice();
+    }
+    Some(named)
+}
+
 pub(super) fn lower_kt_callable_ref<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
 ) -> ExprId<'db> {
+    let is_class_ref = node
+        .children_with_tokens()
+        .any(|c| c.kind() == SyntaxKind::KT_CLASS_KW);
+    if is_class_ref {
+        let target = match node.children().next() {
+            Some(of) if is_kt_type(of.kind()) => ClassRefTarget::Type(kt_type_ref(&of)),
+            Some(of) => match generic_type_operand(&of) {
+                Some(type_ref) => ClassRefTarget::Type(type_ref),
+                None => ClassRefTarget::Expr(lower_expr(ctx, &of)),
+            },
+            None => ClassRefTarget::Expr(ctx.absent_expr(node)),
+        };
+        return ctx.alloc_expr_with_ptr(Expr::ClassRef(target), node);
+    }
     let mut children = node.children();
     // The referenced member is a KT_NAME_REF node — skip it when locating the
     // receiver/type qualifier (`Foo::bar` has a receiver; `::bar` does not).
@@ -391,6 +437,8 @@ pub(super) fn lower_kt_callable_ref<'db>(
     let (receiver, type_ref) = if let Some(first) = first {
         if is_kt_type(first.kind()) {
             (None, Some(kt_type_ref(&first)))
+        } else if let Some(type_ref) = generic_type_operand(&first) {
+            (None, Some(type_ref))
         } else {
             (Some(lower_expr(ctx, &first)), None)
         }
@@ -431,7 +479,7 @@ pub(super) fn lower_kt_string_template<'db>(
                 let value = kotlin_template_part_value(t.text(), raw);
                 let lit = ctx.alloc_expr(
                     Expr::Literal(Literal {
-                        kind: LiteralKind::String(value.into()),
+                        kind: LiteralKind::String(value),
                     }),
                     None,
                 );
@@ -446,12 +494,15 @@ pub(super) fn lower_kt_string_template<'db>(
                     t.text_range().start() + rowan::TextSize::from(dollars as u32),
                     t.text_range().end(),
                 );
-                let reference = ctx.alloc_expr(
+                let read = if name == "this" {
+                    Expr::This { qualifier: None }
+                } else {
                     Expr::Path(crate::Path {
                         segments: Box::new([name]),
-                    }),
-                    Some(CstPtr::new(range, SyntaxKind::STRING_REF)),
-                );
+                    })
+                };
+                let reference =
+                    ctx.alloc_expr(read, Some(CstPtr::new(range, SyntaxKind::STRING_REF)));
                 all_parts.push(reference);
             }
             rowan::NodeOrToken::Node(n) => {
@@ -465,7 +516,7 @@ pub(super) fn lower_kt_string_template<'db>(
     if all_parts.is_empty() {
         let empty = ctx.alloc_expr(
             Expr::Literal(Literal {
-                kind: LiteralKind::String(SmolStr::new_inline("")),
+                kind: LiteralKind::String("".into()),
             }),
             None,
         );
@@ -489,7 +540,9 @@ pub(super) fn lower_kt_annotated_expr<'db>(
     let annotations: Vec<AnnotationRef<'db>> = node
         .children()
         .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
-        .map(|a| lower_kt_annotation(ctx, &a))
+        // `@[A B(x)]` has an entry for each annotation.
+        .flat_map(|a| child_nodes(&a, SyntaxKind::KT_ANNOTATION_ENTRY))
+        .map(|entry| lower_kt_annotation(ctx, &entry))
         .collect();
     if annotations.is_empty() {
         inner
@@ -505,26 +558,11 @@ pub(super) fn lower_kt_annotated_expr<'db>(
 }
 
 fn lower_kt_annotation<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> AnnotationRef<'db> {
-    // The name (KT_NAME_REF) and value arguments live inside a KT_ANNOTATION_ENTRY; fall
-    // back to the KT_ANNOTATION node itself for older flat shapes.
-    let scope = child_node(node, SyntaxKind::KT_ANNOTATION_ENTRY).unwrap_or_else(|| node.clone());
-    let name = node_ident_text(&scope).unwrap_or_else(|| SmolStr::new_inline("Annotation"));
-    let arguments: Vec<ExprId<'db>> = child_node(&scope, SyntaxKind::KT_VALUE_ARG_LIST)
-        .map(|al| {
-            al.children()
-                .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
-                .map(|a| {
-                    kt_value_arg_expr(&a)
-                        .map(|c| lower_expr(ctx, &c))
-                        .unwrap_or_else(|| ctx.absent_expr(node))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let args = child_node(node, SyntaxKind::KT_VALUE_ARG_LIST);
     AnnotationRef {
-        name,
+        name: node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("Annotation")),
         qualifier: None,
-        arguments: arguments.into_boxed_slice(),
+        arguments: lower_value_args(ctx, args.as_ref()).0.into_boxed_slice(),
     }
 }
 
@@ -570,10 +608,18 @@ pub(super) fn lower_kt_range_expr<'db>(
         .next()
         .map(|c| lower_expr(ctx, &c))
         .unwrap_or_else(|| ctx.absent_expr(node));
+    let excludes_end = node
+        .children_with_tokens()
+        .any(|c| c.kind() == SyntaxKind::RANGE_UNTIL);
+    let operator = if excludes_end {
+        "rangeUntil"
+    } else {
+        "rangeTo"
+    };
     ctx.alloc_expr_with_ptr(
         Expr::Call {
             receiver: Some(lhs),
-            method_name: SmolStr::new_inline("rangeTo"),
+            method_name: SmolStr::new_static(operator),
             args: Box::new([rhs]),
             arg_names: Box::new([None]),
             type_args: Box::new([]),

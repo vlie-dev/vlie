@@ -2,8 +2,10 @@
 class B : I by f(p = { obj.apply { x = 1 } })
 
 ## Diagnostics
-  (count: 1)
+  (count: 3)
 K06001    KUnresolvedTypeRef                   Unresolved reference 'I' in type position. Import the type, add the dependency, or correct the name.  1:11..1:12    "I"
+K06004    KUnresolvedReference                 Unresolved reference 'f'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  1:16..1:46    "f(p = { obj.apply { x = 1 } })"
+K06004    KUnresolvedReference                 Unresolved reference 'obj'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  1:24..1:27    "obj"
 
 ## Lexer
 KT_CLASS_KW                  5  "class"
@@ -88,7 +90,7 @@ KT_SOURCE_FILE
                       WHITESPACE " "
                       L_BRACE "{"
                       KT_BLOCK
-                        KT_BINARY_EXPR
+                        KT_ASSIGNMENT_STMT
                           KT_NAME_EXPR
                             KT_NAME_REF
                               WHITESPACE " "

@@ -1,4 +1,5 @@
 ## Source
+//! expect: none
 // Kotlin's backtick escaping (`` `when` ``, needed to reference a name that
 // collides with a keyword) does not change the identifier itself — it is
 // purely syntax. The lexer keeps the backticks as part of the raw token
@@ -10,9 +11,7 @@ fun `when`(x: Int): Int = x
 
 fun test() {
     val result = `when`(1)
-              // ^^^^^^^^^ K06004
 }
 
 ## Diagnostics
-  (count: 1)
-K06004    KUnresolvedReference                 Unresolved reference 'when'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  11:18..11:27  "`when`(1)"
+  (count: 0)

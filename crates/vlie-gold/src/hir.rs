@@ -254,7 +254,7 @@ pub fn format_scopes<'db>(scopes: &BodyScopes<'db>) -> String {
     let mut s = String::new();
     writeln!(s, "Scopes {{").unwrap();
     writeln!(s, "  root: {:?}", scopes.root).unwrap();
-    for (id, data) in scopes.scopes.iter() {
+    for (id, data) in scopes.iter() {
         let parent_str = data
             .parent
             .map(|p| format!("{:?}", p))
@@ -367,14 +367,21 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
                 }
                 write!(f, ")")
             }
-            Expr::Super { qualifier } => {
+            Expr::Super {
+                qualifier,
+                supertype,
+            } => {
                 write!(f, "Expr::Super(")?;
+                if let Some(ty) = supertype {
+                    write!(f, "<{:?}>", ty)?;
+                }
                 if let Some(q) = qualifier {
                     write!(f, "{:?}", q)?;
                 }
                 write!(f, ")")
             }
             Expr::ClassLiteral(tr) => write!(f, "Expr::ClassLiteral({:?})", tr),
+            Expr::ClassRef(target) => write!(f, "Expr::ClassRef({:?})", target),
             Expr::Call {
                 receiver,
                 method_name,
@@ -441,9 +448,12 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
                     condition, then_branch, else_branch
                 )
             }
-            Expr::Loop { body, label } => {
+            Expr::Loop { body, step, label } => {
                 write!(f, "Expr::Loop(")?;
                 write!(f, "body: {:?}, ", body)?;
+                if let Some(s) = step {
+                    write!(f, "step: {:?}, ", s)?;
+                }
                 if let Some(l) = label {
                     write!(f, "label: {:?}", l)?;
                 }
@@ -572,14 +582,22 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
                 param_types,
                 return_type,
                 body,
-                param_defaults,
+                label,
+                signature,
             } => {
                 write!(f, "Expr::Lambda(")?;
                 write!(f, "params: {:?}, ", params)?;
                 write!(f, "param_types: {:?}, ", param_types)?;
                 write!(f, "return_type: {:?}, ", return_type)?;
-                if !param_defaults.is_empty() {
-                    write!(f, "param_defaults: {:?}, ", param_defaults)?;
+                if let Some(label) = label {
+                    write!(f, "label: {:?}, ", label)?;
+                }
+                if let Some(signature) = signature {
+                    write!(f, "receiver_type: {:?}, ", signature.receiver_type)?;
+                    write!(f, "type_params: {:?}, ", signature.type_params)?;
+                    if let Some(vararg) = signature.vararg {
+                        write!(f, "vararg: {:?}, ", vararg)?;
+                    }
                 }
                 write!(f, "body: {:?})", body)
             }
@@ -602,9 +620,18 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
                 body,
                 catches,
                 finally,
+                resource,
             } => {
-                write!(f, "Expr::Try({:?}, {:?}, {:?})", body, catches, finally)
+                write!(f, "Expr::Try({:?}, {:?}, {:?}", body, catches, finally)?;
+                if let Some(r) = resource {
+                    write!(f, ", resource: {:?}", r)?;
+                }
+                write!(f, ")")
             }
+            Expr::Assert { condition, message } => {
+                write!(f, "Expr::Assert({:?}, {:?})", condition, message)
+            }
+            Expr::ForEach { source, op } => write!(f, "Expr::ForEach({:?}, {:?})", source, op),
             Expr::Synchronized { lock, body } => {
                 write!(f, "Expr::Synchronized({:?}, {:?})", lock, body)
             }

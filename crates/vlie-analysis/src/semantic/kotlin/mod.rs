@@ -19,7 +19,7 @@ mod receivers;
 mod redeclaration;
 mod resolution;
 mod resolution_labels;
-pub(crate) mod visibility;
+mod visibility;
 
 /// Every Kotlin semantic check, in the order the driver runs them.
 pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
@@ -62,7 +62,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(delegation::KotlinDelegatedPropertyDeclarationCheck),
             Box::new(delegation::KotlinDelegateAnnotationTargetCheck),
             Box::new(visibility::KotlinExposedVisibilityCheck),
-            Box::new(visibility::KotlinInvisibleSetterCheck),
+            Box::new(visibility::KotlinInaccessibleTypeCheck),
             Box::new(receivers::KotlinNoThisCheck),
             Box::new(receivers::KotlinSuperNotAvailableCheck),
             Box::new(receivers::KotlinAmbiguousSuperCheck),

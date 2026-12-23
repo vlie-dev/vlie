@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_hir::{BodyWithSourceMap, FunctionLoc, ImplicitReceiverKind, ScopeIdx};
-use vlie_salsa::{Db, Language};
+use vlie_salsa::{Db, Language, TypeId};
 
 use crate::import_map::FileImportMap;
 use crate::receivers;
@@ -235,7 +235,8 @@ fn collect_locals<'db>(
 
 /// A local or anonymous class consults each class layer before capturing
 /// the declaring body's locals (JLS 15.9.5, 6.3). Ask the same lookup as a
-/// variable use to settle shadowing, including inherited fields.
+/// variable use to settle shadowing, including inherited fields. In Kotlin
+/// the captured local comes first.
 fn collect_captured<'db>(
     db: &'db dyn Db,
     map: &FileImportMap<'db>,
@@ -244,10 +245,21 @@ fn collect_captured<'db>(
     let mut result = Vec::new();
     let mut seen = FxHashSet::default();
     let mut current = func;
-    while let Some((creator, body, scope)) = super::captured_locals_scope(db, current) {
-        for local in collect_locals(db, map, creator, &body, scope) {
+    while let Some(site) = super::capture_site(db, current) {
+        let creator = site.owner;
+        for local in collect_locals(db, map, creator, &site.body, site.scope) {
             let name = local.name;
             if !seen.insert(name.clone()) {
+                continue;
+            }
+            if map.language.is_kotlin() {
+                if let CompletionCandidateKind::Local(binding) = local.kind {
+                    let owner = creator;
+                    result.push(CompletionCandidate {
+                        name,
+                        kind: CompletionCandidateKind::Captured { owner, binding },
+                    });
+                }
                 continue;
             }
             let targets = super::anonymous_class_scope(
@@ -291,7 +303,9 @@ fn value_candidate<'db>(target: &ResolvedName<'db>) -> Option<CompletionCandidat
 
 /// Layer 2: collect all members from Kotlin implicit receivers across the
 /// scope tower, in the order [`receivers::receivers_in_force`] walks them,
-/// which leaves out a receiver a DSL marker hides.
+/// which leaves out a receiver a DSL marker hides. An extension receiver
+/// has the members its type inherits as well as those it declares; the
+/// enclosing class's are the next layer's.
 fn collect_implicit_receiver_members<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
@@ -301,39 +315,78 @@ fn collect_implicit_receiver_members<'db>(
 ) -> Vec<CompletionCandidate<'db>> {
     let package = package_to_string(&file_import_map.package);
     let static_receivers = receivers::compute_static_receivers(db, file_import_map, func);
+    // Code outside a class can't access its private members, and a subclass
+    // inherits none.
+    let enclosing = super::enclosing_type_ids(db, func);
     let mut result = Vec::new();
     let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
-    for receiver in
-        receivers::receivers_in_force(db, file_import_map, bws, scope, &static_receivers)
+    for receiver in receivers::receivers_in_force(db, func.file(db), bws, scope, &static_receivers)
     {
-        let decl = vlie_def::type_decl_from(db, file_import_map.file, receiver.type_id);
-        for m in decl.members(db).iter() {
-            if !visible_by_origin(
-                db,
-                receiver.type_id,
-                m.visibility,
-                file_import_map.file,
-                &package,
-            ) {
-                continue;
-            }
-            let name = SmolStr::new(m.name.as_str());
-            if seen.insert(name.clone()) {
-                let kind = match receiver.kind {
-                    ImplicitReceiverKind::Extension => CompletionCandidateKind::Extension {
-                        receiver: receiver.type_id,
-                        member_index: m.member_index,
-                    },
-                    ImplicitReceiverKind::Dispatch => CompletionCandidateKind::Member {
-                        owner: receiver.type_id,
-                        member_index: m.member_index,
-                    },
+        match receiver.kind {
+            ImplicitReceiverKind::Extension => {
+                let mut offer = |owner, m: &vlie_def::MemberDecl| {
+                    let name = SmolStr::new(m.name.as_str());
+                    if seen.insert(name.clone()) {
+                        let kind = CompletionCandidateKind::Extension {
+                            receiver: owner,
+                            member_index: m.member_index,
+                        };
+                        result.push(CompletionCandidate { name, kind });
+                    }
                 };
-                result.push(CompletionCandidate { name, kind });
+                let mut walked: FxHashSet<TypeId<'db>> = FxHashSet::default();
+                let mut level = vec![receiver.type_id];
+                while !level.is_empty() {
+                    let mut above = Vec::new();
+                    for owner in level {
+                        if !walked.insert(owner) {
+                            continue;
+                        }
+                        for m in visible_members(db, file_import_map, owner, &package).iter() {
+                            let accessible = m.visibility != vlie_def::Visibility::Private
+                                || enclosing.contains(&owner);
+                            let inherited = owner == receiver.type_id
+                                || super::is_inherited_by(db, receiver.type_id, owner, m);
+                            if accessible && inherited {
+                                offer(owner, m);
+                            }
+                        }
+                        above.extend(super::supertypes_of(db, file_import_map.file, owner));
+                    }
+                    level = above;
+                }
+            }
+            ImplicitReceiverKind::Dispatch => {
+                for m in &visible_members(db, file_import_map, receiver.type_id, &package) {
+                    let name = SmolStr::new(m.name.as_str());
+                    if seen.insert(name.clone()) {
+                        let kind = CompletionCandidateKind::Member {
+                            owner: receiver.type_id,
+                            member_index: m.member_index,
+                        };
+                        result.push(CompletionCandidate { name, kind });
+                    }
+                }
             }
         }
     }
     result
+}
+
+/// The members `owner` declares that code of the file `map` serves can
+/// access.
+fn visible_members<'db>(
+    db: &'db dyn Db,
+    map: &FileImportMap<'db>,
+    owner: TypeId<'db>,
+    package: &str,
+) -> Vec<vlie_def::MemberDecl> {
+    vlie_def::type_decl_from(db, map.file, owner)
+        .members(db)
+        .iter()
+        .filter(|m| visible_by_origin(db, owner, m.visibility, map.file, package))
+        .cloned()
+        .collect()
 }
 
 /// Layer 3: collect all members of the function's enclosing class.
@@ -353,23 +406,17 @@ fn collect_enclosing_class_members<'db>(
     let Some(owner) = enclosing_type_id(db, func) else {
         return Vec::new();
     };
-    let decl = vlie_def::type_decl_from(db, file_import_map.file, owner);
-    let from_file = func.file(db);
-    let from_package = package_to_string(&file_import_map.package);
-    let mut result = Vec::new();
-    for m in decl.members(db).iter() {
-        if !visible_by_origin(db, owner, m.visibility, from_file, &from_package) {
-            continue;
-        }
-        result.push(CompletionCandidate {
+    let package = package_to_string(&file_import_map.package);
+    visible_members(db, file_import_map, owner, &package)
+        .into_iter()
+        .map(|m| CompletionCandidate {
             name: SmolStr::new(m.name.as_str()),
             kind: CompletionCandidateKind::Member {
                 owner,
                 member_index: m.member_index,
             },
-        });
-    }
-    result
+        })
+        .collect()
 }
 
 /// Layers 4-8: collect candidates from explicit imports, same-package types,
@@ -405,8 +452,8 @@ fn collect_import_candidates<'db>(
     for (name, targets) in &map.explicit {
         for target in targets
             .iter()
-            .filter_map(super::import_target_to_resolved)
-            .map(|r| super::source_facade_member_as_name(db, r))
+            .filter_map(|target| super::import_target_to_resolved(db, map.file, target))
+            .map(|r| super::kotlin_scopes::source_facade_member_as_name(db, r))
             .filter(&accessible)
         {
             match target {
@@ -425,8 +472,11 @@ fn collect_import_candidates<'db>(
     // its top-level declarations directly.
     let kotlin = matches!(map.language, Language::Kotlin | Language::KotlinScript);
     if kotlin && ns != Namespace::Type {
-        super::own_file_top_level_names(db, map.file, |name, target| {
-            if let Some(kind) = value_candidate(&target) {
+        super::kotlin_scopes::own_file_top_level_names(db, map.file, |name, target| {
+            // An extension property is no value without its receiver.
+            if !super::shared::is_extension_property(db, map.file, &target)
+                && let Some(kind) = value_candidate(&target)
+            {
                 offer(&SmolStr::new(name), kind);
             }
         });
@@ -487,9 +537,7 @@ fn collect_import_candidates<'db>(
                         owner: *type_id,
                         member_index: m.member_index,
                     };
-                    if matches!(star.source, StarImportSource::Static(_))
-                        && !super::is_static_imported_member(db, map.file, &target)
-                    {
+                    if !super::is_static_imported_member(db, map.file, &target) {
                         continue;
                     }
                     if accessible(&target)

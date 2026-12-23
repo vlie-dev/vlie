@@ -485,7 +485,10 @@ impl<'a, 'db> Scope<'a, 'db> {
                                     || (tracking.this
                                         && matches!(
                                             body.exprs[*r],
-                                            Expr::Super { qualifier: None }
+                                            Expr::Super {
+                                                qualifier: None,
+                                                ..
+                                            }
                                         ))
                             }
                         };

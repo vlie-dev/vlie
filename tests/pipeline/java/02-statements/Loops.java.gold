@@ -524,9 +524,9 @@ Body {
     Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 153..157, kind: POSTFIX_EXPR })
     Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(12)) @None
     Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
-    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
-    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(15)) @Some(CstPtr { range: 130..166, kind: FOR_STMT })
-    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(17)) @Some(CstPtr { range: 166..176, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(15)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(16)) @Some(CstPtr { range: 130..166, kind: FOR_STMT })
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(18)) @Some(CstPtr { range: 166..176, kind: RETURN_STMT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 127..129, kind: LITERAL_EXPR })
@@ -542,14 +542,15 @@ Body {
     Idx::<Expr<'_>>(10) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(11) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(4)) @None
     Idx::<Expr<'_>>(12) = Expr::If(Idx::<Expr<'_>>(11), Idx::<Expr<'_>>(10), None) @None
-    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(2)], tail: None, ) @None
-    Idx::<Expr<'_>>(14) = Expr::Loop(body: Idx::<Expr<'_>>(13), ) @Some(CstPtr { range: 130..166, kind: FOR_STMT })
-    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 130..166, kind: FOR_STMT })
-    Idx::<Expr<'_>>(16) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 173..175, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(17) = Expr::Return(value: Idx::<Expr<'_>>(16), target: None) @Some(CstPtr { range: 166..176, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(18) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 117..178, kind: BLOCK })
+    Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @None
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(15) = Expr::Loop(body: Idx::<Expr<'_>>(13), step: Idx::<Expr<'_>>(14), ) @Some(CstPtr { range: 130..166, kind: FOR_STMT })
+    Idx::<Expr<'_>>(16) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 130..166, kind: FOR_STMT })
+    Idx::<Expr<'_>>(17) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 173..175, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(18) = Expr::Return(value: Idx::<Expr<'_>>(17), target: None) @Some(CstPtr { range: 166..176, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(19) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 117..178, kind: BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(18))
+  body_expr: Some(Idx::<Expr<'_>>(19))
 }
 
 ## Scopes (Loops.sum_for)
@@ -592,13 +593,13 @@ Body {
     Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 239..241, kind: NAME_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 244..246, kind: NAME_EXPR })
     Idx::<Expr<'_>>(4) = Expr::CompoundAssign(Idx::<Expr<'_>>(2), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 239..246, kind: ASSIGN_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "iterator", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(5) = Expr::ForEach(Idx::<Expr<'_>>(1), Start) @None
     Idx::<Expr<'_>>(6) = Expr::LocalRef(Idx::<Binding<'_>>(3)) @None
-    Idx::<Expr<'_>>(7) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "hasNext", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(7) = Expr::ForEach(Idx::<Expr<'_>>(6), HasNext) @None
     Idx::<Expr<'_>>(8) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(9) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(7)) @None
     Idx::<Expr<'_>>(10) = Expr::If(Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(8), None) @None
-    Idx::<Expr<'_>>(11) = Expr::Call(recv: Idx::<Expr<'_>>(6), method: "next", args: [], type_args: []) @None
+    Idx::<Expr<'_>>(11) = Expr::ForEach(Idx::<Expr<'_>>(6), Next) @None
     Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @None
     Idx::<Expr<'_>>(13) = Expr::Loop(body: Idx::<Expr<'_>>(12), ) @None
     Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 222..247, kind: FOR_EACH_STMT })
@@ -653,6 +654,7 @@ Scopes {
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
   <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Block               Unit
   130..166    " for (int i = 0; i < n; i++) s += i;"  Loop                Unit
   130..166    " for (int i = 0; i < n; i++) s += i;"  Block               Unit
   173..175    " s"                  Path                Int
@@ -665,13 +667,13 @@ Scopes {
   239..241    " s"                  Path                Int
   244..246    " x"                  Path                Int
   239..246    " s += x"             CompoundAssign      Int
-  <no range>  <?>                   Call                Array<Int>!
+  <no range>  <?>                   ForEach             Array<Int>!
   <no range>  <?>                   LocalRef            Array<Int>!
-  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   ForEach             Boolean
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
-  <no range>  <?>                   Call                Int
+  <no range>  <?>                   ForEach             Int
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   Loop                Unit
   222..247    " for (int x : xs) s += x;"  Block               Unit

@@ -86,6 +86,8 @@ pub enum ImportTarget<'db> {
         owner: TypeId<'db>,
         member_index: u32,
     },
+    /// Resolved to a Kotlin typealias, which stands for another type.
+    TypeAlias(vlie_def::TypeAliasLoc<'db>),
     /// The import path could not be resolved (diagnostic already emitted).
     Unresolved,
 }
@@ -97,6 +99,7 @@ impl<'db> std::fmt::Debug for ImportTarget<'db> {
             ImportTarget::Member { member_index, .. } => {
                 write!(f, "ImportTarget::Member {{ member_index: {member_index} }}")
             }
+            ImportTarget::TypeAlias(_) => write!(f, "ImportTarget::TypeAlias(...)"),
             ImportTarget::Unresolved => write!(f, "ImportTarget::Unresolved"),
         }
     }

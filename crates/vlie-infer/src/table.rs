@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_salsa::Db;
-use vlie_types::{InferTy, InferenceVarId, PrimitiveType, Type, TypeKind};
+use vlie_types::{InferTy, InferenceVarId, PrimitiveType, Type};
 
 /// Data associated with a single inference variable.
 #[derive(Clone, Default)]
@@ -263,22 +263,26 @@ impl<'db> InferenceTable<'db> {
                 {
                     return *t;
                 }
-                Type::new_primitive(db, PrimitiveType::Int)
+                crate::kotlin_view::value_type(db, self.view, PrimitiveType::Int)
             }
             // A `long`/`float`-suffixed literal (`1L`, `1f`) is fixed at its
             // own suffix-implied type — unlike an unsuffixed literal, it
             // never narrows/widens to a differently-sized expected type (JLS
             // §5.2's constant-narrowing conversion only applies to a
             // suffixless `int` literal assigned to `byte`/`short`/`char`).
-            InferTy::LongLiteral => Type::new_primitive(db, PrimitiveType::Long),
-            InferTy::FloatLiteral => Type::new_primitive(db, PrimitiveType::Float),
+            InferTy::LongLiteral => {
+                crate::kotlin_view::value_type(db, self.view, PrimitiveType::Long)
+            }
+            InferTy::FloatLiteral => {
+                crate::kotlin_view::value_type(db, self.view, PrimitiveType::Float)
+            }
             InferTy::DoubleLiteral => {
                 if let Some(InferTy::Resolved(t)) = expected
                     && is_floating_type(*t, db)
                 {
                     return *t;
                 }
-                Type::new_primitive(db, PrimitiveType::Double)
+                crate::kotlin_view::value_type(db, self.view, PrimitiveType::Double)
             }
         }
     }
@@ -286,8 +290,8 @@ impl<'db> InferenceTable<'db> {
 
 fn is_integral_type<'db>(ty: Type<'db>, db: &'db dyn Db) -> bool {
     matches!(
-        ty.kind(db),
-        TypeKind::Primitive(
+        crate::kotlin_view::primitive_of(db, ty),
+        Some(
             PrimitiveType::Byte
                 | PrimitiveType::Short
                 | PrimitiveType::Int
@@ -299,8 +303,8 @@ fn is_integral_type<'db>(ty: Type<'db>, db: &'db dyn Db) -> bool {
 
 fn is_floating_type<'db>(ty: Type<'db>, db: &'db dyn Db) -> bool {
     matches!(
-        ty.kind(db),
-        TypeKind::Primitive(PrimitiveType::Float | PrimitiveType::Double)
+        crate::kotlin_view::primitive_of(db, ty),
+        Some(PrimitiveType::Float | PrimitiveType::Double)
     )
 }
 
@@ -362,12 +366,19 @@ mod tests {
         assert_eq!(result, Type::new_error(db.db()));
     }
 
+    /// What a Kotlin reader's literal of `primitive` is: a class.
+    fn kotlin_value(db: &dyn Db, primitive: PrimitiveType) -> Type<'_> {
+        let ty = crate::kotlin_view::value_type(db, vlie_def::ClassViewKey::POOL, primitive);
+        assert!(matches!(ty.kind(db), vlie_types::TypeKind::Applied { .. }));
+        ty
+    }
+
     #[test]
     fn resolve_completely_int_literal_defaults_to_int() {
         let db = db();
         let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
         let result = table.resolve_completely(InferTy::IntLiteral, None, db.db());
-        assert_eq!(result, Type::new_primitive(db.db(), PrimitiveType::Int));
+        assert_eq!(result, kotlin_value(db.db(), PrimitiveType::Int));
     }
 
     #[test]
@@ -375,7 +386,7 @@ mod tests {
         let db = db();
         let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
         let result = table.resolve_completely(InferTy::DoubleLiteral, None, db.db());
-        assert_eq!(result, Type::new_primitive(db.db(), PrimitiveType::Double));
+        assert_eq!(result, kotlin_value(db.db(), PrimitiveType::Double));
     }
 
     #[test]
@@ -383,7 +394,7 @@ mod tests {
         let db = db();
         let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
         let result = table.resolve_completely(InferTy::LongLiteral, None, db.db());
-        assert_eq!(result, Type::new_primitive(db.db(), PrimitiveType::Long));
+        assert_eq!(result, kotlin_value(db.db(), PrimitiveType::Long));
     }
 
     #[test]
@@ -391,7 +402,7 @@ mod tests {
         let db = db();
         let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
         let result = table.resolve_completely(InferTy::FloatLiteral, None, db.db());
-        assert_eq!(result, Type::new_primitive(db.db(), PrimitiveType::Float));
+        assert_eq!(result, kotlin_value(db.db(), PrimitiveType::Float));
     }
 
     #[test]

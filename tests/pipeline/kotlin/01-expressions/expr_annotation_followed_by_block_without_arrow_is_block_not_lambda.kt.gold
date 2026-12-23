@@ -113,10 +113,12 @@ KT_SOURCE_FILE
                 KT_ANNOTATION
                   WHITESPACE " "
                   AT "@"
-                  IDENT "Ann"
-                  KT_VALUE_ARG_LIST
-                    L_PAREN "("
-                    R_PAREN ")"
+                  KT_ANNOTATION_ENTRY
+                    KT_NAME_REF
+                      IDENT "Ann"
+                    KT_VALUE_ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
                 KT_BLOCK
                   WHITESPACE " "
                   L_BRACE "{"

@@ -7,6 +7,37 @@ pub(super) use super::*;
 
 /// Parse a full Kotlin source file: package + imports + declarations.
 pub(crate) fn parse_source_file(p: &mut Parser) {
+    parse_file_header(p);
+    while !p.at_end() {
+        // Standalone `;` between top-level declarations is valid Kotlin.
+        if p.eat(SyntaxKind::SEMICOLON) {
+            continue;
+        }
+        let cp = p.checkpoint();
+        if !parse_declaration(p) {
+            p.rollback(cp);
+            p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
+        }
+    }
+}
+
+/// Parse a Kotlin script: package + imports + statements. A property here
+/// may have accessors, unlike one in a function body.
+pub(crate) fn parse_script_file(p: &mut Parser) {
+    parse_file_header(p);
+    while !p.at_end() {
+        crate::parser::kotlin::statements::parse_statements(p);
+        // Only an unmatched `}` ends the statements before the file does.
+        if !p.at_end() {
+            p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInStatement);
+        }
+    }
+}
+
+/// Parse what precedes a file's declarations: a `#!` line, file annotations,
+/// the package directive and the imports.
+fn parse_file_header(p: &mut Parser) {
+    p.eat(SyntaxKind::SHEBANG);
     // File-level annotations: @file:Suppress(...), @file:JvmName(...)
     while p.at(SyntaxKind::AT) {
         // Check if this is @file: annotation
@@ -28,19 +59,6 @@ pub(crate) fn parse_source_file(p: &mut Parser) {
     // Import list
     while p.at(SyntaxKind::IDENT) && p.current_text() == "import" {
         parse_import_directive(p);
-    }
-
-    // Top-level declarations
-    while !p.at_end() {
-        // Standalone `;` between top-level declarations is valid Kotlin.
-        if p.eat(SyntaxKind::SEMICOLON) {
-            continue;
-        }
-        let cp = p.checkpoint();
-        if !parse_declaration(p) {
-            p.rollback(cp);
-            p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
-        }
     }
 }
 

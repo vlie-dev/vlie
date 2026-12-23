@@ -53,11 +53,11 @@ pub(super) fn infer_method_ref_combine<'db>(
     // the owner search below would find nothing and type it `Object`.
     if receiver.is_none()
         && method_name == "new"
-        && let Some(array @ TypeRef::Array { .. }) = type_ref
+        && let Some(array @ TypeRef::Array { .. }) = type_ref.map(TypeRef::unannotated)
     {
         let ret =
             super::resolve::resolve_type_ref_in_body_scope(ctx, array, ctx.expr_position(expr_id));
-        let int = Type::new_primitive(ctx.db, vlie_types::PrimitiveType::Int);
+        let int = ctx.value_type(vlie_types::PrimitiveType::Int);
         return InferTy::Resolved(Type::new(
             ctx.db,
             TypeKind::Function {
@@ -112,7 +112,7 @@ pub(super) fn infer_method_ref_combine<'db>(
             }
             return super::callable_ref::infer_unqualified_reference(ctx, expr_id, method_name);
         }
-        return InferTy::Resolved(object_type(ctx.db, ctx.view));
+        return ctx.error_ty();
     };
 
     let tid = site.tid;
@@ -454,11 +454,10 @@ pub(super) fn infer_method_ref_combine<'db>(
                 Nullability::NotNull,
             ))
         }
-        // A reference whose method can't be read, or a Kotlin one to a
-        // property or an extension, has no type to give, and an `Object`
-        // would meet no functional interface or function type and pin the
-        // call it is passed to (invariant 1).
-        None => InferTy::Resolved(Type::new_error(ctx.db)),
+        // A reference whose method can't be read has no type to give, and an
+        // `Object` would meet no function type and pin the call it is passed
+        // to (invariant 1).
+        None => ctx.error_ty(),
     }
 }
 
@@ -562,7 +561,12 @@ pub(super) fn method_ref_owner<'db>(
     else {
         return None;
     };
-    if receiver.is_none() && matches!(type_ref, Some(TypeRef::Array { .. })) {
+    if receiver.is_none()
+        && matches!(
+            type_ref.as_ref().map(TypeRef::unannotated),
+            Some(TypeRef::Array { .. })
+        )
+    {
         return Some(MethodRefOwner::Array);
     }
     let site = reference_site(ctx, expr_id)?;
@@ -588,7 +592,7 @@ fn method_ref_qualifier<'db>(
     else {
         return None;
     };
-    match (receiver, type_ref) {
+    match (receiver, type_ref.as_ref().map(TypeRef::unannotated)) {
         (Some(r), _) => {
             let ty = resolved_receiver.or_else(|| match ctx.expr_ty(*r) {
                 InferTy::Resolved(ty) => Some(ty),
@@ -1076,14 +1080,14 @@ fn array_constructor_ref_type<'db>(
 ) -> Option<Type<'db>> {
     let Expr::MethodRef {
         receiver: None,
-        type_ref: Some(array @ TypeRef::Array { .. }),
+        type_ref: Some(array),
         method_name,
         ..
     } = &ctx.bwsm.body.exprs[expr_id]
     else {
         return None;
     };
-    if method_name != "new" {
+    if method_name != "new" || !matches!(array.unannotated(), TypeRef::Array { .. }) {
         return None;
     }
     let ret =
@@ -1288,7 +1292,7 @@ pub(super) fn exact_method_ref_function_type<'db>(
     expr_id: ExprId<'db>,
 ) -> Option<Type<'db>> {
     if let Some(ret) = array_constructor_ref_type(ctx, expr_id) {
-        let int = Type::new_primitive(ctx.db, vlie_types::PrimitiveType::Int);
+        let int = ctx.value_type(vlie_types::PrimitiveType::Int);
         return Some(Type::new(
             ctx.db,
             TypeKind::Function {
@@ -1332,7 +1336,7 @@ pub(super) fn exact_method_ref_params<'db>(
     expr_id: ExprId<'db>,
 ) -> Option<ExactMethodRef<'db>> {
     if array_constructor_ref_type(ctx, expr_id).is_some() {
-        let int = Type::new_primitive(ctx.db, vlie_types::PrimitiveType::Int);
+        let int = ctx.value_type(vlie_types::PrimitiveType::Int);
         return Some(ExactMethodRef {
             params: Box::new([int]),
             receiver: None,
@@ -1546,7 +1550,7 @@ fn exact_method<'db>(
             let ty = as_member(owner, &receiver_args(owner), ty);
             let ty = method_ref_declared_result(ctx, tid, owner, name, ty);
             // `void` is a result no function type changes either.
-            (concrete(ctx, ty) || matches!(ty.kind(db), TypeKind::Unit)).then_some(ty)
+            (concrete(ctx, ty) || crate::kotlin_view::is_unit(db, ty)).then_some(ty)
         }
         _ => None,
     };
@@ -1740,11 +1744,15 @@ pub(super) fn member_indices<'db>(
             .map(|m| m.member_index)
             .collect();
     }
-    decl.members_by_name(ctx.db, &vlie_def::Name::new(method_name))
-        .iter()
-        .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
-        .map(|m| m.member_index)
-        .collect()
+    decl.members_named_in(
+        ctx.db,
+        ctx.file_import_map.language,
+        &vlie_def::Name::new(method_name),
+    )
+    .iter()
+    .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+    .map(|m| m.member_index)
+    .collect()
 }
 
 /// All methods visible through a qualifier, before applying a target type.
@@ -2535,7 +2543,7 @@ fn member_signature_direct<'db>(
                     // A Kotlin expression body gives the function its type.
                     None if m.has_expression_body => expression_body_result(ctx, tid, idx as u32)
                         .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db))),
-                    None => CandidateResult::declared(Type::new_unit(ctx.db)),
+                    None => CandidateResult::declared(ctx.unit_type()),
                 };
                 let is_static = m.modifiers.contains(Modifiers::STATIC);
                 return Some((params, ret, is_static, Some(idx as u32)));
@@ -2586,7 +2594,11 @@ fn member_signature_direct<'db>(
         ));
     }
     let m = decl
-        .members_by_name(ctx.db, &vlie_def::Name::new(method_name))
+        .members_named_in(
+            ctx.db,
+            ctx.file_import_map.language,
+            &vlie_def::Name::new(method_name),
+        )
         .iter()
         .find(|m| matches!(m.kind, MemberDeclKind::Method { .. }))?
         .clone();
@@ -2616,7 +2628,10 @@ fn member_signature_direct<'db>(
 /// a postponed or unknown variable holds is refined from it; a proper
 /// result still checks the literal against itself, constant narrowing
 /// included.
-fn standalone_result<'db>(ctx: &InferenceContext<'db>, ty: InferTy<'db>) -> InferTy<'db> {
+pub(super) fn standalone_result<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: InferTy<'db>,
+) -> InferTy<'db> {
     match ty {
         InferTy::IntLiteral
         | InferTy::LongLiteral
@@ -2652,7 +2667,10 @@ fn kotlin_literal_result<'db>(
     );
     match expected {
         Some((t, primitive)) if own == primitive => t,
-        _ => crate::kotlin_view::kotlin_class_of_primitive(db, own).unwrap_or(own),
+        _ => match own.kind(db) {
+            TypeKind::Primitive(p) => crate::kotlin_view::value_type(db, ctx.view, *p),
+            _ => own,
+        },
     }
 }
 
@@ -2676,6 +2694,16 @@ pub(super) fn is_kotlin_local_function<'db>(
         })
 }
 
+/// Whether the Kotlin lambda literal `lambda` gives `Unit` whatever its last
+/// statement is, because the function type expected of it has the result
+/// `ret`, which is `Unit`. An anonymous function has the result it declares.
+fn coerces_to_unit<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, ret: Type<'db>) -> bool {
+    !super::flow::is_java(ctx)
+        && !is_kotlin_local_function(ctx, lambda)
+        && (crate::kotlin_view::is_unit(ctx.db, ret)
+            || ret.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinUnit))
+}
+
 /// Whether a Kotlin `fun` expression or local `fun` is written with a block
 /// body (`fun f() { ... }`) rather than an expression body (`fun f() = e`).
 /// The source node decides, because an expression body such as
@@ -2692,12 +2720,102 @@ fn is_block_body<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool 
         .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_BLOCK)
 }
 
+/// The receiver type `fun A.f()` or `fun A.()` writes.
+fn written_receiver<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> Option<Type<'db>> {
+    let Expr::Lambda {
+        signature: Some(signature),
+        ..
+    } = &ctx.bwsm.body.exprs[lambda]
+    else {
+        return None;
+    };
+    let receiver = signature.receiver_type.as_ref()?;
+    let at = ctx.expr_position(lambda);
+    Some(super::resolve::resolve_type_ref_in_body_scope(
+        ctx, receiver, at,
+    ))
+}
+
+/// The type of the parameter `param` of a function literal with `signature`,
+/// written as `written`: a `vararg` parameter is the array of its arguments.
+fn parameter_type<'db>(
+    ctx: &InferenceContext<'db>,
+    signature: Option<&vlie_hir::FunctionSignature<'db>>,
+    param: vlie_hir::PatId<'db>,
+    written: Type<'db>,
+) -> Type<'db> {
+    if signature.is_some_and(|signature| signature.vararg == Some(param)) {
+        crate::kotlin_view::vararg_parameter(ctx.db, ctx.view, written)
+    } else {
+        written
+    }
+}
+
+/// The function type a Kotlin local function's own signature gives, for the
+/// calls its body makes to it. `None` when an expression body leaves the
+/// result to be inferred, which such a call can't take part in.
+pub(super) fn declared_function_type<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) -> Option<Type<'db>> {
+    if !is_kotlin_local_function(ctx, lambda) {
+        return None;
+    }
+    let Expr::Lambda {
+        params,
+        param_types,
+        return_type,
+        signature,
+        ..
+    } = &ctx.bwsm.body.exprs[lambda]
+    else {
+        return None;
+    };
+    let at = ctx.expr_position(lambda);
+    let resolve = |tr| super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at);
+    let ret = match return_type {
+        Some(tr) => resolve(tr),
+        None if is_block_body(ctx, lambda) => ctx.unit_type(),
+        None => return None,
+    };
+    let params = params
+        .iter()
+        .zip(param_types)
+        .map(|(&param, tr)| {
+            let written = tr.as_ref().map(resolve)?;
+            Some(parameter_type(ctx, signature.as_deref(), param, written))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Type::new(
+        ctx.db,
+        TypeKind::Function {
+            receiver: written_receiver(ctx, lambda),
+            params: params.into_boxed_slice(),
+            ret,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    ))
+}
+
+/// The `label@` a function literal is written under.
+pub(super) fn lambda_label<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) -> Option<vlie_hir::LabelId> {
+    match &ctx.bwsm.body.exprs[lambda] {
+        Expr::Lambda { label, .. } => *label,
+        _ => None,
+    }
+}
+
 /// Save the facts available on entry and collect local returns for this body.
 pub(super) fn begin_lambda_body<'db>(
     ctx: &mut InferenceContext<'db>,
     lambda: ExprId<'db>,
     body: ExprId<'db>,
     in_place: Option<vlie_def::InvocationKind>,
+    target: Option<InferTy<'db>>,
 ) {
     if in_place == Some(vlie_def::InvocationKind::AtLeastOnce) {
         super::flow::clear_assigned_narrowings(ctx, body);
@@ -2707,10 +2825,10 @@ pub(super) fn begin_lambda_body<'db>(
         LambdaReturnKind::Java
     } else if is_kotlin_local_function(ctx, lambda) {
         LambdaReturnKind::KotlinLocalFun {
-            explicit_label: ctx.bwsm.source_map.labeled_exprs.get(&lambda).copied(),
+            explicit_label: lambda_label(ctx, lambda),
         }
     } else {
-        let explicit_label = ctx.bwsm.source_map.labeled_exprs.get(&lambda).copied();
+        let explicit_label = lambda_label(ctx, lambda);
         let implicit_label = if explicit_label.is_none() {
             ctx.implicit_lambda_labels.get(&lambda).cloned()
         } else {
@@ -2724,6 +2842,7 @@ pub(super) fn begin_lambda_body<'db>(
     ctx.lambda_return_frames.push(LambdaReturnFrame {
         lambda,
         kind,
+        target,
         return_exits: Vec::new(),
         return_tys: Vec::new(),
     });
@@ -2766,7 +2885,7 @@ pub(super) fn finish_lambda_body<'db>(
         && matches!(frame.kind, LambdaReturnKind::KotlinLocalFun { .. })
         && is_block_body(ctx, lambda);
     let normal_ty = if completes_with_unit {
-        InferTy::Resolved(Type::new_unit(ctx.db))
+        InferTy::Resolved(ctx.unit_type())
     } else {
         raw_body_ty
     };
@@ -2783,17 +2902,16 @@ pub(super) fn finish_lambda_body<'db>(
     combined.unwrap_or(normal_ty)
 }
 
-/// Record a `return` expression against the innermost matching active lambda
-/// or anonymous-function frame, if any. Returns `true` when the return targets
-/// an active callable frame rather than the root function.
-pub(super) fn record_local_lambda_return<'db>(
-    ctx: &mut InferenceContext<'db>,
+/// The index of the active function literal frame the `return` expression
+/// `ret_expr` with the label `target` returns from, `None` when that is the
+/// function under inference.
+fn return_frame<'db>(
+    ctx: &InferenceContext<'db>,
     ret_expr: ExprId<'db>,
     target: Option<vlie_hir::LabelId>,
-    value_ty: Option<InferTy<'db>>,
-) -> bool {
+) -> Option<usize> {
     if ctx.lambda_return_frames.is_empty() {
-        return false;
+        return None;
     }
     let label_name: Option<&str> = match target {
         Some(id) => Some(ctx.bwsm.body.labels[id].name.as_str()),
@@ -2805,52 +2923,62 @@ pub(super) fn record_local_lambda_return<'db>(
             .map(|s| s.as_str()),
     };
     let is_unlabeled = target.is_none() && label_name.is_none();
-    let matched_idx = {
-        let mut found = None;
-        for (idx, frame) in ctx.lambda_return_frames.iter().enumerate().rev() {
-            if is_unlabeled {
-                match &frame.kind {
-                    LambdaReturnKind::Java | LambdaReturnKind::KotlinLocalFun { .. } => {
-                        found = Some(idx);
-                        break;
-                    }
-                    LambdaReturnKind::KotlinLambda { .. } => continue,
+    let mut found = None;
+    for (idx, frame) in ctx.lambda_return_frames.iter().enumerate().rev() {
+        if is_unlabeled {
+            match &frame.kind {
+                LambdaReturnKind::Java | LambdaReturnKind::KotlinLocalFun { .. } => {
+                    found = Some(idx);
+                    break;
                 }
-            } else {
-                match &frame.kind {
-                    LambdaReturnKind::Java => break,
-                    LambdaReturnKind::KotlinLocalFun { explicit_label } => {
-                        if explicit_label.is_some() && *explicit_label == target {
-                            found = Some(idx);
-                        }
-                        // A `return@` cannot cross a Kotlin function boundary.
-                        break;
+                LambdaReturnKind::KotlinLambda { .. } => continue,
+            }
+        } else {
+            match &frame.kind {
+                LambdaReturnKind::Java => break,
+                LambdaReturnKind::KotlinLocalFun { explicit_label } => {
+                    if explicit_label.is_some() && *explicit_label == target {
+                        found = Some(idx);
                     }
-                    LambdaReturnKind::KotlinLambda {
-                        explicit_label,
-                        implicit_label,
-                    } => {
-                        if let Some(exp) = *explicit_label {
-                            if Some(exp) == target {
-                                found = Some(idx);
-                                break;
-                            }
-                        } else if implicit_label.as_deref() == label_name {
+                    // A `return@` cannot cross a Kotlin function boundary.
+                    break;
+                }
+                LambdaReturnKind::KotlinLambda {
+                    explicit_label,
+                    implicit_label,
+                } => {
+                    if let Some(exp) = *explicit_label {
+                        if Some(exp) == target {
                             found = Some(idx);
                             break;
                         }
+                    } else if implicit_label.as_deref() == label_name {
+                        found = Some(idx);
+                        break;
                     }
                 }
             }
         }
-        found
-    };
+    }
+    found
+}
+
+/// Record a `return` expression against the innermost matching active lambda
+/// or anonymous-function frame, if any. Returns `true` when the return targets
+/// an active callable frame rather than the root function.
+pub(super) fn record_local_lambda_return<'db>(
+    ctx: &mut InferenceContext<'db>,
+    ret_expr: ExprId<'db>,
+    target: Option<vlie_hir::LabelId>,
+    value_ty: Option<InferTy<'db>>,
+) -> bool {
+    let matched_idx = return_frame(ctx, ret_expr, target);
     let Some(idx) = matched_idx else {
         return false;
     };
     let snapshot = ctx.refinements.snapshot_top();
     let try_depth = ctx.refinements.try_depth();
-    let ret_ty = value_ty.unwrap_or_else(|| InferTy::Resolved(Type::new_unit(ctx.db)));
+    let ret_ty = value_ty.unwrap_or_else(|| InferTy::Resolved(ctx.unit_type()));
     let frame = &mut ctx.lambda_return_frames[idx];
     frame.return_exits.push((try_depth, snapshot));
     frame.return_tys.push(ret_ty);
@@ -2863,7 +2991,8 @@ fn infer_lambda_body<'db>(
     body: ExprId<'db>,
 ) -> InferTy<'db> {
     ctx.lambda_depth += 1;
-    begin_lambda_body(ctx, lambda, body, None);
+    let target = ctx.return_target();
+    begin_lambda_body(ctx, lambda, body, None, target);
     let raw_ty = infer_expr(ctx, body);
     let ty = finish_lambda_body(ctx, lambda, raw_ty);
     ctx.lambda_depth -= 1;
@@ -3117,14 +3246,18 @@ fn collect_reachable_return_values<'db>(
     }
 }
 
-/// What an `Expr::Lambda` writes.
-#[derive(Clone, Copy)]
-pub(super) struct LambdaParts<'a, 'db> {
-    pub(super) params: &'a [vlie_hir::PatId<'db>],
-    pub(super) param_types: &'a [Option<vlie_def::TypeRef>],
-    pub(super) return_type: Option<&'a vlie_def::TypeRef>,
-    pub(super) param_defaults: &'a [Option<ExprId<'db>>],
-    pub(super) body: ExprId<'db>,
+/// The type a Kotlin `return` gives its value to: the declared result of the
+/// function under inference, or the one of the function literal it returns
+/// from. `None` where neither is known.
+pub(super) fn kotlin_return_target<'db>(
+    ctx: &InferenceContext<'db>,
+    ret_expr: ExprId<'db>,
+    label: Option<vlie_hir::LabelId>,
+) -> Option<InferTy<'db>> {
+    match return_frame(ctx, ret_expr, label) {
+        Some(frame) => ctx.lambda_return_frames[frame].target.clone(),
+        None => ctx.return_targets.first().cloned().flatten(),
+    }
 }
 
 /// Schedule a lambda in the non-recursive walk.
@@ -3140,15 +3273,11 @@ pub(super) fn schedule_lambda<'db>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
     expr_id: ExprId<'db>,
-    lambda: LambdaParts<'_, 'db>,
+    params: &[vlie_hir::PatId<'db>],
+    param_types: &[Option<vlie_def::TypeRef>],
+    return_type: Option<&vlie_def::TypeRef>,
+    body: ExprId<'db>,
 ) {
-    let LambdaParts {
-        params,
-        param_types,
-        return_type,
-        param_defaults,
-        body,
-    } = lambda;
     // `param_types.len() == params.len()` guards against `param_types`
     // having fewer entries than `params` (a lambda with implicit-typed
     // parameters `c -> ...`) — `Iterator::all` is vacuously true on a
@@ -3161,37 +3290,48 @@ pub(super) fn schedule_lambda<'db>(
             .iter()
             .all(|pt| pt.as_ref().is_some_and(|t| !t.is_var()));
 
+    // The receiver a Kotlin anonymous or local function writes is its own,
+    // whatever its context expects.
+    let written_recv = written_receiver(ctx, expr_id);
     // A param-less lambda (`{ add(x) }`) makes `all_explicit` vacuously true,
     // so Case A must still pick up a receiver from the expected type — the
     // exact shape a zero-parameter builder lambda (`buildList { add(x) }`)
     // takes. Bind it into `lambda_receiver_scopes` so a bare call in the
     // body can resolve against it (see that field's doc comment).
-    let expected_function = ctx
+    let expected_fn = ctx
         .current_expected()
         .and_then(|e| extract_function_type(e, ctx));
-    // A Kotlin lambda literal is `suspend` when its expected function type
-    // is; an anonymous `fun` never is, so `fun() = 1` mismatches a
+    let expected_recv = expected_fn.as_ref().and_then(|(recv, _, _, _)| *recv);
+    let expected_recv = written_recv.or(expected_recv);
+    // `{ it.length }` where a function of one parameter is expected has that
+    // parameter, and a lambda is a suspending one where one is expected. An
+    // anonymous `fun` never is, so `fun() = 1` mismatches a
     // `suspend () -> Int`, as kotlinc reports.
-    let expected_suspend = expected_function
-        .as_ref()
-        .is_some_and(|(_, _, _, suspend)| *suspend)
-        && !super::flow::is_java(ctx)
-        && !is_kotlin_local_function(ctx, expr_id);
-    // A `fun` that declares a receiver has that one, whatever is expected.
-    let written_recv = ctx
-        .bwsm
-        .source_map
-        .fun_receivers
-        .get(&expr_id)
-        .map(|written| {
-            let at = ctx.expr_position(expr_id);
-            super::resolve::resolve_type_ref_in_body_scope(ctx, written, at)
-        });
-    let expected_recv = written_recv.or_else(|| expected_function.and_then(|(recv, _, _, _)| recv));
+    let literal = !super::flow::is_java(ctx) && !is_kotlin_local_function(ctx, expr_id);
+    let suspend = literal
+        && expected_fn
+            .as_ref()
+            .is_some_and(|(_, _, _, suspend)| *suspend);
+    let known = expected_fn.is_some();
+    let implicit_param = expected_fn.and_then(|(_, expected, _, _)| match expected[..] {
+        [only] if literal && params.is_empty() => Some(only),
+        _ => None,
+    });
+    if literal
+        && params.is_empty()
+        && (implicit_param.is_some() || !known)
+        && let Some(scope) = ctx.bwsm.scopes.expr_scopes.get(&body).copied()
+    {
+        ctx.implicit_params.insert(scope, implicit_param);
+    }
     if let Some(recv) = expected_recv
         && let Some(scope_idx) = ctx.bwsm.scopes.expr_scopes.get(&body).copied()
     {
-        ctx.lambda_receiver_scopes.insert(scope_idx, recv);
+        let receiver = crate::context::LambdaReceiver {
+            lambda: expr_id,
+            ty: recv,
+        };
+        ctx.lambda_receiver_scopes.insert(scope_idx, receiver);
     }
 
     // The expected return type this lambda argument was pushed with, if any
@@ -3219,25 +3359,32 @@ pub(super) fn schedule_lambda<'db>(
     if all_explicit {
         let at = ctx.expr_position(expr_id);
         let mut param_tys: Vec<Type<'db>> = Vec::new();
+        let hir = ctx.bwsm.clone();
+        let signature = match &hir.body.exprs[expr_id] {
+            Expr::Lambda { signature, .. } => signature.as_deref(),
+            _ => None,
+        };
         for (pat_id, type_ref_opt) in params.iter().zip(param_types.iter()) {
             let ty = type_ref_opt
                 .as_ref()
                 .map(|tr| super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at))
+                .map(|written| parameter_type(ctx, signature, *pat_id, written))
                 .unwrap_or_else(|| Type::new_error(ctx.db));
             param_tys.push(ty);
             infer_pat(ctx, *pat_id, InferTy::Resolved(ty));
         }
+        if let Some(signature) = signature {
+            for &(pat, default) in &signature.param_defaults {
+                super::entry::infer_param_default(ctx, pat, default);
+            }
+        }
+        param_tys.extend(implicit_param);
         let ret_expected = return_type.map(|tr| {
             InferTy::Resolved(super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at))
         });
         if let Some(target) = expected_ret_for_postponed {
             ctx.lambda_targets.insert(expr_id, target);
         }
-        let default_targets = if param_defaults.is_empty() {
-            Vec::new()
-        } else {
-            param_tys.clone()
-        };
         // A Kotlin lambda converted to a functional interface has that
         // interface's type, whether its parameters are written or it has none,
         // as Case B gives one whose parameters the interface types: `{ }`
@@ -3249,34 +3396,20 @@ pub(super) fn schedule_lambda<'db>(
                 params: param_tys,
                 declared_ret: ret_expected.clone(),
                 postponed_target: expected_ret_for_postponed,
-                suspend: expected_suspend,
+                suspend,
             },
         };
         ctx.lambda_depth += 1;
         ctx.lambda_frames.push((expr_id, frame));
         let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-        begin_lambda_body(ctx, expr_id, body, in_place);
+        let target = ret_expected.or(expected_ret_for_postponed.map(InferTy::Resolved));
+        begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
         push_post(stack, PostStep::Expr(expr_id));
         // JLS 15.27.3: the body's target is the function type's result. A
         // Java lambda declares none, so it comes from the expected type; a
         // `() -> new NodeList<>()` takes this case and left its diamond with
         // no target.
-        super::drive::sched_body(
-            stack,
-            body,
-            ret_expected.or(expected_ret_for_postponed.map(InferTy::Resolved)),
-        );
-        // A default value's target is its parameter's type, and it is typed
-        // before the body, where every parameter is in scope.
-        for (default, ty) in param_defaults.iter().zip(default_targets).rev() {
-            if let Some(default) = default {
-                super::drive::sched_child_with_expected(
-                    stack,
-                    *default,
-                    Some(InferTy::Resolved(ty)),
-                );
-            }
-        }
+        super::drive::sched_body(stack, body, target);
         return;
     }
 
@@ -3301,9 +3434,10 @@ pub(super) fn schedule_lambda<'db>(
                 },
             ));
             let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-            begin_lambda_body(ctx, expr_id, body, in_place);
+            let target = Some(InferTy::Resolved(expected_ret));
+            begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
             push_post(stack, PostStep::Expr(expr_id));
-            super::drive::sched_body(stack, body, Some(InferTy::Resolved(expected_ret)));
+            super::drive::sched_body(stack, body, target);
             return;
         } else if let InferTy::Resolved(expected_ty) = expected
             && let Some((sam_params, sam_ret)) = extract_sam_signature(expected_ty, ctx)
@@ -3322,9 +3456,10 @@ pub(super) fn schedule_lambda<'db>(
                 },
             ));
             let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-            begin_lambda_body(ctx, expr_id, body, in_place);
+            let target = Some(InferTy::Resolved(sam_ret));
+            begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
             push_post(stack, PostStep::Expr(expr_id));
-            super::drive::sched_body(stack, body, Some(InferTy::Resolved(sam_ret)));
+            super::drive::sched_body(stack, body, target);
             return;
         }
     }
@@ -3415,7 +3550,9 @@ pub(super) fn post_lambda<'db>(
             {
                 super::call::record_lambda_return_postponed_bindings(ctx, expected_ret, actual_ret);
             }
+            let coerced = postponed_target.filter(|ret| coerces_to_unit(ctx, expr_id, *ret));
             let ret_ty = declared_ret
+                .or(coerced.map(InferTy::Resolved))
                 .map(|t| match t {
                     InferTy::Resolved(ty) => ty,
                     _ => Type::new_error(ctx.db),
@@ -3445,7 +3582,7 @@ pub(super) fn post_lambda<'db>(
                 super::call::record_lambda_return_postponed_bindings(ctx, ret, actual_ret);
             }
             let ret_ty = match body_ty {
-                InferTy::Resolved(t) => t,
+                InferTy::Resolved(t) if !coerces_to_unit(ctx, expr_id, ret) => t,
                 _ => ret,
             };
             Type::new(
@@ -3530,7 +3667,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
         let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
             continue;
         };
-        let void_target = matches!(target.kind(ctx.db), TypeKind::Unit);
+        let void_target = crate::kotlin_view::is_unit(ctx.db, target);
         let report = |ctx: &mut InferenceContext<'db>,
                       at: ExprId<'db>,
                       kind: vlie_common::DiagnosticKind| {
@@ -3641,7 +3778,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
         }
         let body_ty = ctx.expr_ty(body);
         let body_is_void =
-            matches!(&body_ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Unit));
+            matches!(&body_ty, InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, *t));
         if void_target {
             let statement = matches!(
                 ctx.bwsm.body.exprs[body],
@@ -3745,16 +3882,9 @@ pub(super) fn lambda_is_implicitly_typed<'db>(
     let Expr::Lambda { param_types, .. } = &ctx.bwsm.body.exprs[lambda] else {
         return false;
     };
-    param_types.iter().all(|t| match t {
-        None => true,
-        Some(vlie_def::TypeRef::Named {
-            qualifier,
-            name,
-            type_args,
-            ..
-        }) => qualifier.is_empty() && type_args.is_empty() && name.as_str() == "var",
-        Some(_) => false,
-    })
+    param_types
+        .iter()
+        .all(|t| t.as_ref().is_none_or(TypeRef::is_var))
 }
 
 /// Whether the body of the Java lambda `lambda` is written as a
@@ -3971,45 +4101,19 @@ pub(super) fn resolve_call_signature<'db>(
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Option<Vec<Option<InferTy<'db>>>> {
     crate::counters::record_call_site();
-    use vlie_def::Item;
+    // A Kotlin literal is an object of its default type: `1.let { .. }`.
+    let receiver = receiver_ty
+        .and_then(|ty| match ty {
+            InferTy::Resolved(t) => Some(*t),
+            _ if super::flow::is_java(ctx) => None,
+            literal => Some(super::overload::arg_type(ctx, literal)),
+        })
+        .filter(|t| matches!(t.kind(ctx.db), TypeKind::Applied { .. }));
 
-    let receiver = match receiver_ty {
-        Some(InferTy::Resolved(t)) if matches!(t.kind(ctx.db), TypeKind::Applied { .. }) => {
-            Some(*t)
-        }
-        _ => None,
-    };
-
-    // A call through a receiver names a method of the receiver's class or
-    // one it inherits, each supertype asked in the order
-    // `parameterized_supertypes` gives (JLS 15.12.1): caffeine's
-    // `fixture.jcacheLoading().invoke(key, (entry, args) -> ...)` names
-    // `CacheProxy.invoke` through `LoadingCacheProxy`, which declares none.
     if let Some(recv) = receiver {
-        let TypeKind::Applied { base, .. } = recv.kind(ctx.db) else {
-            return None;
-        };
-        let site = Site::Receiver(Receiver::written(recv));
-        let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, recv);
-        let classes = std::iter::once((*base, false)).chain(supertypes.iter().filter_map(|s| {
-            match s.kind(ctx.db) {
-                TypeKind::Applied { base: s_base, .. } if s_base != base => Some((*s_base, true)),
-                _ => None,
-            }
-        }));
-        for (class, inherited) in classes {
-            if let Some(found) = class_call_signature(
-                ctx,
-                expr_id,
-                class,
-                site,
-                inherited,
-                method_name,
-                args,
-                known_arg_tys,
-            ) {
-                return Some(found);
-            }
+        let own = receiver_call_signature(ctx, expr_id, recv, method_name, args, known_arg_tys);
+        if own.is_some() {
+            return own;
         }
         if !super::flow::is_java(ctx)
             && args.iter().any(|arg| {
@@ -4019,23 +4123,8 @@ pub(super) fn resolve_call_signature<'db>(
                 )
             })
         {
-            let scope = ctx
-                .bwsm
-                .scopes
-                .expr_scopes
-                .get(&expr_id)
-                .copied()
-                .unwrap_or(ctx.bwsm.scopes.root);
-            let mut names = vlie_resolve::resolve_callee_in_body(
-                ctx.db,
-                ctx.fim(),
-                ctx.func,
-                &ctx.bwsm,
-                scope,
-                method_name,
-                &crate::InferredSupertypes,
-            );
-            super::call::filter_library_receivers(ctx, &mut names, Some(recv));
+            let names = super::call::extensions_in_scope(ctx, expr_id, method_name, recv);
+            let site = Site::Receiver(Receiver::written(recv));
             let candidates: Vec<_> = names
                 .iter()
                 .filter_map(|name| {
@@ -4046,6 +4135,18 @@ pub(super) fn resolve_call_signature<'db>(
                 })
                 .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
                 .collect();
+            if candidates.is_empty()
+                && let Some(java) = super::mapped_members::java_receiver(ctx, recv, method_name)
+            {
+                return receiver_call_signature(
+                    ctx,
+                    expr_id,
+                    java,
+                    method_name,
+                    args,
+                    known_arg_tys,
+                );
+            }
             return expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates);
         }
         return None;
@@ -4054,90 +4155,146 @@ pub(super) fn resolve_call_signature<'db>(
         return None;
     }
 
-    // A bare call may name a method of any of the file's own top-level
-    // classes, or one of its top-level functions.
-    let file_id = ctx.func.file(ctx.db);
-    let sf = ctx.db.lookup_file(file_id)?;
-    let tree = ctx.declarations(sf);
-    let top_level_classes: Vec<TypeId<'db>> = tree
-        .items
-        .iter()
-        .enumerate()
-        .filter_map(|(i, item)| match item {
-            Item::Class(_) => Some(TypeId::new(
-                ctx.db,
-                DeclOrigin::Source(file_id),
-                vlie_def::compute_fqn(file_id, tree, &vlie_def::ItemLoc::top_level(i as u32)),
-            )),
-            _ => None,
-        })
-        .collect();
-    for class in top_level_classes {
-        if let Some(found) = class_call_signature(
-            ctx,
-            expr_id,
-            class,
-            Site::Declared,
-            false,
-            method_name,
-            args,
-            known_arg_tys,
-        ) {
-            return Some(found);
+    // A member of a function literal's receiver comes before what the call's
+    // scope declares.
+    for literal in super::bare_call::literal_receivers_by_shape(ctx, expr_id, method_name, args) {
+        for class in super::receivers::member_classes(ctx, literal) {
+            if let Some(found) =
+                receiver_call_signature(ctx, expr_id, class, method_name, args, known_arg_tys)
+            {
+                return Some(found);
+            }
         }
     }
-    let functions: Vec<ResolvedName<'db>> = tree
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| matches!(item, Item::Function(f) if f.name.as_str() == method_name))
-        .map(|(i, _)| ResolvedName::TopLevelFn {
-            file: file_id,
-            item_index: i as u32,
-        })
-        .collect();
-    if let Some(function) = functions.first()
-        && let Some(candidate) = Candidate::of(ctx, function, Site::Declared)
+    let candidates = super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args);
+    if candidates.is_empty()
+        && let Some(class) =
+            super::resolve::resolve_name_as_type_id(ctx, method_name, ctx.expr_position(expr_id))
     {
-        return Some(candidate_expected_types(
-            ctx,
-            expr_id,
-            &candidate,
-            args,
-            known_arg_tys,
-        ));
+        let at = ctx.expr_position(expr_id);
+        let written: Vec<Type<'db>> = match &ctx.bwsm.body.exprs[expr_id] {
+            Expr::Call { type_args, .. } => type_args
+                .iter()
+                .map(|ty| super::resolve::resolve_type_ref_in_body_scope(ctx, ty, at))
+                .collect(),
+            _ => Vec::new(),
+        };
+        return constructor_signature(ctx, expr_id, class, &written, args, known_arg_tys);
     }
+    if candidates.is_empty() && !super::flow::is_java(ctx) {
+        let java = super::receivers::implicit_receivers(ctx, expr_id)
+            .into_iter()
+            .find_map(|own| super::mapped_members::java_receiver(ctx, own, method_name))?;
+        return receiver_call_signature(ctx, expr_id, java, method_name, args, known_arg_tys);
+    }
+    expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
+}
 
-    // A bare call to a method the enclosing class inherits, such as a
-    // `default` interface method declared in another file (`Value<T>`'s
-    // `toJavaSet(Function<Integer, SET> factory)` called bare from inside
-    // `HashSet`'s own `toJavaSet()` override), takes its targets from the
-    // ancestor that declares it.
-    let enclosing_tid = super::resolve::enclosing_owner_type_id(ctx)?;
-    let enclosing_ty = super::resolve::enclosing_class_type_with_identity_args(ctx);
-    for super_ty in
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, enclosing_ty).iter()
-    {
-        let TypeKind::Applied { base, .. } = super_ty.kind(ctx.db) else {
+/// The expected type at each argument a Kotlin object expression gives the
+/// constructor of its superclass `class`, as [`resolve_call_signature`] gives
+/// a call's. `None` in Java, whose creation types its arguments itself.
+pub(super) fn superclass_constructor_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    class: &TypeRef,
+    args: &[ExprId<'db>],
+) -> Option<Vec<Option<InferTy<'db>>>> {
+    if super::flow::is_java(ctx) || args.is_empty() {
+        return None;
+    }
+    let at = ctx.expr_position(expr_id);
+    let class = super::resolve::resolve_type_ref_in_body_scope(ctx, class, at);
+    let TypeKind::Applied {
+        base,
+        args: written,
+        ..
+    } = class.kind(ctx.db)
+    else {
+        return None;
+    };
+    let written: Vec<Type<'db>> = written
+        .iter()
+        .filter_map(super::call::type_arg_inner)
+        .collect();
+    constructor_signature(ctx, expr_id, *base, &written, args, &vec![None; args.len()])
+}
+
+/// [`resolve_call_signature`] for the constructors of the Kotlin class
+/// `class`, whose type arguments the call writes as `written`. The call
+/// doesn't say yet what a type parameter without one is, so a parameter that
+/// names it gives no type, or for a function type, one unknown there: a
+/// lambda still has the receiver and the parameters it declares.
+fn constructor_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    class: TypeId<'db>,
+    written: &[Type<'db>],
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Option<Vec<Option<InferTy<'db>>>> {
+    let candidates: Vec<Candidate<'db>> = ctx
+        .type_decl(class)
+        .members(ctx.db)
+        .iter()
+        .filter(|m| matches!(m.kind, vlie_def::MemberDeclKind::Constructor { .. }))
+        .filter_map(|m| {
+            let name = ResolvedName::Member {
+                owner: class,
+                member_index: m.member_index,
+            };
+            Candidate::of(ctx, &name, Site::ImplicitSelf)
+        })
+        .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
+        .collect();
+    let mut expected = expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)?;
+    for expected in &mut expected {
+        let Some(InferTy::Resolved(declared)) = *expected else {
             continue;
         };
-        if *base == enclosing_tid {
-            continue;
-        }
-        if let Some(found) = class_call_signature(
-            ctx,
-            expr_id,
-            *base,
-            Site::ImplicitSelf,
-            true,
-            method_name,
-            args,
-            known_arg_tys,
-        ) {
-            return Some(found);
-        }
+        let ty = super::call::substitute_type_params(ctx, class, declared, written);
+        let known = !ty.has_error(ctx.db)
+            || declared.has_error(ctx.db)
+            || matches!(ty.kind(ctx.db), TypeKind::Function { .. });
+        *expected = known.then_some(InferTy::Resolved(ty));
     }
-    None
+    Some(expected)
+}
+
+/// [`resolve_call_signature`] for the methods a receiver of the class type
+/// `receiver` has: those of its class, then those each supertype declares, in
+/// the order `parameterized_supertypes` gives (JLS 15.12.1): caffeine's
+/// `fixture.jcacheLoading().invoke(key, (entry, args) -> ...)` names
+/// `CacheProxy.invoke` through `LoadingCacheProxy`, which declares none.
+fn receiver_call_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Type<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Option<Vec<Option<InferTy<'db>>>> {
+    let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
+        return None;
+    };
+    let site = Site::Receiver(Receiver::written(receiver));
+    let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
+    std::iter::once((*base, false))
+        .chain(supertypes.iter().filter_map(|s| match s.kind(ctx.db) {
+            TypeKind::Applied { base: s_base, .. } if s_base != base => Some((*s_base, true)),
+            _ => None,
+        }))
+        .find_map(|(class, inherited)| {
+            class_call_signature(
+                ctx,
+                expr_id,
+                class,
+                site,
+                inherited,
+                method_name,
+                args,
+                known_arg_tys,
+            )
+        })
 }
 
 /// [`resolve_call_signature`] for the methods of `method_name` that `class`
@@ -4232,6 +4389,11 @@ fn expected_from_overloads<'db>(
         if usable_for_lambdas(&params) {
             return Some(params);
         }
+        // A declaration that names an unresolved type is where the error is,
+        // so the one function the call can mean still types its lambdas.
+        if candidates.len() == 1 && candidate.params.iter().any(|p| p.has_error(ctx.db)) {
+            return Some(params);
+        }
         fallback.get_or_insert(params);
     }
     if args.iter().any(functional) {
@@ -4263,14 +4425,27 @@ fn candidate_expected_types<'db>(
 
 /// The parameter type each argument of a call to `candidate` meets, a Java
 /// variable-arity parameter expanded to the arguments
-/// ([`expand_vararg_params`]); a Kotlin `vararg`, typed by its element, is
-/// left as declared.
+/// ([`expand_vararg_params`]) and a Kotlin `vararg`, typed by its element,
+/// repeated for each argument it takes.
 fn expected_per_argument<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &Candidate<'db>,
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<Option<Type<'db>>> {
+    if candidate.varargs
+        && !super::flow::is_java(ctx)
+        && let Some(&element) = candidate.params.last()
+    {
+        let repeated = args.len().saturating_sub(candidate.params.len());
+        return candidate
+            .params
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n(element, repeated))
+            .map(Some)
+            .collect();
+    }
     let array_tail = candidate
         .params
         .last()
@@ -4290,64 +4465,79 @@ fn expected_per_argument<'db>(
 /// Whether `candidate` is potentially applicable to `args` as far as their
 /// functional arguments say (JLS 15.12.2.1): no primitive parameter takes a
 /// lambda or method reference, nor an array one before a variable-arity
-/// position, where the argument may be the array's element, and each
+/// position, where the argument may be the array's element, nor an interface
+/// the body's language converts neither to, and each
 /// lambda's arity is that of the function type its parameter gives it. Read
 /// from the argument's syntactic shape alone, because a functional argument
 /// isn't pertinent to applicability. A parameter whose function type can't
 /// be read decides nothing. vavr's `run(executor, complete -> ..)` beside
 /// `run(Executor, CheckedRunnable)` so leaves `run(Executor, Task)` the
 /// lambda's one target.
-fn potentially_applicable<'db>(
+pub(super) fn potentially_applicable<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &Candidate<'db>,
     args: &[ExprId<'db>],
 ) -> bool {
     let params = &candidate.params;
-    // An interface Kotlin converts no lambda to, one declared without `fun`,
-    // takes none either: `value(p: Handler)` leaves `value { v -> .. }` to a
-    // `value(p: (String) -> Int)` beside it, whose parameter then types `v`.
-    let takes_functional_args = args.iter().enumerate().all(|(i, a)| {
-        !matches!(
-            ctx.bwsm.body.exprs[*a],
-            Expr::Lambda { .. } | Expr::MethodRef { .. }
-        ) || match params.get(i) {
-            Some(p) if matches!(p.kind(ctx.db), TypeKind::Primitive(_)) => false,
-            Some(p) if matches!(p.kind(ctx.db), TypeKind::Array(_)) => i + 1 >= params.len(),
-            Some(p) => !super::functional::takes_no_lambda(*p, ctx),
-            None => true,
-        }
-    });
-    if !takes_functional_args {
-        return false;
-    }
-    if !args
-        .iter()
-        .any(|a| matches!(ctx.bwsm.body.exprs[*a], Expr::Lambda { .. }))
-    {
-        return true;
-    }
-    let is_vararg = candidate.varargs;
     let last = params.len().checked_sub(1);
     args.iter().enumerate().all(|(i, a)| {
-        let Expr::Lambda {
-            params: lambda_params,
-            ..
-        } = &ctx.bwsm.body.exprs[*a]
-        else {
-            return true;
+        let lambda = match &ctx.bwsm.body.exprs[*a] {
+            Expr::Lambda { params, .. } => Some(params.len()),
+            Expr::MethodRef { .. } => None,
+            _ => return true,
+        };
+        // A last lambda is the last parameter's argument, whatever
+        // parameters with default values the call leaves out before it.
+        let slot = if lambda.is_some() && i + 1 == args.len() && i < params.len() {
+            last
+        } else {
+            Some(i)
         };
         // A lambda is never the varargs array itself, so past the fixed
         // parameters its target is the array's element type.
-        let param = match params.get(i) {
-            Some(p) if !(is_vararg && Some(i) == last) => *p,
-            _ if is_vararg => match last.and_then(|l| params.get(l)).map(|p| p.kind(ctx.db)) {
-                Some(TypeKind::Array(element)) => *element,
-                _ => return true,
-            },
+        let param = match slot.and_then(|slot| params.get(slot)) {
+            Some(p) if !(candidate.varargs && slot == last) => *p,
+            _ if candidate.varargs => {
+                match last.and_then(|l| params.get(l)).map(|p| p.kind(ctx.db)) {
+                    Some(TypeKind::Array(element)) => *element,
+                    _ => return true,
+                }
+            }
             _ => return true,
         };
-        extract_sam_signature(param, ctx).is_none_or(|(sam, _)| sam.len() == lambda_params.len())
+        if crate::kotlin_view::primitive_of(ctx.db, param).is_some()
+            || crate::kotlin_view::array_element(ctx.db, ctx.view, param).is_some()
+            // `value(p: Handler)`, for an interface declared without `fun`,
+            // leaves `value { v -> .. }` to a `value(p: (String) -> Int)`
+            // beside it, whose parameter then types `v`.
+            || super::functional::takes_no_lambda(param, ctx)
+        {
+            return false;
+        }
+        lambda
+            .is_none_or(|count| literal_meets_function_type(ctx, *a, count, param).unwrap_or(true))
     })
+}
+
+/// Whether the Kotlin function literal `literal`, which declares `count`
+/// parameters, can be a value of the function type or functional interface
+/// `param`: a lambda that declares none takes one as `it`, and one that
+/// declares the receiver of an extension function type first takes it so.
+/// `None` when `param` isn't known to be either.
+pub(super) fn literal_meets_function_type<'db>(
+    ctx: &InferenceContext<'db>,
+    literal: ExprId<'db>,
+    count: usize,
+    param: Type<'db>,
+) -> Option<bool> {
+    let (receiver, taken) = match param.kind(ctx.db) {
+        TypeKind::Function {
+            receiver, params, ..
+        } => (receiver.is_some(), params.len()),
+        _ => (false, extract_sam_signature(param, ctx)?.0.len()),
+    };
+    let implicit_param = count == 0 && taken == 1 && !is_kotlin_local_function(ctx, literal);
+    Some(count == taken || implicit_param || (receiver && count == taken + 1))
 }
 
 /// Inventory row 28 (§15.12.2.1–2): the argument positions at which the
@@ -4372,29 +4562,26 @@ fn potentially_applicable<'db>(
 /// classpath gap can cause, every candidate takes part.
 pub(super) fn positions_candidates_disagree_on<'db>(
     ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
     receiver_ty: Option<&InferTy<'db>>,
     method_name: &str,
     args: &[ExprId<'db>],
 ) -> Vec<bool> {
     let arg_count = args.len();
-    let candidates = candidate_param_refs(ctx, receiver_ty, method_name, arg_count);
+    let candidates = match receiver_ty {
+        Some(receiver) => receiver_param_refs(ctx, receiver, method_name, arg_count),
+        None => bare_param_refs(ctx, expr_id, method_name, args),
+    };
     let potential: Vec<Vec<vlie_def::TypeRef>> = candidates
         .iter()
-        .filter(|(owner, index, _)| {
-            Candidate::of(
-                ctx,
-                &ResolvedName::Member {
-                    owner: *owner,
-                    member_index: *index,
-                },
-                Site::Declared,
-            )
-            .is_none_or(|candidate| potentially_applicable(ctx, &candidate, args))
+        .filter(|(name, _)| {
+            Candidate::of(ctx, name, Site::Declared)
+                .is_none_or(|candidate| potentially_applicable(ctx, &candidate, args))
         })
-        .map(|(_, _, ps)| ps.clone())
+        .map(|(_, ps)| ps.clone())
         .collect();
     let lists = if potential.is_empty() {
-        candidates.into_iter().map(|(_, _, ps)| ps).collect()
+        candidates.into_iter().map(|(_, ps)| ps).collect()
     } else {
         potential
     };
@@ -4409,37 +4596,61 @@ pub(super) fn positions_candidates_disagree_on<'db>(
         .collect()
 }
 
-/// Every method named `method_name` that a call with `arg_count` arguments
-/// could invoke, as its class, its member index and its declared parameter
-/// types: those of the receiver's class, or the enclosing class for a bare
-/// call, then those it inherits (JLS 15.12.2.1), in declaration order. An
-/// inherited signature whose erasure ([`param_shape`]) is one already
-/// listed, an override's, is listed once, whether a source file or a class
-/// file declares it; two overloads of one class are told apart by their
-/// types as written.
-fn candidate_param_refs<'db>(
+/// The functions the bare call `expr_id` could invoke, each with its declared
+/// parameter types: those of the nearest function literal's receiver that
+/// has one, else those its scope gives.
+fn bare_param_refs<'db>(
     ctx: &InferenceContext<'db>,
-    receiver_ty: Option<&InferTy<'db>>,
+    expr_id: ExprId<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+) -> Vec<(ResolvedName<'db>, Vec<vlie_def::TypeRef>)> {
+    for literal in super::bare_call::literal_receivers_by_shape(ctx, expr_id, method_name, args) {
+        for class in super::receivers::member_classes(ctx, literal) {
+            let found =
+                receiver_param_refs(ctx, &InferTy::Resolved(class), method_name, args.len());
+            if !found.is_empty() {
+                return found;
+            }
+        }
+    }
+    super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args)
+        .into_iter()
+        .filter_map(|candidate| {
+            let params = super::overload::declared_param_refs(ctx, &candidate.name)?;
+            Some((candidate.name, params))
+        })
+        .collect()
+}
+
+/// Every method named `method_name` that a call with `arg_count` arguments
+/// through `receiver` could invoke, with its declared parameter types:
+/// those of the receiver's class, then those it inherits (JLS 15.12.2.1), in
+/// declaration order. An inherited signature whose erasure ([`param_shape`])
+/// is one already listed, an override's, is listed once, whether a source
+/// file or a class file declares it; two overloads of one class are told
+/// apart by their types as written.
+fn receiver_param_refs<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: &InferTy<'db>,
     method_name: &str,
     arg_count: usize,
-) -> Vec<(TypeId<'db>, u32, Vec<vlie_def::TypeRef>)> {
-    let owner_ty = match receiver_ty {
-        Some(InferTy::Resolved(t)) => Some(*t),
-        Some(_) => None,
-        None => super::resolve::enclosing_owner_type_id(ctx)
-            .map(|tid| super::resolve::identity_class_type(ctx, tid)),
-    };
-    let Some(owner_ty) = owner_ty else {
+) -> Vec<(ResolvedName<'db>, Vec<vlie_def::TypeRef>)> {
+    let InferTy::Resolved(owner_ty) = *receiver else {
         return Vec::new();
     };
     let TypeKind::Applied { base: owner, .. } = owner_ty.kind(ctx.db) else {
         return Vec::new();
     };
+    let member = |owner, member_index| ResolvedName::Member {
+        owner,
+        member_index,
+    };
     let shape = |ps: &[vlie_def::TypeRef]| -> Vec<String> { ps.iter().map(param_shape).collect() };
-    let mut lists: Vec<(TypeId<'db>, u32, Vec<vlie_def::TypeRef>)> =
+    let mut lists: Vec<(ResolvedName<'db>, Vec<vlie_def::TypeRef>)> =
         own_candidate_param_refs(ctx, *owner, method_name, arg_count)
             .into_iter()
-            .map(|(index, params)| (*owner, index, params))
+            .map(|(index, params)| (member(*owner, index), params))
             .collect();
     for ancestor in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, owner_ty).iter() {
         let TypeKind::Applied { base, .. } = ancestor.kind(ctx.db) else {
@@ -4448,9 +4659,9 @@ fn candidate_param_refs<'db>(
         for (index, params) in own_candidate_param_refs(ctx, *base, method_name, arg_count) {
             if !lists
                 .iter()
-                .any(|(_, _, listed)| shape(listed) == shape(&params))
+                .any(|(_, listed)| shape(listed) == shape(&params))
             {
-                lists.push((*base, index, params));
+                lists.push((member(*base, index), params));
             }
         }
     }
@@ -4463,7 +4674,7 @@ fn candidate_param_refs<'db>(
 /// override declares the same erased signature as the method it overrides
 /// (JLS 8.4.2), so the two are one candidate.
 fn param_shape(r: &vlie_def::TypeRef) -> String {
-    match r {
+    match r.unannotated() {
         TypeRef::Named { name, .. } | TypeRef::TypeVariable { name, .. } => name.to_string(),
         TypeRef::Primitive(p) => format!("{p:?}"),
         TypeRef::Array { element } => format!("{}[]", param_shape(element)),
@@ -4473,7 +4684,7 @@ fn param_shape(r: &vlie_def::TypeRef) -> String {
     }
 }
 
-/// [`candidate_param_refs`] for the methods `owner` itself declares, each
+/// [`receiver_param_refs`] for the methods `owner` itself declares, each
 /// with its member index.
 fn own_candidate_param_refs<'db>(
     ctx: &InferenceContext<'db>,
@@ -4521,24 +4732,28 @@ fn own_candidate_param_refs<'db>(
         }
         DeclOrigin::Bytecode => {
             let decl = ctx.type_decl(owner);
-            decl.members_by_name(ctx.db, &vlie_def::Name::new(method_name))
-                .iter()
-                .filter(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
-                .filter_map(|m| {
-                    // A variable-arity method (`ACC_VARARGS`) takes any count
-                    // from its fixed arity up, as a source one does:
-                    // reactor's `Flux.concat(Publisher<? extends T>...)` is a
-                    // candidate of a two-argument call beside
-                    // `concat(Publisher<...>, int)`.
-                    let params = decl.member_param_type_refs(ctx.db, m.member_index).to_vec();
-                    let arity_ok = if m.modifiers.contains(vlie_def::Modifiers::VARARG) {
-                        arg_count + 1 >= params.len()
-                    } else {
-                        params.len() == arg_count
-                    };
-                    arity_ok.then_some((m.member_index, params))
-                })
-                .collect()
+            decl.members_named_in(
+                ctx.db,
+                ctx.file_import_map.language,
+                &vlie_def::Name::new(method_name),
+            )
+            .iter()
+            .filter(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
+            .filter_map(|m| {
+                // A variable-arity method (`ACC_VARARGS`) takes any count
+                // from its fixed arity up, as a source one does:
+                // reactor's `Flux.concat(Publisher<? extends T>...)` is a
+                // candidate of a two-argument call beside
+                // `concat(Publisher<...>, int)`.
+                let params = decl.member_param_type_refs(ctx.db, m.member_index).to_vec();
+                let arity_ok = if m.modifiers.contains(vlie_def::Modifiers::VARARG) {
+                    arg_count + 1 >= params.len()
+                } else {
+                    params.len() == arg_count
+                };
+                arity_ok.then_some((m.member_index, params))
+            })
+            .collect()
         }
         _ => Vec::new(),
     }
@@ -4550,8 +4765,8 @@ fn own_candidate_param_refs<'db>(
 /// each argument's target is its parameter type with them in place, as the
 /// call's own typing takes them (`Matchers.<Field>failSafe(..)` hands its
 /// argument `ElementMatcher<? super Field>`, whatever `filter(..)` around it
-/// expects). Empty for a call with none, a count that doesn't match, which
-/// is an arity error reported elsewhere, and a Kotlin call.
+/// expects). Empty for a call with none and for a count that doesn't match,
+/// which is an arity error reported elsewhere.
 fn explicit_witnesses<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -4789,7 +5004,12 @@ fn generic_param_types<'db>(
         .zip(args.iter())
         .filter_map(|(pt, a)| callback_at(ctx, *a, (*pt)?))
         .collect();
-    let resolved = phase_one_instantiation(ctx, problem, &callbacks);
+    // Written type arguments are the instantiation, so nothing is left to find.
+    let resolved = if exact.is_empty() {
+        phase_one_instantiation(ctx, problem, &callbacks)
+    } else {
+        exact.iter().map(|(_, ty)| Some(*ty)).collect()
+    };
 
     // A variable nothing has informed yet is not resolved from its declared
     // bound here: the callback arguments still to be typed may inform it. It
@@ -4855,7 +5075,8 @@ fn generic_param_types<'db>(
 /// A variable bounded from below or by an equality resolves as the plain
 /// arguments say. One bounded from above alone resolves from those upper
 /// bounds unless it is a callback's output and none's input, because the
-/// callback's result may still widen it. A variable nothing informed is
+/// callback's result may still narrow it; a function type is taken all the
+/// same. A variable nothing informed is
 /// left too.
 fn phase_one_instantiation<'db>(
     ctx: &InferenceContext<'db>,
@@ -4906,8 +5127,11 @@ fn phase_one_instantiation<'db>(
             if let Some(ty) = applicability.types[i] {
                 return Some(ty);
             }
+            // A function type bounding the callback's result from above is
+            // what a lambda the callback returns takes its parameters from.
             if output && !input {
-                return None;
+                return resolve_full(i)
+                    .filter(|ty| matches!(ty.kind(ctx.db), TypeKind::Function { .. }));
             }
             resolve_full(i)
         })

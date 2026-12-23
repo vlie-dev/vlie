@@ -196,10 +196,8 @@ Body {
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 55..61, kind: DECLARATOR })
     Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 75..95, kind: EXPR_STMT })
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(4)) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
-    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 62..120, kind: DO_WHILE_STMT })
-    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 120..138, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 62..120, kind: DO_WHILE_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 120..138, kind: RETURN_STMT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 59..61, kind: LITERAL_EXPR })
@@ -213,13 +211,12 @@ Body {
     Idx::<Expr<'_>>(8) = Expr::Break(, value: None) @None
     Idx::<Expr<'_>>(9) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(7)) @None
     Idx::<Expr<'_>>(10) = Expr::If(Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(8), None) @None
-    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @None
-    Idx::<Expr<'_>>(12) = Expr::Loop(body: Idx::<Expr<'_>>(11), ) @Some(CstPtr { range: 62..120, kind: DO_WHILE_STMT })
-    Idx::<Expr<'_>>(13) = Expr::Path(Path { segments: ["p"] }) @Some(CstPtr { range: 135..137, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(14) = Expr::Return(value: Idx::<Expr<'_>>(13), target: None) @Some(CstPtr { range: 120..138, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(4), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 41..144, kind: BLOCK })
+    Idx::<Expr<'_>>(11) = Expr::Loop(body: Idx::<Expr<'_>>(4), step: Idx::<Expr<'_>>(10), ) @Some(CstPtr { range: 62..120, kind: DO_WHILE_STMT })
+    Idx::<Expr<'_>>(12) = Expr::Path(Path { segments: ["p"] }) @Some(CstPtr { range: 135..137, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(13) = Expr::Return(value: Idx::<Expr<'_>>(12), target: None) @Some(CstPtr { range: 120..138, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 41..144, kind: BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(15))
+  body_expr: Some(Idx::<Expr<'_>>(14))
 }
 
 ## Scopes (DoWhile.next_power)
@@ -243,7 +240,6 @@ Scopes {
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
-  <no range>  <?>                   Block               Unit
   62..120     ""                    Loop                Unit
   135..137    " p"                  Path                Int
   120..138    ""                    Return              Nothing

@@ -2,7 +2,7 @@
 id: SPC-0520
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states:
   [
     REQ-2100,
@@ -77,7 +77,7 @@ impl<'db> TypePrinter<'db> {
 
 ### Display per kind
 
-All 13 `TypeKind` variants render as follows (REQ-2101):
+All 14 `TypeKind` variants render as follows (REQ-2101):
 
 | `TypeKind`                               | Kotlin style (`use_kotlin_style = true`)                               | Java style (`use_kotlin_style = false`)                                |
 | ---------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -85,6 +85,7 @@ All 13 `TypeKind` variants render as follows (REQ-2101):
 | `Never`                                  | `Nothing`                                                              | `<never>`                                                              |
 | `Unit`                                   | `Unit`                                                                 | `void`                                                                 |
 | `Primitive(Int)`                         | `Int`, or `kotlin.Int` when `use_short_names` is `false`               | `int`                                                                  |
+| `IntegerLiteral(_)`                      | `Int`, or `UInt` for an unsigned constant                              | `Int`, or `UInt` for an unsigned constant                              |
 | `Applied { base, args, outer: None }`    | `List<String>`                                                         | `List<String>`                                                         |
 | `Applied { base, args, outer: Some(o) }` | `<outer>.Inner<Args>` (inner uses simple name)                         | `<outer>.Inner<Args>` (inner uses simple name)                         |
 | `Array(T)`                               | `Array<T>` (`IntArray`, `kotlin.IntArray` for a primitive `T`)         | `T[]`                                                                  |

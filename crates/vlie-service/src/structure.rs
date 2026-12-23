@@ -211,7 +211,8 @@ impl Outline<'_> {
         };
         let node = self.nodes.get(class.0 as usize)?;
         let parameter = crate::navigation::header_parameters(node).find(|p| {
-            crate::navigation::header_name(p).is_some_and(|t| t.text() == name.as_str())
+            crate::navigation::header_name(p)
+                .is_some_and(|t| crate::navigation::names(&t, name.as_str()))
         })?;
         Some(Symbol {
             name: name.as_str().into(),
@@ -336,7 +337,7 @@ fn name_token(node: &SyntaxNode, name: &str) -> Option<SyntaxToken> {
                 }
             }
             rowan::NodeOrToken::Token(token)
-                if token.kind() == SyntaxKind::IDENT && token.text() == name =>
+                if token.kind() == SyntaxKind::IDENT && crate::navigation::names(&token, name) =>
             {
                 return Some(token);
             }
@@ -514,7 +515,7 @@ pub fn highlights(db: &dyn Db, document: &SyntaxDocument, offset: TextSize) -> V
     };
     root.descendants_with_tokens()
         .filter_map(|e| e.into_token())
-        .filter(|t| t.kind() == SyntaxKind::IDENT && t.text() == target.text())
+        .filter(|t| t.kind() == SyntaxKind::IDENT && crate::navigation::same_name(t, &target))
         .map(|t| t.text_range())
         .collect()
 }

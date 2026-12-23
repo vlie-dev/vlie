@@ -56,7 +56,10 @@ pub(crate) fn cursor_scope<'db>(
             && !site.ancestors().any(|node| {
                 matches!(
                     node.kind(),
-                    SyntaxKind::KT_PROPERTY_DECL | SyntaxKind::KT_INIT_BLOCK
+                    SyntaxKind::KT_PROPERTY_DECL
+                        | SyntaxKind::KT_INIT_BLOCK
+                        | SyntaxKind::KT_CLASS_PARAM
+                        | SyntaxKind::KT_DELEGATION_SPECIFIER
                 ) && holds(node.text_range(), at)
             })
         {
@@ -213,8 +216,8 @@ fn scope_in<'db>(
         Some((range, scope)) => {
             // A label can be all that has been typed. Its own pattern
             // scope already holds the names available after the label.
-            let data = &body.scopes.scopes[scope];
             if arm.is_some()
+                && let Some(data) = body.scopes.get(scope)
                 && data.kind == ScopeKind::Pattern
                 && data
                     .bindings
@@ -264,7 +267,7 @@ fn carried_declarations<'db>(
             return None;
         }
         let scope = *body.scopes.expr_scopes.get(&arm.body)?;
-        let data = &body.scopes.scopes[scope];
+        let data = body.scopes.get(scope)?;
         (data.kind == ScopeKind::Declaration
             && data.bindings.iter().any(|&id| {
                 body.source_map
@@ -284,9 +287,11 @@ fn scope_before<'db>(
     mut scope: ScopeIdx<'db>,
     node: TextRange,
 ) -> ScopeIdx<'db> {
-    while scope != outer && body.scopes.encloses(outer, scope) {
-        let data = &body.scopes.scopes[scope];
-        let Some(parent) = data.parent else { break };
+    while scope != outer
+        && body.scopes.encloses(outer, scope)
+        && let Some(data) = body.scopes.get(scope)
+        && let Some(parent) = data.parent
+    {
         // A construct's scope ends with it, even if it has no named
         // bindings (an empty for initializer or a destructuring lambda).
         if matches!(
@@ -323,7 +328,7 @@ fn scope_after<'db>(
     node: TextRange,
     declaration: Option<TextRange>,
 ) -> ScopeIdx<'db> {
-    while let Some((opened, _)) = body.scopes.scopes.iter().find(|(_, data)| {
+    while let Some((opened, _)) = body.scopes.iter().find(|(_, data)| {
         if data.parent != Some(scope) {
             return false;
         }
@@ -350,7 +355,7 @@ fn declaring_scopes<'db>(
     body: &BodyWithSourceMap<'db>,
 ) -> FxHashMap<vlie_hir::BindingId<'db>, ScopeIdx<'db>> {
     let mut declared = FxHashMap::default();
-    for (scope, data) in body.scopes.scopes.iter() {
+    for (scope, data) in body.scopes.iter() {
         for &binding in &data.bindings {
             declared.entry(binding).or_insert(scope);
         }

@@ -20,6 +20,7 @@ mod indent;
 pub mod isolation;
 mod java_charset;
 mod javac_args;
+mod jvm_string;
 pub mod kmp;
 mod kotlin_features;
 pub mod kotlin_testdata;
@@ -48,6 +49,7 @@ pub use import_order::{AliasImports, StaticImports};
 pub use indent::IndentStyle;
 pub use java_charset::java_charset;
 pub use javac_args::javac_option_takes_value;
+pub use jvm_string::JvmString;
 pub use kmp::{
     Compilation, SourceSet, SourceSetKind, TargetPlatform, classify_source_set, is_common_source,
 };

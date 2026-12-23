@@ -70,11 +70,11 @@ When a Kotlin call passes a named argument to a candidate declared in a Java sou
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalThreeArgsIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalThreeArgsIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/PositionalAfterNamedInPosition.kt, tests/diagnostics/kotlin/11-call-application/TrailingLambdaPlacement.kt]
 
-When a positional argument follows a named argument in a Kotlin call, the type inference MUST report K11007 MixingNamedAndPositionalArguments at the positional argument.
+When a positional argument inside the parentheses of a Kotlin call follows a named argument that isn't in its own parameter's position, the type inference MUST report K11007 MixingNamedAndPositionalArguments at the positional argument. A lambda after the parentheses is not a positional argument.
 
 ## REQ-6108
 

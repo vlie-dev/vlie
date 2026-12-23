@@ -108,6 +108,9 @@ KT_SOURCE_FILE
   (no expressions)
 
 ## Inference: Foo.<init>
+  54..55      "s"                   Path                String
+  54..62      "s.length"            FieldAccess         Int
+  48..63      " this(s.length)"     Call                Foo
   63..66      " {}"                 Block               Unit
 
 ## FileImportMap

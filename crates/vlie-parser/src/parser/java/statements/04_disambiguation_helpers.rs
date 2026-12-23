@@ -149,18 +149,16 @@ pub(crate) fn looks_like_local_var(p: &mut Parser) -> bool {
         if skip_type_args(p) {
             // After type args: could be `.InnerType` (qualified), IDENT (name), `[]` (array)
             // Handle qualified inner type: `Outer<T>.Inner`
-            while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump(); // .
-                p.bump(); // ident
-                // Inner may also have type args
-                if p.at(SyntaxKind::LT) && !skip_type_args(p) {
+            while at_type_segment(p) {
+                if !skip_type_segment(p) || (p.at(SyntaxKind::LT) && !skip_type_args(p)) {
                     break;
                 }
             }
             // Skip array dimensions
-            while p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-                p.bump();
-                p.bump();
+            while at_empty_dimension(p) {
+                if !skip_empty_dimension(p) {
+                    break;
+                }
             }
             if p.at(SyntaxKind::IDENT) {
                 p.rollback(cp);
@@ -194,44 +192,8 @@ pub(crate) fn looks_like_local_var(p: &mut Parser) -> bool {
         let cp = p.checkpoint();
         // Skip the qualified name (with possible annotations between segments)
         p.bump(); // first ident
-        while p.at(SyntaxKind::DOT) && (p.nth(1) == SyntaxKind::IDENT || p.nth(1) == SyntaxKind::AT)
-        {
-            p.bump(); // .
-            // Skip annotations
-            while p.at(SyntaxKind::AT) {
-                p.bump(); // @
-                if p.at(SyntaxKind::IDENT) {
-                    p.bump(); // annotation name
-                    // Skip qualified annotation name
-                    while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                        p.bump();
-                        p.bump();
-                    }
-                    // Skip annotation arguments
-                    if p.at(SyntaxKind::L_PAREN) {
-                        let mut depth = 1u32;
-                        p.bump();
-                        while !p.at_end() && depth > 0 {
-                            match p.current() {
-                                SyntaxKind::L_PAREN => {
-                                    depth += 1;
-                                    p.bump();
-                                }
-                                SyntaxKind::R_PAREN => {
-                                    depth -= 1;
-                                    p.bump();
-                                }
-                                _ => {
-                                    p.bump();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if p.at(SyntaxKind::IDENT) {
-                p.bump(); // ident
-            } else {
+        while at_type_segment(p) {
+            if !skip_type_segment(p) {
                 break;
             }
         }
@@ -249,6 +211,32 @@ pub(crate) fn looks_like_local_var(p: &mut Parser) -> bool {
     false
 }
 
+/// Whether another segment of a qualified type follows: `.Inner`, or
+/// `.@A Inner` with its own annotations (JLS 9.7.4).
+fn at_type_segment(p: &Parser) -> bool {
+    p.at(SyntaxKind::DOT) && matches!(p.nth(1), SyntaxKind::IDENT | SyntaxKind::AT)
+}
+
+/// Skip the segment [`at_type_segment`] found. False when it names nothing.
+fn skip_type_segment(p: &mut Parser) -> bool {
+    p.bump(); // .
+    expressions::skip_annotations_speculative(p) && p.eat(SyntaxKind::IDENT)
+}
+
+/// Whether an array dimension with no size follows: `[]`, or `@A []`.
+fn at_empty_dimension(p: &mut Parser) -> bool {
+    p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET
+        || p.at(SyntaxKind::AT)
+            && crate::parser::java::declarations::looks_like_annotated_bracket(p)
+}
+
+/// Skip the dimension [`at_empty_dimension`] found.
+fn skip_empty_dimension(p: &mut Parser) -> bool {
+    expressions::skip_annotations_speculative(p)
+        && p.eat(SyntaxKind::L_BRACKET)
+        && p.eat(SyntaxKind::R_BRACKET)
+}
+
 /// Heuristic: is this a for-each loop?
 /// Pattern: `for ( [final] Type name : expr )`
 pub(crate) fn looks_like_foreach(p: &mut Parser) -> bool {
@@ -256,38 +244,9 @@ pub(crate) fn looks_like_foreach(p: &mut Parser) -> bool {
     // Skip optional annotations and final
     while p.at(SyntaxKind::AT) || p.at(SyntaxKind::FINAL_KW) {
         if p.at(SyntaxKind::AT) {
-            p.bump(); // @
-            if !p.at(SyntaxKind::IDENT) {
+            if !expressions::skip_annotation_speculative(p) {
                 p.rollback(cp);
                 return false;
-            }
-            p.bump(); // name
-            while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump();
-                p.bump();
-            }
-            if p.at(SyntaxKind::L_PAREN) {
-                let mut d = 1u32;
-                p.bump();
-                while d > 0 && !p.at_end() {
-                    match p.current() {
-                        SyntaxKind::L_PAREN => {
-                            d += 1;
-                            p.bump_any();
-                        }
-                        SyntaxKind::R_PAREN => {
-                            d -= 1;
-                            if d > 0 {
-                                p.bump_any();
-                            } else {
-                                p.bump();
-                            }
-                        }
-                        _ => {
-                            p.bump_any();
-                        }
-                    }
-                }
             }
         } else {
             p.bump(); // final
@@ -298,20 +257,18 @@ pub(crate) fn looks_like_foreach(p: &mut Parser) -> bool {
         p.bump();
         // Skip generics/array dims/dots
         loop {
-            if p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump();
-                p.bump();
+            let skipped = if at_type_segment(p) {
+                skip_type_segment(p)
             } else if p.at(SyntaxKind::LT) {
-                if !skip_type_args(p) {
-                    p.rollback(cp);
-                    return false;
-                }
-            } else if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-                // Empty array brackets are part of the type (e.g., Object[][])
-                p.bump();
-                p.bump();
+                skip_type_args(p)
+            } else if at_empty_dimension(p) {
+                skip_empty_dimension(p)
             } else {
                 break;
+            };
+            if !skipped {
+                p.rollback(cp);
+                return false;
             }
         }
         // Now at variable name (IDENT) or at COLON if no variable name (case like `for (Object[] : list)`)

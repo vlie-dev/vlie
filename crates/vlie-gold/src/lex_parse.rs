@@ -30,7 +30,7 @@ pub fn run(
 ) -> (Vec<Diagnostic>, String, String) {
     match language {
         Language::Java => run_java(path, content, label),
-        Language::Kotlin | Language::KotlinScript => run_kotlin(content, label),
+        Language::Kotlin | Language::KotlinScript => run_kotlin(path, content, language, label),
         _ => {
             // Unsupported language — no diagnostics, empty sections.
             (
@@ -58,19 +58,10 @@ pub fn lexer_section(content: &str, language: Language, label: Option<&str>) -> 
 /// The `## CST [label]` section alone: the full-parse tree of `content`, read
 /// as the file at logical `path`.
 pub fn cst_section(path: &str, content: &str, language: Language, label: Option<&str>) -> String {
-    let root = match language {
-        Language::Java => vlie_parser::parse_java_at(path, content, vlie_parser::ParseMode::Full)
-            .tree()
-            .syntax()
-            .clone(),
-        Language::Kotlin | Language::KotlinScript => {
-            vlie_parser::parse_kotlin(content, vlie_parser::ParseMode::Full)
-                .tree()
-                .syntax()
-                .clone()
-        }
-        _ => return format_header("CST", label),
-    };
+    if language != Language::Java && !language.is_kotlin() {
+        return format_header("CST", label);
+    }
+    let root = vlie_parser::parse_text(path, content, language, vlie_parser::ParseMode::Full).cst();
     format_cst_section(&root, label)
 }
 
@@ -100,29 +91,33 @@ fn run_java(path: &str, content: &str, label: Option<&str>) -> (Vec<Diagnostic>,
     )
 }
 
-fn run_kotlin(content: &str, label: Option<&str>) -> (Vec<Diagnostic>, String, String) {
+fn run_kotlin(
+    path: &str,
+    content: &str,
+    language: Language,
+    label: Option<&str>,
+) -> (Vec<Diagnostic>, String, String) {
     let lex = vlie_parser::lexer::kotlin::token_stream(content);
-    let parse = vlie_parser::parse_kotlin(content, vlie_parser::ParseMode::Full);
-    let root = parse.tree().syntax().clone();
+    let parse = vlie_parser::parse_text(path, content, language, vlie_parser::ParseMode::Full);
+    let root = parse.cst();
     let parent_map = vlie_parser::analysis::ParentMap::build(&root);
-    let checks = vlie_parser::analysis::builtin_syntax_checks(Language::Kotlin);
+    let checks = vlie_parser::analysis::builtin_syntax_checks(language);
     let analysis_diags = vlie_parser::analysis::run_checks(
         &root,
         &parent_map,
         FileId::new(0),
-        Language::Kotlin,
+        language,
         checks,
         vlie_common::TargetVersions::default(),
     );
     let mut diags: Vec<Diagnostic> = Vec::new();
     diags.extend_from_slice(&lex.diagnostics);
-    diags.extend_from_slice(parse.errors());
+    diags.extend_from_slice(&parse.errors);
     diags.extend_from_slice(&analysis_diags);
-    let cst = parse.tree().syntax().clone();
     (
         diags,
         format_lexer_section(&lex, content, label),
-        format_cst_section(&cst, label),
+        format_cst_section(&root, label),
     )
 }
 

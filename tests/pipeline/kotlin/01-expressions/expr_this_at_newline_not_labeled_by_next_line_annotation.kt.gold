@@ -9,11 +9,11 @@ fun f() {
 
 ## Diagnostics
   (count: 5)
-K01050    KAnnotationWithoutName               '@' must be followed by an annotation name (an identifier). Provide a valid name after '@'.  2:14..2:15    "["
-K06004    KUnresolvedReference                 Unresolved reference 'IntAnno'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:15..2:22    "IntAnno"
+K01045    KUnexpectedInPrimaryExpression       This token cannot start an expression. Provide a literal, identifier, call, control-flow expression, or operator.  2:24..2:27    "val"
 K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  3:5..3:10     "get()"
-K05001    KRedeclaration                       Conflicting declarations: 'ext' is declared more than once in this scope. Rename or remove one declaration.  5:26..5:29    "ext"
+K06004    KUnresolvedReference                 Unresolved reference 'get'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  3:5..3:10     "get()"
 K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  6:5..6:10     "get()"
+K06004    KUnresolvedReference                 Unresolved reference 'get'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:5..6:10     "get()"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"
@@ -107,12 +107,12 @@ KT_SOURCE_FILE
           KT_ANNOTATION
             WHITESPACE " "
             AT "@"
-          KT_COLLECTION_LITERAL_EXPR
             L_BRACKET "["
-            KT_NAME_EXPR
+            KT_ANNOTATION_ENTRY
               KT_NAME_REF
                 IDENT "IntAnno"
             R_BRACKET "]"
+          ERROR
       KT_PROPERTY_DECL
         WHITESPACE " "
         KT_VAL_KW "val"
@@ -128,7 +128,7 @@ KT_SOURCE_FILE
           KT_NAME_REF
             WHITESPACE " "
             IDENT "Int"
-      KT_BINARY_EXPR
+      KT_ASSIGNMENT_STMT
         KT_CALL_EXPR
           KT_NAME_EXPR
             KT_NAME_REF
@@ -168,7 +168,7 @@ KT_SOURCE_FILE
           KT_NAME_REF
             WHITESPACE " "
             IDENT "String"
-      KT_BINARY_EXPR
+      KT_ASSIGNMENT_STMT
         KT_CALL_EXPR
           KT_NAME_EXPR
             KT_NAME_REF
@@ -201,24 +201,23 @@ Body {
     Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 66..104, kind: KT_PROPERTY_DECL })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(2)), mut: false) @Some(CstPtr { range: 9..32, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 9..32, kind: KT_PROPERTY_DECL })
     Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, init: None, mut: false) @Some(CstPtr { range: 32..49, kind: KT_PROPERTY_DECL })
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 49..66, kind: KT_BINARY_EXPR })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 49..66, kind: KT_ASSIGNMENT_STMT })
     Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, init: None, mut: false) @Some(CstPtr { range: 66..104, kind: KT_PROPERTY_DECL })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["IntAnno"] }) @Some(CstPtr { range: 24..31, kind: KT_NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::ArrayInit(None, [Idx::<Expr<'_>>(0)]) @Some(CstPtr { range: 23..32, kind: KT_COLLECTION_LITERAL_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::Annotated(Idx::<Expr<'_>>(1), [AnnotationRef { name: "Annotation", qualifier: None, arguments: [] }]) @Some(CstPtr { range: 21..32, kind: KT_ANNOTATED_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Call(method: "get", args: [], type_args: []) @Some(CstPtr { range: 49..59, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::This() @Some(CstPtr { range: 61..66, kind: KT_THIS_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::Assign(Idx::<Expr<'_>>(3), Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 49..66, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(6) = Expr::Call(method: "get", args: [], type_args: []) @Some(CstPtr { range: 104..114, kind: KT_CALL_EXPR })
-    Idx::<Expr<'_>>(7) = Expr::This() @Some(CstPtr { range: 116..121, kind: KT_THIS_EXPR })
-    Idx::<Expr<'_>>(8) = Expr::Assign(Idx::<Expr<'_>>(6), Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 104..121, kind: KT_BINARY_EXPR })
-    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(8)), ) @Some(CstPtr { range: 7..123, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Missing @Some(CstPtr { range: 32..32, kind: ERROR })
+    Idx::<Expr<'_>>(1) = Expr::Annotated(Idx::<Expr<'_>>(0), [AnnotationRef { name: "IntAnno", qualifier: None, arguments: [] }]) @Some(CstPtr { range: 21..32, kind: KT_ANNOTATED_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "get", args: [], type_args: []) @Some(CstPtr { range: 49..59, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::This() @Some(CstPtr { range: 61..66, kind: KT_THIS_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Assign(Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 49..66, kind: KT_ASSIGNMENT_STMT })
+    Idx::<Expr<'_>>(5) = Expr::Call(method: "get", args: [], type_args: []) @Some(CstPtr { range: 104..114, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::This() @Some(CstPtr { range: 116..121, kind: KT_THIS_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Assign(Idx::<Expr<'_>>(5), Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 104..121, kind: KT_ASSIGNMENT_STMT })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3)], tail: Some(Idx::<Expr<'_>>(7)), ) @Some(CstPtr { range: 7..123, kind: KT_BLOCK })
   ]
-  body_expr: Some(Idx::<Expr<'_>>(9))
+  body_expr: Some(Idx::<Expr<'_>>(8))
 }
 
 ## Scopes (f)
@@ -231,14 +230,13 @@ Scopes {
 }
 
 ## Inference: f
-  24..31      "IntAnno"             Path                <error>
-  23..32      "[IntAnno]"           ArrayInit           Array<<error>>
-  21..32      " @[IntAnno]"         Annotated           Array<<error>>
+  32..32      ""                    Missing             <error>
+  21..32      " @[IntAnno]"         Annotated           <error>
   49..59      ""                    Call                <error>
-  61..66      " this"               This                Object
+  61..66      " this"               This                Any
   49..66      ""                    Assign              Unit
   104..114    ""                    Call                <error>
-  116..121    " this"               This                Object
+  116..121    " this"               This                Any
   104..121    ""                    Assign              Unit
   7..123      " {"                  Block               Unit
 

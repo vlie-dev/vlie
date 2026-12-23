@@ -98,7 +98,7 @@ fn element_type<'db>(
     owner: TypeId<'db>,
     type_ref: &TypeRef,
 ) -> ElementType<'db> {
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Primitive(p) => ElementType::Primitive(*p),
         TypeRef::Array { element } => {
             ElementType::Array(Box::new(element_type(cx, owner, element)))
@@ -124,7 +124,7 @@ fn element_type<'db>(
 
 /// The value category of a field's declared type.
 fn type_value_kind(type_ref: &TypeRef) -> ValueKind {
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Primitive(p) => primitive_kind(*p),
         TypeRef::Named {
             qualifier, name, ..
@@ -1384,7 +1384,10 @@ fn literal_assignable(elem: ConstantTarget, value: &SyntaxNode) -> Option<bool> 
         SyntaxKind::LONG_LITERAL => matches!(to, P::Long | P::Float | P::Double),
         SyntaxKind::CHAR_LITERAL => match to {
             P::Char | P::Int | P::Long | P::Float | P::Double => true,
-            P::Byte | P::Short => Constant::Char(parse_char_literal(token.text())).fits(to),
+            P::Byte | P::Short => Constant::Char(
+                vlie_parser::lexer::java_literal::java_char_value(token.text()),
+            )
+            .fits(to),
             _ => false,
         },
         SyntaxKind::FLOAT_LITERAL => matches!(to, P::Float | P::Double),
@@ -1440,33 +1443,6 @@ fn parse_java_int_constant(text: &str) -> Option<Constant> {
     Some(Constant::Int(val))
 }
 
-/// The UTF-16 code unit a Java character literal denotes (JLS 3.10.7).
-fn parse_char_literal(text: &str) -> u16 {
-    let inner = text
-        .strip_prefix('\'')
-        .and_then(|s| s.strip_suffix('\''))
-        .unwrap_or(text);
-    let Some(rest) = inner.strip_prefix('\\') else {
-        let mut unit = [0u16; 2];
-        return inner
-            .chars()
-            .next()
-            .map_or(0, |c| c.encode_utf16(&mut unit)[0]);
-    };
-    match rest.chars().next() {
-        Some('n') => 0x0a,
-        Some('t') => 0x09,
-        Some('r') => 0x0d,
-        Some('b') => 0x08,
-        Some('f') => 0x0c,
-        Some('s') => 0x20,
-        Some(c @ ('\\' | '\'' | '"')) => c as u16,
-        Some('0'..='7') => u16::from_str_radix(rest, 8).unwrap_or(0),
-        Some('u') => u16::from_str_radix(rest.trim_start_matches('u'), 16).unwrap_or(0),
-        _ => 0,
-    }
-}
-
 /// The value category of a literal, or `None` for `null` and for anything
 /// that is no literal.
 fn literal_kind(value: &SyntaxNode) -> Option<ValueKind> {
@@ -1489,7 +1465,7 @@ fn literal_kind(value: &SyntaxNode) -> Option<ValueKind> {
 
 /// An element type as its declaration writes it, for messages.
 fn type_text(type_ref: &TypeRef) -> String {
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Primitive(p) => format!("{p:?}").to_lowercase(),
         TypeRef::Named { name, .. } => name.as_str().to_string(),
         TypeRef::Array { element } => format!("{}[]", type_text(element)),
@@ -1499,7 +1475,7 @@ fn type_text(type_ref: &TypeRef) -> String {
 
 /// The component type of an array element type, as written.
 fn component_text(type_ref: &TypeRef) -> String {
-    match type_ref {
+    match type_ref.unannotated() {
         TypeRef::Array { element } => type_text(element),
         other => type_text(other),
     }

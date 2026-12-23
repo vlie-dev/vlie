@@ -64,59 +64,131 @@ impl SemanticVisitor for KotlinGenericsArityVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        // The type arguments written directly on this user-type head. The driver
-        // visits every `KT_USER_TYPE` (including nested qualifier segments), so a
-        // segment with no arg list is simply skipped below.
-        let Some(arg_list) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_TYPE_ARG_LIST)
-        else {
-            return;
-        };
-        let supplied = arg_list
-            .children()
-            .filter(|c| {
-                matches!(
-                    c.kind(),
-                    SyntaxKind::KT_TYPE_PROJECTION
-                        | SyntaxKind::KT_USER_TYPE
-                        | SyntaxKind::KT_NULLABLE_TYPE
-                        | SyntaxKind::KT_FUNCTION_TYPE
-                )
-            })
-            .count();
-        if supplied == 0 {
-            return;
+        for (type_ref, arg_list) in applied_segments(node) {
+            check_arity(node, &type_ref, &arg_list, cx, out);
         }
-
-        let type_ref = vlie_def::kotlin_type_ref(node);
-        let vlie_def::TypeRef::Named { name, .. } = &type_ref else {
-            return;
-        };
-        // Only judge arity when the base resolves to a real declaration — an
-        // unresolved head (a missing stdlib type, a type parameter) is left to
-        // resolution diagnostics and under-reported here rather than guessed.
-        let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
-            return;
-        };
-        let declared = vlie_hir::class_type_params(cx.db(), cx.view(), tid).len();
-        if supplied == declared {
-            return;
-        }
-
-        let (kind, args): (DiagnosticKind, Vec<SmolStr>) = if declared == 0 {
-            (DiagnosticKind::KTypeArgumentsNotAllowed, vec![])
-        } else {
-            (
-                DiagnosticKind::KWrongNumberOfTypeArguments,
-                vec![
-                    SmolStr::new(name.as_str()),
-                    SmolStr::new(declared.to_string()),
-                ],
-            )
-        };
-        out.push(Diagnostic::with_args(kind, arg_list.text_range(), args));
+        check_outer_arguments(node, cx, out);
     }
+}
+
+/// K09003 for arguments written on a class whose member the type goes on to
+/// name when that member isn't `inner`: `Outer<Int>.Nested`, whose `Nested`
+/// has none of `Outer`'s type parameters.
+fn check_outer_arguments(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    let mut member = vlie_def::kotlin_type_ref(node);
+    let mut lists = segment_arguments(node);
+    lists.pop();
+    for list in lists.into_iter().rev() {
+        let Some(owner) = member.qualifier_type_ref() else {
+            return;
+        };
+        if let Some(list) = list
+            && let Some(class) = cx.resolve_type_ref_at(node, &member)
+            && cx.type_alias_at(node, &member).is_none()
+            && !cx.type_decl(class).is_inner_class(cx.db())
+            && let Some(outer) = cx.resolve_type_ref_at(node, &owner)
+            && !vlie_hir::class_type_params(cx.db(), cx.view(), outer).is_empty()
+        {
+            out.push(Diagnostic::with_args(
+                DiagnosticKind::KTypeArgumentsNotAllowed,
+                list.text_range(),
+                [],
+            ));
+        }
+        member = owner;
+    }
+}
+
+/// The type argument list of each name of the possibly qualified type
+/// `user_type`, in order.
+fn segment_arguments(user_type: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
+    let mut lists: Vec<Option<SyntaxNode>> = Vec::new();
+    for child in user_type.children() {
+        match child.kind() {
+            SyntaxKind::KT_NAME_REF => lists.push(None),
+            SyntaxKind::KT_TYPE_ARG_LIST => match lists.last_mut() {
+                Some(list) => *list = Some(child),
+                None => lists.push(Some(child)),
+            },
+            _ => {}
+        }
+    }
+    lists
+}
+
+/// The segments of the possibly qualified type `user_type` that have type
+/// arguments, each as a type of its own with its argument list:
+/// `Outer<Int>` and `Outer<Int>.Inner<String>` for the latter.
+fn applied_segments(user_type: &SyntaxNode) -> Vec<(TypeRef, SyntaxNode)> {
+    let prefixes = std::iter::successors(Some(vlie_def::kotlin_type_ref(user_type)), |ty| {
+        ty.qualifier_type_ref()
+    });
+    let mut segments: Vec<_> = segment_arguments(user_type)
+        .into_iter()
+        .rev()
+        .zip(prefixes)
+        .filter_map(|(list, ty)| Some((ty, list?)))
+        .collect();
+    segments.reverse();
+    segments
+}
+
+/// K09002/K09003 for the arguments `arg_list` that `type_ref`, a segment of
+/// the type at `node`, writes.
+fn check_arity(
+    node: &SyntaxNode,
+    type_ref: &TypeRef,
+    arg_list: &SyntaxNode,
+    cx: &SemanticContext<'_>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let supplied = arg_list
+        .children()
+        .filter(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::KT_TYPE_PROJECTION
+                    | SyntaxKind::KT_USER_TYPE
+                    | SyntaxKind::KT_NULLABLE_TYPE
+                    | SyntaxKind::KT_FUNCTION_TYPE
+            )
+        })
+        .count();
+    if supplied == 0 {
+        return;
+    }
+
+    let TypeRef::Named { name, .. } = type_ref else {
+        return;
+    };
+    // Only judge arity when the base resolves to a real declaration — an
+    // unresolved head (a missing stdlib type, a type parameter) is left to
+    // resolution diagnostics and under-reported here rather than guessed.
+    // A typealias declares its own type parameters, whatever the type it
+    // stands for has.
+    let declared = if let Some(alias) = cx.type_alias_at(node, type_ref) {
+        alias.type_params.len()
+    } else if let Some(tid) = cx.resolve_type_ref_at(node, type_ref) {
+        vlie_hir::class_type_params(cx.db(), cx.view(), tid).len()
+    } else {
+        return;
+    };
+    if supplied == declared {
+        return;
+    }
+
+    let (kind, args): (DiagnosticKind, Vec<SmolStr>) = if declared == 0 {
+        (DiagnosticKind::KTypeArgumentsNotAllowed, vec![])
+    } else {
+        (
+            DiagnosticKind::KWrongNumberOfTypeArguments,
+            vec![
+                SmolStr::new(name.as_str()),
+                SmolStr::new(declared.to_string()),
+            ],
+        )
+    };
+    out.push(Diagnostic::with_args(kind, arg_list.text_range(), args));
 }
 
 /// K09006 — a Kotlin type applied with a type argument that is not within its
@@ -162,12 +234,21 @@ impl SemanticVisitor for KotlinTypeArgBoundsVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(arg_list) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_TYPE_ARG_LIST)
-        else {
-            return;
-        };
+        for (type_ref, arg_list) in applied_segments(node) {
+            self.check(node, &type_ref, &arg_list, cx, out);
+        }
+    }
+}
+
+impl KotlinTypeArgBoundsVisitor {
+    fn check(
+        &mut self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+        arg_list: &SyntaxNode,
+        cx: &SemanticContext<'_>,
+        out: &mut Vec<Diagnostic>,
+    ) {
         let arg_nodes: Vec<SyntaxNode> = arg_list
             .children()
             .filter(|c| {
@@ -184,11 +265,11 @@ impl SemanticVisitor for KotlinTypeArgBoundsVisitor {
             return;
         }
 
-        let type_ref = vlie_def::kotlin_type_ref(node);
-        if !matches!(type_ref, TypeRef::Named { .. }) {
+        // A typealias's arguments aren't those of the class it stands for.
+        if cx.type_alias_at(node, type_ref).is_some() {
             return;
         }
-        let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
+        let Some(tid) = cx.resolve_type_ref_at(node, type_ref) else {
             return;
         };
         let Some(item) = class_item_of(cx, tid) else {
@@ -327,12 +408,21 @@ impl SemanticVisitor for KotlinProjectionConflictVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(arg_list) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_TYPE_ARG_LIST)
-        else {
-            return;
-        };
+        for (type_ref, arg_list) in applied_segments(node) {
+            self.check(node, &type_ref, &arg_list, cx, out);
+        }
+    }
+}
+
+impl KotlinProjectionConflictVisitor {
+    fn check(
+        &mut self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+        arg_list: &SyntaxNode,
+        cx: &SemanticContext<'_>,
+        out: &mut Vec<Diagnostic>,
+    ) {
         let arg_nodes: Vec<SyntaxNode> = arg_list
             .children()
             .filter(|c| {
@@ -349,11 +439,11 @@ impl SemanticVisitor for KotlinProjectionConflictVisitor {
             return;
         }
 
-        let type_ref = vlie_def::kotlin_type_ref(node);
-        if !matches!(type_ref, TypeRef::Named { .. }) {
+        // A typealias's arguments aren't those of the class it stands for.
+        if cx.type_alias_at(node, type_ref).is_some() {
             return;
         }
-        let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
+        let Some(tid) = cx.resolve_type_ref_at(node, type_ref) else {
             return;
         };
         let Some(item) = class_item_of(cx, tid) else {
@@ -450,7 +540,7 @@ fn declared_type_params_with_bounds(
             let name = name_node
                 .children_with_tokens()
                 .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-                .map(|t| SmolStr::new(t.text()))?;
+                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))?;
             let bounds = tp
                 .children()
                 .filter(|c| is_kotlin_bound_type_node(c.kind()))
@@ -481,7 +571,7 @@ fn declared_type_params_with_bounds(
             let Some(name) = name_ref
                 .children_with_tokens()
                 .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-                .map(|t| SmolStr::new(t.text()))
+                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
             else {
                 continue;
             };
@@ -799,7 +889,7 @@ fn own_type_param_names(decl: &SyntaxNode) -> Vec<SmolStr> {
                         .children_with_tokens()
                         .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
                 })
-                .map(|t| SmolStr::new(t.text()))
+                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
         })
         .collect()
 }

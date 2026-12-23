@@ -16,7 +16,7 @@ states: [REQ-6652, REQ-6653, REQ-6654, REQ-6655, REQ-6656, REQ-6657, REQ-7557]
 | Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)                                                                             |
 | Reserved codes    | `0`                                                                                                                                                  |
 | Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                     |
-| Gold fixtures     | `12` (`K22002`: 1, `K22003`: 2, `K22004`: 1, `K22005`: 1, `K22006`: 3, `K22007`: 3, 2 clean fixtures; one fixture states both `K22002` and `K22003`) |
+| Gold fixtures     | `13` (`K22002`: 2, `K22003`: 3, `K22004`: 1, `K22005`: 1, `K22006`: 3, `K22007`: 3, 2 clean fixtures; two fixtures state both `K22002` and `K22003`) |
 | Emitting crate    | `vlie-parser` (`analysis/kotlin/when.rs`)                                                                                                            |
 
 ## Scope
@@ -44,7 +44,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### K22002 MultipleElseBranches
 
-- **Trigger**: `MultipleElseBranches` iterates the `KT_WHEN_ENTRY` children of a `KT_WHEN_EXPR` and flags every `else` entry (an entry with a direct `KT_ELSE_KW` token) after the first. (REQ-6652)
+- **Trigger**: `MultipleElseBranches` iterates the `KT_WHEN_ENTRY` children of a `KT_WHEN_EXPR` and flags every `else` entry (an entry with a direct `KT_ELSE_KW` token and no guard) after the first. An `else if condition` entry is an ordinary branch. (REQ-6652)
 - **Stage and range**: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on each extra `else` `KT_WHEN_ENTRY`.
 - **Message template**: `"A 'when' can have at most one 'else' branch. Remove the extra 'else'."`
 - **Counterpart**: `kotlinc["ELSE_MISPLACED_IN_WHEN"]`.
@@ -52,7 +52,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### K22003 ElseBranchNotLast
 
-- **Trigger**: `ElseBranchNotLast` iterates the `KT_WHEN_ENTRY` children of a `KT_WHEN_EXPR` and flags any `else` entry that is followed by at least one subsequent entry. (REQ-6653)
+- **Trigger**: `ElseBranchNotLast` iterates the `KT_WHEN_ENTRY` children of a `KT_WHEN_EXPR` and flags any `else` entry without a guard that is followed by at least one subsequent entry. (REQ-6653)
 - **Stage and range**: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the misplaced `else` `KT_WHEN_ENTRY`.
 - **Message template**: `"An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it."`
 - **Counterpart**: `kotlinc["ELSE_MISPLACED_IN_WHEN"]`.

@@ -448,7 +448,7 @@ Body {
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 261..267, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::TypeCheck(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, negated: false, binding: None) @Some(CstPtr { range: 261..293, kind: INSTANCEOF_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::TypeCheck(Idx::<Expr<'_>>(0), Annotated { annotations: [Annotation { name: Name("Marker"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown } }, negated: false, binding: None) @Some(CstPtr { range: 261..293, kind: INSTANCEOF_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 312..318, kind: NAME_EXPR })
     Idx::<Expr<'_>>(3) = Expr::TypeCheck(Idx::<Expr<'_>>(2), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, negated: false, binding: Some(Idx::<Binding<'_>>(1))) @Some(CstPtr { range: 312..346, kind: INSTANCEOF_EXPR })
     Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Or, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 261..346, kind: BINARY_EXPR })

@@ -9,7 +9,7 @@ use std::path::Path;
 
 use rowan::{NodeOrToken, WalkEvent};
 use vlie_common::Language;
-use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_java_at, parse_kotlin};
+use vlie_parser::{ParseMode, SyntaxNode, parse_text};
 use vlie_vfs::SourceEncoding;
 
 /// Why a file's tree could not be dumped.
@@ -67,17 +67,10 @@ pub fn dump_cst(path: &Path, out: &mut impl Write) -> Result<(), DumpCstError> {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or_default();
-    let root = match language {
-        Language::Java => parse_java_at(file_name, &decoded.text, ParseMode::Full)
-            .tree()
-            .syntax()
-            .clone(),
-        Language::Kotlin | Language::KotlinScript => parse_kotlin(&decoded.text, ParseMode::Full)
-            .tree()
-            .syntax()
-            .clone(),
-        _ => return Err(DumpCstError::UnsupportedLanguage(shown)),
-    };
+    if language != Language::Java && !language.is_kotlin() {
+        return Err(DumpCstError::UnsupportedLanguage(shown));
+    }
+    let root = parse_text(file_name, &decoded.text, language, ParseMode::Full).cst();
     write_json(&root, out).map_err(DumpCstError::Write)
 }
 
@@ -168,6 +161,11 @@ mod tests {
         assert_eq!(module["end"], 13);
         let script = dump("build.gradle.kts", b"val x = 1\n").expect("script");
         assert_eq!(script["end"], 10);
+        let statement = dump("build.gradle.kts", b"println(1)\n").expect("script");
+        assert_eq!(
+            statement["children"][0]["kind"], "KT_CALL_EXPR",
+            "{statement}"
+        );
     }
 
     #[test]

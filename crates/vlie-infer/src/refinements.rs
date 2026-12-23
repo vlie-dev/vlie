@@ -6,8 +6,9 @@ mod writes;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use vlie_hir::{BinaryOp, BindingId, Body, BodyScopes, Expr, ExprId, UnaryOp};
-use vlie_salsa::{Db, TypeId};
-use vlie_types::{Nullability, Type, TypeKind};
+pub(crate) use vlie_hir::{NarrowTarget, Narrowing};
+use vlie_salsa::Db;
+use vlie_types::{Type, TypeKind};
 
 use crate::context::{InferenceContext, resolve_type_ref_impl};
 use crate::subtype_checker::SubtypeChecker;
@@ -15,36 +16,13 @@ use crate::walk::resolve_narrow_target;
 
 pub(crate) use self::writes::{collect_assigned_targets, compute_captured_mutated_locals};
 
-/// One narrowing fact that applies to a binding at a given point in the walk.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Narrowing<'db> {
-    /// Binding was proven to be an instance of this type (`is T`).
-    IsType(Type<'db>),
-    /// The type test excluded this type on this path.
-    IsNotType(Type<'db>),
-    /// Binding was proven non-null.
-    NotNull,
-    /// Binding was proven null, which leaves its type as it is.
-    Null,
-}
-
-/// A property name identifies one slot only within a particular receiver.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum NarrowTarget<'db> {
-    Local(BindingId<'db>),
-    Property {
-        receiver: TypeId<'db>,
-        // A member extension can have two receivers of the very same class.
-        kind: vlie_hir::ImplicitReceiverKind,
-        name: smol_str::SmolStr,
-    },
-}
-
 /// One scope level's narrowings: a map from target to the narrowings active
 /// at this layer.
 #[derive(Clone, Default)]
 pub(crate) struct RefinementLayer<'db> {
     narrowings: FxHashMap<NarrowTarget<'db>, SmallVec<[Narrowing<'db>; 2]>>,
+    /// No path reaches this point, so a join takes the other side's facts.
+    unreachable: bool,
 }
 
 impl<'db> RefinementLayer<'db> {
@@ -123,6 +101,15 @@ impl<'db> TypeRefinementMap<'db> {
         }
     }
 
+    /// The facts in force, each with the place it is about.
+    pub(crate) fn facts(&self) -> impl Iterator<Item = (NarrowTarget<'db>, Narrowing<'db>)> + '_ {
+        self.layers
+            .last()
+            .into_iter()
+            .flat_map(|layer| &layer.narrowings)
+            .flat_map(|(target, facts)| facts.iter().map(|fact| (target.clone(), fact.clone())))
+    }
+
     /// Whether `target` has any active narrowing in the current layer.
     pub(crate) fn has_narrowing(&self, target: &NarrowTarget<'db>) -> bool {
         self.layers
@@ -190,6 +177,8 @@ impl<'db> TypeRefinementMap<'db> {
     ) -> RefinementLayer<'db> {
         match else_layer {
             None => RefinementLayer::default(),
+            Some(else_l) if then_layer.unreachable => else_l.clone(),
+            Some(else_l) if else_l.unreachable => then_layer.clone(),
             Some(else_l) => {
                 let mut merged = RefinementLayer::default();
                 for (target, then_ns) in &then_layer.narrowings {
@@ -230,22 +219,26 @@ impl<'db> TypeRefinementMap<'db> {
         self.saved.push(layer);
     }
 
+    /// Save a common exit that no alternative has reached yet, for
+    /// [`Self::finish_alternative`] to fold each one's exit into.
+    pub(crate) fn save_unreached_exit(&mut self) {
+        self.saved.push(RefinementLayer {
+            unreachable: true,
+            ..RefinementLayer::default()
+        });
+    }
+
+    /// Record that no path continues from the current point.
+    pub(crate) fn mark_unreachable(&mut self) {
+        if let Some(layer) = self.layers.last_mut() {
+            layer.unreachable = true;
+        }
+    }
+
     /// Save `layer`, a branch's own narrowings, for [`Self::pop_saved`] to
     /// return once the next branch is walked.
     pub(crate) fn push_saved(&mut self, layer: RefinementLayer<'db>) {
         self.saved.push(layer);
-    }
-
-    /// Record a narrowing in the most recent saved layer, the entry of the
-    /// alternative after the one being walked.
-    pub(crate) fn narrow_next_alternative(
-        &mut self,
-        target: NarrowTarget<'db>,
-        narrowing: Narrowing<'db>,
-    ) {
-        if let Some(entry) = self.saved.last_mut() {
-            entry.narrowings.entry(target).or_default().push(narrowing);
-        }
     }
 
     /// Take the most recent saved layer. Every walk step that pops one
@@ -409,7 +402,7 @@ fn apply_narrowing<'db>(
     view: vlie_def::ClassViewKey<'db>,
 ) -> Type<'db> {
     match narrowing {
-        Narrowing::NotNull => strip_nullable(ty, db),
+        Narrowing::NotNull => crate::kotlin_view::non_null(db, view, ty),
         // Kotlin has no denotable complement type. Keep any positive facts.
         Narrowing::IsNotType(_) | Narrowing::Null => ty,
         Narrowing::IsType(narrow_ty) => {
@@ -427,16 +420,6 @@ fn apply_narrowing<'db>(
                 )
             }
         }
-    }
-}
-
-fn strip_nullable<'db>(ty: Type<'db>, db: &'db dyn Db) -> Type<'db> {
-    let kind = ty.kind(db);
-    let null = ty.nullability(db);
-    if matches!(null, Nullability::Nullable | Nullability::Unknown) {
-        Type::new(db, kind.clone(), Nullability::NotNull)
-    } else {
-        ty
     }
 }
 
@@ -540,9 +523,9 @@ pub(crate) fn extract_narrowings<'db>(
             Expr::BinaryOp {
                 lhs,
                 rhs,
-                op: op @ (BinaryOp::Eq | BinaryOp::Ne),
+                op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe),
             } => {
-                let equal = (*op == BinaryOp::Eq) ^ negated;
+                let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq) ^ negated;
                 let subject = if is_null_expr(*lhs, &body.exprs) {
                     *rhs
                 } else if is_null_expr(*rhs, &body.exprs) {
@@ -593,23 +576,7 @@ pub(crate) fn resolve_local<'db>(
 ) -> Option<BindingId<'db>> {
     match &body.exprs[expr_id] {
         Expr::LocalRef(b) => Some(*b),
-        Expr::Path(p) if p.segments.len() == 1 => {
-            let name = &p.segments[0];
-            let mut scope = scopes
-                .expr_scopes
-                .get(&expr_id)
-                .copied()
-                .unwrap_or(scopes.root);
-            loop {
-                let data = &scopes.scopes[scope];
-                for &b in &data.bindings {
-                    if body.bindings[b].name == *name {
-                        return Some(b);
-                    }
-                }
-                scope = data.parent?;
-            }
-        }
+        Expr::Path(p) if p.segments.len() == 1 => scopes.local_named(expr_id, &p.segments[0]),
         _ => None,
     }
 }
@@ -621,6 +588,7 @@ fn is_null_expr<'db>(expr_id: ExprId<'db>, exprs: &la_arena::Arena<Expr<'db>>) -
 #[cfg(test)]
 mod tests {
     use vlie_salsa::{DeclOrigin, FqName, TestDb};
+    use vlie_types::Nullability;
     use vlie_types::PrimitiveType;
 
     use super::*;
@@ -660,7 +628,7 @@ mod tests {
         let db = db();
         let mut map = TypeRefinementMap::new(vlie_def::ClassViewKey::POOL);
         let kept = NarrowTarget::Local(make_binding_id());
-        let owner = TypeId::new(
+        let owner = vlie_salsa::TypeId::new(
             db.db(),
             DeclOrigin::Error,
             FqName::from_segments("", &["C"]),

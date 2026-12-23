@@ -455,17 +455,9 @@ fn checked_apply(text: &str, edits: &[TextEdit]) -> Option<String> {
 /// The parse errors of `text` as the file at `path` holds it, read as the
 /// parse queries read it: a `module-info.java` by the module grammar.
 fn syntax_errors(path: &str, text: &str, language: Language) -> usize {
-    match language {
-        Language::Java => vlie_parser::parse_java_at(path, text, ParseMode::Full)
-            .errors()
-            .len(),
-        Language::Kotlin | Language::KotlinScript => {
-            vlie_parser::parse_kotlin(text, ParseMode::Full)
-                .errors()
-                .len()
-        }
-        _ => 0,
-    }
+    vlie_parser::parse_text(path, text, language, ParseMode::Full)
+        .errors
+        .len()
 }
 
 #[cfg(test)]

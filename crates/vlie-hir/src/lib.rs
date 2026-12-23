@@ -23,6 +23,7 @@
 //! - [`InferenceResult`] — Type inference side tables
 
 mod binding;
+mod bodies;
 pub mod counters;
 mod def_id;
 mod expr;
@@ -35,17 +36,17 @@ pub use java_body_class_signature::{
 };
 pub use local_anon_lookup::{
     anonymous_class_type_id, anonymous_member_type_index, body_class_type_id, class_type_params,
-    declaring_body, enclosing_anonymous_index, inner_method_member, inner_method_owner_class,
-    inner_method_type_params, is_inner_body_class, is_local_or_anonymous, local_class_item,
-    local_class_type_id, local_field_type_ref, local_member_type_index, local_or_anon_member_field,
-    local_or_anon_member_method, local_or_anon_member_type, local_or_anon_members,
-    local_or_anon_method_item, local_or_anon_methods,
+    declaring_body, enclosing_anonymous_index, inner_class_type_id, inner_method_member,
+    inner_method_owner_class, inner_method_type_params, is_inner_body_class, is_local_or_anonymous,
+    local_class_item, local_class_type_id, local_field_type_ref, local_member_type_index,
+    local_or_anon_member_field, local_or_anon_member_method, local_or_anon_member_type,
+    local_or_anon_members, local_or_anon_method_item, local_or_anon_methods,
 };
-pub use lower::class_init::{ClassInitStep, class_init_sequence};
 pub use lower::{
     FieldInit, FieldInitBody, anonymous_method_item, declaring_function, inner_field_item,
-    inner_member_item, inner_method_info, is_default_constructor, is_enum_constant, is_initializer,
-    is_static_inner_member, java_field_init_body, java_local_class_field_inits,
+    inner_member_item, inner_method_info, inner_property_item, is_default_constructor,
+    is_enum_constant, is_initializer, is_static_inner_member, java_field_init_body,
+    java_local_class_field_inits,
 };
 mod pat;
 mod scope_index;
@@ -55,11 +56,19 @@ mod stmt;
 mod walk;
 
 pub use binding::{AnnotationRef, Binding, CatchClause, Label, MatchArm};
+pub use bodies::{
+    annotation_sites, declared_bodies, file_annotation_bodies, file_field_initializers,
+    file_functions, inner_class_bodies,
+};
 pub use def_id::{DefId, DefKind, MemberId};
-pub use expr::{BinaryOp, Expr, Literal, LiteralKind, MISSING_NAME, Path, UnaryOp};
+pub use expr::{
+    BinaryOp, ClassRefTarget, Expr, ForEachOp, FunctionSignature, Literal, LiteralKind,
+    MISSING_NAME, Path, UnaryOp,
+};
 pub use inference::{
-    CompoundAssignOperator, ExprTypeMap, ImplicitReturnRead, InferenceExtras, InferenceResult,
-    SparseKey, SparseMap, SparseSet, TypeName, TypeRefSource,
+    CompoundAssignOperator, ExprTypeMap, Facts, ImplicitReturnRead, InferenceExtras,
+    InferenceResult, NarrowTarget, Narrowing, SparseKey, SparseMap, SparseSet, TypeName,
+    TypeRefSource,
 };
 pub use pat::Pat;
 pub use scopes::{
@@ -203,48 +212,57 @@ impl<'db> FunctionLoc<'db> {
         FunctionLoc::new(db, file, Some(item_loc), BodyOwner::ClassInit, None)
     }
 
-    /// The body of the default values the parameters of member `index` of
-    /// the Kotlin class `item_loc` names write, or of the top-level
-    /// function it names when `index` is 0.
-    pub fn parameter_defaults(
+    /// The body of the getter or, when `setter`, of the setter of the
+    /// Kotlin property at `property` of the class `item_loc` names, or of the
+    /// top-level property it names when `property` is 0.
+    pub fn accessor(
         db: &'db dyn vlie_salsa::Db,
         file: FileId,
         item_loc: ItemLoc,
-        index: u32,
+        property: u32,
+        setter: bool,
     ) -> FunctionLoc<'db> {
         FunctionLoc::new(
             db,
             file,
             Some(item_loc),
-            BodyOwner::ParameterDefaults(index),
+            BodyOwner::Accessor { property, setter },
             None,
         )
     }
 
-    /// The body of the accessors the property member `index` of the Kotlin
-    /// class `item_loc` names writes, or the top-level property it names
-    /// when `index` is 0.
-    pub fn accessors(
+    /// The Kotlin property whose value or accessor this body is, in `tree`,
+    /// the item tree of the body's file; `None` for any other body.
+    pub fn property_item<'t>(
+        self,
         db: &'db dyn vlie_salsa::Db,
-        file: FileId,
-        item_loc: ItemLoc,
-        index: u32,
-    ) -> FunctionLoc<'db> {
-        FunctionLoc::new(db, file, Some(item_loc), BodyOwner::Accessors(index), None)
+        tree: &'t vlie_def::ItemTree,
+    ) -> Option<&'t vlie_def::PropertyItem> {
+        if self.inner_path(db).is_some() {
+            return None;
+        }
+        let loc = self.item_loc(db)?;
+        if loc.nesting.is_empty()
+            && let Some(vlie_def::Item::Property(property)) = tree.items.get(loc.top_level as usize)
+        {
+            return Some(property);
+        }
+        match self.class_member(db, tree)? {
+            vlie_def::MemberItem::Property(property) => Some(property),
+            _ => None,
+        }
     }
 
-    /// The index of the member whose body, or whose inner class's body, this
-    /// is; `None` for a default constructor's, a class initialization, an
-    /// annotation body, and the default values or accessors a member writes
-    /// beside its own body.
+    /// The index of the member whose body or accessor, or whose inner
+    /// class's body, this is; `None` for a default constructor's, a class initialization or an
+    /// annotation body.
     pub fn member(self, db: &'db dyn vlie_salsa::Db) -> Option<u32> {
         match self.owner(db) {
             BodyOwner::Member(index) => Some(index),
-            BodyOwner::DefaultConstructor
-            | BodyOwner::ClassInit
-            | BodyOwner::Annotations(_)
-            | BodyOwner::ParameterDefaults(_)
-            | BodyOwner::Accessors(_) => None,
+            BodyOwner::Accessor { property, .. } => Some(property),
+            BodyOwner::DefaultConstructor | BodyOwner::ClassInit | BodyOwner::Annotations(_) => {
+                None
+            }
         }
     }
 
@@ -269,65 +287,6 @@ impl<'db> FunctionLoc<'db> {
         vlie_def::function_item(tree, self.item_loc(db)?, self.member(db)?)
     }
 
-    /// The index of the member whose signature is in scope in this body:
-    /// [`FunctionLoc::member`]'s, or the member that writes these default
-    /// values or accessors.
-    pub fn signature_member(self, db: &'db dyn vlie_salsa::Db) -> Option<u32> {
-        match self.owner(db) {
-            BodyOwner::ParameterDefaults(index) | BodyOwner::Accessors(index) => Some(index),
-            _ => self.member(db),
-        }
-    }
-
-    /// The function whose type parameters, receiver and parameters are in
-    /// scope in this body: [`FunctionLoc::function_item`]'s, or the one whose
-    /// parameters write these default values.
-    pub fn signature_function<'t>(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        tree: &'t vlie_def::ItemTree,
-    ) -> Option<&'t vlie_def::FunctionItem> {
-        vlie_def::function_item(tree, self.item_loc(db)?, self.signature_member(db)?)
-    }
-
-    /// The Kotlin property whose accessors this body holds.
-    pub fn accessed_property<'t>(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        tree: &'t vlie_def::ItemTree,
-    ) -> Option<&'t vlie_def::PropertyItem> {
-        let BodyOwner::Accessors(index) = self.owner(db) else {
-            return None;
-        };
-        let loc = self.item_loc(db)?;
-        if loc.nesting.is_empty()
-            && let Some(vlie_def::Item::Property(property)) = tree.items.get(loc.top_level as usize)
-        {
-            return Some(property);
-        }
-        match vlie_def::class_member(tree, loc, index)? {
-            vlie_def::MemberItem::Property(property) => Some(property),
-            _ => None,
-        }
-    }
-
-    /// The name and receiver type of the Kotlin extension function or
-    /// property this body belongs to, whose receiver is `this` in it.
-    pub fn extension<'t>(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        tree: &'t vlie_def::ItemTree,
-    ) -> Option<(&'t vlie_def::Name, &'t vlie_def::TypeRef)> {
-        let (name, receiver) = match self.accessed_property(db, tree) {
-            Some(property) => (&property.name, &property.receiver_type),
-            None => {
-                let function = self.signature_function(db, tree)?;
-                (&function.name, &function.receiver_type)
-            }
-        };
-        Some((name, receiver.as_ref()?))
-    }
-
     /// The class declared inside a body that this body is a member of.
     pub fn inner_class(self, db: &'db dyn vlie_salsa::Db) -> Option<InnerClass> {
         self.inner_step(db).map(|step| step.class)
@@ -340,7 +299,11 @@ impl<'db> FunctionLoc<'db> {
             InnerMember::Method(index) => Some(index),
             InnerMember::Field(_)
             | InnerMember::Initializer(_)
-            | InnerMember::DefaultConstructor => None,
+            | InnerMember::DefaultConstructor
+            | InnerMember::ClassInit
+            | InnerMember::Property(_)
+            | InnerMember::Accessor { .. }
+            | InnerMember::Annotations => None,
         }
     }
 
@@ -367,8 +330,7 @@ impl<'db> FunctionLoc<'db> {
             BodyOwner::Member(_)
             | BodyOwner::DefaultConstructor
             | BodyOwner::ClassInit
-            | BodyOwner::ParameterDefaults(_)
-            | BodyOwner::Accessors(_) => None,
+            | BodyOwner::Accessor { .. } => None,
         }
     }
 
@@ -392,7 +354,7 @@ impl<'db> FunctionLoc<'db> {
     }
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Body<'db> {
     pub exprs: Arena<Expr<'db>>,
     pub pats: Arena<Pat<'db>>,
@@ -400,6 +362,32 @@ pub struct Body<'db> {
     pub bindings: Arena<Binding<'db>>,
     pub labels: Arena<Label>,
     pub params: Box<[PatId<'db>]>,
+    /// The default value of each Kotlin parameter of `params` that has one,
+    /// in order. It is evaluated before `body_expr`, in a call that omits the
+    /// argument, and sees the parameters.
+    pub param_defaults: Box<[(PatId<'db>, ExprId<'db>)]>,
+    /// The element values of the annotations on the declarations the body
+    /// makes: its locals, its lambdas' parameters and its local classes, and
+    /// the inner class member it is the body of. A constant expression each,
+    /// evaluated by no run, so flow analysis never sees them.
+    pub annotation_values: Box<[ExprId<'db>]>,
+    /// The bindings a Kotlin class initialization gives the member properties
+    /// it initializes, and the body of a delegated property the property. No
+    /// scope publishes them: a name of one resolves to the member, and
+    /// [`Body::property_named`] finds the binding.
+    pub properties: Box<[BindingId<'db>]>,
+    /// The simple name of the class whose initialization the body is, which
+    /// `this@Name` names the instance by. `None` for any other body.
+    pub initialized_class: Option<smol_str::SmolStr>,
+    /// `field`, in the body of a Kotlin accessor that reads or writes the
+    /// property's backing field.
+    pub backing_field: Option<BindingId<'db>>,
+    /// The Kotlin calls that run a constructor on the instance under
+    /// construction: the superclass's of a class header, the one a secondary
+    /// constructor delegates to, and an enum entry's, each with the class it
+    /// is a constructor of as written. It creates no other instance, so a
+    /// rule about what may be instantiated doesn't apply to it.
+    pub constructor_delegations: Box<[(ExprId<'db>, TypeRef)]>,
     /// `Some(id)` when the function has a body; `None` for abstract / interface / native /
     /// `expect` / Kotlin primary constructors and other declaration-only functions.
     /// `None` is the correct representation — `Expr::Missing` is reserved for genuine
@@ -440,31 +428,6 @@ pub struct Body<'db> {
     /// reachable and must not be reported. Both arrive at the CFG builder as
     /// `Expr::If`, so this list is what tells the two apart.
     pub loop_condition_tests: Box<[ExprId<'db>]>,
-    /// `ExprId`s of the `Expr::Loop` node for every `do`/`while` lowered in
-    /// this function (Java's `lower_do_while_stmt`, Kotlin's counterpart).
-    ///
-    /// `do { body } while (cond)` desugars to `loop { body; if (!cond) break }`
-    /// — the same shape `while` uses, just with `body` and the condition test
-    /// swapped, so the generic CFG builder's `lower_loop` (one shared entry
-    /// point doubling as both the loop header and `continue`'s target) is
-    /// almost right for it too. JLS §14.16 pins the one place it isn't: an
-    /// unlabeled `continue` in a `do`-`while` transfers to the condition
-    /// test, not back to the top of `body` — `while`'s desugaring has the
-    /// condition test *first*, so its header already *is* the condition
-    /// test and reusing it for `continue` is correct there. A `do`-`while`'s
-    /// header is the top of `body` instead, so reusing it for `continue`
-    /// skipped straight back into `body`, and a `body` that only exits via
-    /// `continue` or an early `return`/`throw` looked to the CFG like it
-    /// could never reach the condition test at all — misreporting the code
-    /// after the loop (reachable in Java whenever the condition can still be
-    /// evaluated) as unreachable (J20001).
-    ///
-    /// This list lets the CFG builder give exactly these loops the
-    /// alternate `lower_do_while_loop` treatment — a `continue` target
-    /// distinct from the loop's entry block — without teaching `Expr::Loop`
-    /// itself (and the ~14 other places that pattern-match it) a body shape
-    /// it otherwise never needs to know about.
-    pub do_while_loops: Box<[ExprId<'db>]>,
     /// The expression of every Java expression statement (JLS 14.8), the
     /// items of a basic `for`'s init and update lists included, in lowering
     /// order. Java lowers a statement that is not in a block, such as an
@@ -472,6 +435,48 @@ pub struct Body<'db> {
     /// list is what still tells a discarded value apart from one a context
     /// reads: a signature-polymorphic invocation here is `void` (JLS 15.12.3).
     pub statement_exprs: Box<[ExprId<'db>]>,
+}
+
+impl<'db> Body<'db> {
+    /// The expressions evaluated from the top of the body, in order: each
+    /// parameter's default value, then the body's own expression.
+    pub fn roots(&self) -> impl Iterator<Item = ExprId<'db>> + '_ {
+        self.param_defaults
+            .iter()
+            .map(|&(_, default)| default)
+            .chain(self.body_expr)
+    }
+
+    /// The element values of every annotation in the body: those on
+    /// declarations, then those on Kotlin expressions.
+    pub fn annotation_arguments(&self) -> impl Iterator<Item = ExprId<'db>> + '_ {
+        let on_expressions = self.exprs.iter().filter_map(|(_, expr)| match expr {
+            Expr::Annotated { annotations, .. } => Some(annotations),
+            _ => None,
+        });
+        self.annotation_values.iter().copied().chain(
+            on_expressions
+                .flatten()
+                .flat_map(|annotation| annotation.arguments.iter().copied()),
+        )
+    }
+
+    /// The class whose constructor the call `expr` runs on the instance under
+    /// construction, as written.
+    pub fn delegated_class(&self, expr: ExprId<'db>) -> Option<&TypeRef> {
+        self.constructor_delegations
+            .iter()
+            .find(|(call, _)| *call == expr)
+            .map(|(_, class)| class)
+    }
+
+    /// The binding of the member property `name` this body initializes.
+    pub fn property_named(&self, name: &str) -> Option<BindingId<'db>> {
+        self.properties
+            .iter()
+            .copied()
+            .find(|&binding| self.bindings[binding].name == name)
+    }
 }
 
 /// Lowering-time record of one method (or constructor) declared inside an
@@ -486,27 +491,106 @@ pub struct AnonMethodInfo {
     pub has_expression_body: bool,
 }
 
+impl AnonMethodInfo {
+    /// Whether it is a constructor, Java's or a Kotlin secondary one.
+    pub fn is_constructor(&self) -> bool {
+        matches!(
+            self.cst_ptr.kind,
+            vlie_common::SyntaxKind::CONSTRUCTOR_DECL
+                | vlie_common::SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+        )
+    }
+}
+
 /// Lowering-time record of one variable a Java field declaration of an
-/// anonymous or local class declares, whose initializer is a body of its own
-/// addressed by [`InnerMember::Field`].
+/// anonymous or local class declares, or of a constant of a local enum, whose
+/// initializer is a body of its own addressed by [`InnerMember::Field`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InnerFieldInfo {
     /// The variable's simple name.
     pub name: smol_str::SmolStr,
-    /// Points to the `FIELD_DECL` node that declares it.
+    /// Points to the `FIELD_DECL` or `ENUM_CONSTANT` node that declares it.
     pub cst_ptr: CstPtr,
 }
 
-/// The bodies a Java anonymous or local class declares besides its methods:
-/// each field's initializer and each initializer block, in document order.
+/// Lowering-time record of one property a Kotlin class body inside a body
+/// declares, whose value and accessors are bodies of their own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InnerPropertyInfo {
+    /// The property's simple name.
+    pub name: smol_str::SmolStr,
+    /// Points to the `KT_PROPERTY_DECL` node.
+    pub cst_ptr: CstPtr,
+    /// The range of its getter with a body, [`InnerMember::Accessor`].
+    pub getter: Option<rowan::TextRange>,
+    /// The range of its setter with a body.
+    pub setter: Option<rowan::TextRange>,
+}
+
+/// The bodies an anonymous or local class declares besides its methods: a
+/// Java field's initializer and initializer block each, a Kotlin property's
+/// value and accessors, in document order, and a Kotlin class's
+/// initialization.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InnerBodies {
-    /// One entry per variable the class's field declarations declare,
-    /// indexed by [`InnerMember::Field`].
+    /// One entry per variable the class's field declarations declare, then
+    /// one per constant of an enum, indexed by [`InnerMember::Field`].
     pub fields: Box<[InnerFieldInfo]>,
     /// Points to each `INITIALIZER` node, indexed by
     /// [`InnerMember::Initializer`].
     pub initializers: Box<[CstPtr]>,
+    /// One entry per Kotlin property, indexed by [`InnerMember::Property`].
+    pub properties: Box<[InnerPropertyInfo]>,
+    /// The range of each part of the class that creating a Kotlin instance
+    /// runs, in that order, which together are the one body
+    /// [`InnerMember::ClassInit`] names. Empty when there is none.
+    pub class_init: Box<[rowan::TextRange]>,
+    /// The range of each annotation whose values are in the one body
+    /// [`InnerMember::Annotations`] names. Empty when there is none.
+    pub annotations: Box<[rowan::TextRange]>,
+}
+
+impl InnerBodies {
+    /// Each body of a class with these bodies and `methods`, but a default
+    /// constructor, with the range of the source it is lowered from: the
+    /// methods and constructors, the field initializers, the initializer
+    /// blocks, each part of a Kotlin class's initialization, the accessors,
+    /// then the annotations on the declarations that are none of these.
+    pub fn sites(
+        &self,
+        methods: &[AnonMethodInfo],
+    ) -> impl Iterator<Item = (InnerMember, rowan::TextRange)> {
+        let methods = (0..)
+            .zip(methods)
+            .map(|(i, method)| (InnerMember::Method(i), method.cst_ptr.range));
+        let fields = (0..)
+            .zip(&self.fields)
+            .map(|(i, field)| (InnerMember::Field(i), field.cst_ptr.range));
+        let initializers = (0..)
+            .zip(&self.initializers)
+            .map(|(i, ptr)| (InnerMember::Initializer(i), ptr.range));
+        let class_init = self
+            .class_init
+            .iter()
+            .map(|&part| (InnerMember::ClassInit, part));
+        let accessors = (0..).zip(&self.properties).flat_map(|(property, info)| {
+            [(info.getter, false), (info.setter, true)]
+                .into_iter()
+                .filter_map(move |(range, setter)| {
+                    Some((InnerMember::Accessor { property, setter }, range?))
+                })
+        });
+        methods
+            .chain(fields)
+            .chain(initializers)
+            .chain(class_init)
+            .chain(accessors)
+            .chain(
+                self.annotations
+                    .iter()
+                    .map(|&annotation| (InnerMember::Annotations, annotation)),
+            )
+    }
 }
 
 /// Lowering-time record of a named local class declared inside a method body
@@ -592,6 +676,16 @@ pub struct AnonymousClassInfo {
     pub methods: Box<[AnonMethodInfo]>,
     /// The field initializers and initializer blocks of the class body.
     pub bodies: InnerBodies,
+}
+
+impl AnonymousClassInfo {
+    /// Whether this is the class body of a Java enum constant, which extends
+    /// the constant's own enum (JLS 8.9.1).
+    pub fn is_enum_constant_body(&self) -> bool {
+        self.declaration_site
+            .as_ref()
+            .is_some_and(|site| site.kind == vlie_common::SyntaxKind::ENUM_CONSTANT)
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -691,557 +785,6 @@ pub fn body_sites<'db>(db: &'db dyn vlie_salsa::Db, func: FunctionLoc<'db>) -> A
     Arc::new(lower::record_sites(db, func, &body))
 }
 
-/// The field initializers of a Java `file` as [`FunctionLoc`]s, one per field
-/// of every class at any depth, anonymous and local classes' included: each
-/// is a body in an assignment context whose target is the field's type (JLS
-/// 8.3.2). A field without an initializer has an empty body. Each enum
-/// constant is one too, whose body is the creation that initializes the
-/// constant's implicit field (JLS 8.9.3). Empty for a Kotlin file.
-pub fn file_field_initializers<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-) -> Vec<FunctionLoc<'db>> {
-    let mut out = member_field_initializers(db, file);
-    out.extend(
-        java_inner_bodies(db, file)
-            .into_iter()
-            .filter(|func| is_inner_field(db, *func)),
-    );
-    out
-}
-
-/// The initialization bodies of a Kotlin `file` as [`FunctionLoc`]s: each
-/// class's at any depth ([`BodyOwner::ClassInit`], its property initializers,
-/// delegates and `init` blocks) and each top-level property's initializer.
-/// Empty for a Java file, whose initializers [`file_field_initializers`]
-/// and [`file_functions`] list. Requests that read what a name resolves to
-/// search these bodies, and K10001 reports at their calls; the other semantic
-/// checks don't list them.
-pub fn file_kotlin_initializers<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-) -> Vec<FunctionLoc<'db>> {
-    use vlie_def::{ClassItem, Item, MemberItem, queries::item_tree};
-
-    fn class_inits<'db>(
-        db: &'db dyn vlie_salsa::Db,
-        file_id: vlie_salsa::FileId,
-        cls: &ClassItem,
-        loc: &ItemLoc,
-        out: &mut Vec<FunctionLoc<'db>>,
-    ) {
-        out.push(FunctionLoc::class_init(db, file_id, loc.clone()));
-        for (index, member) in cls.members.iter().enumerate() {
-            if let MemberItem::Nested(inner) = member {
-                class_inits(db, file_id, inner, &loc.clone().nested(index as u32), out);
-            }
-        }
-    }
-
-    if !matches!(
-        file.language(db),
-        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) {
-        return Vec::new();
-    }
-    let tree = item_tree(db, file);
-    let file_id = file.file_id(db);
-    let mut out = Vec::new();
-    for (top, item) in tree.items.iter().enumerate() {
-        let loc = ItemLoc::top_level(top as u32);
-        match item {
-            Item::Class(cls) => class_inits(db, file_id, cls, &loc, &mut out),
-            Item::Property(property) if property.has_initializer => {
-                out.push(FunctionLoc::of_member(db, file_id, loc, 0));
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-/// Whether `func` is the member listing of a Kotlin `init` block. The
-/// [`BodyOwner::ClassInit`] body of its class lowers the block in the scope
-/// of the primary constructor's parameters and the class's properties, which
-/// the member's own body doesn't see, so a request that reads what a name
-/// resolves to reads the class's body for it.
-pub fn is_kotlin_init_block(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool {
-    use vlie_def::{Item, MemberItem, queries::item_tree};
-
-    let BodyOwner::Member(index) = func.owner(db) else {
-        return false;
-    };
-    let (Some(loc), None) = (func.item_loc(db), func.inner_path(db)) else {
-        return false;
-    };
-    let Some(file) = db.lookup_file(func.file(db)) else {
-        return false;
-    };
-    if !matches!(
-        file.language(db),
-        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) {
-        return false;
-    }
-    let tree = item_tree(db, file);
-    let class = if loc.nesting.is_empty() {
-        match tree.items.get(loc.top_level as usize) {
-            Some(Item::Class(class)) => class,
-            _ => return false,
-        }
-    } else {
-        match vlie_def::navigate_class_item(tree, loc) {
-            Some(class) => class,
-            None => return false,
-        }
-    };
-    matches!(
-        class.members.get(index as usize),
-        Some(MemberItem::Initializer(_))
-    )
-}
-
-/// The bodies of the default values and accessors a Kotlin `file`'s
-/// declarations write, at any depth: one per function or constructor a
-/// parameter of which writes a default value
-/// ([`BodyOwner::ParameterDefaults`]), and one per property that writes an
-/// accessor with a body ([`BodyOwner::Accessors`]). Empty for a Java file.
-/// Requests that read what a name resolves to search these bodies, and
-/// K10001 reports at their calls; the other semantic checks don't list
-/// them.
-pub fn file_kotlin_declaration_values<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-) -> Vec<FunctionLoc<'db>> {
-    if !matches!(
-        file.language(db),
-        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) {
-        return Vec::new();
-    }
-    lower::lower_kotlin::declaration_values::declaration_value_bodies(db, file)
-}
-
-/// The bodies of annotation element values of a Java `file` (ADR-0766), one
-/// per declaration the item tree declares whose annotations, parameters'
-/// annotations or element default give a value: each type at any depth, its
-/// members and a record's components, and the package. Inference resolves
-/// each in its declaration's scope, so every request that reads a body's
-/// resolutions reads these. They hold no diagnostics of their own: the
-/// semantic checks of element values report those, so [`file_functions`]
-/// doesn't list them. Annotations inside a body, a local's or a local
-/// class's, aren't listed. Empty for a Kotlin file.
-pub fn file_annotation_bodies<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-) -> Vec<FunctionLoc<'db>> {
-    use vlie_def::{Annotation, ClassItem, Item, MemberItem, queries::item_tree};
-
-    fn gives_values(annotations: &[Annotation]) -> bool {
-        annotations.iter().any(|a| !a.arguments.is_empty())
-    }
-
-    fn class_bodies<'db>(
-        db: &'db dyn vlie_salsa::Db,
-        file_id: FileId,
-        class: &ClassItem,
-        loc: &ItemLoc,
-        out: &mut Vec<FunctionLoc<'db>>,
-    ) {
-        // The item tree keeps no annotation a component writes without a
-        // modifier list, which is how the parser writes every one, so a
-        // record with components has the body, empty when they give none.
-        if !class.record_components.is_empty() {
-            out.push(FunctionLoc::annotations(
-                db,
-                file_id,
-                Some(loc.clone()),
-                Annotated::RecordComponents,
-            ));
-        }
-        for (index, member) in class.members.iter().enumerate() {
-            if member.is_generated() {
-                continue;
-            }
-            let annotated = match member {
-                // A record's implicit members share the record's node, whose
-                // components the record's own body holds.
-                MemberItem::Method(f) if f.ast_id != class.ast_id => {
-                    gives_values(&f.annotations)
-                        || f.params.iter().any(|p| gives_values(&p.annotations))
-                        || f.has_default_value
-                }
-                MemberItem::Constructor(c) if c.ast_id != class.ast_id => {
-                    gives_values(&c.annotations)
-                        || c.params.iter().any(|p| gives_values(&p.annotations))
-                }
-                MemberItem::Field(f) if f.ast_id != class.ast_id => gives_values(&f.annotations),
-                MemberItem::EnumConstant(c) => gives_values(&c.annotations),
-                MemberItem::Nested(inner) => gives_values(&inner.annotations),
-                _ => false,
-            };
-            if annotated {
-                out.push(FunctionLoc::annotations(
-                    db,
-                    file_id,
-                    Some(loc.clone()),
-                    Annotated::Member(index as u32),
-                ));
-            }
-            if let MemberItem::Nested(inner) = member {
-                class_bodies(db, file_id, inner, &loc.clone().nested(index as u32), out);
-            }
-        }
-    }
-
-    if file.language(db) != vlie_common::Language::Java {
-        return Vec::new();
-    }
-    let file_id = file.file_id(db);
-    let mut out = Vec::new();
-    let root = vlie_parser::queries::full_cst(db, file).cst();
-    let package_values = root
-        .children()
-        .filter(|c| c.kind() == vlie_common::SyntaxKind::PACKAGE_DECL)
-        .flat_map(|p| p.descendants())
-        .any(|n| n.kind() == vlie_common::SyntaxKind::ANNOTATION_ELEM);
-    if package_values {
-        out.push(FunctionLoc::annotations(
-            db,
-            file_id,
-            None,
-            Annotated::Package,
-        ));
-    }
-    let tree = item_tree(db, file);
-    for (index, item) in tree.items.iter().enumerate() {
-        let Item::Class(class) = item else {
-            continue;
-        };
-        if gives_values(&class.annotations) {
-            out.push(FunctionLoc::annotations(
-                db,
-                file_id,
-                None,
-                Annotated::Member(index as u32),
-            ));
-        }
-        class_bodies(
-            db,
-            file_id,
-            class,
-            &ItemLoc::top_level(index as u32),
-            &mut out,
-        );
-    }
-    out
-}
-
-/// Whether `func` is the initializer of a field of an anonymous or local
-/// class.
-fn is_inner_field(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool {
-    func.inner_step(db)
-        .is_some_and(|step| matches!(step.member, InnerMember::Field(_)))
-}
-
-/// The bodies of the members of every anonymous and local class of the Java
-/// `file`, at any depth: each class a body declares contributes a body per
-/// method and constructor, field and initializer block, and each of those
-/// is searched for the classes it declares in turn (REQ-9781).
-fn java_inner_bodies<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-) -> Vec<FunctionLoc<'db>> {
-    if file.language(db) != vlie_common::Language::Java {
-        return Vec::new();
-    }
-    // Breadth first, so a body's classes come before the classes theirs
-    // declare, each in document order. `queue` starts with the item tree's
-    // bodies, and every body after them is an inner one.
-    let mut queue = member_functions(db, file, MemberBodies::Analysis);
-    queue.extend(member_field_initializers(db, file));
-    let roots = queue.len();
-    let mut next = 0;
-    while let Some(&func) = queue.get(next) {
-        next += 1;
-        let body = function_body(db, func);
-        let anonymous =
-            (0..body.body.anonymous_classes.len()).map(|i| InnerClass::Anonymous(i as u32));
-        let local = (0..body.body.local_classes.len()).map(|i| InnerClass::Local(i as u32));
-        for class in anonymous.chain(local) {
-            queue.extend(class_member_bodies(db, func, &body.body, class));
-        }
-    }
-    queue.split_off(roots)
-}
-
-/// The bodies of the members of `class`, a class `body`, the body of `func`,
-/// declares: each method and constructor, field initializer and initializer
-/// block, in that order, then a local class's default constructor. An
-/// anonymous class's constructor is its creation's selection (JLS 15.9.5.1),
-/// which the creating body resolves.
-fn class_member_bodies<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    func: FunctionLoc<'db>,
-    body: &Body<'db>,
-    class: InnerClass,
-) -> Vec<FunctionLoc<'db>> {
-    let (methods, bodies, default_constructor) = match class {
-        InnerClass::Anonymous(i) => match body.anonymous_classes.get(i as usize) {
-            Some(c) => (c.methods.len(), &c.bodies, false),
-            None => return Vec::new(),
-        },
-        InnerClass::Local(i) => match body.local_classes.get(i as usize) {
-            Some(c) => (c.methods.len(), &c.bodies, has_local_default_constructor(c)),
-            None => return Vec::new(),
-        },
-    };
-    (0..methods)
-        .map(|i| InnerMember::Method(i as u32))
-        .chain((0..bodies.fields.len()).map(|i| InnerMember::Field(i as u32)))
-        .chain((0..bodies.initializers.len()).map(|i| InnerMember::Initializer(i as u32)))
-        .chain(default_constructor.then_some(InnerMember::DefaultConstructor))
-        .map(|member| func.child(db, InnerStep { class, member }))
-        .collect()
-}
-
-/// Whether the local class `class` has the default constructor JLS 8.8.9
-/// gives a class that declares none: a class, not an interface, an enum or a
-/// record, as [`vlie_def::extensions::has_default_constructor`] decides for a
-/// member class.
-pub(crate) fn has_local_default_constructor(class: &LocalClassInfo) -> bool {
-    class.declaration_site.kind == vlie_common::SyntaxKind::CLASS_DECL
-        && !class
-            .methods
-            .iter()
-            .any(|m| m.cst_ptr.kind == vlie_common::SyntaxKind::CONSTRUCTOR_DECL)
-}
-
-/// Every body inside `class`, a class the body of `func` declares: the
-/// bodies of its members and, at any depth, of the members of the classes
-/// those declare. A local of `func` that any of them names is one `class`
-/// captures (JLS 8.1.3).
-pub fn inner_class_bodies<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    func: FunctionLoc<'db>,
-    class: InnerClass,
-) -> Vec<FunctionLoc<'db>> {
-    let body = function_body(db, func);
-    let mut out = class_member_bodies(db, func, &body.body, class);
-    let mut next = 0;
-    while let Some(&member) = out.get(next) {
-        next += 1;
-        let member_body = function_body(db, member);
-        let anonymous =
-            (0..member_body.body.anonymous_classes.len()).map(|i| InnerClass::Anonymous(i as u32));
-        let local = (0..member_body.body.local_classes.len()).map(|i| InnerClass::Local(i as u32));
-        let nested: Vec<_> = anonymous
-            .chain(local)
-            .flat_map(|inner| class_member_bodies(db, member, &member_body.body, inner))
-            .collect();
-        out.extend(nested);
-    }
-    out
-}
-
-/// The field initializers and enum constant creations of the classes the
-/// item tree of the Java `file` declares, at any depth.
-fn member_field_initializers<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-) -> Vec<FunctionLoc<'db>> {
-    use vlie_def::{ClassItem, Item, MemberItem, queries::item_tree};
-
-    fn class_fields<'db>(
-        db: &'db dyn vlie_salsa::Db,
-        file_id: vlie_salsa::FileId,
-        cls: &ClassItem,
-        loc: &ItemLoc,
-        out: &mut Vec<FunctionLoc<'db>>,
-    ) {
-        for (member_idx, member) in cls.members.iter().enumerate() {
-            match member {
-                MemberItem::Field(_) | MemberItem::EnumConstant(_) => {
-                    out.push(FunctionLoc::of_member(
-                        db,
-                        file_id,
-                        loc.clone(),
-                        member_idx as u32,
-                    ));
-                }
-                MemberItem::Nested(inner) => {
-                    class_fields(
-                        db,
-                        file_id,
-                        inner,
-                        &loc.clone().nested(member_idx as u32),
-                        out,
-                    );
-                }
-                _ => {}
-            }
-        }
-    }
-
-    if file.language(db) != vlie_common::Language::Java {
-        return Vec::new();
-    }
-    let tree = item_tree(db, file);
-    let file_id = file.file_id(db);
-    let mut out = Vec::new();
-    for (top_idx, item) in tree.items.iter().enumerate() {
-        if let Item::Class(cls) = item {
-            class_fields(
-                db,
-                file_id,
-                cls,
-                &ItemLoc::top_level(top_idx as u32),
-                &mut out,
-            );
-        }
-    }
-    out
-}
-
-/// Enumerate the function-like declarations of `file` as [`FunctionLoc`]s, ready
-/// for [`function_body`] / inference / flow analysis.
-///
-/// Covers top-level functions and the methods, constructors, and initializer
-/// blocks of top-level classes — all class-kinds, since [`vlie_def::Item::Class`]
-/// backs classes, interfaces, enums, records, annotation types, and Kotlin
-/// objects. In a Java file it also covers nested member classes, default
-/// constructors, and the bodies of anonymous and local classes at any depth
-/// (REQ-9781); Kotlin nested classes are enumerated by [`all_file_functions`].
-/// Field initializers are enumerated by [`file_field_initializers`].
-pub fn file_functions<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-) -> Vec<FunctionLoc<'db>> {
-    let mut out = member_functions(db, file, MemberBodies::Analysis);
-    out.extend(
-        java_inner_bodies(db, file)
-            .into_iter()
-            .filter(|func| !is_inner_field(db, *func)),
-    );
-    out
-}
-
-#[derive(Clone, Copy)]
-enum MemberBodies {
-    Declared,
-    Analysis,
-}
-
-/// Shared walker for [`file_functions`] and [`all_file_functions`].
-/// Analysis includes nested classes and default constructors for Java;
-/// declared listing walks nested classes for both languages without
-/// synthesizing default constructors.
-fn member_functions<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-    bodies: MemberBodies,
-) -> Vec<FunctionLoc<'db>> {
-    use vlie_def::{ClassItem, Item, MemberItem, queries::item_tree};
-
-    fn class_functions<'db>(
-        db: &'db dyn vlie_salsa::Db,
-        file: vlie_salsa::SourceFile,
-        cls: &ClassItem,
-        loc: ItemLoc,
-        include_nested: bool,
-        include_defaults: bool,
-        out: &mut Vec<FunctionLoc<'db>>,
-    ) {
-        let file_id = file.file_id(db);
-        for (member_idx, member) in cls.members.iter().enumerate() {
-            if member.is_generated() {
-                continue;
-            }
-            match member {
-                // An initializer block is a body of its own, which javac
-                // attributes and checks like a method's (JLS 8.6, 8.7).
-                MemberItem::Method(_) | MemberItem::Constructor(_) | MemberItem::Initializer(_) => {
-                    out.push(FunctionLoc::of_member(
-                        db,
-                        file_id,
-                        loc.clone(),
-                        member_idx as u32,
-                    ));
-                }
-                MemberItem::Nested(inner) if include_nested => {
-                    let inner_loc = loc.clone().nested(member_idx as u32);
-                    class_functions(
-                        db,
-                        file,
-                        inner,
-                        inner_loc,
-                        include_nested,
-                        include_defaults,
-                        out,
-                    );
-                }
-                _ => {}
-            }
-        }
-        // A Java class that declares no constructor has a default one, a
-        // body of its own that calls `super()` (JLS 8.8.9).
-        if include_defaults && vlie_def::extensions::has_default_constructor(db, file, &loc) {
-            out.push(FunctionLoc::new(
-                db,
-                file_id,
-                Some(loc),
-                BodyOwner::DefaultConstructor,
-                None,
-            ));
-        }
-    }
-
-    let tree = item_tree(db, file);
-    let file_id = file.file_id(db);
-    let is_java = file.language(db) == vlie_common::Language::Java;
-    let (include_nested, include_defaults) = match bodies {
-        MemberBodies::Analysis => (is_java, is_java),
-        MemberBodies::Declared => (true, false),
-    };
-    let mut out = Vec::new();
-    for (top_idx, item) in tree.items.iter().enumerate() {
-        match item {
-            Item::Class(cls) => {
-                class_functions(
-                    db,
-                    file,
-                    cls,
-                    ItemLoc::top_level(top_idx as u32),
-                    include_nested,
-                    include_defaults,
-                    &mut out,
-                );
-            }
-            Item::Function(_) => {
-                out.push(FunctionLoc::of_member(
-                    db,
-                    file_id,
-                    ItemLoc::top_level(top_idx as u32),
-                    0,
-                ));
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-/// Every function-like declaration of `file`, nested classes' members
-/// included, as [`FunctionLoc`]s.
-///
-/// Unlike [`file_functions`], this lists only explicit item-tree declarations.
-pub fn all_file_functions<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-) -> Vec<FunctionLoc<'db>> {
-    member_functions(db, file, MemberBodies::Declared)
-}
-
 /// Validate HIR arena consistency: every `ExprId`/`PatId`/`StmtId`/`BindingId`/`LabelId`
 /// referenced from any node must resolve within the corresponding arena, and every
 /// `Expr::SafeCall::call` must be an `Expr::Call` or `Expr::FieldAccess`.
@@ -1321,6 +864,24 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
     for (i, &pat_id) in body.params.iter().enumerate() {
         check_pat!(pat_id, format!("params[{i}]"));
     }
+    for (i, &value) in body.annotation_values.iter().enumerate() {
+        check_expr!(value, format!("annotation_values[{i}]"));
+    }
+    for (i, &(pat_id, default)) in body.param_defaults.iter().enumerate() {
+        check_pat!(pat_id, format!("param_defaults[{i}]"));
+        check_expr!(default, format!("param_defaults[{i}]"));
+    }
+
+    // Kotlin properties and constructor delegations
+    for (i, &binding) in body.properties.iter().enumerate() {
+        check_binding!(binding, format!("properties[{i}]"));
+    }
+    if let Some(field) = body.backing_field {
+        check_binding!(field, "backing_field");
+    }
+    for (i, (call, _)) in body.constructor_delegations.iter().enumerate() {
+        check_expr!(*call, format!("constructor_delegations[{i}]"));
+    }
 
     // Walk all expressions
     for (expr_id, expr) in body.exprs.iter() {
@@ -1332,6 +893,7 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
             | Expr::This { .. }
             | Expr::Super { .. }
             | Expr::ClassLiteral(_)
+            | Expr::ClassRef(ClassRefTarget::Type(_))
             | Expr::Foreign(_) => {}
             Expr::LocalRef(b) => check_binding!(*b, ctx),
             Expr::Call {
@@ -1435,8 +997,15 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
                     check_expr!(*e, ctx);
                 }
             }
-            Expr::Loop { body: b, label } => {
+            Expr::Loop {
+                body: b,
+                step,
+                label,
+            } => {
                 check_expr!(*b, ctx);
+                if let Some(s) = step {
+                    check_expr!(*s, ctx);
+                }
                 if let Some(l) = label {
                     check_label!(*l, ctx);
                 }
@@ -1523,23 +1092,34 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
             Expr::Lambda {
                 params,
                 body: b,
-                param_defaults,
+                label,
                 ..
             } => {
                 for &p in params.iter() {
                     check_pat!(p, ctx);
                 }
-                for &default in param_defaults.iter().flatten() {
-                    check_expr!(default, ctx);
+                if let Some(l) = label {
+                    check_label!(*l, ctx);
                 }
                 check_expr!(*b, ctx);
             }
+            Expr::Assert { condition, message } => {
+                check_expr!(*condition, ctx);
+                if let Some(m) = message {
+                    check_expr!(*m, ctx);
+                }
+            }
+            Expr::ForEach { source, .. } => check_expr!(*source, ctx),
             Expr::Try {
                 body: b,
                 catches,
                 finally,
+                resource,
             } => {
                 check_expr!(*b, ctx);
+                if let Some(r) = resource {
+                    check_binding!(*r, ctx);
+                }
                 for c in catches.iter() {
                     check_binding!(c.binding, ctx);
                     check_expr!(c.body, ctx);
@@ -1548,7 +1128,9 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
                     check_expr!(*f, ctx);
                 }
             }
-            Expr::Annotated { expr: e, .. } => check_expr!(*e, ctx),
+            Expr::Annotated { expr: e, .. } | Expr::ClassRef(ClassRefTarget::Expr(e)) => {
+                check_expr!(*e, ctx);
+            }
         }
     }
 

@@ -160,6 +160,7 @@ Scheduling is a first-class language policy (`REQ-2408`) because javac and Kotli
 - **`KotlinPolicy` (`infer/kotlin.rs`)**:
 - Uses `reduce_with` and `resolve_with` with `Lang::Kotlin`: keeps nullability significant (`reduce_ground_kotlin`), omits Java boxing rewrites, and permits primitive instantiations (`REQ-2412`).
 - Fixes variables by a 5-level readiness order (proper equal > proper lower > non-declared proper upper > declared proper upper > none, ties by declaration order) and resolves lower bounds before taking the first upper bound (`Incorporation::PerVariable`, no `upper_bounds_imply`, no `fresh_type_variable`).
+- Reads an integer constant without a type of its own as an integer literal type: `Comparable<α>` compares it with whatever `α` becomes, a bare variable takes it as a bound, and against any other class or array that mentions a variable it is an `Int`. So `maxOf(1, 2)` doesn't apply to `vararg other: T` in its array form. A solved variable settles to the integer type an upper bound names, or else to `Int`. An unsigned constant such as `1u` reduces the same way, with `UInt` for `Int`.
 - A static test (`no_java_only_rule_is_reachable_from_the_kotlin_policy`) enforces that no Java-only rule in `java.rs` is reachable from `KotlinPolicy` (`REQ-9766`).
 
 ### Capture conversion
