@@ -1,0 +1,13 @@
+## Source
+fun f(a: String??): Int {
+//              ^ K12012
+    }
+//  ^ K20001
+fun g(b: Missing) {}
+//       ^ K06001
+
+## Diagnostics
+  (count: 3)
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:17..1:18    "?"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'f' return a 'Int'. Add a 'return' on the fall-through path.  3:5..3:6      "}"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  5:10..5:17    "Missing"

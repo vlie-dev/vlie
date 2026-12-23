@@ -1,0 +1,16 @@
+## Source
+fun f() {
+    a@ while (true) { a@ while (true) { break@a }; break@a }
+//                    ^ K19008
+}
+fun g(b: Missing) {}
+//       ^ K06001
+fun h(): Int {
+    }
+//  ^ K20001
+
+## Diagnostics
+  (count: 3)
+K19008    KDuplicateLabel                      duplicate label                                     2:23..2:24    "a"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  5:10..5:17    "Missing"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'h' return a 'Int'. Add a 'return' on the fall-through path.  8:5..8:6      "}"

@@ -1,0 +1,7 @@
+## Source
+fun f(a: suspend (Int)??) {}
+//                     ^ K12012
+
+## Diagnostics
+  (count: 1)
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:24..1:25    "?"

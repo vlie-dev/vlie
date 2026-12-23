@@ -1,0 +1,9 @@
+## Source
+fun f(a: String???) {}
+//              ^ K12012
+//               ^ K12012
+
+## Diagnostics
+  (count: 2)
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:17..1:18    "?"
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              1:18..1:19    "?"

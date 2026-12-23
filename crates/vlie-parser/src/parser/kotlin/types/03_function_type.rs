@@ -53,14 +53,8 @@ pub(crate) fn parse_function_type(p: &mut Parser, has_suspend: bool) -> Complete
     }
     // Optional receiver type: `RecvType.(params) -> Ret`
     if p.at(SyntaxKind::IDENT) {
-        // Parse user type as receiver, then expect DOT + (
-        let _user_type = parse_user_type(p);
-        // After user type, check for `.(`  or `?.(` which indicates receiver
-        if (p.at(SyntaxKind::DOT) || p.at(SyntaxKind::SAFE_DOT)) && p.nth(1) == SyntaxKind::L_PAREN
-        {
-            // It's a receiver type — DOT/SAFE_DOT is consumed, then params follow
-            p.bump(); // . or ?.
-        } else if p.at(SyntaxKind::L_PAREN) {
+        // Receiver type with optional nullable markers, then DOT or SAFE_DOT.
+        if !parse_function_type_receiver(p) && p.at(SyntaxKind::L_PAREN) {
             p.error_diagnostic(DiagnosticKind::KExpectedDotBeforeFunType);
         }
     }

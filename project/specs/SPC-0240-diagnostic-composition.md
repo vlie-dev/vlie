@@ -70,7 +70,7 @@ flowchart TD
  COLLECT --> TRIM["trim_ranges (significant_range + sort syntax prefix)"]
  TRIM --> LANG{"Language?"}
  LANG -- "Java" --> JPASS["place_not_a_statement, drop_syntax_errors_javac_drops, keep_first_use_of_each_feature, keep_first_source_path_miss"]
- LANG -- "Kotlin / .kts" --> KPASS["If !syntax.is_empty: drop recovery-sensitive flow/resolution/type codes"]
+ LANG -- "Kotlin / .kts" --> KPASS["If any syntax diagnostic has Error severity: drop recovery-sensitive flow/resolution/type codes"]
  JPASS --> FILTER["Classpath-incomplete & default-build filters"]
  KPASS --> FILTER
  FILTER --> FINISH["finish: check_enabled, suppressions, Java 1-Error-per-position, stable sort by (start, end)"]
@@ -88,7 +88,7 @@ flowchart TD
 - `drop_syntax_errors_javac_drops` (REQ-9787): walks `Error`-severity syntax findings whose `JavacStage` is `Lexer` or `Syntax` in `(reported_at.max(range.start), rank, range.start)` order (`Lexer` first, inline `Syntax` second, post-construct `Syntax` with `reported_at > range.start` third). A `Syntax` error is dropped if `start <= mark`; every visited `Lexer` or `Syntax` error (kept or dropped) updates `mark = Some(start)`. `Parser` and `Attribution` findings are never dropped and never move the mark. (In `syntax_diagnostics`, lexer findings default to `JavacStage::Lexer`, parser errors to `JavacStage::Syntax`, and CST checks to `JavacStage::Attribution`.)
 - `keep_first_use_of_each_feature`: keeps only the first occurrence per `(code, feature_name)` for single-report Java version gates, preferring syntax-stage detections over later stages.
 - `keep_first_source_path_miss`: keeps `J06010` (`SourceFileWithoutClass`) once per compilation per class, preferring declaration signatures over bodies and earlier files in workspace order.
-- **Kotlin and KotlinScript**: Drops a curated set of flow, resolution, receiver, and type-position codes whenever `syntax_diagnostics` is non-empty (`has_syntax_errors`).
+- **Kotlin and KotlinScript**: Drops a curated set of flow, resolution, receiver, and type-position codes whenever `syntax_diagnostics` holds a finding of `Error` severity (`has_syntax_errors`); warning-only syntax findings drop nothing.
 
 1. **Project-context filters**:
 

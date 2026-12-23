@@ -46,11 +46,7 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
             p.kt_expect(SyntaxKind::R_PAREN);
             let mut ty = paren_m.complete(p, SyntaxKind::KT_PAREN_TYPE);
             // Postfix `?` (should be absent here, but handle for robustness)
-            while p.at(SyntaxKind::QUESTION) {
-                let nm = ty.precede(p);
-                p.bump();
-                ty = nm.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
-            }
+            ty = parse_nullable_markers(p, ty);
             p.context_error_code = saved_ctx;
             return Some(ty);
         } else if p.at(SyntaxKind::IDENT) && p.current_text() == "suspend" {
@@ -103,11 +99,7 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
             parse_paren_type_inner(p);
             p.kt_expect(SyntaxKind::R_PAREN);
             let mut ty = paren_m.complete(p, SyntaxKind::KT_PAREN_TYPE);
-            while p.at(SyntaxKind::QUESTION) {
-                let nm = ty.precede(p);
-                p.bump();
-                ty = nm.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
-            }
+            ty = parse_nullable_markers(p, ty);
             p.context_error_code = saved_ctx;
             return Some(ty);
         }
@@ -121,21 +113,8 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
         return None;
     };
 
-    // Postfix `?` — nullable type
-    if p.at(SyntaxKind::QUESTION) {
-        let m = ty.precede(p);
-        p.bump(); // ?
-        ty = m.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
-        // `T??` is REDUNDANT_NULLABLE in Kotlin — a warning, not an error (#231).
-        // Each redundant `?` past the first still parses (resolves to KT_NULLABLE_TYPE)
-        // and gets its own warning-level diagnostic.
-        while p.at(SyntaxKind::QUESTION) {
-            p.error_diagnostic(DiagnosticKind::KNullableTypeMultiple);
-            let nm = ty.precede(p);
-            p.bump();
-            ty = nm.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
-        }
-    }
+    // Postfix `?` — nullable type; `T??` is REDUNDANT_NULLABLE, a warning per extra `?`.
+    ty = parse_nullable_markers(p, ty);
 
     // After nullable, check for function-type-with-receiver: `T?.(params) -> Ret`
     if (p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::L_PAREN)
@@ -144,9 +123,7 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
         if p.at(SyntaxKind::SAFE_DOT) {
             // SAFE_DOT = ? + . — split so the ? wraps the receiver in another nullable,
             // and the . becomes the receiver accessor in the function type.
-            let nm = ty.precede(p);
-            p.bump_split(SyntaxKind::QUESTION, SyntaxKind::DOT);
-            let nullable_cm = nm.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
+            let nullable_cm = split_safe_dot_nullable(p, ty);
             let m = nullable_cm.precede(p);
             p.bump(); // . (remainder from bump_split)
             p.with_disabled_newlines(|p| parse_function_type_param_list(p));
@@ -223,11 +200,7 @@ pub(crate) fn parse_type_atom(p: &mut Parser, has_suspend: bool) -> Option<Compl
             expect_type(p);
         } else if p.at(SyntaxKind::IDENT) {
             // Could be receiver type: `context(T) Recv.(A) -> B`
-            let _user_type = parse_user_type(p);
-            if (p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::L_PAREN)
-                || (p.at(SyntaxKind::SAFE_DOT) && p.nth(1) == SyntaxKind::L_PAREN)
-            {
-                p.bump(); // . or ?.
+            if parse_function_type_receiver(p) {
                 p.with_disabled_newlines(|p| parse_function_type_param_list(p));
                 p.kt_expect(SyntaxKind::ARROW);
                 expect_type(p);
@@ -260,10 +233,7 @@ pub(crate) fn parse_type_atom(p: &mut Parser, has_suspend: bool) -> Option<Compl
                 // PSI represents this as NULLABLE_TYPE(USER_TYPE(T), QUEST) + DOT.
                 // Our lexer fuses `?.` into SAFE_DOT; split into QUESTION + DOT to match PSI.
                 let receiver = if p.at(SyntaxKind::SAFE_DOT) {
-                    let nullable_m = user_type.precede(p);
-                    // Split SAFE_DOT: emit QUESTION (synthetic, 0 raw tokens), remainder = DOT
-                    p.bump_split(SyntaxKind::QUESTION, SyntaxKind::DOT);
-                    nullable_m.complete(p, SyntaxKind::KT_NULLABLE_TYPE)
+                    split_safe_dot_nullable(p, user_type)
                 } else {
                     user_type
                 };
@@ -291,4 +261,55 @@ pub(crate) fn parse_type_atom(p: &mut Parser, has_suspend: bool) -> Option<Compl
     };
     p.context_error_code = saved_ctx;
     result
+}
+
+/// Wrap `ty` in one `KT_NULLABLE_TYPE` per consecutive `?`. A `?` on a type
+/// that is already nullable is `REDUNDANT_NULLABLE` in kotlinc, so it parses
+/// and reports the warning `K12012` over that `?`.
+pub(crate) fn parse_nullable_markers(p: &mut Parser, mut ty: CompletedMarker) -> CompletedMarker {
+    while p.at(SyntaxKind::QUESTION) {
+        if ty.kind() == SyntaxKind::KT_NULLABLE_TYPE {
+            p.error_diagnostic(DiagnosticKind::KNullableTypeMultiple);
+        }
+        let nm = ty.precede(p);
+        p.bump();
+        ty = nm.complete(p, SyntaxKind::KT_NULLABLE_TYPE);
+    }
+    ty
+}
+
+/// Like [`parse_nullable_markers`], then splits a fused `?.` so its `?`
+/// wraps `ty` and the `.` stays for the caller. Returns the wrapped type.
+/// The warning covers the `?` alone, not the separator dot.
+pub(crate) fn split_safe_dot_nullable(p: &mut Parser, ty: CompletedMarker) -> CompletedMarker {
+    let ty = parse_nullable_markers(p, ty);
+    if !p.at(SyntaxKind::SAFE_DOT) {
+        return ty;
+    }
+    if ty.kind() == SyntaxKind::KT_NULLABLE_TYPE {
+        let start = p.current_token_start();
+        p.error_over(DiagnosticKind::KNullableTypeMultiple, start, start + 1);
+    }
+    let nm = ty.precede(p);
+    p.bump_split(SyntaxKind::QUESTION, SyntaxKind::DOT);
+    nm.complete(p, SyntaxKind::KT_NULLABLE_TYPE)
+}
+
+/// Parse the receiver of a function type written without a leading
+/// parenthesis (`Recv.(A) -> R`, `Recv?.(A) -> R`, `Recv??.(A) -> R`): a user
+/// type, its nullable markers, and the `.` or `?.` before the parameter list.
+/// Returns `false`, leaving the separator unconsumed, when no `(` follows.
+pub(crate) fn parse_function_type_receiver(p: &mut Parser) -> bool {
+    let user_type = parse_user_type(p);
+    let receiver = parse_nullable_markers(p, user_type);
+    let before_params = matches!(p.current(), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
+        && p.nth(1) == SyntaxKind::L_PAREN;
+    if !before_params {
+        return false;
+    }
+    if receiver.kind() == SyntaxKind::KT_NULLABLE_TYPE && p.at(SyntaxKind::SAFE_DOT) {
+        split_safe_dot_nullable(p, receiver);
+    }
+    p.bump(); // `.`, or the `.` left by the split
+    true
 }
