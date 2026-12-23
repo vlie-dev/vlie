@@ -85,12 +85,12 @@ Every such stub sets `nullability_default: Nullability::NonNull`, which `Bytecod
 
 kotlinc synthesizes the classes of function types rather than reading them, and so does `synthetic_function_classes`, for arities 0 to 32:
 
-| Class                                  | Supertypes                                                                           |
-| -------------------------------------- | ------------------------------------------------------------------------------------ |
-| `kotlin.FunctionN`                     | `kotlin.Function<R>`                                                                 |
-| `kotlin.coroutines.SuspendFunctionN`   | `kotlin.Function<R>`                                                                 |
-| `kotlin.reflect.KFunctionN`            | `kotlin.reflect.KFunction<R>` and `kotlin.FunctionN<P1, …, PN, R>`                   |
-| `kotlin.reflect.KSuspendFunctionN`     | `kotlin.reflect.KFunction<R>` and `kotlin.coroutines.SuspendFunctionN<P1, …, PN, R>` |
+| Class                                | Supertypes                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| `kotlin.FunctionN`                   | `kotlin.Function<R>`                                                                 |
+| `kotlin.coroutines.SuspendFunctionN` | `kotlin.Function<R>`                                                                 |
+| `kotlin.reflect.KFunctionN`          | `kotlin.reflect.KFunction<R>` and `kotlin.FunctionN<P1, …, PN, R>`                   |
+| `kotlin.reflect.KSuspendFunctionN`   | `kotlin.reflect.KFunction<R>` and `kotlin.coroutines.SuspendFunctionN<P1, …, PN, R>` |
 
 All four families have contravariant parameters `P1, …, PN` and a covariant result `R`.
 The ordinary and suspend function classes declare abstract `operator fun invoke`.

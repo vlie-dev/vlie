@@ -8,3 +8,6 @@ suspend fun kSuspend(f: KSuspendFunction1<Int, Boolean>): Boolean = f(1)
 
 fun positive(value: Int): Boolean = value > 0
 val reference: KFunction1<Int, Boolean> = ::positive
+
+suspend fun suspendPositive(value: Int): Boolean = value > 0
+val suspendReference: KSuspendFunction1<Int, Boolean> = ::suspendPositive
