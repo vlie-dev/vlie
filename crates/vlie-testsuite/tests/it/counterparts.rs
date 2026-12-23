@@ -378,8 +378,8 @@ fn java_codes(text: &str) -> Vec<(usize, String)> {
     codes
 }
 
-/// The codes `text` introduces by name (`J33005 ObsoleteSourceLevel`) or, in a
-/// bullet, in a parenthesized label (`(`J33048`)`), each once and in order. A bare code
+/// The codes `text` introduces by name (`J33005 ObsoleteSourceLevel`) or in a
+/// parenthesized label (`(`J33048`)`), each once and in order. A bare code
 /// elsewhere is a cross-reference.
 fn introduced_codes(text: &str) -> Vec<String> {
     let mut codes: Vec<String> = Vec::new();
@@ -388,7 +388,7 @@ fn introduced_codes(text: &str) -> Vec<String> {
         let named = after
             .strip_prefix(' ')
             .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase()));
-        let label = text.starts_with("- ") && text[..at].ends_with("(`") && after.starts_with("`)");
+        let label = text[..at].ends_with("(`") && after.starts_with("`)");
         if (named || label) && !codes.contains(&code) {
             codes.push(code);
         }
@@ -416,6 +416,34 @@ fn is_java_specification(name: &str) -> bool {
                 && slug.starts_with("java-")
                 && name.ends_with(".md")
         })
+}
+
+/// The javac keys `line` gives to each code. A bullet that introduces codes
+/// before `javac ref:` gives its keys to those codes, pairing them in order
+/// when there are as many keys as codes; any other line gives its keys to the
+/// code of the enclosing `###` heading.
+fn line_refs(line: &str, heading_code: Option<&str>) -> Vec<(String, Vec<String>)> {
+    let Some(at) = line.find("javac ref") else {
+        return Vec::new();
+    };
+    let mut codes = if line.starts_with("- ") {
+        introduced_codes(&line[..at])
+    } else {
+        Vec::new()
+    };
+    if codes.is_empty() {
+        codes.extend(heading_code.map(str::to_string));
+    }
+    let keys = javac_keys(&line[at..]);
+    if codes.len() > 1 && codes.len() == keys.len() {
+        codes
+            .into_iter()
+            .zip(keys)
+            .map(|(code, key)| (code, vec![key]))
+            .collect()
+    } else {
+        codes.into_iter().map(|code| (code, keys.clone())).collect()
+    }
 }
 
 /// Each `javac ref:` key a Java theme specification gives for a code, with
@@ -453,29 +481,11 @@ fn specification_refs(root: &std::path::Path) -> BTreeMap<String, (BTreeSet<Stri
                 heading_code = None;
                 continue;
             }
-            let Some(at) = line.find("javac ref") else {
-                continue;
-            };
-            let mut codes = introduced_codes(&line[..at]);
-            if codes.is_empty() {
-                codes.extend(heading_code.clone());
-            }
-            let keys = javac_keys(&line[at..]);
-            let mut pairs: Vec<(&String, &[String])> = Vec::new();
-            if codes.len() > 1 && codes.len() == keys.len() {
-                for (code, key) in codes.iter().zip(keys.chunks(1)) {
-                    pairs.push((code, key));
-                }
-            } else {
-                for code in &codes {
-                    pairs.push((code, &keys));
-                }
-            }
-            for (code, keys) in pairs {
+            for (code, keys) in line_refs(line, heading_code.as_deref()) {
                 let entry = refs
-                    .entry(code.clone())
+                    .entry(code)
                     .or_insert_with(|| (BTreeSet::new(), name.clone()));
-                entry.0.extend(keys.iter().cloned());
+                entry.0.extend(keys);
             }
         }
     }
@@ -525,6 +535,11 @@ fn java_specification_selection_reads_every_java_theme_and_bullet_refs() {
     assert!(!is_java_specification("SPC-0100-vlie-architecture.md"));
 
     let refs = specification_refs(workspace_root());
+    assert!(
+        refs.get("J04005")
+            .is_some_and(|(keys, _)| keys.contains("cant.access")),
+        "J04005 lacks the specification ref cant.access"
+    );
     for (code, key) in [
         ("J33001", "unsupported.encoding"),
         ("J33005", "option.obsolete.source"),
@@ -535,4 +550,36 @@ fn java_specification_selection_reads_every_java_theme_and_bullet_refs() {
         let found = refs.get(code).is_some_and(|(keys, _)| keys.contains(key));
         assert!(found, "{code} lacks the specification ref {key}");
     }
+}
+
+#[test]
+fn line_refs_credit_a_prose_line_to_the_heading_code_only() {
+    let line = "Reports J06009 ClassFileUnreadable first. javac ref: `compiler.err.cant.access`.";
+    assert_eq!(
+        line_refs(line, Some("J04005")),
+        vec![("J04005".to_string(), vec!["cant.access".to_string()])]
+    );
+    assert!(line_refs(line, None).is_empty());
+}
+
+#[test]
+fn line_refs_pair_a_bullet_with_its_own_codes() {
+    let one = "- **Level (`J33048`):** reports `J33048 Big` (`Warning`). javac ref: `compiler.warn.big.major.version`.";
+    assert_eq!(
+        line_refs(one, Some("J33000")),
+        vec![("J33048".to_string(), vec!["big.major.version".to_string()])]
+    );
+    let many = "- Reports `J33051 A` and `J33052 B`. javac refs: `compiler.err.x.disabled`, `compiler.warn.x.use`.";
+    assert_eq!(
+        line_refs(many, None),
+        vec![
+            ("J33051".to_string(), vec!["x.disabled".to_string()]),
+            ("J33052".to_string(), vec!["x.use".to_string()]),
+        ]
+    );
+    let cross = "- **Ceiling (`J33048`):** unreadable at `J06009` otherwise. javac ref: `compiler.warn.big.major.version`.";
+    assert_eq!(
+        line_refs(cross, None),
+        vec![("J33048".to_string(), vec!["big.major.version".to_string()])]
+    );
 }
