@@ -1576,53 +1576,97 @@ mod tests {
             .any(|item| matches!(item, ClasspathItem::Archive { .. }))
     }
 
-    /// The compilations a suite depends on for a dependency on its own
-    /// project, declared as `dependency`, when its classpath can't be read.
-    fn own_project_edges(dependency: &str) -> Vec<String> {
-        let build = demo_suite_build(
-            "id 'java-test-fixtures'",
-            dependency,
-            "configurations { custom { canBeResolved = false } }\n\
-             tasks.named('compileDemoTestsJava') {\n\
-               classpath = files({ throw new IllegalStateException('unreadable') })\n\
-             }",
-        );
-        sync_demo_tests(
-            &build,
-            &[(
-                "src/testFixtures/java/f/F.java",
-                "package f; public class F {}\n",
-            )],
-        )
-        .depends_on
-    }
-
     /// `apiElements` and `runtimeElements` are variants of `main`, and an
     /// attribute that repeats its usage selects it; the test fixtures'
     /// variants are `testFixtures`. A custom configuration or a
-    /// documentation variant is neither.
+    /// documentation variant is neither. No suite's classpath can be read.
+    ///
+    /// One build holds a suite per declaration, because each sync runs a
+    /// cold Gradle and one sync per case outlasts the test time limit.
     #[test]
     fn a_suite_on_a_variant_of_its_own_project_depends_on_its_compilation() {
         if lacks("gradle on PATH", which::which("gradle").is_ok()) {
             return;
         }
-        let target = |name: &str| {
-            own_project_edges(&format!(
-                "implementation(project(project.path)) {{ targetConfiguration = '{name}' }}"
-            ))
-        };
+        let target = |name: &str| format!("targetConfiguration = '{name}'");
         let attribute = |key: &str, kind: &str, value: &str| {
-            own_project_edges(&format!(
-                "implementation(project(project.path)) {{ attributes {{ \
-                 attribute({kind}.{key}, objects.named({kind}, '{value}')) }} }}"
-            ))
+            format!("attributes {{ attribute({kind}.{key}, objects.named({kind}, '{value}')) }}")
         };
-        assert_eq!(target("apiElements"), ["main"]);
-        assert_eq!(target("runtimeElements"), ["main"]);
-        assert_eq!(target("testFixturesApiElements"), ["testFixtures"]);
-        assert_eq!(attribute("USAGE_ATTRIBUTE", "Usage", "java-api"), ["main"]);
-        assert!(target("custom").is_empty());
-        assert!(attribute("CATEGORY_ATTRIBUTE", "Category", "documentation").is_empty());
+        let cases: [(&str, String, &[&str]); 6] = [
+            ("api", target("apiElements"), &["main"]),
+            ("runtime", target("runtimeElements"), &["main"]),
+            (
+                "fixtures",
+                target("testFixturesApiElements"),
+                &["testFixtures"],
+            ),
+            (
+                "usage",
+                attribute("USAGE_ATTRIBUTE", "Usage", "java-api"),
+                &["main"],
+            ),
+            ("custom", target("custom"), &[]),
+            (
+                "docs",
+                attribute("CATEGORY_ATTRIBUTE", "Category", "documentation"),
+                &[],
+            ),
+        ];
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let write = |p: &str, text: &str| {
+            let path = root.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let suites: String = cases
+            .iter()
+            .map(|(suite, configure, _)| {
+                format!(
+                    "{suite}(JvmTestSuite) {{\n\
+                       dependencies {{ implementation(project(project.path)) {{ {configure} }} }}\n\
+                       sources {{ java {{ srcDir('src/{suite}/java') }} }}\n\
+                       targets.configureEach {{\n\
+                         tasks.named(sources.compileJavaTaskName) {{\n\
+                           classpath = files({{ throw new IllegalStateException('unreadable') }})\n\
+                         }}\n\
+                       }}\n\
+                     }}\n"
+                )
+            })
+            .collect();
+        write("settings.gradle", "rootProject.name = 'p'\n");
+        write(
+            "build.gradle",
+            &format!(
+                "plugins {{ id 'java'; id 'jvm-test-suite'; id 'java-test-fixtures' }}\n\
+                 // A suite's default test framework has no repository to come from.\n\
+                 configurations.configureEach {{ exclude group: 'org.junit.jupiter' }}\n\
+                 configurations {{ custom {{ canBeResolved = false }} }}\n\
+                 testing {{ suites {{\n{suites}}} }}\n"
+            ),
+        );
+        write("src/main/java/p/A.java", "package p; public class A {}\n");
+        write(
+            "src/testFixtures/java/f/F.java",
+            "package f; public class F {}\n",
+        );
+        for (suite, _, _) in &cases {
+            write(
+                &format!("src/{suite}/java/d/D.java"),
+                "package d; class D { p.A a; }\n",
+            );
+        }
+        let mut options = SyncOptions::new(root.clone());
+        options.offline = true;
+        let config = sync_gradle(&root, &options).unwrap();
+
+        let compilations = config.modules[0].effective_compilations();
+        for (suite, configure, expected) in &cases {
+            let compilation = compilations.iter().find(|c| c.name == *suite).unwrap();
+            assert_eq!(compilation.depends_on, *expected, "{suite}: {configure}");
+        }
     }
 
     /// A suite on `testFixtures(project())` depends on the project's
