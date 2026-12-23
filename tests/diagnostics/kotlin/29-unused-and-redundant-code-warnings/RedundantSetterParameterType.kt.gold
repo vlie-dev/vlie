@@ -1,0 +1,30 @@
+## Source
+//! options: -Wextra
+class Holder {
+    var count: Int = 1
+        set(value: Int) { //~ K29006 typed-setter-parameter
+            field = value - 1
+        }
+
+    var inferred = ""
+        set(value: String) { //~ K29006 typed-setter-parameter
+            field = "$value "
+        }
+
+    var wrapped: Int = 0
+        set(value: (Int)) { //~ K29006 typed-setter-parameter
+            field = value
+        }
+
+    @Suppress("REDUNDANT_SETTER_PARAMETER_TYPE")
+    var suppressed: Long = 0L
+        set(value: Long) {
+            field = value
+        }
+}
+
+## Diagnostics
+  (count: 3)
+K29006    KRedundantSetterParameterType        Redundant setter parameter type. Remove the type of 'value'.  4:20..4:23    "Int"
+K29006    KRedundantSetterParameterType        Redundant setter parameter type. Remove the type of 'value'.  9:20..9:26    "String"
+K29006    KRedundantSetterParameterType        Redundant setter parameter type. Remove the type of 'value'.  14:20..14:25  "(Int)"

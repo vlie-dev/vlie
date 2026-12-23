@@ -17,6 +17,7 @@ mod operators;
 mod optin;
 mod receivers;
 mod redeclaration;
+mod redundant;
 mod resolution;
 mod resolution_labels;
 mod visibility;
@@ -72,6 +73,8 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(operators::KotlinCompareToOperatorCheck),
             Box::new(operators::KotlinInfixModifierCheck),
             Box::new(optin::KotlinOptInUsageCheck),
+            Box::new(redundant::KotlinRedundantReturnUnitTypeCheck),
+            Box::new(redundant::KotlinRedundantSetterParameterTypeCheck),
         ]
     })
 }

@@ -2,29 +2,40 @@
 id: SPC-1929
 artifact: spec
 status: live
-revised: 2026-12-20
-states: [REQ-3427, REQ-6596, REQ-6597, REQ-6598, REQ-6599, REQ-9721]
+revised: 2026-12-23
+states:
+  [
+    REQ-3427,
+    REQ-6596,
+    REQ-6597,
+    REQ-6598,
+    REQ-6599,
+    REQ-7100,
+    REQ-7101,
+    REQ-9721,
+  ]
 ---
 
 # Kotlin unused and redundant code warning diagnostics (theme 29)
 
 ## Status
 
-| Field             | Value                                                                                                                                                                                                                        |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `29` (`unused-and-redundant-code-warnings`), `ThemeKind::CompilerRule`                                                                                                                                                       |
-| Implemented codes | `4` (`0 Error`, `4 Warning`: `K29001` `KUnusedVariable`, `K29002` `KVariableNeverRead`, `K29003` `KAssignedValueIsNeverRead`, `K29004` `KVariableInitializerIsRedundant`; `11` theme-29 fixtures, `5` flagged and `6` clean) |
-| Emitting crates   | `vlie-cfg` (`crates/vlie-cfg/src/{liveness,unused_locals}.rs`)                                                                                                                                                               |
+| Field             | Value                                                                                                                                                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `29` (`unused-and-redundant-code-warnings`), `ThemeKind::CompilerRule`                                                                                                                                                                                                                                        |
+| Implemented codes | `6` (`0 Error`, `6 Warning`: `K29001` `KUnusedVariable`, `K29002` `KVariableNeverRead`, `K29003` `KAssignedValueIsNeverRead`, `K29004` `KVariableInitializerIsRedundant`, `K29005` `KRedundantReturnUnitType`, `K29006` `KRedundantSetterParameterType`; `25` theme-29 fixtures, `13` flagged and `12` clean) |
+| Emitting crates   | `vlie-cfg` (`crates/vlie-cfg/src/{liveness,unused_locals}.rs`), `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/redundant.rs`)                                                                                                                                                                     |
 
 ## Scope
 
-Theme `29` holds the Kotlin compiler-parity warnings about locals whose values nothing reads, numbered `K29NNN`, each mirroring a kotlinc warning that kotlinc reports only under `-Wextra`. The Java codes of the same theme are in `SPC-1829`, and Java's unread-local and dead-store advice is in theme `50` (`SPC-1850`). The whole-catalog contract is `SPC-1500`.
+Theme `29` holds the Kotlin compiler-parity warnings about locals whose values nothing reads and about declarations that write a type the language already gives them, numbered `K29NNN`, each mirroring a kotlinc warning that kotlinc reports only under `-Wextra`. The Java codes of the same theme are in `SPC-1829`, and Java's unread-local and dead-store advice is in theme `50` (`SPC-1850`). The whole-catalog contract is `SPC-1500`.
 
 ## Boundary
 
 - A user turns each code on, off or to another level under `[lint.rules]` in `.vlie.toml` (`SPC-0770`); naming a default-off code there with a level turns it on (`SPC-0250`). Setting `unused-and-redundant-code-warnings` to `"off"` under `[lint.categories]` turns off every code of the theme that `[lint.rules]` gives no level, while a category level alone turns no code on, and a code turned on keeps its own level.
-- Every code in the theme is off by default, because kotlinc reports none of them without `-Wextra` (`REQ-9721`). A file whose module's synced kotlinc arguments (`kotlin_compiler_args`, from Gradle's `freeCompilerArgs` and Maven's Kotlin plugin configuration) carry `-Wextra` runs all four codes at their default `Warning` level with no `.vlie.toml` entry, as javac's `-Xlint:<category>` turns on a default-off javac warning; a module without `-Wextra`, or one whose arguments also carry `-nowarn`, which silences every kotlinc warning, leaves them off. A `[lint.rules]` entry still decides a code's level, and `"off"` turns it off, whatever the build passes.
+- Every code in the theme is off by default, because kotlinc reports none of them without `-Wextra` (`REQ-9721`). A file whose module's synced kotlinc arguments (`kotlin_compiler_args`, from Gradle's `freeCompilerArgs` and Maven's Kotlin plugin configuration) carry `-Wextra` runs all six codes at their default `Warning` level with no `.vlie.toml` entry, as javac's `-Xlint:<category>` turns on a default-off javac warning; a module without `-Wextra`, or one whose arguments also carry `-nowarn`, which silences every kotlinc warning, leaves them off. A `[lint.rules]` entry still decides a code's level, and `"off"` turns it off, whatever the build passes.
 - A gold fixture turns the codes on with `//! options: -Wextra`, as a module's build does (`SPC-0790`).
+- `@Suppress("REDUNDANT_RETURN_UNIT_TYPE")` and `@Suppress("REDUNDANT_SETTER_PARAMETER_TYPE")` suppress `K29005` and `K29006` the same way.
 - `@Suppress("UNUSED_VARIABLE")` suppresses `K29001` within the annotated declaration. Sibling declarations remain eligible. `@file:Suppress("UNUSED_VARIABLE")` covers every declaration in the file (`REQ-3427`, `SPC-0240`).
 
 ## Behaviour
@@ -73,6 +84,22 @@ A compound assignment `x op= e` writes `x` when inference selects the value oper
 - **Range**: The initializer expression.
 - **Message**: `"The initializer of '{0}' is never read: '{0}' is assigned again before any read. Remove the initializer."`
 
+### K29005 RedundantReturnUnitType
+
+- **Rule** (`REQ-7100`): A named `KT_FUN_DECL` whose written return type expands to `kotlin.Unit` fires on that type unless the function has an expression body (`= expr`), the written type carries an annotation, or the function declares a type parameter of that name. A bodiless member (an interface or abstract function) fires too, as kotlinc reports it, and so do a parenthesized type and a package-qualified `kotlin.Unit`. The expansion (`vlie_def::expand_kotlin_type`) resolves the name in its scope: the enclosing classes outward (a nested class or alias of that name wins over an outer one), the file's declarations, explicit imports (renamed ones included), the package's other files, star imports, and last the default imports. It follows typealiases of source and classpath, with or without type parameters (whose arguments are substituted), through other aliases and through an annotated or parenthesized target. A nullable type or alias target, and a name that resolves to no declaration, are not `Unit`. The semantic analysis runs the check only when the code is enabled for the file.
+- **Counterpart**: kotlinc `REDUNDANT_RETURN_UNIT_TYPE`.
+- **Range**: The written return type.
+- **Message**: `"Redundant return 'Unit' type. Remove ': Unit'."`
+
+A block-body function whose return type expands to `Unit` or `Nothing` through the same expansion reports no `K20001`, because falling off its end is no missing `return`; a nullable alias target or a nested class that shadows the alias keeps the `K20001` report (`SPC-1710`).
+
+### K29006 RedundantSetterParameterType
+
+- **Rule** (`REQ-7101`): A `KT_SETTER` whose parameter writes a type fires on that type, whether the property writes its own type or infers it, because the setter parameter's type is the property's. A parameter with no type and an accessor with no parameter list report nothing.
+- **Counterpart**: kotlinc `REDUNDANT_SETTER_PARAMETER_TYPE`.
+- **Range**: The written parameter type.
+- **Message**: `"Redundant setter parameter type. Remove the type of '{0}'."`
+
 ### Conditions
 
 Each condition the codes' rules have, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the rule accepts, tested by a fixture that names it with `//! tests:` and expects nothing. Every fixture's warnings match those kotlinc `-Wextra` reports on it.
@@ -97,6 +124,12 @@ Each condition the codes' rules have, and so each fixture the theme needs (`REQ-
 | `K29001` | `unicode-name-range`             | The name of a local after a supplementary character, and a non-ASCII name, each mark their name's range.                                                                                                                                                                               |
 | `K29004` | `overwritten-before-read`        | an initializer both branches of an `if` overwrite, and one a plain assignment overwrites before an increment reads it                                                                                                                                                                  |
 | `K29004` | `try-body-overwrite`             | An initializer overwritten in a `try` whose `finally` reads nothing.                                                                                                                                                                                                                   |
+| `K29005` | `redundant-unit-return`          | a bodiless interface member, block-bodied members, a returning member, aliases of `Unit` (direct, chained, generic, annotated target, parenthesized), a parenthesized type, `kotlin.Unit`, a local function, and `@Suppress` on a function                                             |
+| `K29005` | `alias-scope`                    | a nested alias of `Unit` that its own class's function uses, beside another class's alias of the same name for `Int`, in both declaration orders                                                                                                                                       |
+| `K29005` | `expression-nullable-or-other`   | near miss: an expression body, `Unit?`, an alias of `Unit?`, `Int` and an alias of it, an annotated type, an anonymous function, a type parameter named `Unit`, a nested class that shadows an alias, and a function with no return type                                               |
+| `K29006` | `typed-setter-parameter`         | a setter parameter that writes the property's type, whether the property writes its own type or infers it, a parenthesized one, and a suppressed one                                                                                                                                   |
+| `K29006` | `untyped-setter-parameter`       | near miss: a setter parameter with no type and a `private set` with no parameter list                                                                                                                                                                                                  |
+| `K29005` | `needs-extra`                    | near miss: without `-Wextra`, a function declaring `: Unit` and a typed setter parameter report nothing                                                                                                                                                                                |
 | `K29004` | `function-value-reassigned`      | A function value reassigned before the call that invokes it.                                                                                                                                                                                                                           |
 
 ## Failure paths

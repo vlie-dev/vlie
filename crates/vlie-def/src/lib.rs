@@ -20,6 +20,7 @@ pub mod counters;
 mod decl_provider;
 mod decl_queries;
 pub mod decl_syntax;
+mod expanded_type;
 pub mod expect_actual;
 pub mod extensions;
 mod import_spans;
@@ -75,6 +76,7 @@ pub use decl_queries::{
     source_package_members, type_decl, type_decl_from, type_decl_in, visible_types,
     workspace_type_index,
 };
+pub use expanded_type::{ExpandedType, expand_kotlin_type, item_loc_class_path};
 pub use import_spans::{ImportSpan, LazyImportSpans};
 pub use item_tree::{
     Annotation, AnnotationArgument, CONSTRUCTOR_NAME, ClassItem, ClassKind, ConstructorItem,

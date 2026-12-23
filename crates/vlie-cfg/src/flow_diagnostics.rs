@@ -512,7 +512,7 @@ pub(crate) fn is_kotlin_file<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bo
 }
 
 /// For a Kotlin top-level or member function with a **block** body and a declared
-/// non-`Unit`/`Nothing` return type, returns `(function name, return type name)`.
+/// return type that doesn't expand to `Unit` or `Nothing`, returns `(function name, return type name)`.
 /// Returns `None` otherwise: an expression body (`= expr`), a missing or
 /// `Unit`/`Nothing` return type, a nested/anonymous function, or a non-function
 /// item. A missing return type on a block-body function defaults to `Unit`, so it
@@ -530,25 +530,21 @@ fn kotlin_function_returns_value<'db>(
     if f.has_expression_body || !f.has_body {
         return None;
     }
-    let ty = non_unit_named(f.return_type.as_ref()?)?;
-    Some((f.name.as_str().to_string(), ty))
-}
-
-/// The simple name of a `Named` return type, unless it denotes `Unit` or
-/// `Nothing` (a fall-through can never be a missing `return` for those). `None`
-/// for `Unit`/`Nothing` and for any non-`Named` type ref (array/function/error),
-/// which are conservatively not flagged.
-fn non_unit_named(tr: &vlie_def::TypeRef) -> Option<String> {
-    match tr.unannotated() {
-        vlie_def::TypeRef::Named { name, .. } => {
-            let n = name.as_str();
-            if n == "Unit" || n == "Nothing" {
-                None
-            } else {
-                Some(n.to_string())
-            }
+    let return_type = f.return_type.as_ref()?;
+    let vlie_def::TypeRef::Named { name, .. } = return_type.unannotated() else {
+        return None;
+    };
+    let class_path = func
+        .item_loc(db)
+        .map(|loc| vlie_def::item_loc_class_path(tree, loc))
+        .unwrap_or_default();
+    // A fall-through is no missing `return` for a type that expands to `Unit`
+    // or `Nothing` through typealiases, which kotlinc sees through.
+    match vlie_def::expand_kotlin_type(db, func.file(db), &class_path, return_type) {
+        vlie_def::ExpandedType::Other => {
+            Some((f.name.as_str().to_string(), name.as_str().to_string()))
         }
-        _ => None,
+        vlie_def::ExpandedType::Unit | vlie_def::ExpandedType::Nothing => None,
     }
 }
 

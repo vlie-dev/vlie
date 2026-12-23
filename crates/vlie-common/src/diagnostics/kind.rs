@@ -1180,6 +1180,12 @@ diagnostics! {
     /// The initializer of a Kotlin local that every path assigns again
     /// before reading it (SPC-1929).
     KVariableInitializerIsRedundant = "K29004" => kotlinc["VARIABLE_INITIALIZER_IS_REDUNDANT"], "The initializer of '{0}' is never read: '{0}' is assigned again before any read. Remove the initializer.", level = Warning, tag = Unnecessary, default = off;
+    /// A block-bodied or bodiless Kotlin function that declares `: Unit`,
+    /// the return type every such function has anyway (SPC-1929).
+    KRedundantReturnUnitType = "K29005" => kotlinc["REDUNDANT_RETURN_UNIT_TYPE"], "Redundant return 'Unit' type. Remove ': Unit'.", level = Warning, tag = Unnecessary, default = off;
+    /// A Kotlin setter parameter that writes a type, which can only restate
+    /// the property's type (SPC-1929).
+    KRedundantSetterParameterType = "K29006" => kotlinc["REDUNDANT_SETTER_PARAMETER_TYPE"], "Redundant setter parameter type. Remove the type of '{0}'.", level = Warning, tag = Unnecessary, default = off;
     /// An integral division or remainder whose divisor is a literal zero,
     /// which throws `ArithmeticException` whenever it runs (SPC-1932).
     KDivisionByZero = "K32001" => kotlinc["DIVISION_BY_ZERO"], "This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.", level = Warning;

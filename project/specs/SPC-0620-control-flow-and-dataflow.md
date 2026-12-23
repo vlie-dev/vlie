@@ -242,7 +242,7 @@ Kotlin flow builds the CFG with empty `BodyConstants` and empty `expected_exhaus
 - `K11010 KTailRecursionInTry` (`tailrec` function calling itself inside a block with `block.exception.is_some`, cross-referenced with `infer.is_self_recursive_call`).
 - **Clean-parse gated CFG checks**:
 - `K20003 KUnreachableCode`: Warning (configurable via `check_enabled`, `REQ-7556`) reported at the earliest unreachable expression from `unreachable_code(&cfg)`.
-- `K20001 KNoReturnInFunctionWithBlockBody`: Block-body function with an explicit non-`Unit`, non-`Nothing` `Named` return type where `body_completes_normally(&cfg)` is true, reported at the closing brace.
+- `K20001 KNoReturnInFunctionWithBlockBody`: Block-body function with an explicit `Named` return type that doesn't expand to `Unit` or `Nothing` through its typealiases (`vlie_def::expand_kotlin_type`) where `body_completes_normally(&cfg)` is true, reported at the closing brace.
 - `K29001`–`K29004`: Off by default, as kotlinc reports them only under `-Wextra`. Unused, never-read and overwritten locals from `liveness` (`REQ-8583`, `SPC-1929`).
 
 Every liveness code is configurable per code: `[lint.rules]` turns it on with a level, re-levels it or turns it off, as it does `K20003` (`REQ-8587`).

@@ -1,0 +1,26 @@
+## Source
+typealias Done = Unit
+typealias ChainedDone = Done
+typealias MaybeDone = Unit?
+typealias Res = Unit
+
+class Scoped {
+    class Res
+
+    fun shadowed(): Res {
+    } //~ K20001
+}
+
+fun fallsThrough(): Done {
+}
+
+fun chained(): ChainedDone {
+}
+
+fun nullableAlias(): MaybeDone {
+} //~ K20001
+
+## Diagnostics
+  (count: 2)
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'shadowed' return a 'Res'. Add a 'return' on the fall-through path.  10:5..10:6    "}"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'nullableAlias' return a 'MaybeDone'. Add a 'return' on the fall-through path.  20:1..20:2    "}"
