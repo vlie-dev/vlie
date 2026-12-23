@@ -321,6 +321,76 @@ mod tests {
         )
     }
 
+    /// REQ-7385: the schedule `vlie check` runs forces and collects on at
+    /// most `jobs` workers named `vlie-analysis-{i}`, and `Jobs::Serial` runs
+    /// on the calling thread.
+    #[test]
+    fn analysis_workers_never_exceed_jobs() {
+        let caller = std::thread::current().id();
+        for (jobs, count, threads) in [
+            (Jobs::Serial, 4, 1),
+            (Jobs::pool(2), 6, 2),
+            (Jobs::pool(4), 12, 4),
+            (Jobs::pool(8), 3, 3),
+        ] {
+            let sources: Vec<String> = (0..count)
+                .map(|i| format!("interface F{i} {{ default int f() {{ return {i}; }} }}"))
+                .collect();
+            let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
+            let (db, units) = files(&sources);
+            let plan = plan_of(&db, &units);
+            // Every forced body waits for `threads` callers at once, so the
+            // pool provably reaches its width and `peak` shows any excess.
+            let rendezvous = std::sync::Barrier::new(threads);
+            let (active, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            let seen = Mutex::new(Vec::new());
+            let observe = || {
+                let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                let thread = std::thread::current();
+                let worker = (
+                    thread.id() == caller,
+                    thread.name().unwrap_or_default().to_owned(),
+                );
+                let mut seen = seen.lock();
+                if !seen.contains(&worker) {
+                    seen.push(worker);
+                }
+            };
+            run(
+                db.db(),
+                &plan,
+                jobs,
+                |db, _, func| {
+                    observe();
+                    rendezvous.wait();
+                    vlie_infer::inference(db, func);
+                    active.fetch_sub(1, Ordering::SeqCst);
+                },
+                |db, unit| {
+                    observe();
+                    let report = run_unit(db, unit);
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    report
+                },
+                |_, _| {},
+            )
+            .unwrap();
+
+            assert_eq!(peak.load(Ordering::SeqCst), threads, "{jobs:?}");
+            let seen = seen.into_inner();
+            assert_eq!(seen.len(), threads, "{jobs:?}: {seen:?}");
+            assert!(
+                seen.iter().all(|(on_caller, name)| if threads == 1 {
+                    *on_caller
+                } else {
+                    !on_caller && name.starts_with("vlie-analysis-")
+                }),
+                "{jobs:?}: {seen:?}"
+            );
+        }
+    }
+
     /// No barrier between forcing and collection: files whose bodies are
     /// done are collected while another file's body is still forcing, and
     /// reports still come back in caller order.

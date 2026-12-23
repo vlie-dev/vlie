@@ -672,10 +672,19 @@ mod tests {
         };
 
         let reference = analyze(Mode::Off);
-        assert!(
-            reference.iter().all(|report| report != "[]"),
-            "each file reports its deliberate error: {reference:?}"
-        );
+        // The unknown member shows that the fixture class resolved, so the
+        // archives were read, and the other error is the deliberate import.
+        for (report, (class, missing)) in reference
+            .iter()
+            .zip([("Dog", "Missing"), ("KotlinDog", "NoSuchKotlin")])
+        {
+            assert!(report.contains("noSuchMember"), "{report}");
+            assert!(report.contains(missing), "{report}");
+            assert!(
+                !report.contains(&format!("\"com.example.{class}\"")),
+                "{report}"
+            );
+        }
         for mode in [Mode::Joined, Mode::Concurrent, Mode::Cancelled] {
             assert_eq!(analyze(mode), reference, "{mode:?}");
         }

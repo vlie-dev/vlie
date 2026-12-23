@@ -5495,10 +5495,12 @@ mod tests {
             "platform archives come first"
         );
         assert!(last_platform < first_dependency);
-        if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() {
-            let stdlib = position(&stdlib).expect("the stdlib is listed");
-            assert!(last_platform < stdlib && stdlib < first_dependency);
+        let stdlib = vlie_stubs::detect_kotlin_stdlib();
+        if vlie_common::testing::lacks("the Kotlin standard library jar", stdlib.is_some()) {
+            return;
         }
+        let stdlib = position(&stdlib.unwrap()).expect("the stdlib is listed");
+        assert!(last_platform < stdlib && stdlib < first_dependency);
     }
 
     #[test]

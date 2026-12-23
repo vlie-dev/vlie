@@ -223,7 +223,7 @@ Analysis results MUST NOT depend on whether classpath prefetch has reached an ar
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/prefetch.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-lsp/src/server/tests.rs]
 
-Classpath prefetch MUST run on its own pool, separate from the analysis pool, capped at `min(4, jobs)` threads, so a run pinned to `--jobs 1` does not acquire four more threads. Canceling or dropping the prefetch MUST stop its workers from starting further archives, and a replacement MUST NOT run alongside the workers it replaces.
+Classpath prefetch MUST run on its own pool, separate from the analysis pool, capped at `min(4, jobs)` threads, so a run pinned to `--jobs 1` does not acquire four more threads. Canceling or dropping the prefetch MUST stop its workers from starting further archives, and replacing the prefetch MUST NOT add threads beyond that cap.
 
 ## REQ-3122
 
@@ -322,7 +322,7 @@ A per-archive index SHOULD be reused by every project on the machine that depend
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver.rs]
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-analysis/src/driver/longest_first.rs]
 
 The number of CPU-bound analysis threads `vlie check` runs MUST NOT exceed the configured `jobs` value.
 

@@ -384,59 +384,226 @@ fn close_params(path: &Path) -> gen_lsp_types::DidCloseTextDocumentParams {
     }
 }
 
-/// A state whose classpath holds the stub fixtures' jars, copied so the
-/// archive indexes the prefetch builds belong to this test alone.
-fn state_with_classpath(dir: &Path) -> ServerState {
+/// A prefetch that records what it is asked to warm and parks each worker
+/// until the test lets it go, so no archive is read.
+struct Warming {
+    warmed: Arc<parking_lot::Mutex<Vec<(String, PathBuf)>>>,
+    entered: std::sync::mpsc::Receiver<PathBuf>,
+    release: std::sync::mpsc::Sender<()>,
+}
+
+impl Warming {
+    /// Replace `state`'s prefetch pool with a recorded one.
+    fn observe(state: &mut ServerState) -> Self {
+        let warmed = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let (sender, entered) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = parking_lot::Mutex::new(gate);
+        let log = warmed.clone();
+        state.classpath_prefetch = vlie_stubs::Prefetch::with_warm(move |archive| {
+            let thread = std::thread::current().name().unwrap_or_default().to_owned();
+            log.lock().push((thread, archive.path.clone()));
+            let _ = sender.send(archive.path.clone());
+            // A closed gate lets everything through.
+            let _ = gate.lock().recv();
+        });
+        Warming {
+            warmed,
+            entered,
+            release,
+        }
+    }
+
+    /// Let every worker go, wait for the pool to drain and answer what it
+    /// warmed, by thread and archive.
+    fn finish(self, state: &mut ServerState) -> Vec<(String, PathBuf)> {
+        drop(self.release);
+        std::mem::take(&mut state.classpath_prefetch).join();
+        self.warmed.lock().clone()
+    }
+}
+
+/// A root whose only module depends on copies of the stub fixtures' jars,
+/// named with `tag` so two roots' classpaths can be told apart.
+fn root_with_dependencies(tag: &str) -> (tempfile::TempDir, Vec<PathBuf>) {
+    let root = tempfile::tempdir().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
-    let jars: Vec<vlie_salsa::JarEntry> = ["java-fixtures.jar", "kotlin-fixtures.jar"]
+    let jars: Vec<PathBuf> = ["java-fixtures.jar", "kotlin-fixtures.jar"]
         .into_iter()
         .map(|name| {
-            let copy = dir.join(name);
+            let copy = root.path().join(format!("{tag}-{name}"));
             std::fs::copy(fixtures.join(name), &copy).unwrap();
-            vlie_salsa::JarEntry::new(copy, [0; 16])
+            copy
         })
         .collect();
+    let dependencies: Vec<_> = jars
+        .iter()
+        .map(|path| {
+            serde_json::json!({
+                "id": path, "group": "g", "artifact": "a", "version": "1",
+                "path": path, "scope": "compile", "direct": true,
+            })
+        })
+        .collect();
+    let config = serde_json::from_value(serde_json::json!({
+        "version": vlie_project::sync::PROJECT_CONFIG_VERSION,
+        "modules": [{ "id": ":a", "source_roots": [], "dependencies": dependencies }],
+    }))
+    .unwrap();
+    vlie_project::write_project_config(root.path(), &config).unwrap();
+    (root, jars)
+}
+
+/// Begin an indexing of `state` and answer the result its classpath job
+/// would send for `root`.
+fn classpath_result(state: &mut ServerState, root: &Path) -> ClasspathResult {
+    let progress = Progress::unreported(state.client.clone());
+    state.indexing = Some(progress.clone());
+    ClasspathResult::Done(Classpath {
+        progress,
+        total: 0,
+        started: std::time::Instant::now(),
+        root: Some(root.to_path_buf()),
+        classpath: vlie_workspace::scan_classpath(&[root.to_path_buf()]),
+    })
+}
+
+fn installed(state: &ServerState) -> Vec<PathBuf> {
+    let classpath = state.db.classpath().unwrap();
+    let jars = classpath.jars(&state.db);
+    jars.iter().map(|jar| jar.path.clone()).collect()
+}
+
+/// REQ-3120, REQ-3121: installing a classpath warms its archives in order, on
+/// the job count the client asked for.
+#[tokio::test]
+async fn installing_a_classpath_warms_its_archives() {
+    let (root, jars) = root_with_dependencies("one");
     let mut state = ServerState::for_test();
-    let classpath = vlie_salsa::ClasspathInput::new(&state.db, Arc::from(jars.as_slice()));
-    state.db.set_classpath(classpath);
-    state
+    state.requested_jobs = Some(1);
+    let warming = Warming::observe(&mut state);
+
+    let result = classpath_result(&mut state, root.path());
+    state.classpathed(result);
+
+    let classpath = installed(&state);
+    assert!(jars.iter().all(|jar| classpath.contains(jar)));
+    let warmed = warming.finish(&mut state);
+    assert!(warmed.iter().all(|(thread, _)| thread == "vlie-prefetch-0"));
+    let archives: Vec<_> = warmed.into_iter().map(|(_, path)| path).collect();
+    assert_eq!(archives, classpath);
 }
 
-/// REQ-3120, REQ-3121: an installed classpath is warmed in the background,
-/// and each reload's classpath replaces the warming of the one before it.
+/// REQ-3121: installs that follow each other quickly leave one pool, which
+/// drops what it had queued for the classpath before.
 #[tokio::test]
-async fn an_installed_classpath_is_warmed_and_each_install_replaces_the_warming() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let mut state = state_with_classpath(dir.path());
-    assert!(state.classpath_prefetch.is_none());
-    for _ in 0..3 {
-        state.warm_classpath();
-        assert!(
-            state.classpath_prefetch.is_some(),
-            "every install holds the current warming"
-        );
+async fn each_install_replaces_the_warming_of_the_one_before() {
+    let roots: Vec<_> = ["one", "two", "three"].map(root_with_dependencies).into();
+    let mut state = ServerState::for_test();
+    state.requested_jobs = Some(1);
+    let warming = Warming::observe(&mut state);
+
+    let result = classpath_result(&mut state, roots[0].0.path());
+    state.classpathed(result);
+    let held = warming.entered.recv().unwrap();
+    for (root, _) in &roots[1..] {
+        let result = classpath_result(&mut state, root.path());
+        state.classpathed(result);
     }
-    state.classpath_prefetch.take().unwrap().join();
+
+    let last = installed(&state);
+    let mut warmed: Vec<_> = warming
+        .finish(&mut state)
+        .into_iter()
+        .map(|(_, path)| path)
+        .collect();
+    assert_eq!(warmed.remove(0), held);
+    assert_eq!(warmed, last);
 }
 
-/// A reload cancels the warming of the classpath it replaces, and the
-/// shutdown request cancels it without waiting on it.
+/// A classpath read for an indexing that was superseded starts nothing.
 #[tokio::test]
-async fn a_reload_and_the_shutdown_request_cancel_the_warming() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let mut state = state_with_classpath(dir.path());
-    let cancelled = |state: &ServerState| {
-        state
-            .classpath_prefetch
-            .as_ref()
-            .is_some_and(vlie_stubs::Prefetch::is_cancelled)
-    };
-    state.warm_classpath();
-    state.reload();
-    assert!(cancelled(&state), "kept for the next install to wait out");
+async fn a_superseded_classpath_is_not_warmed() {
+    let (root, _) = root_with_dependencies("one");
+    let mut state = ServerState::for_test();
+    let warming = Warming::observe(&mut state);
 
-    state.warm_classpath();
-    assert!(!cancelled(&state));
+    let stale = classpath_result(&mut state, root.path());
+    state.indexing = Some(Progress::unreported(state.client.clone()));
+    state.classpathed(stale);
+
+    assert!(warming.finish(&mut state).is_empty());
+}
+
+/// A reload cancels the warming, and a cancelled scan's classpath, which the
+/// session still needs, is warmed once it is installed.
+#[tokio::test]
+async fn a_cancelled_scan_warms_only_the_classpath_it_installs() {
+    let (root, _) = root_with_dependencies("one");
+    let mut state = ServerState::for_test();
+    state.requested_jobs = Some(1);
+    let warming = Warming::observe(&mut state);
+    let result = classpath_result(&mut state, root.path());
+    state.classpathed(result);
+    let held = warming.entered.recv().unwrap();
+
+    state.reload();
+    assert!(state.classpath_prefetch.is_cancelled());
+    let progress = Progress::unreported(state.client.clone());
+    state.indexing = Some(progress.clone());
+    state.cancelled_scan(&progress);
+    // The scan of no root installs no source, and its classpath job is next.
+    let progress = state.indexing.clone().unwrap();
+    state.classpathed(ClasspathResult::Done(Classpath {
+        progress,
+        total: 0,
+        started: std::time::Instant::now(),
+        root: None,
+        classpath: vlie_workspace::scan_classpath(&[]),
+    }));
+
+    let platform = installed(&state);
+    let mut warmed: Vec<_> = warming
+        .finish(&mut state)
+        .into_iter()
+        .map(|(_, path)| path)
+        .collect();
+    assert_eq!(warmed.remove(0), held);
+    assert_eq!(warmed, platform);
+}
+
+/// The `shutdown` request cancels the warming without waiting on the archive
+/// in hand, and no more starts.
+#[tokio::test]
+async fn the_shutdown_request_cancels_the_warming() {
+    let (root, _) = root_with_dependencies("one");
+    let mut state = ServerState::for_test();
+    state.requested_jobs = Some(1);
+    let warming = Warming::observe(&mut state);
+    let result = classpath_result(&mut state, root.path());
+    state.classpathed(result);
+    let held = warming.entered.recv().unwrap();
+
     drop(state.flush_workspace_stores());
-    assert!(cancelled(&state));
+
+    assert!(state.classpath_prefetch.is_cancelled());
+    let warmed = warming.finish(&mut state);
+    assert_eq!(warmed.len(), 1);
+    assert_eq!(warmed[0].1, held);
+}
+
+/// A `shutdown` that arrives while the workspace is indexed is followed by
+/// the classpath's install, which must not start the warming again.
+#[tokio::test]
+async fn a_classpath_installed_after_shutdown_is_not_warmed() {
+    let (root, _) = root_with_dependencies("one");
+    let mut state = ServerState::for_test();
+    let warming = Warming::observe(&mut state);
+    let result = classpath_result(&mut state, root.path());
+
+    drop(state.flush_workspace_stores());
+    state.classpathed(result);
+
+    assert!(!installed(&state).is_empty());
+    assert!(warming.finish(&mut state).is_empty());
 }

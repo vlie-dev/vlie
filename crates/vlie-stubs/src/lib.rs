@@ -58,7 +58,7 @@ pub use jar::{
     JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar, manifest_class_path,
     open_archive,
 };
-pub use prefetch::{Prefetch, prefetch_archives, prefetch_archives_after};
+pub use prefetch::{Prefetch, prefetch_archives};
 pub use proprietary::jdk_proprietary_packages;
 pub use queries::{jdk_has_class_at, jdk_release_view};
 
