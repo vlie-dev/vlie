@@ -601,6 +601,7 @@ Prepare a release in this order:
 2. Move the `Unreleased` entries in `CHANGELOG.md` into a section for the new
    version, grouped under Added, Changed, Deprecated, Removed, Fixed and
    Security.
+   Do the same for `editors/vscode/CHANGELOG.md`, which ships in the VSIX.
 3. Call out every breaking change in the release notes.
 4. Bump the workspace version and set each plugin's version under `editors/`
    to match, because a plugin carries the server's version (REQ-9965). Open
