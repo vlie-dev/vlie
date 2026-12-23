@@ -1361,7 +1361,7 @@ When an identifier is glued to a Kotlin numeric literal, as in `123abc`, the par
 - verification: behavioural
 - tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs, tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt, tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion.kt]
 
-When the target Kotlin version predates a syntax feature, the validator SHOULD report the feature's use for trailing commas (1.4, K27010), multi-dollar interpolation (2.2, K27011), nested type aliases (2.3, K27009), and, once `KotlinVersion::LATEST` reaches 2.5, name-based destructuring (2.5). While `KotlinVersion::LATEST` is below 2.5, the validator MUST NOT gate name-based destructuring, because the gate would fire on every default-target fixture.
+When the target Kotlin version predates a syntax feature, the validator SHOULD report the feature's use for trailing commas (1.4, K27010), multi-dollar interpolation (2.2, K27011), nested type aliases (2.3, K27009), and, once `KotlinVersion::LATEST` reaches 2.5, the 2.5 name-based destructuring forms `(val x = y) = ...` and `val [x, y] = ...`. The short form `val (x = y) = ...` has no stable version and is outside the 2.5 obligation. While `KotlinVersion::LATEST` is below 2.5, the validator MUST NOT gate those forms, because the gate would fire on every default-target file that uses the syntax.
 
 ## REQ-8176
 
