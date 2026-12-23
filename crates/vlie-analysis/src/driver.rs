@@ -882,45 +882,99 @@ mod tests {
         assert!(after.force >= before.force);
     }
 
-    /// A costed batch reports what an uncosted one does, records every body
-    /// and file it measured, and the next costed batch recalls them.
+    /// A costed batch reports what an uncosted one does and records every body
+    /// and file it measured, and a later batch on a fresh database recalls
+    /// those costs by content and orders by them.
     #[test]
     fn a_costed_batch_records_what_it_measured_and_recalls_it_next_time() {
         use costs::MemoryCosts;
 
-        let (db, units) = files(&[
+        let sources = [
             "class A { void f() { undefined(); } int g() { return 1; } }",
             "class B { int h() { return 2; } }",
             "class C {}",
-        ]);
+        ];
         let render = |reports: &[UnitReport]| -> Vec<Vec<String>> {
             reports
                 .iter()
                 .map(|r| r.diagnostics.iter().map(|d| format!("{d:?}")).collect())
                 .collect()
         };
+        let (db, units) = files(&sources);
         let plain =
             diagnostics_for(db.db(), &units, &Schedule::LongestFirst, Jobs::Serial).unwrap();
         assert!(plain.iter().any(|r| !r.diagnostics.is_empty()));
 
         let ledger = MemoryCosts::default();
         for jobs in [Jobs::Serial, Jobs::pool(2)] {
+            let (db, units) = files(&sources);
             let costed = diagnostics_for_costed(db.db(), &units, jobs, &ledger).unwrap();
             assert_eq!(render(&costed), render(&plain));
         }
-        let recorded = ledger.0.lock();
-        let files = recorded
-            .keys()
-            .filter(|key| matches!(key, CostKey::File(_)))
-            .count();
-        let bodies = recorded
-            .keys()
-            .filter(|key| matches!(key, CostKey::Body(_)))
-            .count();
-        assert_eq!(files, 3, "every file is recorded, a body-less one too");
-        assert!(bodies >= 3, "every body with source text is recorded");
-        drop(recorded);
-        let order = order_by_cost(db.db(), &units, &ledger);
-        assert_eq!(order.len(), units.len());
+        {
+            let recorded = ledger.0.lock();
+            let count = |want: fn(&CostKey) -> bool| recorded.keys().filter(|k| want(k)).count();
+            assert_eq!(
+                count(|key| matches!(key, CostKey::File(_))),
+                3,
+                "every file is recorded, a body-less one too"
+            );
+            assert!(
+                count(|key| matches!(key, CostKey::Body(_))) >= 3,
+                "every body with source text is recorded"
+            );
+        }
+
+        // Pin the recorded file costs, then order a fresh database's files by
+        // them: the content names the cost, not the database that measured it.
+        let (fresh, fresh_units) = files(&sources);
+        let file = |at: usize| CostKey::File(vlie_common::ContentHash::of(sources[at]));
+        for (at, micros) in [(0, 10), (1, 900), (2, 50)] {
+            ledger
+                .0
+                .lock()
+                .insert(file(at), Duration::from_micros(micros));
+        }
+        assert_eq!(order_by_cost(fresh.db(), &fresh_units, &ledger), [1, 2, 0]);
+        let again =
+            diagnostics_for_costed(fresh.db(), &fresh_units, Jobs::Serial, &ledger).unwrap();
+        assert_eq!(render(&again), render(&plain));
+    }
+
+    /// REQ-7418: the shared queries execute before the first body is
+    /// inferred, so no body's measured cost includes them.
+    #[test]
+    fn a_costed_batch_warms_the_shared_queries_before_it_measures_a_body() {
+        use costs::MemoryCosts;
+        use parking_lot::Mutex;
+
+        let logs = Arc::new(Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let units: Vec<SourceFile> = [
+            "class A { int a() { return 1; } }",
+            "class B { int b() { return 2; } }",
+        ]
+        .iter()
+        .map(|src| db.add_java(src).0)
+        .collect();
+        db.seal_workspace();
+
+        *logs.lock() = Some(Vec::new());
+        diagnostics_for_costed(db.db(), &units, Jobs::Serial, &MemoryCosts::default()).unwrap();
+        let ran = logs.lock().take().unwrap();
+
+        let first = |name: &str| ran.iter().position(|event| event.contains(name));
+        let inference = first("inference").expect("the batch infers its bodies");
+        for shared in [
+            "module_graph",
+            "workspace_type_index",
+            "classpath_module_names",
+        ] {
+            let at = first(shared).unwrap_or_else(|| panic!("{shared} never ran: {ran:?}"));
+            assert!(
+                at < inference,
+                "{shared} ran after the first inference: {ran:?}"
+            );
+        }
     }
 }

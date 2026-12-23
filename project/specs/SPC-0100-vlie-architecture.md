@@ -126,6 +126,7 @@ graph TD
  WSP --> STA
  WSP --> SAL
  ANA --> CFG
+ ANA --> STR
  CFG --> INF
  INF --> RES
  INF --> STB
@@ -162,7 +163,7 @@ The workspace comprises the root `vlie` crate plus 25 member crates declared in 
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vlie` (root)    | CLI binary (`src/main.rs`), `vlie check` orchestration (`src/lib.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`), and `vlie bench workspace`                 |
 | `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                |
-| `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with nine versioned tables of checksummed `rkyv` archives and a metadata table (`SPC-0175`)                   |
+| `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`)                   |
 | `vlie-starlark`  | Sandboxed Starlark runtime, deterministic step/heap budget (`SPC-0330`), and processor plugin data model; depends on neither Salsa nor `vlie-def`                           |
 | `vlie-salsa`     | `VlieDatabase`, `Db` trait, Salsa inputs (`Handles`, `SourceFile`, `Workspace`, `DiagnosticsConfig`, `CompilerOptions`, etc.), interned IDs, `AvailabilityLevel`, `TestDb`  |
 | `vlie-vfs`       | Canonical file interning, editor overlays, encoding decode, native watcher, background scanner, and dual-channel `ChangePipeline`                                           |

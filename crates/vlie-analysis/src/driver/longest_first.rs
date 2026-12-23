@@ -30,6 +30,7 @@ use vlie_salsa::{Db, SourceFile};
 
 use self::plan::{Plan, Slot, Task, file_bodies};
 use super::costs::{CostKey, CostLedger};
+use super::unit::is_panicked;
 use super::{
     BatchResult, DriverError, Jobs, UnitReport, Unwound, analysis_pool, catch_unit, log_panic,
     panicked_unit, report_phase, run_unit,
@@ -81,6 +82,9 @@ struct Meter {
     bodies: Mutex<Vec<(CostKey, Duration)>>,
     /// Nanoseconds of body forcing per slot.
     forced: Box<[AtomicU64]>,
+    /// Whether forcing a body of each slot panicked, which leaves the sum of
+    /// the others short of the file's cost.
+    unreliable: Box<[AtomicBool]>,
 }
 
 impl Meter {
@@ -88,7 +92,13 @@ impl Meter {
         Meter {
             bodies: Mutex::new(Vec::new()),
             forced: plan.slots.iter().map(|_| AtomicU64::new(0)).collect(),
+            unreliable: plan.slots.iter().map(|_| AtomicBool::new(false)).collect(),
         }
+    }
+
+    /// Note that forcing a body of `slot` panicked.
+    fn failed(&self, slot: usize) {
+        self.unreliable[slot].store(true, Ordering::Relaxed);
     }
 
     /// Note that forcing `body` took `elapsed`.
@@ -101,7 +111,9 @@ impl Meter {
     }
 
     /// Every cost the finished batch measured: its bodies', and each file's,
-    /// which is its bodies' forcing plus its collection.
+    /// which is its bodies' forcing plus its collection. A file whose costing,
+    /// forcing or collection panicked has no cost: what it took is the time to
+    /// the panic, not the file's.
     fn measured(
         &self,
         db: &dyn Db,
@@ -114,7 +126,11 @@ impl Meter {
             let Some(report) = file.indices.first().and_then(|&index| reports.get(index)) else {
                 continue;
             };
-            if plan.panicked[slot] || hash.is_unknown() {
+            if plan.panicked[slot]
+                || self.unreliable[slot].load(Ordering::Relaxed)
+                || is_panicked(report)
+                || hash.is_unknown()
+            {
                 continue;
             }
             let forced = Duration::from_nanos(self.forced[slot].load(Ordering::Relaxed));
@@ -183,6 +199,7 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
                         // Relaxed: the decrement below releases it to the
                         // worker that empties the slot.
                         self.panicked[body.slot].store(true, Ordering::Relaxed);
+                        self.meter.failed(body.slot);
                     }
                 }
                 // AcqRel makes the one worker that sees 1 here observe every
@@ -644,6 +661,62 @@ mod tests {
             assert!(is_internal_error(&reports[1]));
             assert!(!reports[2].diagnostics.is_empty());
             assert!(!is_internal_error(&reports[2]));
+        }
+    }
+
+    /// A file whose forcing or collection panicked records no file cost, since
+    /// what it took is the time to the panic; its sibling that finished does,
+    /// and so do the bodies that were forced.
+    #[test]
+    fn a_panicked_file_records_no_file_cost() {
+        use super::super::costs::MemoryCosts;
+
+        let (db, units) = files(&[
+            "interface ForcePanic { default int f() { return 1; } }",
+            "interface CollectPanic { default int g() { return 2; } }",
+            "interface Fine { default int h() { return 3; } }",
+        ]);
+        let (forced, collected, fine) = (units[0], units[1], units[2]);
+        let plan = plan_of(&db, &units);
+        for jobs in [Jobs::Serial, Jobs::pool(2)] {
+            let meter = Meter::new(&plan);
+            let reports = run(
+                db.db(),
+                &plan,
+                &meter,
+                jobs,
+                |db, unit, func| {
+                    if unit == forced {
+                        panic!("inference broke");
+                    }
+                    vlie_infer::inference(db, func);
+                },
+                |db, unit| {
+                    run_unit_with(db, unit, || {
+                        if unit == collected {
+                            panic!("collection broke");
+                        }
+                        crate::all_diagnostics(db, unit)
+                    })
+                },
+                |_, _| {},
+            )
+            .unwrap();
+            assert!(is_internal_error(&reports[0]));
+            assert!(is_internal_error(&reports[1]));
+
+            let ledger = MemoryCosts::default();
+            ledger.record(&meter.measured(db.db(), &plan, &reports));
+            let recorded = |unit: SourceFile| {
+                let hash = unit.content_hash(db.db());
+                ledger.0.lock().contains_key(&CostKey::File(hash))
+            };
+            assert!(!recorded(forced), "a forcing panic records no file cost");
+            assert!(
+                !recorded(collected),
+                "a collection panic records no file cost"
+            );
+            assert!(recorded(fine));
         }
     }
 

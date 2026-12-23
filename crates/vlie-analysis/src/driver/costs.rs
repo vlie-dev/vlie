@@ -78,15 +78,14 @@ impl StoreCosts {
 
 impl CostLedger for StoreCosts {
     fn recall(&self, keys: &[CostKey]) -> Vec<Option<Duration>> {
-        keys.iter()
-            .map(|key| {
-                self.store
-                    .get_with(Table::BodyCost, &key.bytes(), |bytes| {
-                        let nanos = u64::from_le_bytes(bytes.try_into().ok()?);
-                        Some(Duration::from_nanos(nanos))
-                    })
-                    .flatten()
+        let keys: Vec<[u8; 17]> = keys.iter().map(|key| key.bytes()).collect();
+        self.store
+            .get_each_with(Table::BodyCost, &keys, |bytes| {
+                let nanos = u64::from_le_bytes(bytes.try_into().ok()?);
+                Some(Duration::from_nanos(nanos))
             })
+            .into_iter()
+            .map(Option::flatten)
             .collect()
     }
 

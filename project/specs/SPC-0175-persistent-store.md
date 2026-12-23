@@ -29,7 +29,7 @@ states:
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                      |
 | Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                 |
-| Related crates       | `vlie-def` (`persist.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`) |
+| Related crates       | `vlie-def` (`persist.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
 
@@ -76,7 +76,7 @@ Derived per-file indexes are persisted rather than CSTs or inference memos becau
 - **Batched atomic write-back (`persist`)**: After probing the current keys with `present_masks`, `persist` encodes only missing or non-current entries (checking `I::is_current` when `NEEDS_CURRENT_CHECK` is true) in batches of `BATCH_FILES = 512`. Each batch commits in one atomic LMDB write transaction, removing prior versions of each written file via `Writer::delete_prefix` before inserting the new `(path, content_hash)` key (REQ-9909).
 - **Table coverage** differs by caller. `vlie check` reads and writes item trees and type names. The benchmark writes all six content indexes. The language server loads all seven indexes and refreshes the input masks after background usage collection. Collection and shutdown both write missing content indexes and missing or stale usage lists for saved files. They skip overlays whose content differs from disk. Word, trigram, outline and declaration hash entries use version 2. Usage lists use version 7. When a compilation is present, a leading NUL, the decimal byte lengths of the module and compilation names separated and terminated by colons, and the two names precede the path. This separates compilation views of a shared source and prevents aliases with plain path keys. A list is reusable only under its workspace declaration fingerprint. When an unsaved overlay changes declarations, the writer preserves the saved usage lists and writes only content indexes for other saved files.
 
-The `body_cost` table is written only by a batch `vlie check`, after its shared queries are warm, and read by the next one to order bodies and files by measured cost (`SPC-0130`). A write replaces the earlier cost under the same key, and a store a peer holds for writing records nothing and logs at debug level.
+The `body_cost` table takes its version from the constant `COST_FORMAT_VERSION` rather than `build_version`, so builds of one format share its costs. Its entries are never pruned: the table holds one entry per distinct body and file content measured, until its version is retired. It is written only by a batch `vlie check`, after its shared queries are warm, and read by the next one to order bodies and files by measured cost (`SPC-0130`). A write replaces the earlier cost under the same key, and a store a peer holds for writing records nothing and logs at debug level.
 
 ### Shared archive registry
 

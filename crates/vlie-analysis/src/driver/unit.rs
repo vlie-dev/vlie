@@ -144,6 +144,19 @@ where
     })
 }
 
+/// Whether `report` is the one internal error of a unit whose analysis
+/// panicked ([`panicked_unit`]).
+pub(super) fn is_panicked(report: &UnitReport) -> bool {
+    matches!(
+        &report.diagnostics[..],
+        [only] if matches!(
+            only.kind,
+            vlie_common::DiagnosticKind::JInternalError
+                | vlie_common::DiagnosticKind::KInternalError
+        ) && only.args.get(1).map(SmolStr::as_str) == Some(PANIC_SUMMARY)
+    )
+}
+
 /// Log the panic `message` raised while `stage` ran for `unit`, every
 /// panic, wherever it was caught: the diagnostic doesn't carry it
 /// ([`PANIC_SUMMARY`]), so the log is where it is read.

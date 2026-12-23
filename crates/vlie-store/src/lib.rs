@@ -600,6 +600,47 @@ impl Store {
         masks
     }
 
+    /// [`Store::get_with`] for every key of `keys`, in one read transaction:
+    /// one result per key, in order, `None` for a miss.
+    ///
+    /// A key that fails its checksum marks the store corrupt and reads as a
+    /// miss, as does every key once the store is corrupt.
+    pub fn get_each_with<K: AsRef<[u8]>, R>(
+        &self,
+        table: Table,
+        keys: &[K],
+        mut f: impl FnMut(&[u8]) -> R,
+    ) -> Vec<Option<R>> {
+        let mut found: Vec<Option<R>> = keys.iter().map(|_| None).collect();
+        if self.is_corrupt() || keys.is_empty() {
+            return found;
+        }
+        let result = self.read(|txn| {
+            for (slot, key) in found.iter_mut().zip(keys) {
+                let key = self.versioned(table, key.as_ref());
+                if let Some(framed) = self.tables[table.index()].get(txn, &key)? {
+                    let payload = unframe(framed).ok_or(StoreError::Corrupt {
+                        table: table.name(),
+                    })?;
+                    *slot = Some(f(payload));
+                }
+            }
+            Ok(())
+        });
+        match result {
+            Ok(()) => {}
+            Err(StoreError::Corrupt { table }) => {
+                self.mark_corrupt(table);
+                found.iter_mut().for_each(|slot| *slot = None);
+            }
+            Err(e) => {
+                tracing::debug!("store read failed: {e}");
+                found.iter_mut().for_each(|slot| *slot = None);
+            }
+        }
+        found
+    }
+
     /// Call `f` with the verified payload stored under `key`, read in place
     /// from the map, or return `None` on a miss.
     pub fn get_with<R>(&self, table: Table, key: &[u8], f: impl FnOnce(&[u8]) -> R) -> Option<R> {
@@ -921,6 +962,9 @@ mod tests {
         assert_eq!(read(Table::BodyCost), Some(42u64.to_le_bytes().to_vec()));
         assert_eq!(read(Table::Usage), None);
         assert_eq!(Table::from_name("body_cost"), Some(Table::BodyCost));
+
+        let each = store.get_each_with(Table::BodyCost, &[&b"body"[..], b"absent"], <[u8]>::len);
+        assert_eq!(each, [Some(8), None], "one transaction answers every key");
 
         store.use_table_version(Table::BodyCost, 4).unwrap();
         assert_eq!(read(Table::BodyCost), None, "another version is invisible");
