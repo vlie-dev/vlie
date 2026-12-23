@@ -46,7 +46,7 @@ states:
 
 ## Status
 
-Theme `14` defines **40** `Error` descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14013`, `J14015`–`J14041`), all mapped to `Counterpart::Javac`: **39** descriptors are emitted across **116** gold fixtures, and **1** descriptor (`J14007` `JClassNotAllowed`, `javac["class.not.allowed"]`) is defined in `kind.rs` without emitting call sites. `J14014` is an unassigned numbering gap.
+Theme `14` defines **39** `Error` descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14006`, `J14008`–`J14013`, `J14015`–`J14041`), all mapped to `Counterpart::Javac` and emitted by the crates below; **114** gold fixtures cover them. `J14007` and `J14014` are unassigned numbering gaps; forbidden class declarations in statement positions are reported by `J01075`.
 
 **Emitting crates:** `vlie-parser` (`J14001`–`J14006`, `J14019`, `J14020`, `J14028`, `J14029`), `vlie-infer` (`J14008`), and `vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`, `J14030`–`J14041`).
 
@@ -58,7 +58,6 @@ Theme `14` defines **40** `Error` descriptors in `crates/vlie-common/src/diagnos
 | `J14004` | `JAnnotationTypeWithBody`                  | Error | `Semantic` | `vlie-parser`   | 5        |
 | `J14005` | `JRecordWithInstanceInitializer`           | Error | `Parser`   | `vlie-parser`   | 3        |
 | `J14006` | `RecordInstanceField`                      | Error | `Syntax`   | `vlie-parser`   | 8        |
-| `J14007` | `JClassNotAllowed`                         | Error | `Semantic` | Unemitted       | 0        |
 | `J14008` | `AbstractTypeInstantiation`                | Error | `Infer`    | `vlie-infer`    | 8        |
 | `J14009` | `InterfaceExpected`                        | Error | `Semantic` | `vlie-analysis` | 9        |
 | `J14030` | `NoInterfaceExpected`                      | Error | `Semantic` | `vlie-analysis` | 2        |
@@ -95,7 +94,7 @@ Theme `14` defines **40** `Error` descriptors in `crates/vlie-common/src/diagnos
 
 ## Scope
 
-Theme `14` covers rules specific to each kind of Java type declaration—enums, records, interfaces, annotation interfaces, compact-source implicit classes, and sealed hierarchies (`J14001`–`J14013`, `J14015`–`J14041`): illegal supertype clauses, forbidden constructors, initializers, bodies, and modifiers, abstract/enum instantiation, record components, canonical/non-canonical constructors, and accessors, sealed-hierarchy `permits` and closure legality, generic enums, sealed local classes, and compact-source `main` methods.
+Theme `14` covers rules specific to each kind of Java type declaration—enums, records, interfaces, annotation interfaces, compact-source implicit classes, and sealed hierarchies (`J14001`–`J14006`, `J14008`–`J14013`, `J14015`–`J14041`): illegal supertype clauses, forbidden constructors, initializers, bodies, and modifiers, abstract/enum instantiation, record components, canonical/non-canonical constructors, and accessors, sealed-hierarchy `permits` and closure legality, generic enums, sealed local classes, and compact-source `main` methods.
 
 ## Boundary
 
@@ -166,15 +165,6 @@ Every violation of JLS 8.1.1.2, 8.1.6, and 9.1.4 is diagnosed from that list (`R
 - **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
 - **javac ref:** `compiler.err.record.cannot.declare.instance.fields`
 - **Message:** `"field declarations in records cannot declare instance fields"`
-
-### J14007 JClassNotAllowed
-
-Defined in `kind.rs` with no emitting call sites and no requirement. Class declarations in forbidden control-flow statement positions are reported by `J01075` `JStatementNotExpected` (theme `01`).
-
-- **Level:** Error
-- **Stage:** `Semantic` (unemitted)
-- **javac ref:** `compiler.err.class.not.allowed`
-- **Message:** `"class declaration not allowed here"`
 
 ### J14008 AbstractTypeInstantiation
 
@@ -603,7 +593,6 @@ Each failure enters the declaration best-effort so its API and members continue 
 | `J14004`           | Enter the annotation element without its body.                                                         | Remove the body, adding a `default` if needed. |
 | `J14005`           | Ignore the instance initializer block when entering the record.                                        | Move the logic into the canonical constructor. |
 | `J14006`           | Ignore the instance field when entering the record.                                                    | Move into the record header or mark `static`.  |
-| `J14007`           | Unemitted descriptor; forbidden class declarations in statement positions recover via `J01075`.        | —                                              |
 | `J14008`           | Type the instantiation expression as the target type `X` so downstream uses stay typed.                | —                                              |
 | `J14009`           | Enter the supertype with the corrected role (treating `extends I` as `implements I` for an interface). | —                                              |
 | `J14030`           | Enter the supertype with the corrected role (treating `extends I` as `implements I` for an interface). | —                                              |
