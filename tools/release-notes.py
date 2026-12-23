@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Vlie Development Team
 # SPDX-License-Identifier: Apache-2.0
 
-"""Prepare the next GitHub-only pre-alpha release or print its reviewed notes."""
+"""Prepare a release or print its reviewed notes."""
 
 import argparse
 import datetime as dt
@@ -14,7 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = ROOT / "CHANGELOG.md"
-VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+TAG_VERSION = re.compile("v" + VERSION.pattern)
+BUMP_COMPONENT = {"patch": 2, "minor": 1, "major": 0}
 SECTIONS = ("Breaking", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
 COMMIT = re.compile(r"(feat|fix|perf|docs|refactor|test|build|ci|chore)\([^)]+\)(!)?: (.+)")
 
@@ -49,9 +51,29 @@ def verification(tag, repo, run_url):
     )
 
 
-def next_pre_alpha(tags):
-    allocated = [int(tag.rsplit(".", 1)[1]) for tag in tags if re.fullmatch(r"v0\.0\.[1-9]\d*", tag)]
-    return f"0.0.{max(allocated, default=0) + 1}"
+def version_text(version):
+    return ".".join(map(str, version))
+
+
+def select_version(base, bump, explicit, channel):
+    if explicit is None:
+        component = BUMP_COMPONENT[bump]
+        lower_components = (0,) * (2 - component)
+        version = base[:component] + (base[component] + 1,) + lower_components
+    else:
+        match = VERSION.fullmatch(explicit)
+        if not match:
+            raise ValueError(f"Invalid release version: {explicit}")
+        version = tuple(map(int, match.groups()))
+
+    text = version_text(version)
+    if version <= base:
+        raise ValueError(f"Release version {text} must be greater than {version_text(base)}")
+    major, minor, _ = version
+    expected = "pre-release" if (major, minor) == (0, 0) or minor % 2 else "release"
+    if channel is not None and channel != expected:
+        raise ValueError(f"Version {text} requires the {expected} channel, got {channel}")
+    return text
 
 
 def draft(previous_tag, existing):
@@ -85,11 +107,12 @@ def draft(previous_tag, existing):
     ]))
 
 
-def prepare(apply):
-    tags = git("tag", "--list", "v0.0.*").splitlines()
-    version = next_pre_alpha(tags)
-    patch = int(version.rsplit(".", 1)[1])
-    previous = f"v0.0.{patch - 1}" if patch > 1 else ""
+def prepare(apply, bump, explicit, channel):
+    tags = git("tag", "--list", "v*").splitlines()
+    versions = (tuple(map(int, match.groups())) for tag in tags if (match := TAG_VERSION.fullmatch(tag)))
+    latest = max(versions, default=None)
+    version = select_version(latest or (0, 0, 0), bump, explicit, channel)
+    previous = f"v{version_text(latest)}" if latest is not None else ""
     if previous:
         subprocess.run(["git", "merge-base", "--is-ancestor", previous, "HEAD"], cwd=ROOT, check=True)
     original = CHANGELOG.read_text()
@@ -148,7 +171,11 @@ def prepare(apply):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
-    subcommands.add_parser("prepare").add_argument("--apply", action="store_true")
+    preparation = subcommands.add_parser("prepare")
+    preparation.add_argument("--apply", action="store_true")
+    preparation.add_argument("--next", choices=BUMP_COMPONENT, default="patch", help="version component to increment")
+    preparation.add_argument("--version", metavar="X.Y.Z", help="explicit version, overriding --next")
+    preparation.add_argument("--channel", choices=("pre-release", "release"), help="expected channel of the version")
     subcommands.add_parser("notes").add_argument("version")
     verify = subcommands.add_parser("verification")
     for name in ("tag", "repo", "run_url"):
@@ -156,7 +183,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "prepare":
-            prepare(args.apply)
+            prepare(args.apply, args.next, args.version, args.channel)
         elif args.command == "verification":
             print(verification(args.tag, args.repo, args.run_url))
         else:

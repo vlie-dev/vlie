@@ -27,10 +27,67 @@ SBOM = runpy.run_path(TOOLS / "release-sbom.py")
 
 
 class Versions(unittest.TestCase):
-    def test_patch_number_is_monotonic_and_ignores_other_channels(self):
-        next_version = RELEASE["next_pre_alpha"]
-        self.assertEqual(next_version(["v0.1.0", "v0.0.4", "v0.0.10"]), "0.0.11")
-        self.assertEqual(next_version(["v0.1.0"]), "0.0.1")
+    def prepare(self, tags, *options):
+        with tempfile.TemporaryDirectory() as repo:
+            root = Path(repo)
+            subprocess.run(["git", "init", "-q", root], check=True)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=.no-hooks", *args],
+                    cwd=root, text=True,
+                )
+
+            (root / "tools").mkdir()
+            script = root / "tools/release-notes.py"
+            script.write_bytes((TOOLS / script.name).read_bytes())
+            (root / "CHANGELOG.md").write_text("## [Unreleased]\n\n### Fixed\n\n- Manual entry.\n")
+            git("commit", "--allow-empty", "-qm", "feat(cli): old entry")
+            for tag in tags:
+                git("tag", tag)
+            git("commit", "--allow-empty", "-qm", "fix(cli): new entry")
+            return subprocess.run(
+                [sys.executable, script, "prepare", *options], cwd=root,
+                text=True, capture_output=True, check=False,
+            )
+
+    def test_prepares_releases_from_the_highest_numeric_tag(self):
+        cases = (
+            ([], (), "0.0.1"),
+            (["v0.0.1", "v0.0.2"], (), "0.0.3"),
+            (["v0.0.2"], ("--next", "minor", "--channel", "pre-release"), "0.1.0"),
+            (["v0.1.0", "v0.0.9"], (), "0.1.1"),
+            (["v0.1.9"], ("--next", "minor", "--channel", "release"), "0.2.0"),
+            (["v0.2.4"], ("--next", "major", "--channel", "release"), "1.0.0"),
+            (["v0.9.9", "v0.10.3", "v2.0.0-rc.1", "v3.00.0"], (), "0.10.4"),
+            (["v0.2.4"], ("--next", "major", "--version", "0.3.2"), "0.3.2"),
+        )
+        for tags, options, expected in cases:
+            with self.subTest(tags=tags, options=options):
+                result = self.prepare(tags, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertRegex(result.stdout, rf"^## \[{re.escape(expected)}\] - \d{{4}}-\d{{2}}-\d{{2}}")
+                self.assertIn("- Manual entry.", result.stdout)
+                if tags:
+                    self.assertIn("- New entry", result.stdout)
+                    self.assertNotIn("- Old entry", result.stdout)
+
+    def test_refuses_invalid_versions_and_channel_mismatches(self):
+        cases = (
+            (("--version", "0.2.4"), "greater than"),
+            (("--version", "0.2.3"), "greater than"),
+            (("--version", "0.03.0"), "Invalid release version"),
+            (("--next", "minor", "--channel", "release"), "pre-release"),
+            (("--next", "major", "--channel", "pre-release"), "release channel"),
+            (("--version", "0.4.0", "--channel", "pre-release"), "release channel"),
+        )
+        for options, message in cases:
+            with self.subTest(options=options):
+                result = self.prepare(["v0.2.4"], *options)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(result.stdout, "")
 
     def test_uses_only_the_tagged_version_notes(self):
         changelog = "## [Unreleased]\n\nNext\n\n## [0.0.1] - 2026-12-21\n\nFirst.\n\n## Older\n"

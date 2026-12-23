@@ -141,5 +141,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a checkout and run local checks
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.
 See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the list of authors.
 
+Release maintainers can preview patch, minor, or major releases with
+`python3 tools/release-notes.py prepare` and select a specific version with
+`--version X.Y.Z`. See [the release workflow](WORKFLOW.md#releases) for channel
+validation and applying the version updates.
+
 Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are supplied
 alongside the corresponding assets.

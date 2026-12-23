@@ -34,7 +34,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                                                                                                                                        |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                |
-| Owning paths         | `tools/release-sbom.py`, `tools/package-server-archive.sh`, `tools/verify-release.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
+| Owning paths         | `tools/release-notes.py`, `tools/release-sbom.py`, `tools/package-server-archive.sh`, `tools/verify-release.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml` |
 
 ## Scope
 
@@ -59,6 +59,27 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 - **Version convention:** The extension shares the server's plain `major.minor.patch` version (both root `Cargo.toml` and `editors/vscode/package.json`; `REQ-6000, REQ-6018`). During GitHub-only pre-alpha, `0.0.N` denotes a pre-release. Afterwards odd minor numbers designate pre-releases and even minor numbers designate releases.
 - **Archive matrix:** The release workflow compiles eight server binaries on native hosts and produces eight server archives and `SHA256SUMS`. VSIX targets `linux-x64` and `linux-arm64` consume the matching `linux-*-glibc` archives. `alpine-x64` and `alpine-arm64` consume the matching `linux-*-musl` archives. The other targets use the server archive's target name. Windows archives are `.zip` and the others `.tar.gz`. Each binary is verified with `vlie version` and `vlie --version` after platform signing, each `win32` archive is opened on its own architecture and runs both commands from the extracted binary before publication (a signed one is also verified with `tools/verify-windows-release.ps1` against its checksum and the expected signer), and both macOS archives are checked again after download on an Intel and an Apple Silicon Mac before publication (`REQ-9961`). Signature and notarization checks apply to signed binaries; an unsigned one gets the checksum and version checks and is recorded as not verified.
+
+### Release preparation
+
+`python3 tools/release-notes.py prepare` uses the highest local `vX.Y.Z` tag
+in numeric version order and requires that tag to be an ancestor of `HEAD`.
+It considers only plain versions without leading zeros. With no version tags,
+version selection starts at `0.0.0` and the draft uses the Unreleased section.
+With a version tag, the draft also incorporates the qualifying first-parent
+commits since that tag.
+
+`--next patch` increments the patch by default. `--next minor` and
+`--next major` increment their component and reset lower components to zero.
+`--version X.Y.Z` overrides the increment and the result must exceed the
+starting version. An optional `--channel pre-release|release` must match the
+resulting version's channel. Pre-release covers `0.0.N` and odd minors, and
+release covers all other even minors (REQ-6063, REQ-0957).
+
+The command prints the dated `## [X.Y.Z] - YYYY-MM-DD` changelog entry by
+default. `--apply` requires a clean working tree, inserts the entry below
+Unreleased, and updates the versions in workspace, editor, and grammar
+manifests and their release lockfiles.
 
 ### Release job hosts
 

@@ -100,15 +100,22 @@ A change that breaks a public surface listed in `SPC-0785` is classified when it
 is proposed. Before 1.0, a release (`0.0.N` or minor) needs an entry under a
 `### Breaking` heading in its `CHANGELOG.md` section; from 1.0 it needs a major release.
 
-During pre-alpha, GitHub Releases is the distribution channel, and npm carries
-the `coc-vlie` extension. Run
-`python3 tools/release-notes.py prepare` to review the next `0.0.N` and changelog,
-then run it with `--apply` on a clean release branch. Review the manifests,
-lockfiles, and changelog in the release PR. After the PR merges and a full
-manual CI run is green on that exact commit, sign and push `v0.0.N`. The release
-workflow packages the matching server and VSIX files, then publishes `coc-vlie`
-to npm: a pre-release under the `next` tag, a stable version under `latest`. A
-manual release workflow run produces development artifacts for inspection.
+Run `python3 tools/release-notes.py prepare` to preview the next patch and its
+changelog. The command starts from the highest numeric `vX.Y.Z` tag. Use
+`--next minor` or `--next major` to bump that component and reset the lower
+components. `--version X.Y.Z` overrides the computed version and must exceed
+the latest tagged version. To check the intended channel, pass
+`--channel pre-release` for `0.0.N` or an odd minor, or `--channel release` for
+a stable version with an even minor. For example, from `v0.0.2`, use
+`--next minor --channel pre-release` to prepare `0.1.0`.
+
+Rerun the same command with `--apply` on a clean release branch. Review the
+manifests, lockfiles, and changelog in the release PR. After the PR merges and
+a full manual CI run is green on that exact commit, sign and push `vX.Y.Z`.
+During pre-alpha, GitHub Releases distributes the server and VSIX files, and
+npm carries the `coc-vlie` extension. The release workflow publishes a
+`coc-vlie` pre-release under the `next` tag and a stable version under `latest`.
+A manual release workflow run produces development artifacts for inspection.
 Every release server binary is built with profile-guided optimization, and the
 Linux ones also with BOLT (`tools/pgo.sh`); developer builds use neither. Start
 a manual run with `measure` set to time the optimized binary against the plain
