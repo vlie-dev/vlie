@@ -704,22 +704,11 @@ impl JarPool {
 /// where it isn't (REQ-1139), else the `mvn` on `PATH`.
 pub(super) fn find_maven(root: &Path) -> Result<PathBuf, SyncError> {
     let root = root.canonicalize()?;
-    for filename in tool::wrapper_names(cfg!(windows), "mvnw", "mvnw.cmd") {
-        let wrapper = root.join(filename);
-        if wrapper.exists() {
-            // Every command below runs with `current_dir(module_root)`; a
-            // relative wrapper path would then resolve against that new cwd
-            // instead of the process's original one, so it must be absolute.
-            let wrapper = wrapper.canonicalize()?;
-            if crate::trust::has_nested_vcs_root(wrapper.parent().unwrap_or(&root), &root) {
-                continue;
-            }
-            tool::ensure_executable(&wrapper)?;
-            return Ok(wrapper);
-        }
+    if let Some(wrapper) = tool::find_wrapper(&root, crate::BuildSystem::Maven)? {
+        tool::ensure_executable(&wrapper)?;
+        return Ok(wrapper);
     }
-
-    which::which("mvn").map_err(|_| SyncError::NoMaven)
+    tool::find_system_tool(crate::BuildSystem::Maven).ok_or(SyncError::NoMaven)
 }
 
 #[cfg(test)]

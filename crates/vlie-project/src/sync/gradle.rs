@@ -1313,25 +1313,15 @@ fn find_gradle(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError>
             }
         }
     }
-    which::which("gradle").map_err(|_| SyncError::NoGradle)
+    tool::find_system_tool(crate::BuildSystem::Gradle).ok_or(SyncError::NoGradle)
 }
 
 /// The Gradle wrapper in `dir`, if it has one, made executable where it
 /// isn't (REQ-1139).
 fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
-    for filename in tool::wrapper_names(cfg!(windows), "gradlew", "gradlew.bat") {
-        let wrapper = dir.join(filename);
-        if wrapper.exists() {
-            // `cmd.current_dir(root)` below would otherwise resolve this
-            // relative wrapper path against the child's new cwd instead of
-            // the process's original one.
-            let wrapper = wrapper.canonicalize()?;
-            if crate::trust::has_nested_vcs_root(wrapper.parent().unwrap_or(dir), dir) {
-                continue;
-            }
-            tool::ensure_executable(&wrapper)?;
-            return Ok(Some(wrapper));
-        }
+    if let Some(wrapper) = tool::find_wrapper(dir, crate::BuildSystem::Gradle)? {
+        tool::ensure_executable(&wrapper)?;
+        return Ok(Some(wrapper));
     }
     Ok(None)
 }

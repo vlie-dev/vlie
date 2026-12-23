@@ -122,6 +122,46 @@ pub(super) fn find_in(
     options: &SyncOptions,
 ) -> Discovery {
     options.check_cancelled()?;
+    find_with(root, java_home, path, |java| {
+        reported_jdk(root, java, path, build_tool, options)
+    })
+}
+
+/// The sync JDK observable without starting a Java process.
+pub enum JdkInspection {
+    /// An installed JDK can be resolved on disk.
+    Found(PathBuf),
+    /// Resolving the launcher may require executing it.
+    Launcher(PathBuf),
+    /// No candidate JDK exists.
+    Missing,
+}
+
+/// Inspect the JDK sync would select, using only filesystem discovery.
+pub fn inspect_jdk(root: &Path) -> JdkInspection {
+    let mut launcher = None;
+    let result = find_with(
+        root,
+        std::env::var_os("JAVA_HOME").as_deref(),
+        std::env::var_os("PATH").as_deref(),
+        |java| {
+            launcher = Some(java.to_path_buf());
+            Ok(None)
+        },
+    );
+    match (launcher, result) {
+        (Some(path), _) => JdkInspection::Launcher(path),
+        (_, Ok(Ok(home))) => JdkInspection::Found(home),
+        _ => JdkInspection::Missing,
+    }
+}
+
+fn find_with(
+    root: &Path,
+    java_home: Option<&OsStr>,
+    path: Option<&OsStr>,
+    probe: impl FnOnce(&Path) -> Result<Option<PathBuf>, SyncError>,
+) -> Discovery {
     let java_home = java_home.filter(|h| !h.is_empty()).map(PathBuf::from);
     if let Some(home) = java_home.as_ref().filter(|h| has_javac(h)) {
         return Ok(Ok(home.clone()));
@@ -133,7 +173,7 @@ pub(super) fn find_in(
         if let Some(home) = jdk_above_bin(&resolved) {
             return Ok(Ok(home));
         }
-        if let Some(home) = reported_jdk(root, &tool, path, build_tool, options)? {
+        if let Some(home) = probe(&tool)? {
             return Ok(Ok(home));
         }
         java = PathStep::NoJdk(resolved);

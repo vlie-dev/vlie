@@ -169,6 +169,10 @@ Release-aware indexing combines `ct.sym`, multi-release JARs, and per-compilatio
 - **Classpath-first supertype resolution.** Bytecode supertypes resolve against the classpath before falling back to workspace source so a compiled library does not collide with newer sources in the same tree.
 - **Zero-config JDK detection (`REQ-8623`).** `vlie_stubs::jdk::detect_jdk` checks `$JAVA_HOME`, then macOS `/usr/libexec/java_home`, then the standard install directories, and last the `java` launcher on `PATH`. The directories are `/Library/Java/JavaVirtualMachines` on macOS, `/usr/lib/jvm` and `/usr/java` on Linux, and on Windows the `Java`, `Eclipse Adoptium`, `Microsoft`, `Zulu`, `Amazon Corretto`, `BellSoft`, and `Semeru` directories under `%ProgramFiles%`, `%ProgramW6432%`, and `%ProgramFiles(x86)%`. A directory of JDKs gives its newest, sorted by the version numbers in each name. The `PATH` step takes the first `java` or `java.exe` file, resolves its links, and uses the parent of its `bin` directory as the home, so a package manager's shim reaches the JDK it points to. No step starts a JVM or runs `java -version` (a build's own JDK is found separately by the sync, `SPC-0160`).
 
+`vlie doctor` uses the same default analysis JDK detection and reports the
+runtime image path, the discovery step that selected it, and readability.
+The report does not scan or register classpath archives.
+
 ### Archive reading and class directories
 
 - **ZIP archive repair.** `vlie_stubs::jar::open_archive` opens JARs using `zip::ZipArchive`. If `zip` rejects an archive due to stale CRC checksums in Info-ZIP Unicode Path (`0x7075`) or Unicode Comment (`0x6375`) extra fields (which `java.util.zip` ignores), Vlie copies the archive into memory, retags those extra-field header IDs to an unassigned tag, and re-opens it.

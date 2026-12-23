@@ -43,10 +43,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                              |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `lsp`, `version`), and LSP 3.18.0 server |
-| Owning crates        | Workspace root `vlie` (`src/`) and 25 member crates under `crates/vlie-*`                                                                                                  |
+| Dimension            | Current state                                                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `doctor`, `lsp`, `version`), and LSP 3.18.0 server |
+| Owning crates        | Workspace root `vlie` (`src/`) and 25 member crates under `crates/vlie-*`                                                                                                            |
 
 ## Scope
 
@@ -62,12 +62,12 @@ Child specification areas:
 
 Vlie ships as a single static Rust binary per platform with no runtime dependencies (`REQ-1475`). It consumes project metadata (`.vlie/project.json`, `.vlie.toml`), Java and Kotlin source files, JARs, `.class` directories, and JDK images (`jimage`, `ct.sym`, `rt.jar`), and exposes two interfaces over one engine:
 
-| Interface | Consumer          | Purpose                                                                                                               |
-| --------- | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
-| CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`), formatting (`fmt`), build sync, LSP entry point |
-| LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                  |
+| Interface | Consumer          | Purpose                                                                                                                                                     |
+| --------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`), formatting (`fmt`), build sync, workspace setup reporting (`doctor`), LSP entry point |
+| LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                                                        |
 
-The `vlie` binary (`src/main.rs`) exposes `sync`, `trust`, `check`, `fmt`, `lsp` (including `--settings-schema`), `version`, and the hidden `bench workspace` measurement command.
+The `vlie` binary (`src/main.rs`) exposes `sync`, `init`, `trust`, `doctor`, `check`, `fmt`, `lsp` (including `--settings-schema`), `version`, and the hidden `bench workspace` measurement command.
 
 Vlie is not an IDE, a build system, an AI agent, an editor replacement, or a compiler: it does not generate bytecode (`REQ-1480`), does not execute annotation processors (`REQ-1481`), and does not replace Gradle or Maven (`REQ-1483`).
 

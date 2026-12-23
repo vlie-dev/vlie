@@ -1,0 +1,79 @@
+{
+  "analysis_jdk": {
+    "hint": "Set JAVA_HOME to a JDK with a readable runtime image.",
+    "origin": "JAVA_HOME",
+    "path": "$ROOT/jdk/lib/modules",
+    "status": "error",
+    "summary": "Analysis JDK image is unreadable."
+  },
+  "build_tool": {
+    "error": null,
+    "execution_verified": false,
+    "hint": "Restore the build wrapper or install the build tool on PATH.",
+    "readiness": "missing",
+    "status": "error",
+    "summary": "No build wrapper or system launcher found.",
+    "system_launcher": null,
+    "tool": "maven",
+    "wrapper": null
+  },
+  "configuration": {
+    "hint": null,
+    "path": "$ROOT/.vlie.toml",
+    "status": "ok",
+    "summary": "Configuration read."
+  },
+  "kotlin_stdlib": {
+    "fallback_path": "$ROOT/kotlin-stdlib.jar",
+    "hint": null,
+    "model_jars": [],
+    "status": "ok",
+    "summary": "Kotlin stdlib found."
+  },
+  "library_store": {
+    "hint": null,
+    "path": "$ROOT/cache/vlie/stubs/format-1",
+    "size_bytes": 7,
+    "status": "ok",
+    "summary": "Store found."
+  },
+  "model": {
+    "error": null,
+    "failed_builds": [
+      {
+        "error": "broken",
+        "path": "nested"
+      }
+    ],
+    "freshness": "stale",
+    "hint": "Run vlie sync in a trusted workspace to refresh the model.",
+    "last_sync_failure": null,
+    "path": "$ROOT/workspace/.vlie/project.json",
+    "status": "warning",
+    "summary": "Model is stale.",
+    "writer_version": "0.0.2"
+  },
+  "sync_jdk": {
+    "hint": "Set JAVA_HOME to the JDK used for sync.",
+    "launcher": null,
+    "path": null,
+    "status": "error",
+    "summary": "No sync JDK found."
+  },
+  "trust": {
+    "hint": "If you trust this workspace, run vlie sync --trust.",
+    "path": "$ROOT/config/vlie/trust.toml",
+    "read": false,
+    "status": "warning",
+    "summary": "Workspace is untrusted.",
+    "trusted": false
+  },
+  "workspace": "$ROOT/workspace",
+  "workspace_store": {
+    "hint": null,
+    "path": "$ROOT/workspace/.vlie/cache/index/format-1",
+    "size_bytes": 0,
+    "status": "ok",
+    "summary": "Store has not been created."
+  }
+}

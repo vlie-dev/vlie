@@ -1108,7 +1108,7 @@ pub struct CompilerConfig {
 }
 
 /// The path of the project model under a project root.
-const PROJECT_CONFIG_PATH: &str = ".vlie/project.json";
+pub(super) const PROJECT_CONFIG_PATH: &str = ".vlie/project.json";
 
 /// Write `config` to `.vlie/project.json` under `root`.
 ///
@@ -1188,7 +1188,17 @@ fn write_model(root: &Path, config: &ProjectConfig) -> Result<(), SyncError> {
             .create_new(true)
             .write(true)
             .open(&tmp)?;
-        serde_json::to_writer_pretty(&mut file, config)
+        #[derive(Serialize)]
+        struct WrittenModel<'a> {
+            writer_version: &'static str,
+            #[serde(flatten)]
+            config: &'a ProjectConfig,
+        }
+        let written = WrittenModel {
+            writer_version: env!("CARGO_PKG_VERSION"),
+            config,
+        };
+        serde_json::to_writer_pretty(&mut file, &written)
             .map_err(|e| SyncError::WriteError(e.to_string()))?;
         file.sync_all()?;
         Ok(())
@@ -1294,13 +1304,21 @@ pub enum ProjectConfigError {
 /// [`ProjectConfigError::Unreadable`] when the file exists but can't be read,
 /// and [`ProjectConfigError::Malformed`] when it doesn't parse as a model.
 pub fn load_project_config(root: &Path) -> Result<Option<ProjectConfig>, ProjectConfigError> {
+    load_project_config_with(root, |bytes| read_model_at(bytes, Some(root)))
+}
+
+/// Read one published model with the caller's parser and common error context.
+pub(super) fn load_project_config_with<T>(
+    root: &Path,
+    parse: impl FnOnce(&[u8]) -> Result<T, ModelError>,
+) -> Result<Option<T>, ProjectConfigError> {
     let path = root.join(PROJECT_CONFIG_PATH);
     let contents = match std::fs::read_to_string(&path) {
         Ok(contents) => contents,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(reason) => return Err(ProjectConfigError::Unreadable { path, reason }),
     };
-    read_model_at(contents.as_bytes(), Some(root))
+    parse(contents.as_bytes())
         .map(Some)
         .map_err(|error| match error {
             ModelError::Json(reason) => ProjectConfigError::Malformed { path, reason },
@@ -1321,7 +1339,7 @@ pub(super) fn read_model(reader: impl std::io::Read) -> Result<ProjectConfig, Mo
     read_model_at(reader, None)
 }
 
-fn read_model_at(
+pub(super) fn read_model_at(
     reader: impl std::io::Read,
     root: Option<&Path>,
 ) -> Result<ProjectConfig, ModelError> {

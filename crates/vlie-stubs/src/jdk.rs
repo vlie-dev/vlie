@@ -51,13 +51,18 @@ impl JdkSource {
 /// `Program Files\Java` and one directory per vendor beside it. No step
 /// starts a JVM.
 pub fn detect_jdk() -> JdkSource {
+    detect_jdk_with_origin().0
+}
+
+/// Detect the platform image and name the discovery step that selected it.
+pub fn detect_jdk_with_origin() -> (JdkSource, Option<&'static str>) {
     let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
         .into_iter()
         .filter_map(std::env::var_os)
         .map(PathBuf::from)
         .collect();
     let unix_roots: Vec<PathBuf> = UNIX_INSTALL_ROOTS.iter().map(PathBuf::from).collect();
-    detect_with(&Environment {
+    detect_with_origin(&Environment {
         java_home: std::env::var_os("JAVA_HOME").map(PathBuf::from),
         macos_java_home: None,
         unix_roots: &unix_roots,
@@ -80,14 +85,19 @@ struct Environment<'a> {
     path: Option<std::ffi::OsString>,
 }
 
+#[cfg(test)]
 fn detect_with(env: &Environment<'_>) -> JdkSource {
+    detect_with_origin(env).0
+}
+
+fn detect_with_origin(env: &Environment<'_>) -> (JdkSource, Option<&'static str>) {
     if let Some(source) = env.java_home.as_deref().and_then(detect_from_home) {
-        return source;
+        return (source, Some("JAVA_HOME"));
     }
 
     let macos_home = env.macos_java_home.clone().or_else(macos_java_home);
     if let Some(source) = macos_home.as_deref().and_then(detect_from_home) {
-        return source;
+        return (source, Some("macOS java_home"));
     }
 
     let vendor_roots = env.program_files.iter().flat_map(|dir| {
@@ -97,7 +107,7 @@ fn detect_with(env: &Environment<'_>) -> JdkSource {
     });
     for root in env.unix_roots.iter().cloned().chain(vendor_roots) {
         if let Some(source) = detect_in(&root) {
-            return source;
+            return (source, Some("system installation"));
         }
     }
 
@@ -105,7 +115,7 @@ fn detect_with(env: &Environment<'_>) -> JdkSource {
         .as_deref()
         .and_then(java_home_on_path)
         .and_then(|home| detect_from_home(&home))
-        .unwrap_or(JdkSource::Unknown)
+        .map_or((JdkSource::Unknown, None), |source| (source, Some("PATH")))
 }
 
 /// The directories common Unix installers fill with JDKs, or hold one.

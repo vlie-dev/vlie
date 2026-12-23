@@ -21,6 +21,10 @@ Apply all five orthogonal labels (see WORKFLOW.md):
 
 <!-- Minimal self-contained reproducer (Java/Kotlin snippet, fixture path, CLI command, or scratch project). -->
 
+## Workspace report
+
+<!-- For workspace problems, attach the output of `vlie doctor --project <dir> --format json`. Review local paths and build error messages before sharing. -->
+
 ## What the system does
 
 <!-- Exact current behavior, diagnostic output, panic trace, or wrong file/line in `crates/...`. -->

@@ -11,6 +11,7 @@
 )]
 
 mod bench;
+mod doctor;
 
 use std::path::PathBuf;
 
@@ -27,7 +28,7 @@ mod usage;
     version
 )]
 struct Cli {
-    /// Output format for diagnostics and structured command output.
+    /// Select the output format.
     #[arg(long, short = 'f', value_enum, default_value = "text", global = true)]
     format: OutputFormat,
 
@@ -108,6 +109,13 @@ enum Commands {
         /// Revoke trust for DIR (default: current directory).
         #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = ".")]
         revoke: Option<PathBuf>,
+    },
+    /// Diagnose workspace setup.
+    #[command(long_about = "Diagnose workspace setup. Supports --format text and --format json.")]
+    Doctor {
+        /// Workspace directory (defaults to the current directory).
+        #[arg(long, default_value = ".", value_name = "DIR")]
+        project: PathBuf,
     },
     /// Analyze a project's source files and report diagnostics.
     Check {
@@ -573,6 +581,11 @@ fn validate_cli(cli: &Cli) -> Result<(), &'static str> {
     if cli.quiet && cli.verbose {
         return Err("the argument '--quiet' cannot be used with '--verbose'");
     }
+    if matches!(cli.command, Some(Commands::Doctor { .. }))
+        && !matches!(cli.format, OutputFormat::Text | OutputFormat::Json)
+    {
+        return Err("doctor supports only --format text or json");
+    }
     Ok(())
 }
 
@@ -787,6 +800,7 @@ fn run() -> i32 {
             quiet,
         ),
         Some(Commands::Trust { revoke }) => project_cli::trust(revoke),
+        Some(Commands::Doctor { project }) => doctor::run(&project, config.as_deref(), format),
         Some(Commands::Check {
             project_dir,
             watch,

@@ -151,11 +151,21 @@ A Gradle script is read in the context of the build that owns it: the nearest di
 - **Reuse while waiting (`ended_while_waiting`)**: `sync`, `sync_gradle`, and `sync_maven` read the run record on arrival and again once they hold the lock. When a run with an equal request ended in between, the waiting sync takes its result instead of running the build: the published model when its `build_files` still match the files on disk, or the recorded failure (`SyncError::Repeated`) when the snapshot it failed on still matches. A sync that arrives after the last run ended waited for none and always runs its build, so repeating `vlie sync` refreshes a model whose build files didn't change.
 - `ensure_model_current(root, options, mode)` returns `Skipped` for `SyncCheckMode::NoSync`, `NotSynced` when `.vlie/project.json` does not exist, and `Current` when `build_files` is `None` (legacy model) or matches current hashes. When hashes differ, it checks workspace trust first (returning `Err(SyncError::Untrusted)` immediately when untrusted), then acquires `.vlie/sync.lock`, re-checks `.vlie/project.json` (so waiting concurrent callers never double-sync) and the run record (returning `FailedSyncCached` with the recorded error while the build files still match the snapshot the failed run began with), and otherwise runs a fresh sync returning `Synced` or `SyncFailed`. `SyncFailed` carries the sync's error text, including the record-write reason of a `FailureUnrecorded` or `RunUnrecorded` failure, so a check that can't cache a failure says why the build runs again.
 
+`vlie doctor` uses the same initial build-file comparison as
+`ensure_model_current`. It reads the published model and last sync run record
+without locking or syncing. It distinguishes missing hashes from matching
+hashes and reports the last recorded failure alongside the published model's
+failed builds.
+
 ### `.vlie/project.json` schema (version 3)
+
+The Vlie writer records its release in the optional top-level
+`writer_version` string. Doctor reports an unknown writer when the field is absent.
 
 ```json
 {
-  "version": 2,
+  "version": 3,
+  "writer_version": "0.0.1",
   "synced_at": "2026-06-07T12:00:00Z",
   "build_system": "gradle",
   "jar_pool": [

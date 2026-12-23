@@ -146,25 +146,30 @@ pub fn is_workspace_trusted(root: &Path) -> bool {
 /// Like [`is_workspace_trusted`], using an explicit per-user `config_dir`
 /// instead of reading environment variables.
 pub fn is_workspace_trusted_in(root: &Path, config_dir: Option<&Path>) -> bool {
-    let Some(config_dir) = config_dir else {
-        return false;
-    };
-    let Ok(workspace) = normalize_existing_root(root) else {
-        return false;
-    };
-    let Ok(trust_file) = resolve_trust_file(config_dir, &workspace) else {
-        return false;
-    };
-    let Ok(list) = read_trust_list(&trust_file) else {
-        return false;
-    };
-    list.workspaces.iter().any(|entry| {
+    inspect_workspace_trust(root, config_dir).is_ok_and(|(_, trusted)| trusted)
+}
+
+/// Return the resolved trust-list path and whether it trusts this workspace.
+///
+/// # Errors
+/// Returns the reason when the trust path cannot be resolved safely or its
+/// contents cannot be read or parsed.
+pub fn inspect_workspace_trust(
+    root: &Path,
+    config_dir: Option<&Path>,
+) -> Result<(PathBuf, bool), TrustError> {
+    let config_dir = config_dir.ok_or(TrustError::NoConfigDir)?;
+    let workspace = normalize_existing_root(root)?;
+    let path = resolve_trust_file(config_dir, &workspace)?;
+    let list = read_trust_list(&path)?;
+    let trusted = list.workspaces.iter().any(|entry| {
         paths_equal(
             &strip_verbatim_prefix(&entry.root),
             &workspace.path,
             workspace.case_insensitive,
         )
-    })
+    });
+    Ok((path, trusted))
 }
 
 /// Record `root`'s canonical resolved path in the per-user trust list and

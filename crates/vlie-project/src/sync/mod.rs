@@ -10,6 +10,7 @@ mod config;
 mod gradle;
 mod hashes;
 mod inputs;
+mod inspection;
 mod jdk;
 #[cfg(all(test, unix))]
 mod jdk_sync_tests;
@@ -36,7 +37,8 @@ pub use config::{
 };
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::collect_build_file_hashes;
-pub use jdk::selected_jdk_in;
+pub use inspection::{Launcher, ModelFreshness, ModelInspection, inspect_launcher, inspect_model};
+pub use jdk::{JdkInspection, inspect_jdk, selected_jdk_in};
 pub use options::BuildTool as BuildSystemOverride;
 pub use options::{BuildTool, CaptureMode, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions};
 pub use refinement::ModelViolation;
@@ -214,11 +216,7 @@ pub fn ensure_model_current(
     let Ok(Some(config)) = load_project_config(root) else {
         return Ok(ModelSyncOutcome::NotSynced);
     };
-    let Some(recorded) = config.build_files.as_ref() else {
-        return Ok(ModelSyncOutcome::Current);
-    };
-    let current = hashes::collect_build_file_hashes(root, Some(&config));
-    if current == *recorded {
+    if !inspection::model_freshness(root, &config).is_stale() {
         return Ok(ModelSyncOutcome::Current);
     }
 
