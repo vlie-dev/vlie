@@ -155,6 +155,21 @@ def vlieReadJavacArgs = { proj, String sourceSet, task ->
     }
 }
 
+// Older Gradle releases lack these internal wrappers at these names.
+// Resolve them through the script's class loader so compiling the script
+// and reading file collections through the generic API work on those releases.
+def vlieOptionalCollectionType = { String name ->
+    try {
+        return Class.forName(name, false, getClass().getClassLoader())
+    } catch (ClassNotFoundException ignored) {
+        return null
+    }
+}
+def vlieFilteredFileCollection = vlieOptionalCollectionType(
+    'org.gradle.api.internal.file.FilteredFileCollection')
+def vlieSubtractingFileCollection = vlieOptionalCollectionType(
+    'org.gradle.api.internal.file.SubtractingFileCollection')
+
 // Adds what resolves of a file collection `entry` to `out`, once reading it
 // whole has failed: a configuration resolves leniently and reports what it
 // lacks; composite, filtered, subtracted and callable parts are read one by one,
@@ -199,13 +214,13 @@ vlieResolvableFiles = { proj, String sourceSet, entry, Collection out ->
             vlieNoteConfigurationFailures(proj, sourceSet, entry, resolved, view)
             return complete
         }
-        if (entry instanceof org.gradle.api.internal.file.FilteredFileCollection) {
+        if (vlieFilteredFileCollection?.isInstance(entry)) {
             def files = [] as LinkedHashSet
             def complete = read(entry.collection, files)
             out.addAll(files.findAll { entry.filterSpec.isSatisfiedBy(it) })
             return complete
         }
-        if (entry instanceof org.gradle.api.internal.file.SubtractingFileCollection) {
+        if (vlieSubtractingFileCollection?.isInstance(entry)) {
             def left = [] as LinkedHashSet
             def right = [] as LinkedHashSet
             def complete = [read(entry.left, left), read(entry.right, right)].every { it }

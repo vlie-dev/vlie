@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: project-model
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # Project Model requirements
@@ -421,11 +421,11 @@ Convention detection MUST find Maven and Gradle standard source layouts from the
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-project/tests/kotlin_sync.rs]
+- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/gradle/resolution_tests.rs, crates/vlie-project/src/sync/maven.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-project/tests/kotlin_sync.rs]
 
-`vlie sync` MUST extract the resolved project model from Gradle or Maven and write its classpath, dependencies, source sets, and compiler options to `.vlie/project.json`. Synced source roots MUST be workspace-relative and load successfully from the written model.
+`vlie sync` MUST extract the resolved project model from Gradle or Maven and write its classpath, dependencies, source sets, and compiler options to `.vlie/project.json`. Synced source roots MUST be workspace-relative and load successfully from the written model. The bundled init script MUST compile on every supported Gradle release running on a compatible JVM.
 
 ## REQ-8722
 

@@ -431,6 +431,12 @@ jobs:
       # missing.
       - name: Install Gradle, Maven and nextest
         run: mise install gradle maven github:nextest-rs/nextest
+      # Gradle 5 needs an older JVM to compile the bundled model init script.
+      - name: Install the Gradle 5 sync test toolchain
+        run: |
+          mise install gradle@5.5.1 java@temurin-11.0.33.1+1
+          echo "VLIE_TEST_GRADLE_5=$(mise exec gradle@5.5.1 -- which gradle)" >> "$GITHUB_ENV"
+          echo "VLIE_TEST_JDK_11=$(mise where java@temurin-11.0.33.1+1)" >> "$GITHUB_ENV"
       # The Maven sync test runs its build offline and downloads the plugins
       # only when they are missing, so a run with this cache doesn't depend on
       # Maven Central. An older cache still holds most of them.

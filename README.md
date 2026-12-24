@@ -67,9 +67,10 @@ vlie check --no-sync /path/to/project
 
 Maven and Gradle still perform the build and code generation. `vlie sync` runs the
 trusted build tool to capture modules, compiler options, classpaths, and source
-roots, including generated sources exposed by the build. Vlie then analyzes that
-model natively. Trust grants are per workspace and can be listed or revoked with
-`vlie trust`.
+roots, including generated sources exposed by the build. Gradle sync uses the
+project's wrapper when present and works with older releases such as Gradle 5.5
+and 6.0 on a compatible JDK. Vlie then analyzes the model natively. Trust grants
+are per workspace and can be listed or revoked with `vlie trust`.
 
 The sync also captures the diagnostics the build's own javac reports, such as an
 annotation processor's messages, into `.vlie/captured.json`. Pass

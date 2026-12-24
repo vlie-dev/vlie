@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the init script reports when resolution leaves something out
-//! (REQ-8661, REQ-1129), run by a real Gradle: each test needs `gradle` on
-//! `PATH`.
+//! Model extraction and incomplete resolution reports (REQ-8721, REQ-8661,
+//! REQ-1129), run by real versions of Gradle.
 //!
 //! The report has one line per module, so independent scenarios are the
 //! subprojects of a shared build and cost one sync between them.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use vlie_common::testing::lacks;
 
@@ -593,4 +593,69 @@ fn build_src_and_an_included_build_report_what_they_lack() {
         "{}",
         of("buildSrc")
     );
+}
+
+fn assert_gradle_writes_model(mut gradle: Command) {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'fixture'\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("build.gradle"), "plugins { id 'java' }\n").unwrap();
+    let source = root.join("src/main/java");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("Example.java"), "class Example {}\n").unwrap();
+
+    let script = bundled_gradle_init_script().unwrap();
+    let output = gradle
+        .current_dir(root)
+        .args(["--no-daemon", "--offline", "--init-script"])
+        .arg(script.path())
+        .arg("vlieProjectModel")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{gradle:?} exited with {}\n{}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let model = std::fs::read(root.join(".vlie/sync-output.json")).unwrap();
+    let model: serde_json::Value = serde_json::from_slice(&model).unwrap();
+    assert_eq!(
+        Path::new(
+            model["modules"][0]["source_roots"][0]["path"]
+                .as_str()
+                .unwrap()
+        ),
+        Path::new("src/main/java")
+    );
+}
+
+#[test]
+fn gradle_5_writes_model() {
+    let gradle = std::env::var_os("VLIE_TEST_GRADLE_5");
+    if lacks(
+        "VLIE_TEST_GRADLE_5 pointing to Gradle 5.5.1",
+        gradle.is_some(),
+    ) {
+        return;
+    }
+    let gradle = gradle.unwrap();
+    let java = std::env::var_os("VLIE_TEST_JDK_11").expect("VLIE_TEST_JDK_11 for Gradle 5");
+    let mut command = Command::new(gradle);
+    command.env("JAVA_HOME", java);
+    assert_gradle_writes_model(command);
+}
+
+#[test]
+fn current_gradle_writes_model() {
+    let gradle = which::which("gradle");
+    if lacks("gradle on PATH", gradle.is_ok()) {
+        return;
+    }
+    assert_gradle_writes_model(Command::new(gradle.unwrap()));
 }
