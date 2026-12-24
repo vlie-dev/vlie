@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: navigation
-revised: 2026-12-20
+revised: 2026-12-24
 ---
 
 # Navigation requirements
@@ -541,11 +541,11 @@ Go-to-type-definition MUST navigate to the definition of the inferred type of th
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/implementation.rs]
+- tests: [crates/vlie-service/src/implementation.rs, crates/vlie-service/src/multiplatform_tests.rs]
 
-Go-to-implementation MUST return every implementing type of an interface or abstract class and every overriding method of a method.
+Go-to-implementation MUST return every implementing type of an interface or abstract class and every overriding method of a method. On a Kotlin `expect` class, function or property it MUST also return every matching `actual` declaration in the source sets that refine the `expect`'s.
 
 ## REQ-8609
 
