@@ -312,8 +312,8 @@ Scopes {
   112..118    " x + z"              BinaryOp            Int
   112..118    " x + z"              Block               Int
   92..120     " { [x, y], [z, w) -> x + z }"  Lambda              (Pair<Int, Int>, Pair<Int, Int>) -> Int
-  80..120     ""                    Call                <error>
-  78..122     " {"                  Block               <error>
+  80..120     ""                    Call                Unit
+  78..122     " {"                  Block               Unit
 
 ## FileImportMap
 language: Kotlin

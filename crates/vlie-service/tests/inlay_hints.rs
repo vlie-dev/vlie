@@ -58,8 +58,8 @@ fn java_var_and_lambda_parameters_get_their_types() {
 
 /// REQ-8481, REQ-8482: a Kotlin local, a destructuring entry and a
 /// lambda parameter get their types, as each expression-bodied
-/// `component` function does. An implicit `it` gets the parameter type
-/// of its lambda's expected function type.
+/// `component` function does, and so does the implicit `it` of a lambda
+/// that names no parameter, whether its body reads it or not.
 #[test]
 fn kotlin_locals_and_lambdas_get_their_types() {
     let text = "class Box\nclass Pair(val a: Box, val b: Box) {\n    operator fun component1() = a\n    operator fun component2() = b\n}\nfun f(p: Pair) {\n    val n = 1\n    val typed: Int = 2\n    val (x, y) = p\n    val g: (Box) -> Int = { s -> 1 }\n    val h: (Box) -> Int = { 2 }\n}\n";
@@ -74,6 +74,65 @@ fn kotlin_locals_and_lambdas_get_their_types() {
         ],
         "{found:?}"
     );
+}
+
+/// A lambda converted to a functional interface shows the type of the
+/// interface method's one parameter, and one whose method takes none
+/// shows nothing.
+#[test]
+fn a_converted_lambda_gets_its_implicit_parameters_type() {
+    let text = "class Box\n\
+                fun interface Sizer { fun size(box: Box): Int }\n\
+                fun interface Task { fun run() }\n\
+                fun sized(s: Sizer) {}\n\
+                fun later(t: Task) {}\n\
+                fun f() {\n\
+                sized { 1 }\n\
+                later { 2 }\n\
+                val s = Sizer { 3 }\n\
+                }\n";
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    assert_eq!(labels(&db, file), ["it: Box", ": Sizer", "it: Box"]);
+}
+
+/// The hint and the reports follow an edit of the interface method's
+/// parameter in another file, and one of the lambda's parameter list.
+#[test]
+fn the_implicit_parameter_follows_an_edit() {
+    let sizer =
+        |parameter: &str| format!("fun interface Sizer {{ fun of(value: {parameter}): Int }}\n");
+    let body = |lambda: &str| {
+        format!(
+            "class Box {{ fun size(): Int = 1 }}\nclass Bag\nfun sized(s: Sizer) {{}}\n\
+             fun f() {{ sized {lambda} }}\n\
+             fun g() {{ sized {{ object {{ fun n(): Int = it.size() }}; 1 }} }}\n"
+        )
+    };
+    let mut db = TestDb::new();
+    let target = db.add_kotlin(&sizer("Box")).0;
+    let file = db.add_kotlin(&body("{ it.size() }")).0;
+    db.seal_workspace();
+    let state = |db: &TestDb| {
+        let reported = vlie_analysis::all_diagnostics(db.db(), file)
+            .iter()
+            .filter(|d| d.kind == vlie_common::DiagnosticKind::KUnresolvedReference)
+            .count();
+        (labels(db, file), reported)
+    };
+    let hints = |all: &[&str]| all.iter().map(|&hint| hint.to_owned()).collect::<Vec<_>>();
+    assert_eq!(state(&db), (hints(&["it: Box", "it: Box"]), 0));
+
+    db.set_file_text(target, &sizer("Bag"));
+    assert_eq!(state(&db), (hints(&["it: Bag", "it: Bag"]), 2));
+
+    db.set_file_text(target, &sizer("Box"));
+    db.set_file_text(file, &body("{ -> it.size() }"));
+    assert_eq!(state(&db), (hints(&["it: Box"]), 1));
+
+    db.set_file_text(file, &body("{ box -> box.size() }"));
+    assert_eq!(state(&db), (hints(&[": Box", "it: Box"]), 0));
 }
 
 #[test]
@@ -417,6 +476,7 @@ fn a_constructed_interface_discards_a_value_and_its_factory_does_not() {
     let constructed = "fun interface Action { fun act() }
 annotation class Marked
 fun interface Source<T> { fun get(): T }
+object Nested { fun interface Task { fun run() } }
 fun f() {
     Action {
         1
@@ -429,6 +489,12 @@ fun f() {
     }
     Source<Int> {
         4
+    }
+    Nested.Task {
+        5
+    }
+    val expected: Source<Unit> = Source {
+        6
     }
 }
 ";

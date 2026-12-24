@@ -5,14 +5,13 @@
 //! type is a function type or has an `invoke` operator, its own or an
 //! extension's (SPC-0600).
 
-use vlie_hir::ExprId;
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
-use crate::refinements::NarrowTarget;
 
 use super::call::{ReceiverCall, SelectionLookup};
+use super::implicit_it::ImplicitIt;
 use super::kotlin_call::{ArityFallback, type_receiver_call};
 
 /// The type of `call` as a call of a property `receiver` has: a member
@@ -102,38 +101,64 @@ pub(super) fn takes_receiver<'db>(
     }
 }
 
-/// The type of `it()`, a call of the implicit lambda parameter of type
-/// `declared`, whose smart casts the lambda's first `it`, `first`, keys.
+/// The type of `call`, `it(..)`, as a call of the implicit lambda parameter
+/// `it`. `None` when the parameter's type isn't known or doesn't take the
+/// arguments, so the call may still mean a function of the name.
 pub(super) fn implicit_it_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
-    first: ExprId<'db>,
-    declared: Type<'db>,
+    it: ImplicitIt<'db>,
+) -> Option<InferTy<'db>> {
+    let callee = super::implicit_it::callee_type(ctx, call.expr_id, it)?;
+    let result = value_call(ctx, call, callee)?;
+    super::implicit_it::note_smart_cast(ctx, call.expr_id, it, callee);
+    report_nullable_function(ctx, call, callee);
+    Some(result)
+}
+
+/// The type of `call`, `it(..)`, which neither the implicit lambda parameter
+/// `it` nor a function of the name takes. A function still gives its result.
+pub(super) fn refused_implicit_it_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    it: ImplicitIt<'db>,
 ) -> InferTy<'db> {
-    let ty = ctx.callee_type(call.expr_id, &NarrowTarget::ImplicitIt(first), declared);
-    super::resolve::note_smart_cast(ctx, call.expr_id, declared, ty);
+    let Some(ty) = super::implicit_it::callee_type(ctx, call.expr_id, it) else {
+        return ctx.error_ty();
+    };
+    super::implicit_it::note_smart_cast(ctx, call.expr_id, it, ty);
     if let TypeKind::Function { ret, .. } = ty.kind(ctx.db) {
-        if ty.nullability(ctx.db) == Nullability::Nullable {
-            let display = ctx.type_printer().display_type(ty);
-            let range = ctx.expr_diagnostic_range(call.expr_id);
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::KUnsafeImplicitInvokeCall,
-                    range,
-                    [smol_str::SmolStr::new(&display)],
-                ));
-        }
+        report_nullable_function(ctx, call, ty);
         return InferTy::Resolved(*ret);
-    }
-    if let Some(result) = value_call(ctx, call, ty) {
-        return result;
     }
     let callee = InferTy::Resolved(ty);
     if super::call::value_not_invokable(ctx, call.expr_id, &callee) {
         super::call::report_function_expected(ctx, call.expr_id, call.method_name, &callee);
     }
     ctx.error_ty()
+}
+
+/// K12006: `call` calls a value of the type `callee`, a function type that
+/// may be null.
+fn report_nullable_function<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    callee: Type<'db>,
+) {
+    if !matches!(callee.kind(ctx.db), TypeKind::Function { .. })
+        || callee.nullability(ctx.db) != Nullability::Nullable
+    {
+        return;
+    }
+    let display = ctx.type_printer().display_type(callee);
+    let range = ctx.expr_diagnostic_range(call.expr_id);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KUnsafeImplicitInvokeCall,
+            range,
+            [smol_str::SmolStr::new(&display)],
+        ));
 }
 
 /// The call names the property, not the `invoke` it reaches.

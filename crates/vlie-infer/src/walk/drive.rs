@@ -22,7 +22,7 @@
 use vlie_hir::{BinaryOp, ExprId, StmtId};
 use vlie_types::InferTy;
 
-use crate::context::InferenceContext;
+use crate::context::{Expected, InferenceContext};
 use crate::refinements::{NarrowTarget, Narrowing};
 
 /// The post-child logic of an expression or a statement, run once the children
@@ -110,6 +110,9 @@ pub(super) enum PostStep<'db> {
     },
     /// A call's type, once its receiver and arguments are typed.
     CallAfterArgs(ExprId<'db>),
+    /// The callback operand of a Kotlin operator that stands for a call,
+    /// scheduled once the operand that receives the call is typed.
+    OperatorCallback(ExprId<'db>),
     /// A local declaration's binding, once its initializer is typed.
     Let {
         stmt: StmtId<'db>,
@@ -133,7 +136,7 @@ pub(super) enum Step<'db> {
     /// Snapshot facts immediately before a conditional child starts.
     SaveRefinements,
     /// Push an expected-type frame for the duration of the next scheduled child.
-    PushExpected(Option<InferTy<'db>>),
+    PushExpected(Expected<'db>),
     /// Pop the expected-type frame pushed by a matching [`Step::PushExpected`].
     PopExpected,
     /// Push a return-target frame: the type a `return` inside the body being
@@ -224,7 +227,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
                 t @ InferTy::Resolved(_) => Some(t),
                 _ => None,
             };
-            sched_child_with_expected(stack, value, expected);
+            sched_child_with_expected(stack, value, Expected::of_argument(expected));
         }
         PostStep::NarrowingAfterRhs {
             expr,
@@ -261,6 +264,9 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             super::call::post_call_plain_args(ctx, stack, expr, &disagree);
         }
         PostStep::CallAfterArgs(expr) => super::call::post_call_args(ctx, expr),
+        PostStep::OperatorCallback(expr) => {
+            super::operator_call::post_receiver(ctx, stack, expr);
+        }
         PostStep::Let { stmt, declared } => super::flow::post_let(ctx, stmt, declared),
     }
 }
@@ -281,13 +287,14 @@ pub(super) fn sched_conditional<'db>(stack: &mut Vec<Step<'db>>, child: ExprId<'
 pub(super) fn sched_body<'db>(
     stack: &mut Vec<Step<'db>>,
     body: ExprId<'db>,
-    expected: Option<InferTy<'db>>,
+    expected: Expected<'db>,
 ) {
     stack.push(Step::PopReturnTarget);
     stack.push(Step::PopExpected);
     sched_child(stack, body);
-    stack.push(Step::PushExpected(expected.clone()));
-    stack.push(Step::PushReturnTarget(expected));
+    let returned = expected.ty().cloned();
+    stack.push(Step::PushExpected(expected));
+    stack.push(Step::PushReturnTarget(returned));
 }
 
 /// Schedule `child` as an operand that is not a poly context (JLS §15.12): a
@@ -297,7 +304,7 @@ pub(super) fn sched_body<'db>(
 /// Kotlin keeps the inherited frame until stage 5's `KotlinPolicy`.
 pub(super) fn sched_operand<'db>(stack: &mut Vec<Step<'db>>, child: ExprId<'db>, java: bool) {
     if java {
-        sched_child_with_expected(stack, child, None);
+        sched_child_with_expected(stack, child, Expected::Nothing);
     } else {
         sched_child(stack, child);
     }
@@ -320,7 +327,7 @@ pub(super) fn sched_stmt<'db>(stack: &mut Vec<Step<'db>>, stmt: StmtId<'db>) {
 pub(super) fn sched_child_with_expected<'db>(
     stack: &mut Vec<Step<'db>>,
     child: ExprId<'db>,
-    expected: Option<InferTy<'db>>,
+    expected: Expected<'db>,
 ) {
     stack.push(Step::PopExpected);
     stack.push(Step::Eval(child));

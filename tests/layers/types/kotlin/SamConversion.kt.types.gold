@@ -84,7 +84,7 @@ fun functionClass() {
   370..413    " check { value: String -> value.isEmpty() }"  Call                Boolean
 
 ## Inference: implicitParameter
-  457..460    " it"                 Path                <error>
+  457..460    " it"                 Path                String
   457..470    " it.isEmpty()"       Call                Boolean
   457..470    " it.isEmpty()"       Block               Boolean
   455..472    " { it.isEmpty() }"   Lambda              Check
@@ -102,6 +102,6 @@ fun functionClass() {
   556..559    "\"x\""               StringConcat        String
   539..560    " value.compareTo(\"x\")"  Call                Int
   539..560    " value.compareTo(\"x\")"  Block               Int
-  528..562    " { value -> value.compareTo(\"x\") }"  Lambda              Function1<String!, Unit!>!
+  528..562    " { value -> value.compareTo(\"x\") }"  Lambda              (String!) -> Unit!
   513..562    ""                    Call                Unit
   511..564    " {"                  Block               Unit

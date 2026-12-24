@@ -1187,6 +1187,87 @@ fn kotlin_sites_record_every_implicit_it_of_a_lambda() {
     assert_eq!(its, [true, true, false]);
 }
 
+/// A name `it` and a call `it()` belong to the innermost lambda around them
+/// that is written without a parameter list, past one that has a list, and
+/// such a lambda links to the next one around it.
+#[test]
+fn kotlin_sites_link_each_it_to_its_innermost_parameterless_lambda() {
+    let source = "fun f() { a { b { it }; c { x -> it }; d { -> it() }; it }; it }";
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db.db(), func);
+    let sites = &body_sites(db.db(), func).kotlin;
+    let lambda_of = |call: &str| {
+        let argument = bwsm.body.exprs.iter().find_map(|(_, e)| match e {
+            Expr::Call {
+                method_name, args, ..
+            } if method_name == call => args.first().copied(),
+            _ => None,
+        });
+        argument.unwrap_or_else(|| panic!("a call {call} with a lambda"))
+    };
+    let (a, b) = (lambda_of("a"), lambda_of("b"));
+    let mut links: Vec<_> = bwsm
+        .body
+        .exprs
+        .iter()
+        .filter(|(_, e)| match e {
+            Expr::Path(p) => p.segments.last().is_some_and(|s| s == "it"),
+            Expr::Call { method_name, .. } => method_name == "it",
+            _ => false,
+        })
+        .map(|(id, _)| {
+            let start = bwsm.source_map.expr_range(id).start();
+            (start, sites.implicit_it.get(&id).copied())
+        })
+        .collect();
+    links.sort_by_key(|(start, _)| *start);
+    let links: Vec<_> = links.into_iter().map(|(_, link)| link).collect();
+    let own = |lambda| Some(ParameterlessLambda::Own(lambda));
+    assert_eq!(links, [own(b), own(a), own(a), own(a), None]);
+    assert_eq!(sites.implicit_parameter_lambdas.len(), 2);
+    assert_eq!(sites.implicit_parameter_lambdas[&b], own(a));
+    assert_eq!(sites.implicit_parameter_lambdas[&a], None);
+}
+
+/// The body of an anonymous object's member names the implicit parameter of
+/// a lambda around the object as one of an enclosing body.
+#[test]
+fn kotlin_sites_link_an_it_of_a_nested_body_to_the_enclosing_one() {
+    let source =
+        "fun f() { a { object { fun g() { it } }; class L; b { x -> class M } }; class N }";
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let outer = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+    let member = outer.child(
+        db.db(),
+        InnerStep {
+            class: InnerClass::Anonymous(0),
+            member: InnerMember::Method(0),
+        },
+    );
+    let sites = &body_sites(db.db(), member).kotlin;
+    let links: Vec<_> = sites.implicit_it.values().copied().collect();
+    assert_eq!(links, [ParameterlessLambda::Enclosing]);
+
+    // The declaring body says which lambda that is, for each of its classes.
+    let body = function_body(db.db(), outer);
+    let lambda = body.body.exprs.iter().find_map(|(_, e)| match e {
+        Expr::Call {
+            method_name, args, ..
+        } if method_name == "a" => args.first().copied(),
+        _ => None,
+    });
+    let around = Some(ParameterlessLambda::Own(lambda.expect("the lambda of a")));
+    let classes = &body_sites(db.db(), outer).kotlin.class_lambdas;
+    let around_class = |class| classes.get(&class).copied();
+    assert_eq!(around_class(InnerClass::Anonymous(0)), around);
+    assert_eq!(around_class(InnerClass::Local(0)), around);
+    assert_eq!(around_class(InnerClass::Local(1)), around);
+    assert_eq!(around_class(InnerClass::Local(2)), None);
+}
+
 /// Only a lambda literal written without a parameter list may take the
 /// implicit parameter: an explicit empty list, a written parameter and an
 /// anonymous `fun` don't.
@@ -1203,7 +1284,7 @@ fn kotlin_sites_record_lambdas_without_a_parameter_list() {
         .exprs
         .iter()
         .filter(|(_, e)| matches!(e, Expr::Lambda { .. }))
-        .map(|(id, _)| sites.kotlin.implicit_parameter_lambdas.contains(&id))
+        .map(|(id, _)| sites.kotlin.is_parameterless_lambda(id))
         .collect();
     assert_eq!(lambdas, [true, false, false, false]);
 }

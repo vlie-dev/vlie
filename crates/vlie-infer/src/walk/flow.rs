@@ -4,7 +4,7 @@
 use vlie_hir::{BinaryOp, Expr, ExprId, MatchArm, Pat, PatId, Stmt, StmtId};
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
-use crate::context::InferenceContext;
+use crate::context::{Expected, InferenceContext};
 use crate::refinements::{NarrowTarget, Narrowing, extract_narrowings};
 use crate::subtype_checker::SubtypeChecker;
 
@@ -1228,7 +1228,7 @@ pub(super) fn schedule_if<'db>(
     // like `if (invocation.getArgument(4))` infer `Boolean` and, in Java,
     // unbox (javac `Attr.visitIf`, JDK-8055984).
     let bool_ty = InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean));
-    super::drive::sched_child_with_expected(stack, condition, Some(bool_ty));
+    super::drive::sched_child_with_expected(stack, condition, Expected::Type(bool_ty));
 }
 
 /// Stage (A) of [`schedule_if`]: the condition is typed.
@@ -1308,7 +1308,7 @@ pub(super) fn post_assert_condition<'db>(
             holds,
         },
     );
-    super::drive::sched_child_with_expected(stack, message, None);
+    super::drive::sched_child_with_expected(stack, message, Expected::Nothing);
 }
 
 /// The step of an `assert` once its message is typed, which needs a value
@@ -1447,13 +1447,13 @@ pub(super) fn eval_stmt_one<'db>(
                 },
             );
             if let Some(i) = initializer {
-                sched_child_with_expected(stack, i, declared_ty);
+                sched_child_with_expected(stack, i, declared_ty.into());
             }
             if let Some(d) = delegate {
                 // What `getValue` returns decides the delegate's type
                 // arguments too, which its own typing doesn't see.
                 let expected = ctx.table.fresh_var();
-                sched_child_with_expected(stack, d, Some(expected));
+                sched_child_with_expected(stack, d, Expected::Type(expected));
             }
         }
         Stmt::Expr(e) => {

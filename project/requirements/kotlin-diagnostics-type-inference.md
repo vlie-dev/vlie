@@ -61,7 +61,7 @@ When a solved Kotlin type argument is not a subtype of its type parameter's conc
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt, tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt]
+- tests: [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt, tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt, tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda nor a call it is nested in as an argument has an expected type, and the parameter's type stays wholly unconstrained after inference, the type inference MUST report K10006 CannotInferParameterType at that parameter.
 

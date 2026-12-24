@@ -157,6 +157,17 @@ pub(super) fn infer_path<'db>(
         || path_candidates(ctx, scope, name),
     );
 
+    // `it` comes before what the name means around its lambda.
+    let implicit_it = (!super::flow::is_java(ctx) && segments.len() == 1)
+        .then(|| super::implicit_it::implicit_it(ctx, expr_id))
+        .flatten();
+    if let Some(it) = implicit_it
+        && let Some(narrowed) = super::implicit_it::implicit_it_type(ctx, it)
+    {
+        super::implicit_it::note_smart_cast(ctx, expr_id, it, narrowed);
+        return InferTy::Resolved(narrowed);
+    }
+
     if !super::flow::is_java(ctx)
         && segments.len() == 1
         && !matches!(
@@ -164,16 +175,6 @@ pub(super) fn infer_path<'db>(
             Some(ResolvedName::Local(_) | ResolvedName::Captured { .. })
         )
     {
-        if is_implicit_lambda_it(ctx, expr_id, name)
-            && let Some(ty) = super::receivers::implicit_lambda_param(ctx, expr_id)
-        {
-            let narrowed = match super::resolve_narrow_target(ctx, expr_id) {
-                Some(it) => ctx.refinements.narrowed_type_target(&it, ty, ctx.db),
-                None => ty,
-            };
-            note_smart_cast(ctx, expr_id, ty, narrowed);
-            return InferTy::Resolved(narrowed);
-        }
         if let Some((resolved, ty)) =
             super::extension_property::before(ctx, expr_id, name, &candidates)
         {
@@ -316,9 +317,9 @@ pub(super) fn infer_path<'db>(
             ctx.fim().language,
             vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
         )
-        // `it` is the implicit single parameter of an enclosing param-less lambda —
-        // a resolved binding, whether used bare or as a dotted receiver.
-        && !is_implicit_lambda_it(ctx, expr_id, name)
+        // An `it` whose lambda's target is unknown may be its implicit parameter,
+        // whether used bare or as a dotted receiver.
+        && implicit_it.is_none()
         // A `context(...)` parameter of an enclosing function/property is a resolved
         // binding the body resolver does not yet surface.
         && !name_is_enclosing_context_parameter(ctx, expr_id)
@@ -2252,11 +2253,12 @@ fn mentions_wildcard_param<'db>(
 /// Resolve the return type of a Kotlin top-level function (`Item::Function` at
 /// `item_index` in `file`'s item tree).
 ///
-/// A declared return type is resolved directly. A function with an omitted return
-/// type (a Kotlin expression body) is inferred from its body tail via
+/// A declared return type is resolved directly. The omitted return type of an
+/// expression body is inferred from its body tail via
 /// [`fn_inferred_return_type`](crate::fn_inferred_return_type), which the body
 /// records as read; a function whose implicit type depends on itself has none
-/// (reported as K10001), and this returns `error` for the call.
+/// (reported as K10001), and this returns `error` for the call. Any other
+/// function that writes no return type returns `Unit`.
 pub(super) fn top_level_fn_return_type<'db>(
     ctx: &InferenceContext<'db>,
     file: vlie_common::FileId,
@@ -2293,7 +2295,7 @@ pub(super) fn top_level_fn_return_type<'db>(
                 None => ctx.error_ty(),
             }
         }
-        None => ctx.error_ty(),
+        None => InferTy::Resolved(ctx.unit_type()),
     }
 }
 
@@ -5229,19 +5231,6 @@ fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, name: &
         Item::Function(f) => f.name.as_str() == name,
         _ => false,
     })
-}
-
-/// Whether the bare name `it` at `node` is the **implicit single parameter** of an
-/// enclosing lambda, and therefore a resolved binding. Kotlin makes `it` available
-/// only inside a lambda that declares no explicit parameter list; the nearest
-/// enclosing lambda decides — one with an explicit parameter list (`{ x -> … }`)
-/// does not provide `it`, so a bare `it` there is genuinely unresolved.
-fn is_implicit_lambda_it<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    name: &str,
-) -> bool {
-    name == "it" && ctx.kotlin_sites().implicit_it.contains_key(&expr_id)
 }
 
 /// Whether the simple name `expr_id` names a `context(...)` parameter of an

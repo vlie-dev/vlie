@@ -68,7 +68,7 @@ pub use expr::{
     MISSING_NAME, Path, UnaryOp,
 };
 pub use inference::{
-    CompoundAssignOperator, ExprTypeMap, Facts, ImplicitReturnRead, InferenceExtras,
+    CompoundAssignOperator, ExprTypeMap, Facts, ImplicitParam, ImplicitReturnRead, InferenceExtras,
     InferenceResult, NarrowTarget, Narrowing, SolvedTypeArgs, SparseKey, SparseMap, SparseSet,
     TypeName, TypeRefSource,
 };
@@ -79,8 +79,8 @@ pub use scopes::{
 };
 pub use source_map::{
     BodySites, BodySourceMap, CaseLabelSite, CatchSite, CreationSite, CstPtr, ExplicitTypeArgument,
-    ImplicitVariable, JavaSites, JavacSite, KotlinSites, LocalClassSite, MethodRefSite,
-    ResourceClose, SafeVarargsParameter, SwitchCaseSite,
+    IMPLICIT_PARAMETER, ImplicitVariable, JavaSites, JavacSite, KotlinSites, LocalClassSite,
+    MethodRefSite, ParameterlessLambda, ResourceClose, SafeVarargsParameter, SwitchCaseSite,
 };
 pub use stmt::Stmt;
 pub use walk::{HirNode, WalkStep, each_child, each_pat_expr, walk_body};

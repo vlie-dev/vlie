@@ -209,20 +209,6 @@ fn is_labeled<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, label: &str
     }
 }
 
-/// The type of `it` at `expr`, the parameter the innermost lambda around it
-/// that has an implicit one takes. `None` where no expected type tells.
-pub(super) fn implicit_lambda_param<'db>(
-    ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-) -> Option<Type<'db>> {
-    let scopes = ctx.scopes();
-    let at = scopes.expr_scopes.get(&expr).copied();
-    at.into_iter()
-        .flat_map(|at| scopes.lambda_scopes(at))
-        .find_map(|scope| ctx.implicit_params.get(&scope).copied())
-        .flatten()
-}
-
 /// The property `name` a receiver of type `receiver` has, its own or an
 /// inherited one, and its type there.
 pub(super) fn member_property<'db>(
@@ -409,10 +395,8 @@ pub(crate) fn resolve_narrow_target<'db>(
     let (kind, receiver, name) = match &body.exprs[expr] {
         Expr::LocalRef(local) => return Some(NarrowTarget::Local(*local)),
         Expr::Path(path) if path.segments.len() == 1 => {
-            if let Some(first) = ctx.kotlin_sites().implicit_it.get(&expr)
-                && resolve_local(expr, body, ctx.scopes()).is_none()
-            {
-                return Some(NarrowTarget::ImplicitIt(*first));
+            if let Some(it) = super::implicit_it::implicit_it(ctx, expr) {
+                return Some(NarrowTarget::ImplicitIt(it.lambda));
             }
             let name = &path.segments[0];
             let resolved;

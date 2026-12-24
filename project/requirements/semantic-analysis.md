@@ -1032,6 +1032,7 @@ For a Java `var` or Kotlin `val` or `var` declaration without a written type, th
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/tests/inlay_hints.rs]
 
 For a lambda parameter without a written type, the server MUST return an inlay hint with the inferred parameter type.
 
@@ -1153,7 +1154,7 @@ A compiler-plugin extension MUST NOT mutate the CST; it augments the HIR or item
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetFires.kt, tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetIsTheOuterOne.kt, tests/diagnostics/kotlin/11-call-application/ExplicitEmptyParameterListTakesNoParameter.kt]
 
 The Kotlin analyzer MUST report unresolved references at callees, bare names, dotted qualifier segments, and member accesses, without flagging constructor properties, `it`, context parameters, top-level properties, enum entries, companion members, or matching extensions.
 

@@ -13,11 +13,13 @@
 //! built-in class declares for its operands takes the result that
 //! declaration states without a lookup.
 
-use vlie_hir::{BinaryOp, ExprId, UnaryOp};
+use vlie_hir::{BinaryOp, Expr, ExprId, UnaryOp};
 use vlie_resolve::ConventionName;
 use vlie_types::{InferTy, PrimitiveType, Type, TypeKind};
 
-use crate::context::InferenceContext;
+use crate::context::{Expected, InferenceContext};
+
+use super::drive::{PostStep, Step, push_post, sched_child_with_expected, sched_operand};
 
 /// The convention the Kotlin binary operator `op` calls, and whether its
 /// left operand receives the call: `a + b` calls `a.plus(b)`, `a in b`
@@ -67,6 +69,78 @@ pub(super) fn unary_convention(op: UnaryOp) -> Option<ConventionName> {
         UnaryOp::Not => Some(ConventionName::Not),
         UnaryOp::BitNot => None,
     }
+}
+
+/// Schedule `operand`, the argument of the call that the operator
+/// `operator` stands for, to run after the operand scheduled next, which
+/// receives the call. A callback waits for the receiver's type, which says
+/// what the callback takes. `standalone` is as in [`sched_operand`].
+pub(super) fn schedule_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    stack: &mut Vec<Step<'db>>,
+    operator: ExprId<'db>,
+    operand: ExprId<'db>,
+    standalone: bool,
+) {
+    if super::flow::is_java(ctx) || !super::call::is_callback_argument(ctx, operand) {
+        sched_operand(stack, operand, standalone);
+    } else {
+        push_post(stack, PostStep::OperatorCallback(operator));
+    }
+}
+
+/// The step of the Kotlin operator `operator` once the operand that receives
+/// its call is typed: schedule the callback operand with the type the called
+/// function's parameter gives it, as a named call schedules an argument.
+pub(super) fn post_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    stack: &mut Vec<Step<'db>>,
+    operator: ExprId<'db>,
+) {
+    let (receiver, callback, conventions) = match ctx.bwsm.body.exprs[operator] {
+        Expr::Index { base, index } => (base, index, [Some(ConventionName::Get.as_str()), None]),
+        Expr::BinaryOp { lhs, rhs, op } => {
+            let convention = left_receiver_convention(op).map(ConventionName::as_str);
+            (lhs, rhs, [convention, None])
+        }
+        Expr::CompoundAssign { target, value, op } => {
+            let (assign, plain) = super::assign_operator::operator_names(op).unzip();
+            (target, value, [assign, plain])
+        }
+        _ => return,
+    };
+    // An operator the language defines itself, `a == { it }`, calls no
+    // function that expects anything.
+    if conventions.iter().all(Option::is_none) {
+        sched_child_with_expected(stack, callback, Expected::Nothing);
+        return;
+    }
+    let receiver_ty = ctx.expr_ty(receiver);
+    let args = [callback];
+    let expected = conventions.into_iter().flatten().find_map(|name| {
+        let signature = super::func::resolve_call_signature(
+            ctx,
+            operator,
+            Some(&receiver_ty),
+            name,
+            &args,
+            &[None],
+        )?;
+        let disagree = super::func::positions_candidates_disagree_on(
+            ctx,
+            operator,
+            Some(&receiver_ty),
+            name,
+            &args,
+        );
+        signature
+            .into_iter()
+            .next()
+            .filter(|expected| !matches!(expected, Expected::Unknown))
+            .filter(|_| disagree.first() != Some(&true))
+    });
+    let expected = expected.unwrap_or(Expected::Unknown);
+    sched_child_with_expected(stack, callback, expected);
 }
 
 /// The type of the Kotlin operator expression `expr_id` as the call
