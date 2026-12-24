@@ -23,9 +23,11 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 use vlie_stubs::{ClassStub, MemberKind, MemberStub};
 
+mod docs;
 mod facade;
 mod render;
 mod sources;
+pub(crate) use docs::{library_documentation, set_memo_capacity};
 use render::{render_java, render_kotlin};
 use sources::Sources;
 pub(crate) use sources::{SourceLayout, attached_sources};
@@ -427,42 +429,50 @@ fn matching_parameter_names(
     class: &vlie_def::ClassItem,
     member: &MemberStub,
 ) -> Option<Arc<[SmolStr]>> {
+    let (_, params, _) = matching_callable(&class.members, &class.type_params, member, None)?;
+    Some(
+        params
+            .iter()
+            .map(|p| SmolStr::new(p.name.as_str()))
+            .collect(),
+    )
+}
+
+type Callable<'a> = (
+    vlie_def::FileAstId,
+    &'a [vlie_def::ParamItem],
+    &'a [vlie_def::TypeParam],
+);
+
+fn matching_callable<'a>(
+    items: &'a [MemberItem],
+    class_params: &[vlie_def::TypeParam],
+    member: &MemberStub,
+    rendered: Option<Language>,
+) -> Option<Callable<'a>> {
     let arity = member.signature.param_types.len();
-    let mut candidates = class
-        .members
-        .iter()
-        .filter_map(|item| match (item, &member.kind) {
-            (MemberItem::Method(f), MemberKind::Method { .. })
-                if f.name.as_str() == member.name.as_str() && f.params.len() == arity =>
-            {
-                Some((&*f.params, &*f.type_params))
-            }
-            (MemberItem::Constructor(c), MemberKind::Constructor { .. })
-                if c.params.len() == arity =>
-            {
-                Some((&*c.params, &*c.type_params))
-            }
-            _ => None,
-        });
+    let mut candidates = items.iter().filter_map(|item| match (item, &member.kind) {
+        (MemberItem::Method(f), MemberKind::Method { .. })
+            if f.name.as_str() == member.name.as_str() && f.params.len() == arity =>
+        {
+            Some((f.ast_id, &*f.params, &*f.type_params))
+        }
+        (MemberItem::Constructor(c), MemberKind::Constructor { .. }) if c.params.len() == arity => {
+            Some((c.ast_id, &*c.params, &*c.type_params))
+        }
+        _ => None,
+    });
     let first = candidates.next()?;
     let Some(second) = candidates.next() else {
-        return Some(
-            first
-                .0
-                .iter()
-                .map(|p| SmolStr::new(p.name.as_str()))
-                .collect(),
-        );
+        return Some(first);
     };
     let overloads: Vec<_> = [first, second].into_iter().chain(candidates).collect();
-    // A class file keeps a type variable in its `Signature`, so the declared
-    // type names match exactly. A class file read from its descriptor alone
-    // erases the variable to its bound, which any type-parameter-typed
-    // declaration may stand for.
+    // The Signature attribute retains type variables; a descriptor alone erases them.
     let fits = |loose: bool| {
         overloads
             .iter()
-            .filter(|(params, own)| {
+            .copied()
+            .filter(|(_, params, own)| {
                 params
                     .iter()
                     .zip(member.signature.param_types.iter())
@@ -470,11 +480,16 @@ fn matching_parameter_names(
                         let written = source_type_name(&param.type_ref);
                         let variable = |name: &str| {
                             own.iter()
-                                .chain(class.type_params.iter())
+                                .chain(class_params.iter())
                                 .any(|p| p.name.as_str() == name)
                         };
-                        written == stub_type_name(ty)
-                            || (loose && variable(written.trim_end_matches("[]")))
+                        let same = match rendered {
+                            Some(Language::Kotlin) => {
+                                render::matches_kotlin_type(&param.type_ref, ty)
+                            }
+                            _ => written == stub_type_name(ty),
+                        };
+                        same || (loose && variable(written.trim_end_matches("[]")))
                     })
             })
             .collect::<Vec<_>>()
@@ -484,13 +499,7 @@ fn matching_parameter_names(
     let [chosen] = found.as_slice() else {
         return None;
     };
-    Some(
-        chosen
-            .0
-            .iter()
-            .map(|p| SmolStr::new(p.name.as_str()))
-            .collect(),
-    )
+    Some(*chosen)
 }
 
 /// The simple name of a stub type, erased, with `[]` for each array
@@ -513,7 +522,7 @@ fn stub_type_name(ty: &vlie_stubs::TypeRef) -> String {
 /// The simple name of a declared type, erased, with `[]` for each array
 /// dimension.
 fn source_type_name(ty: &vlie_def::TypeRef) -> String {
-    match ty {
+    match ty.unannotated() {
         vlie_def::TypeRef::Named { name, .. } => name.to_string(),
         vlie_def::TypeRef::Array { element, .. } => {
             format!("{}[]", source_type_name(element))
@@ -536,7 +545,7 @@ fn locate(
     let class = vlie_def::class_item_for_fqn(&parsed.tree, fqn)?;
     let ast_id = match member {
         None => class.ast_id,
-        Some(member) => member_ast_id(class, member)?,
+        Some(member) => member_ast_id(class, member, parsed.rendered)?,
     };
     parsed.ranges(ast_id)
 }
@@ -548,13 +557,19 @@ struct Parsed {
     root: SyntaxNode,
     tree: vlie_def::ItemTree,
     nodes: Vec<SyntaxNode>,
+    rendered: Option<Language>,
 }
 
 impl Parsed {
     fn of(document: &LibraryDocument) -> Self {
         let (tree, root) = crate::document::library_declarations(document);
         let nodes = vlie_def::declaration_nodes(&root, document.language);
-        Parsed { root, tree, nodes }
+        Parsed {
+            root,
+            tree,
+            nodes,
+            rendered: (!document.from_source).then_some(document.language),
+        }
     }
 
     /// The range of the declaration `ast_id` and of its name.
@@ -826,9 +841,15 @@ fn declared_at<'db>(
     let ast_id = vlie_def::FileAstId(u32::try_from(index).ok()?);
     let package = parsed.package();
     parsed.tree.items.iter().find_map(|item| match item {
-        vlie_def::Item::Class(class) => {
-            declared_in(db, jar_index, &package, class, ast_id, &mut Vec::new())
-        }
+        vlie_def::Item::Class(class) => declared_in(
+            db,
+            jar_index,
+            &package,
+            class,
+            ast_id,
+            &mut Vec::new(),
+            parsed.rendered,
+        ),
         vlie_def::Item::Function(f) if f.ast_id == ast_id => {
             facade::member_at(db, jar_index, document, &parsed.tree, ast_id)
         }
@@ -849,6 +870,7 @@ fn declared_in<'db>(
     class: &vlie_def::ClassItem,
     ast_id: vlie_def::FileAstId,
     path: &mut Vec<SmolStr>,
+    rendered: Option<Language>,
 ) -> Option<DefKind<'db>> {
     path.push(SmolStr::new(class.name.as_ref()?.as_str()));
     let found = if class.ast_id == ast_id {
@@ -858,12 +880,12 @@ fn declared_in<'db>(
         for member in class.members.iter() {
             found = match member {
                 MemberItem::Nested(nested) => {
-                    declared_in(db, jar_index, package, nested, ast_id, path)
+                    declared_in(db, jar_index, package, nested, ast_id, path, rendered)
                 }
                 _ if member_item_ast_id(member) == Some(ast_id) => {
                     type_in_archive(db, jar_index, package, path).and_then(|owner| {
                         stub_member(db, jar_index, owner, |member| {
-                            member_ast_id(class, member) == Some(ast_id)
+                            member_ast_id(class, member, rendered) == Some(ast_id)
                         })
                     })
                 }
@@ -1037,41 +1059,13 @@ fn nested<'db>(db: &'db dyn Db, outer: TypeId<'db>, path: &[SmolStr]) -> Option<
     })
 }
 
-/// The declaration in `class` that `member` names: a method or constructor
-/// by name and parameter count, a field or property by name.
-fn member_ast_id(class: &vlie_def::ClassItem, member: &MemberStub) -> Option<vlie_def::FileAstId> {
-    let arity = member.signature.param_types.len();
-    class
-        .members
-        .iter()
-        .find_map(|item| match (item, &member.kind) {
-            (MemberItem::Method(f), MemberKind::Method { .. })
-                if f.name.as_str() == member.name.as_str() && f.params.len() == arity =>
-            {
-                Some(f.ast_id)
-            }
-            (MemberItem::Constructor(c), MemberKind::Constructor { .. })
-                if c.params.len() == arity =>
-            {
-                Some(c.ast_id)
-            }
-            (MemberItem::Field(f), MemberKind::Field { .. } | MemberKind::EnumConstant)
-                if f.name.as_str() == member.name.as_str() =>
-            {
-                Some(f.ast_id)
-            }
-            (MemberItem::EnumConstant(e), MemberKind::EnumConstant)
-                if e.name.as_str() == member.name.as_str() =>
-            {
-                Some(e.ast_id)
-            }
-            (MemberItem::Property(p), MemberKind::Property { .. })
-                if p.name.as_str() == member.name.as_str() =>
-            {
-                Some(p.ast_id)
-            }
-            _ => None,
-        })
+/// The source declaration that corresponds to a compiled member.
+fn member_ast_id(
+    class: &vlie_def::ClassItem,
+    member: &MemberStub,
+    rendered: Option<Language>,
+) -> Option<vlie_def::FileAstId> {
+    docs::member_id(&class.members, &class.type_params, member, rendered)
 }
 
 #[cfg(test)]

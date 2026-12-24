@@ -12,7 +12,7 @@ use vlie_salsa::{SourceFile, TestDb};
 /// methods `put(String, int)`, `take(Supplier, Object)` and
 /// `take(String, Object)`, with no `MethodParameters` and no debug
 /// information.
-fn nameless_box_class() -> Vec<u8> {
+pub(crate) fn nameless_box_class(source_file: &str) -> Vec<u8> {
     let utf8 = |s: &str| {
         let mut e = vec![1];
         e.extend((s.len() as u16).to_be_bytes());
@@ -31,6 +31,8 @@ fn nameless_box_class() -> Vec<u8> {
         utf8("take"),
         utf8("(Ljava/lang/String;Ljava/lang/Object;)V"),
         utf8("<init>"),
+        utf8("SourceFile"),
+        utf8(source_file),
     ];
     let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 69];
     out.extend((pool.len() as u16 + 1).to_be_bytes());
@@ -50,7 +52,7 @@ fn nameless_box_class() -> Vec<u8> {
         out.extend(descriptor.to_be_bytes());
         out.extend([0, 0]);
     }
-    out.extend([0, 0]);
+    out.extend([0, 1, 0, 12, 0, 0, 0, 2, 0, 13]);
     out
 }
 
@@ -66,7 +68,7 @@ pub(crate) fn nameless_box(
     let options = zip::write::SimpleFileOptions::default();
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
     zip.start_file("p/Box.class", options).unwrap();
-    zip.write_all(&nameless_box_class()).unwrap();
+    zip.write_all(&nameless_box_class("Box.java")).unwrap();
     zip.finish().unwrap();
     if let Some(source) = source {
         let sources = dir.path().join("box-sources.jar");
@@ -78,7 +80,7 @@ pub(crate) fn nameless_box(
     let mut db = TestDb::new();
     let file = db.add_java(text).0;
     db.seal_workspace();
-    let entry = vlie_salsa::JarEntry::new(jar, [7u8; 16]);
+    let entry = vlie_salsa::JarEntry::new(jar, [37u8; 16]);
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
     db.db_mut().set_classpath(classpath);
     (db, file, dir)

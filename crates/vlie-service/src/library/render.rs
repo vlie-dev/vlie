@@ -651,6 +651,49 @@ fn kotlin_type(ty: &TypeRef) -> String {
     }
 }
 
+/// Compare the parsed type of a rendered declaration with its JVM spelling.
+/// Qualifiers and array element types distinguish same-arity JVM overloads.
+pub(super) fn matches_kotlin_type(written: &vlie_def::TypeRef, stub: &TypeRef) -> bool {
+    fn written_type(ty: &vlie_def::TypeRef) -> String {
+        use vlie_def::{TypeRef as T, WildcardBound};
+        match ty.unannotated() {
+            T::Named {
+                qualifier,
+                name,
+                type_args,
+                ..
+            } => {
+                let mut text = qualifier
+                    .iter()
+                    .map(|name| name.as_str())
+                    .chain([name.as_str()])
+                    .collect::<Vec<_>>()
+                    .join(".");
+                if !type_args.is_empty() {
+                    text.push('<');
+                    text.push_str(
+                        &type_args
+                            .iter()
+                            .map(written_type)
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    );
+                    text.push('>');
+                }
+                text
+            }
+            T::Wildcard {
+                bound: Some((WildcardBound::Extends, ty)),
+            } => format!("out {}", written_type(ty)),
+            T::Wildcard {
+                bound: Some((WildcardBound::Super, ty)),
+            } => format!("in {}", written_type(ty)),
+            _ => crate::hover::type_ref_text(ty, true),
+        }
+    }
+    written_type(written) == kotlin_type(stub)
+}
+
 fn is_primitive(name: &str) -> bool {
     matches!(
         name,

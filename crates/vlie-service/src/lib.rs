@@ -21,6 +21,7 @@
 //! | Library Kotlin package names and multi-file facades agree | a pure data structure or algorithm | REQ-0726 | `target::tests::kotlin_library_package_and_multifile_facade_targets_agree` |
 //! | Records, escaped names, and extension properties resolve | a pure data structure or algorithm | REQ-0724, REQ-0725 | `target::tests::source_records_and_extension_properties_have_distinct_targets` |
 //! | Library overload targets round-trip | a pure data structure or algorithm | REQ-0724 | `target::tests::binary_library_targets_round_trip` |
+//! | Replacing a library source attachment refreshes the documentation. | incremental recomputation | REQ-8490 | `library::docs::tests::kotlin_facade_reads_source_file_and_attachment_changes` |
 //! | Every full diagnostic demand preserves the report’s partial flag. | an error path that no source file can reach | REQ-1228 | `diagnostics::tests::open_requested_and_reported_files_get_full_cst_diagnostics` |
 //! | Every registered fix provider has a harness fixture in each language it serves. | a pure data structure or algorithm | REQ-9802 | `fixes::harness::every_registered_provider_has_its_fixtures` |
 //! | A diagnostic’s range and the written ranges follow every edit of a file. | a pure data structure or algorithm | REQ-9806 | `fixes::harness::correspond::tests::a_range_moves_with_the_edits_around_and_inside_it` |
@@ -102,6 +103,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
     if let Some(cap) = budget.capacity(128, 8) {
         cursor_scope::set_memo_capacity(db, cap);
         hover::set_memo_capacity(db, cap);
+        library::set_memo_capacity(db, cap);
         inlay_hints::set_memo_capacity(db, cap);
         references::set_memo_capacity(db, cap);
     }

@@ -251,7 +251,7 @@ pub(crate) fn declaration_hover<'db>(
         None => (
             library_signature(db, view, symbol, hovered != Language::Java)?,
             hovered,
-            None,
+            crate::library::library_documentation(db, view, symbol),
         ),
     };
     Some(rendered(&signature, language, detail, doc, range))
@@ -763,13 +763,17 @@ fn render_doc(lines: &[&str], html: bool, links: Option<&DocLinks<'_>>) -> Strin
     let mut throws = Vec::new();
     let mut see = Vec::new();
     let mut receiver = None;
+    let mut properties = Vec::new();
+    let mut constructors = Vec::new();
+    let mut samples = Vec::new();
+    let mut suppress = Vec::new();
     let mut current: Option<(String, String)> = None;
-    let flush = |current: &mut Option<(String, String)>,
-                 params: &mut Vec<String>,
-                 returns: &mut Option<String>,
-                 throws: &mut Vec<String>,
-                 see: &mut Vec<String>,
-                 receiver: &mut Option<String>| {
+    let mut flush = |current: &mut Option<(String, String)>,
+                     params: &mut Vec<String>,
+                     returns: &mut Option<String>,
+                     throws: &mut Vec<String>,
+                     see: &mut Vec<String>,
+                     receiver: &mut Option<String>| {
         let Some((tag, value)) = current.take() else {
             return;
         };
@@ -792,6 +796,10 @@ fn render_doc(lines: &[&str], html: bool, links: Option<&DocLinks<'_>>) -> Strin
             "throws" | "exception" => throws.push(format!("- `{first}` {}", rest.trim())),
             "see" => see.push(format!("- {value}")),
             "receiver" => *receiver = Some(value.clone()),
+            "property" => properties.push(format!("- `{first}` {}", rest.trim())),
+            "constructor" => constructors.push(value),
+            "sample" => samples.push(format!("- {value}")),
+            "suppress" => suppress.push(value),
             _ => {}
         }
     };
@@ -861,6 +869,16 @@ fn render_doc(lines: &[&str], html: bool, links: Option<&DocLinks<'_>>) -> Strin
     }
     if !see.is_empty() {
         section("See also", see.join("\n"));
+    }
+    for (title, values) in [
+        ("Properties", properties),
+        ("Constructor", constructors),
+        ("Samples", samples),
+        ("Suppress", suppress),
+    ] {
+        if !values.is_empty() {
+            section(title, values.join("\n"));
+        }
     }
     out
 }
