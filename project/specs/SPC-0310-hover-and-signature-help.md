@@ -87,14 +87,14 @@ At `OpenFilesParsed`, signature help searches the file's item tree for construct
 - Methods render as `fun <name>(<params>): <Ret>` in Kotlin or `<Ret> <name>(<params>)` in Java with parameter names when the library records them, in its class file or its attached source archive, and with the parameter's type alone otherwise.
 - Fields and properties render as `val <name>: <Type>` in Kotlin or `<Type> <name>` in Java.
 - In Kotlin rendering, `type_ref_text` appends `?` for `Nullability::Nullable`, renders `Nullability::Unknown` without `!`, and renders array types as `Array<Element>` with a trailing `?` for a nullable array.
-- Library declarations return `None` for documentation.
+- Library declarations show the attached source declaration’s Javadoc or KDoc when a matching declaration has a comment (`REQ-8490`).
 - **`DefKind::Package`** renders `package` and the qualified name. **`DefKind::TypeParam`** shows the type parameter declaration, including written bounds, or the recorded name when source is unavailable.
 
 1. **Markdown layout (`rendered`)**:
 
 - A fenced code block (`java` or `kotlin`) containing the signature.
 - An italicized container line (`*<qualified container>*`) showing the declaring type for a member or the enclosing package/outer class for a type.
-- When a source declaration has a doc comment, a horizontal rule (`---`) followed by the CommonMark output of `doc_to_markdown`.
+- When a workspace or library declaration has a doc comment, a horizontal rule (`---`) followed by the CommonMark output of `doc_to_markdown`.
 
 ### Doc comment conversion (`doc_to_markdown`)
 
@@ -112,8 +112,16 @@ At `OpenFilesParsed`, signature help searches the file's item tree for construct
 | `@return desc` / `@returns desc`                         | `**Returns** desc`                                                           |
 | `@throws Type desc` / `@exception Type desc`             | `**Throws**` bulleted entry ``- `Type` desc``                                |
 | `@see Ref`                                               | `**See also**` bulleted entry `- Ref`                                        |
+| `@property name desc` / `@property [name] desc`          | `**Properties**` bulleted entry ``- `name` desc``                            |
+| `@constructor desc`                                      | `**Constructor** desc`                                                       |
+| `@sample Ref`                                            | `**Samples**` bulleted entry `- Ref`                                         |
+| `@suppress desc`                                         | `**Suppress** desc`                                                          |
 
-Unrecognized block tags (such as `@sample`, `@property`, `@constructor`, `@suppress`, `@since`, `@deprecated`) are omitted.
+Unrecognized block tags (such as `@since` and `@deprecated`) are omitted.
+
+### Attached library documentation
+
+Hover, each signature help overload, completion resolve, and inlay hint tooltips share `library::library_documentation`. The service selects the class copy in the request's view and uses its class file's `SourceFile` attribute to locate the source file under its package, with a top-level class filename fallback when that attribute is absent. The source archive is the build model's attachment, a sibling `-sources.jar`, or the JDK's `lib/src.zip` with its module prefix when present. If the direct path does not hold the declaration, a bounded Salsa query indexes source entries by filename. The service checks each matching filename's package header and declaration identity, including source roots such as `commonMain`, `jvmMain`, and generated source directories. It accepts a unique matching declaration. This locates Kotlin file facade declarations and multiple classes in one source file. A bounded Salsa query caches the declaration tree and rendered comments per source archive entry. The caches read the classpath input and retain owned declaration data and Markdown. They store no documentation in class stubs or the persistent stub store. Java methods and constructors match by name and arity, disambiguating overloads by erased parameter types through type-use annotations. Kotlin functions and constructors match source value parameters using metadata, including extension receivers, function types, definitely non-null types and type aliases. Kotlin properties match their name and receiver, and JVM property accessors use the corresponding property's documentation. Fields match by name. Ambiguous or absent declarations and missing or unreadable archives omit documentation.
 
 ### Signature help
 
@@ -126,7 +134,7 @@ Unrecognized block tags (such as `@sample`, `@property`, `@constructor`, `@suppr
 - The receiver class and its supertypes supply accessible methods of the same name. An array receiver has the methods of the array class, not of its element, and a Java type name before the dot takes static methods only. Signature help substitutes inherited type arguments before comparing erased signatures and keeps the closest override. A call inference resolves to no method, such as `xs.add()` with no argument typed yet, lists the methods of its name on the receiver or, without one, on the classes around the call: in Java the innermost class that has one, in Kotlin all of them.
 - After the methods, a Kotlin call without a receiver lists the top-level functions of its name in scope that are no extension, and a call on a value the extensions in scope that take it. Both come from `kotlin_callables` (`SPC-0270`), so workspace and library declarations, from any file of a package, are listed alike. In scope are the file's own package, its imports and the packages Kotlin imports by default. An import alias selects a function by its declared name. A call through a package's name, `p.q.go()`, lists the functions named `go` in `p.q` that are no extension, imported or not.
 - `vlie_infer::extension_overloads` keeps the extensions that take the receiver, and puts before the top-level ones those that a class in scope declares, which inference's scoped lookup finds. An extension takes the receiver when inference solves its type parameters for it, with their bounds, the receiver type's arguments and nullability: `<T : Any> T.f()` takes no `String?`, and `<T> Pair<String, T>.g()` takes no `Pair<Int, Boolean>`. An extension whose receiver type is unresolved takes any value. A receiver of unknown type lists no extension.
-- Constructor calls list only accessible constructors of the constructed class. When Kotlin inference supplies only the constructed type, the unique constructor matching the argument count supplies the active declaration.
+- Constructor calls list only accessible constructors of the constructed class. When Kotlin inference supplies only the constructed type, signature help still lists all accessible constructors, even when several share an argument count. A unique constructor matching the argument count supplies the active declaration.
 - Returns every overload rather than only the best match or a top-N subset, because LSP supports `activeSignature` cycling and hiding non-matching overloads fails when the user intends another overload. Overload list ordering is unspecified (declaration order, not ranked by match score).
 - Selects the resolved overload if it accepts `last_argument`. Otherwise it prefers an exact argument count or a compatible variadic signature, then the first overload that accepts `last_argument`, then index `0` (`REQ-1369`).
 - **Kotlin named arguments**: after choosing `active_signature`, `argument_name` checks whether the active `KT_VALUE_ARG` begins with `IDENT =`; if so, `active_parameter` switches to the matching parameter index on the active signature (`REQ-8777`).

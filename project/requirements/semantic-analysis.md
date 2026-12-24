@@ -1123,8 +1123,9 @@ For each component of a Java record, method lookup MUST find an accessor with th
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-service/src/library/docs/tests.rs, crates/vlie-service/src/library/tests.rs]
 
 When hovering a JDK or library symbol whose sources JAR (or the JDK `src.zip`) is available, hover MUST show the Javadoc or KDoc extracted from that source.
 

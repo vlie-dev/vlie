@@ -106,19 +106,21 @@ Body inference splits at the Salsa boundary into two tracked queries:
 
 Cross-file query cache policies:
 
-| Query                      | Crate          | Cache policy        | Role                                                                                              |
-| :------------------------- | :------------- | :------------------ | :------------------------------------------------------------------------------------------------ |
-| `file_import_map`          | `vlie-resolve` | LRU 128             | Per-file import map read across files                                                             |
-| `member_closure`           | `vlie-resolve` | LRU 1024            | Parameterized member closure keyed by type, name, reading file, access mode, and parameter keying |
-| `inherited_methods`        | `vlie-infer`   | LRU 512             | Owned method signatures and hierarchy edges keyed by class view and type (`SPC-1280`)             |
-| `decl_name_ranges`         | `vlie-hir`     | LRU 128             | Cross-file declaration name ranges for diagnostic locations                                       |
-| `file_header`              | `vlie-def`     | Persistent (no LRU) | Per-file package and imports (part of the declaration firewall)                                   |
-| `import_spans`             | `vlie-def`     | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report       |
-| `classpath_facade_members` | `vlie-def`     | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup           |
-| `file_references`          | `vlie-service` | LRU 128             | Per-file reference index for find-references                                                      |
-| `doc_comment`              | `vlie-service` | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help   |
-| `body_hints`               | `vlie-service` | LRU 128             | Per-body inlay hints for visible open bodies                                                      |
-| `ranked_symbols`           | `vlie-service` | LRU 32              | Bounded workspace symbol results keyed by query and scope                                         |
+| Query                      | Crate          | Cache policy        | Role                                                                                                                     |
+| :------------------------- | :------------- | :------------------ | :----------------------------------------------------------------------------------------------------------------------- |
+| `file_import_map`          | `vlie-resolve` | LRU 128             | Per-file import map read across files                                                                                    |
+| `member_closure`           | `vlie-resolve` | LRU 1024            | Parameterized member closure keyed by type, name, reading file, access mode, and parameter keying                        |
+| `inherited_methods`        | `vlie-infer`   | LRU 512             | Owned method signatures and hierarchy edges keyed by class view and type (`SPC-1280`)                                    |
+| `decl_name_ranges`         | `vlie-hir`     | LRU 128             | Cross-file declaration name ranges for diagnostic locations                                                              |
+| `file_header`              | `vlie-def`     | Persistent (no LRU) | Per-file package and imports (part of the declaration firewall)                                                          |
+| `import_spans`             | `vlie-def`     | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report                              |
+| `classpath_facade_members` | `vlie-def`     | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                  |
+| `file_references`          | `vlie-service` | LRU 128             | Per-file reference index for find-references                                                                             |
+| `doc_comment`              | `vlie-service` | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                          |
+| `source_docs`              | `vlie-service` | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips |
+| `source_entries`           | `vlie-service` | LRU 128             | Source archive entries indexed by filename for nonstandard source roots                                                  |
+| `body_hints`               | `vlie-service` | LRU 128             | Per-body inlay hints for visible open bodies                                                                             |
+| `ranked_symbols`           | `vlie-service` | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                |
 
 The `inherited_methods` query uses `max(512, 32 * workers) * scale` for pool sizing and restoration. Its callers share a result across files in the same class view. Changes to source signatures or classpath declarations invalidate the affected hierarchy.
 

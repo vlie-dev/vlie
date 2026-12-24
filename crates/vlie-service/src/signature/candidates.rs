@@ -65,6 +65,17 @@ pub(super) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Op
                 ..
             } => {
                 instantiation.written = type_args.clone();
+                if resolved.is_none()
+                    && let Some((created, owner)) =
+                        kotlin_constructed_type(db, file, &inference, expr, data)
+                {
+                    instantiation.receiver = Some(created);
+                    return Some(Call {
+                        resolved: None,
+                        overloads: constructors(access, owner),
+                        instantiation,
+                    });
+                }
                 let site = CallSite {
                     access,
                     body: &body.body,
@@ -130,22 +141,10 @@ pub(crate) fn call_member<'db>(
             _ => None,
         };
     }
-    let Expr::Call {
-        method_name,
-        receiver: None,
-        args,
-        ..
-    } = data
-    else {
+    let Expr::Call { args, .. } = data else {
         return None;
     };
-    if file.language(db) == Language::Java {
-        return None;
-    }
-    let owner = class_of(db, inference.expr_types.get(expr)?)?;
-    if owner.fqn(db).class_path.last()? != method_name {
-        return None;
-    }
+    let (_, owner) = kotlin_constructed_type(db, file, inference, expr, data)?;
     let decl = type_decl(db, crate::navigation::view_of(db, file), owner);
     let members = decl.members(db);
     let mut matching = members.iter().filter(|m| {
@@ -157,6 +156,30 @@ pub(crate) fn call_member<'db>(
         .next()
         .is_none()
         .then(|| MemberId::new(owner, member.member_index))
+}
+
+/// A Kotlin constructor call can resolve its type without selecting one overload.
+fn kotlin_constructed_type<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    inference: &InferenceResult<'db>,
+    expr: ExprId<'db>,
+    data: &Expr<'db>,
+) -> Option<(Type<'db>, TypeId<'db>)> {
+    let Expr::Call {
+        method_name,
+        receiver: None,
+        ..
+    } = data
+    else {
+        return None;
+    };
+    if file.language(db) == Language::Java {
+        return None;
+    }
+    let created = inference.expr_types.get(expr)?;
+    let owner = class_of(db, created)?;
+    (owner.fqn(db).class_path.last()? == method_name).then_some((created, owner))
 }
 
 /// The constructors `owner` declares.

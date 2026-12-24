@@ -261,8 +261,9 @@ fn signature<'db>(
                 _ => false,
             }
     });
-    signature.documentation =
-        crate::hover::source_documentation(db, &symbol).map(|doc| doc.to_string());
+    signature.documentation = crate::hover::source_documentation(db, &symbol)
+        .map(|doc| doc.to_string())
+        .or_else(|| crate::library::library_documentation(db, view, &symbol));
     signature
 }
 
