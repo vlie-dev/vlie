@@ -31,7 +31,7 @@ the source languages Vlie supports.
 | Kotlin            | Parsing and version checks through Kotlin 2.4, smart casts, and analysis of classpath declarations and extension defaults      | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
 | Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                           | Additional build layouts, variants, and dependency resolution cases           |
 | Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                | Broader refactoring support and more verified installation environments       |
-| CI and extensions | JSON and SARIF diagnostics, compiler-oracle suites, and Starlark extensions                                                    | Broader extension APIs and framework modeling                                 |
+| CI and extensions | JSON and SARIF diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility       | Broader extension APIs and framework modeling                                 |
 
 Kotlin analysis honors Java source nullability annotations on record accessors,
 including accessors that return a varargs component's array.

@@ -897,6 +897,7 @@ Where a check lives follows what it is about, so no library check may be forced 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-ext-abi/src/version.rs, crates/vlie-starlark/src/tests.rs, tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_legacy_api_method_builders_negative.java]
 
 Vlie MUST run a pack built for major version N of the extension interface's semantic version on every release whose interface has major version N.
 
@@ -977,7 +978,7 @@ Restricting declaration-stage plugins to raw declarations keeps their output acy
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/33-compilation, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/java/33-compilation, crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-analysis/src/semantic/java/extensions.rs]
 
 When a plugin fails on a class—by a runtime error or trap, by exceeding its execution step/fuel or memory budget, or by returning an invalid member or fact—the class MUST receive none of that plugin's members or facts and MUST report J33058 ExtensionFailed, a warning at the class's name naming the plugin and the failure, while every other analysis of the file continues.
 

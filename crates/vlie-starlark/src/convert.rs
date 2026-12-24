@@ -16,9 +16,9 @@ use starlark::values::{Heap, UnpackValue, Value};
 
 use crate::api::{
     Access, AnnotationDecl, AnnotationValue, ClassDecl, ConstructorOut, EnumConstantOut, Fact,
-    FieldConstant, FieldOut, LocalKind, Member, MethodOut, NestedClassOut, NestedKind, Nullness,
-    PRIMITIVES, ParamDecl, ParamOut, PluginOutput, Type, TypeParamDecl, WildcardBound,
-    is_java_identifier,
+    FieldConstant, FieldOut, FunctionKind, LocalKind, Member, MethodOut, Modality, NestedClassOut,
+    NestedKind, Nullness, PRIMITIVES, ParamDecl, ParamOut, PluginOutput, PropertyOut, Type,
+    TypeParamDecl, WildcardBound, is_java_identifier,
 };
 
 /// The deepest nesting of types or nested classes a plugin may return.
@@ -86,6 +86,39 @@ fn type_value<'v>(heap: Heap<'v>, ty: &Type) -> Value<'v> {
                 ("types", list(heap, types)),
             ]))
         }
+        Type::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+            kind,
+            nullable,
+        } => heap.alloc(AllocStruct([
+            ("kind", str_value(heap, "function")),
+            (
+                "receiver",
+                receiver
+                    .as_ref()
+                    .map_or_else(Value::new_none, |t| type_value(heap, t)),
+            ),
+            (
+                "params",
+                list(heap, params.iter().map(|t| type_value(heap, t)).collect()),
+            ),
+            ("ret", type_value(heap, ret)),
+            ("suspend", Value::new_bool(*suspend)),
+            (
+                "function_kind",
+                str_value(
+                    heap,
+                    match kind {
+                        FunctionKind::Function => "function",
+                        FunctionKind::Reflective => "reflective",
+                    },
+                ),
+            ),
+            ("nullable", str_value(heap, nullable.as_str())),
+        ])),
         Type::Other => heap.alloc(AllocStruct([("kind", str_value(heap, "other"))])),
     }
 }
@@ -198,12 +231,51 @@ pub(crate) fn class_value<'v>(heap: Heap<'v>, c: &ClassDecl) -> Value<'v> {
                 ("slot", heap.alloc(m.slot)),
                 ("name", str_value(heap, &m.name)),
                 ("params", params(heap, &m.params)),
-                ("returns", type_value(heap, &m.returns)),
+                (
+                    "returns",
+                    m.returns
+                        .as_ref()
+                        .map_or_else(Value::new_none, |t| type_value(heap, t)),
+                ),
+                ("modality", str_value(heap, m.modality.as_str())),
+                (
+                    "receiver",
+                    m.receiver
+                        .as_ref()
+                        .map_or_else(Value::new_none, |t| type_value(heap, t)),
+                ),
                 ("access", str_value(heap, m.access.as_str())),
                 ("modifiers", strings(heap, &m.modifiers)),
                 ("annotations", annotations(heap, &m.annotations)),
                 ("type_params", type_params_of(&m.type_params)),
                 ("throws", types(&m.throws)),
+            ]))
+        })
+        .collect();
+    let properties = c
+        .properties
+        .iter()
+        .map(|p| {
+            heap.alloc(AllocStruct([
+                ("slot", heap.alloc(p.slot)),
+                ("name", str_value(heap, &p.name)),
+                (
+                    "type",
+                    p.ty.as_ref()
+                        .map_or_else(Value::new_none, |t| type_value(heap, t)),
+                ),
+                (
+                    "receiver",
+                    p.receiver
+                        .as_ref()
+                        .map_or_else(Value::new_none, |t| type_value(heap, t)),
+                ),
+                ("access", str_value(heap, p.access.as_str())),
+                ("modality", str_value(heap, p.modality.as_str())),
+                ("modifiers", strings(heap, &p.modifiers)),
+                ("annotations", annotations(heap, &p.annotations)),
+                ("mutable", Value::new_bool(p.is_var)),
+                ("has_initializer", Value::new_bool(p.has_initializer)),
             ]))
         })
         .collect();
@@ -253,6 +325,8 @@ pub(crate) fn class_value<'v>(heap: Heap<'v>, c: &ClassDecl) -> Value<'v> {
     heap.alloc(AllocStruct([
         ("name", str_value(heap, &c.name)),
         ("kind", str_value(heap, c.kind.as_str())),
+        ("modality", str_value(heap, c.modality.as_str())),
+        ("properties", list(heap, properties)),
         ("access", str_value(heap, c.access.as_str())),
         ("modifiers", strings(heap, &c.modifiers)),
         ("annotations", annotations(heap, &c.annotations)),
@@ -312,6 +386,87 @@ fn identifier(value: Value<'_>, what: &str) -> Result<SmolStr, String> {
         Ok(name)
     } else {
         Err(format!("{what} `{name}` isn't a Java identifier"))
+    }
+}
+
+fn kotlin_identifier(value: Value<'_>, what: &str) -> Result<SmolStr, String> {
+    let name = string(value, what)?;
+    let mut chars = name.chars();
+    let valid = chars
+        .next()
+        .is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
+        && chars.all(unicode_ident::is_xid_continue)
+        && name.chars().any(|c| c != '_')
+        && ![
+            "as",
+            "break",
+            "class",
+            "continue",
+            "do",
+            "else",
+            "false",
+            "for",
+            "fun",
+            "if",
+            "in",
+            "interface",
+            "is",
+            "null",
+            "object",
+            "package",
+            "return",
+            "super",
+            "this",
+            "throw",
+            "true",
+            "try",
+            "typealias",
+            "typeof",
+            "val",
+            "var",
+            "when",
+            "while",
+        ]
+        .contains(&name.as_str());
+    if valid {
+        Ok(name)
+    } else {
+        Err(format!("{what} `{name}` isn't a Kotlin identifier"))
+    }
+}
+
+fn property_modifier(value: Value<'_>) -> Result<SmolStr, String> {
+    let name = string(value, "property modifier")?;
+    if [
+        "static",
+        "final",
+        "abstract",
+        "default",
+        "sealed",
+        "non-sealed",
+        "transient",
+        "volatile",
+        "native",
+        "synchronized",
+        "strictfp",
+        "open",
+        "data",
+        "inline",
+        "value",
+        "inner",
+        "lateinit",
+        "const",
+        "operator",
+        "infix",
+        "suspend",
+        "expect",
+        "actual",
+    ]
+    .contains(&name.as_str())
+    {
+        Ok(name)
+    } else {
+        Err(format!("unknown property modifier `{name}`"))
     }
 }
 
@@ -540,6 +695,33 @@ fn type_of(value: Value<'_>, depth: usize) -> Result<Type, String> {
             .map(|t| type_of(*t, depth + 1))
             .collect::<Result<Vec<_>, _>>()?,
         )),
+        "function" => Ok(Type::Function {
+            receiver: optional(field(value, "receiver", "function type")?, |v| {
+                type_of(v, depth + 1)
+            })?
+            .map(Box::new),
+            params: items(field(value, "params", "function type")?, "params")?
+                .iter()
+                .map(|v| type_of(*v, depth + 1))
+                .collect::<Result<_, _>>()?,
+            ret: Box::new(type_of(field(value, "ret", "function type")?, depth + 1)?),
+            suspend: boolean(field(value, "suspend", "function type")?, "suspend")?,
+            kind: match string(
+                field(value, "function_kind", "function type")?,
+                "function kind",
+            )?
+            .as_str()
+            {
+                "function" => FunctionKind::Function,
+                "reflective" => FunctionKind::Reflective,
+                other => return Err(format!("unknown function kind {other}")),
+            },
+            nullable: Nullness::parse(&string(
+                field(value, "nullable", "function type")?,
+                "nullable",
+            )?)
+            .ok_or("invalid nullness")?,
+        }),
         "other" => Ok(Type::Other),
         other => Err(format!("type kind `{other}` is unknown")),
     }
@@ -585,6 +767,19 @@ fn member(value: Value<'_>, depth: usize) -> Result<Member, String> {
     }
     let tag = string(field(value, "member", "a member")?, "a member's kind")?;
     match tag.as_str() {
+        "property" => Ok(Member::Property(Box::new(PropertyOut {
+            name: kotlin_identifier(field(value, "name", "property")?, "property name")?,
+            ty: type_of(field(value, "type", "property")?, 0)?,
+            receiver: optional(field(value, "receiver", "property")?, |v| type_of(v, 0))?,
+            access: access(field(value, "access", "property")?, "property access")?,
+            modality: modality(field(value, "modality", "property")?)?,
+            modifiers: items(field(value, "modifiers", "property")?, "modifiers")?
+                .iter()
+                .map(|v| property_modifier(*v))
+                .collect::<Result<_, _>>()?,
+            annotations: annotations_out(field(value, "annotations", "property")?, "annotations")?,
+            is_var: boolean(field(value, "mutable", "property")?, "mutable")?,
+        }))),
         "method" => Ok(Member::Method(MethodOut {
             name: identifier(field(value, "name", "a method")?, "a method's name")?,
             returns: type_of(field(value, "returns", "a method")?, 0)?,
@@ -805,10 +1000,59 @@ fn slot(value: Value<'_>, what: &str) -> Result<u32, String> {
         .ok_or_else(|| format!("{what} is a {}, not a slot number", value.get_type()))
 }
 
+fn modality(value: Value<'_>) -> Result<Modality, String> {
+    Modality::parse(&string(value, "modality")?).ok_or_else(|| "invalid modality".into())
+}
+
 fn fact(value: Value<'_>) -> Result<Fact, String> {
     let tag = string(field(value, "fact", "a fact")?, "a fact's kind")?;
     match tag.as_str() {
+        "add_supertype" => {
+            let ty = type_of(field(value, "type", "add_supertype")?, 0)?;
+            if matches!(
+                ty,
+                Type::Class {
+                    nullable: Nullness::Unknown | Nullness::NotNull,
+                    ..
+                } | Type::Function {
+                    nullable: Nullness::Unknown | Nullness::NotNull,
+                    ..
+                }
+            ) {
+                Ok(Fact::AddSupertype(ty))
+            } else {
+                Err("add_supertype requires a non-null class or function type".into())
+            }
+        }
+        "synthesize_companion" => Ok(Fact::SynthesizeCompanion(
+            items(field(value, "members", "synthesize_companion")?, "members")?
+                .iter()
+                .map(|v| member(*v, 0))
+                .collect::<Result<_, _>>()?,
+        )),
+        "synthesize_object" => Ok(Fact::SynthesizeObject {
+            name: kotlin_identifier(field(value, "name", "synthesize_object")?, "object name")?,
+            members: items(field(value, "members", "synthesize_object")?, "members")?
+                .iter()
+                .map(|v| member(*v, 0))
+                .collect::<Result<_, _>>()?,
+        }),
+        "synthesize_top_level" => {
+            let declaration = member(field(value, "declaration", "synthesize_top_level")?, 0)?;
+            if matches!(
+                declaration,
+                Member::Constructor(_) | Member::EnumConstant(_)
+            ) {
+                Err("synthesize_top_level requires a declaration a file can hold".into())
+            } else {
+                Ok(Fact::SynthesizeTopLevel(Box::new(declaration)))
+            }
+        }
         "modify" => Ok(Fact::Modify {
+            modality: optional(
+                field(value, "modality", "a modify").unwrap_or(Value::new_none()),
+                modality,
+            )?,
             slot: optional(field(value, "slot", "a modify")?, |v| {
                 slot(v, "a modify's slot")
             })?,

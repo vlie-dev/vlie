@@ -2,7 +2,7 @@
 id: SPC-1140
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-5826,
@@ -59,7 +59,7 @@ Theme `06` defines **10 implemented codes** (`J06001`–`J06010`). Every code ha
 | `J06002` | `JUndefinedLabel`                  | Error | 5        | `vlie-parser`                                 |
 | `J06003` | `AmbiguousReference`               | Error | 14       | `vlie-infer`, `vlie-analysis`                 |
 | `J06004` | `UnresolvedName`                   | Error | 53       | `vlie-infer`, `vlie-analysis`                 |
-| `J06005` | `UnresolvedMethod`                 | Error | 75       | `vlie-infer` (aggregated in `vlie-analysis`)  |
+| `J06005` | `UnresolvedMethod`                 | Error | 84       | `vlie-infer` (aggregated in `vlie-analysis`)  |
 | `J06006` | `UnresolvedField`                  | Error | 8        | `vlie-infer`, `vlie-analysis`                 |
 | `J06007` | `UnresolvedTypeRef`                | Error | 69       | `vlie-infer`, `vlie-analysis`                 |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |
@@ -400,6 +400,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J06005` | `lombok-accessors-fluent-chain-prefix-resolve`                  | near miss: `@Accessors`' fluent, chained and prefixed accessors and a lazy getter (SPC-0331)                                                                                                                                                                                                                                                                      |
 | `J06005` | `lombok-tostring-equals-resolve`                                | near miss: `@ToString`, `@EqualsAndHashCode`, `@With` on a record and a `@Tolerate` method (SPC-0331)                                                                                                                                                                                                                                                             |
 | `J06005` | `lombok-singular-constructor-method-and-super-builders-resolve` | near miss: `@Singular` adders, `@Builder` on a constructor and a static method, and `@SuperBuilder` (SPC-0331)                                                                                                                                                                                                                                                    |
+| `J06005` | `lombok-api-v1-method-return-types`                             | near miss: a Java processor plugin using API 1.x generates builders for static methods returning a primitive or void (SPC-0330, SPC-0331)                                                                                                                                                                                                                         |
 | `J06005` | `lombok-loggers-locks-and-field-names-resolve`                  | near miss: logger fields, `@Synchronized`'s lock, `@FieldNameConstants` and `@StandardException` (SPC-0331)                                                                                                                                                                                                                                                       |
 | `J06005` | `lombok-config-changes-names`                                   | near miss: `lombok.config` keys rename accessors, the logger and the builder, and `config.stopBubbling` stops the outer file (SPC-0331)                                                                                                                                                                                                                           |
 | `J06005` | `lombok-val-takes-initializer-type`                             | near miss: a `val` local takes its initializer's type (REQ-1471)                                                                                                                                                                                                                                                                                                  |

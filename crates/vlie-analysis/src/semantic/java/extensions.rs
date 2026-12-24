@@ -359,4 +359,47 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn unsupported_kotlin_outputs_report_extension_failure() {
+        for (output, expected) in [
+            ("add_supertype(class_type(\"Parent\"))", "add_supertype"),
+            ("synthesize_companion()", "synthesize_companion"),
+            ("synthesize_object(\"Singleton\")", "synthesize_object"),
+            (
+                "synthesize_top_level(property(\"top\", class_type(\"String\")))",
+                "synthesize_top_level",
+            ),
+            ("modify(modality = \"open\")", "modify"),
+            ("property(\"value\", class_type(\"String\"))", "property"),
+            (
+                "method(\"callback\", function_type([], class_type(\"String\")))",
+                "function_type",
+            ),
+            (
+                "method(\"hidden\", primitive_type(\"void\"), access = \"internal\")",
+                "method",
+            ),
+        ] {
+            let mut db = TestDb::new();
+            let (file, _) = db.add_java("@q.Gen class C {}");
+            let body =
+                format!("    return [method(\"generated\", primitive_type(\"void\")), {output}]");
+            let sources = Arc::from(vec![source("kotlin", "q.Gen", &body)]);
+            let set = ExtensionSet::new(db.db(), sources, BTreeSet::new(), BTreeSet::new());
+            db.db_mut().set_extension_set(set);
+            db.seal_workspace();
+            let diagnostics = semantic_diagnostics(db.db(), file);
+            let failure = diagnostics
+                .iter()
+                .find(|d| d.kind == DiagnosticKind::ExtensionFailed)
+                .unwrap();
+            assert!(failure.args[2].contains(expected));
+            assert!(
+                vlie_def::extensions::java_declarations(db.db(), file)
+                    .synthetic_members()
+                    .is_empty()
+            );
+        }
+    }
 }
