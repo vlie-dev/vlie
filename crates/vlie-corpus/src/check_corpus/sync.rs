@@ -130,6 +130,7 @@ fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(error) => ModelSyncOutcome::SyncFailed {
+            stale: Vec::new(),
             error: error.to_string(),
         },
     };
@@ -138,7 +139,7 @@ fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
         | ModelSyncOutcome::NotSynced
         | ModelSyncOutcome::UntrustedUnsynced { .. }
         | ModelSyncOutcome::FirstSynced { .. }
-        | ModelSyncOutcome::Skipped => None,
+        | ModelSyncOutcome::Skipped(_) => None,
         ModelSyncOutcome::Synced { modules } => {
             println!(
                 "{}'s build files changed since its sync; synced {modules} module(s) again",
@@ -146,7 +147,8 @@ fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
             );
             None
         }
-        ModelSyncOutcome::SyncFailed { error } | ModelSyncOutcome::FailedSyncCached { error } => {
+        ModelSyncOutcome::SyncFailed { error, .. }
+        | ModelSyncOutcome::FailedSyncCached { error, .. } => {
             eprintln!(
                 "Warning: {}'s build files changed since its sync and syncing again failed, \
                  so it is checked against the last model: {error}",

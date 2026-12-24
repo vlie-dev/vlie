@@ -10,37 +10,11 @@ use serde::Deserialize;
 use crate::BuildSystem;
 
 use super::config::ProjectConfig;
+use super::freshness::{Freshness, model_freshness};
 use super::model_file::{
     PROJECT_CONFIG_PATH, ProjectConfigError, load_project_config_with, read_model_at,
 };
 use super::run::{RunRecord, RunState, load_run};
-
-/// Freshness of a published model against the inputs the sync would hash.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum ModelFreshness {
-    /// The model's hashes match its current build files.
-    Current,
-    /// At least one build file differs from the published model.
-    Stale,
-    /// The model carries no build-file hashes.
-    Unrecorded,
-}
-
-impl ModelFreshness {
-    pub(super) fn is_stale(self) -> bool {
-        self == Self::Stale
-    }
-}
-
-pub(super) fn model_freshness(root: &Path, model: &ProjectConfig) -> ModelFreshness {
-    match &model.build_files {
-        None => ModelFreshness::Unrecorded,
-        Some(recorded) if super::collect_build_file_hashes(root, Some(model)) == *recorded => {
-            ModelFreshness::Current
-        }
-        Some(_) => ModelFreshness::Stale,
-    }
-}
 
 /// Read-only view of the published model and the last sync failure.
 pub struct ModelInspection {
@@ -51,7 +25,7 @@ pub struct ModelInspection {
     /// The Vlie version recorded by the writer, when available.
     pub writer_version: Option<String>,
     /// Freshness, when a valid model exists.
-    pub freshness: Option<ModelFreshness>,
+    pub freshness: Option<Freshness>,
     /// Error from the last sync run, when it ended in failure.
     pub last_sync_failure: Option<String>,
 }
@@ -161,7 +135,7 @@ mod tests {
             report.writer_version.as_deref(),
             Some(env!("CARGO_PKG_VERSION"))
         );
-        assert_eq!(report.freshness, Some(ModelFreshness::Current));
+        assert_eq!(report.freshness, Some(Freshness::Current));
         assert_eq!(
             report.last_sync_failure.as_deref(),
             Some("failed to resolve parent")

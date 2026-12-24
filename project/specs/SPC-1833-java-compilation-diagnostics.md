@@ -70,10 +70,11 @@ states:
 
 ## Status
 
-- **Implemented codes:** 62 (`J33001`–`J33062`) — 26 `Error` codes and
-  36 `Warning` codes (7 `options`, 14 `always`, 9 `processing`, 1
+- **Implemented codes:** 63 (`J33001`–`J33063`) — 26 `Error` codes, 36
+  `Warning` codes (7 `options`, 14 `always`, 9 `processing`, 1
   `classfile`, 1 `preview`, 1 `path`, and 3 `vlie_only` warnings
-  `J33058`, `J33061`, and `J33062`).
+  `J33058`, `J33061`, and `J33062`), and 1 `vlie_only` `Information`
+  notice `J33063`.
 - **Reserved codes:** 0.
 - **Emitting crate (`vlie-analysis`):**
 - `crates/vlie-analysis/src/configuration.rs` (`J33061`–`J33062`).
@@ -101,7 +102,9 @@ possible and fall back to the capture otherwise; `J33048`–`J33052`,
 `J33056`, and `J33057` come from completed class files; and
 `J33058`–`J33060` come from bundled processor plugins. The Vlie
 configuration advisories `J33061` and `J33062` also cover Kotlin
-sources. The whole-catalog contract is defined in `SPC-1000`.
+sources, and so does the stale project-model notice `J33063`; javac has
+no counterpart for these three. The whole-catalog contract is defined in
+`SPC-1000`.
 
 ## Boundary
 
@@ -151,7 +154,7 @@ sources. The whole-catalog contract is defined in `SPC-1000`.
 
 ### Kind
 
-Compiler rule (`SPC-1000`). Across the 62 descriptors:
+Compiler rule (`SPC-1000`). Across the 63 descriptors:
 
 - **Errors (26):** `J33001`–`J33004`, `J33010`–`J33015`, `J33017`,
   `J33019`, `J33020`, `J33022`–`J33025`, `J33036`, `J33037`, `J33044`,
@@ -168,6 +171,8 @@ Compiler rule (`SPC-1000`). Across the 62 descriptors:
 - **Warnings in `path` (1, off by default):** `J33055`.
 - **Vlie advisories (3, on by default, `Counterpart::VlieOnly`):**
   `J33058`, `J33061`, and `J33062`.
+- **Project model notice (1, `Information`, not configurable,
+  `Counterpart::VlieOnly`):** `J33063`.
 
 ### J33001 UnsupportedEncoding
 
@@ -823,6 +828,19 @@ counterpart and no source position. The CLI reports them with its
 compilation diagnostics and the LSP delivers them on the build
 descriptor or through a once-per-active-fault notification when no
 descriptor is available.
+
+### J33063 ProjectModelStale
+
+The build files changed since the last sync and no sync has brought the
+model up to date (`REQ-1132`). It goes on a changed build file, not on a
+module's build descriptor, and `vlie-common`'s descriptor table is its
+only analysis-side part: `vlie check` and the language server emit it
+from `vlie-project`'s freshness verdict (`SPC-0160`). javac reports no
+counterpart, so no gold fixture compiles it; `tests/it/trust_cli.rs`,
+`crates/vlie-lsp/tests/it/session.rs` and
+`crates/vlie-project/tests/it/freshness.rs` cover it. Level:
+Information. Not configurable. Message:
+`"Project model is stale. Run `vlie sync`."`
 
 ## Failure paths
 

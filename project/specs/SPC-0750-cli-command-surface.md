@@ -327,25 +327,28 @@ with `Error:` on stderr before any sync or analysis, except under
 0. **Pre-answer build-file freshness check
    (`vlie_project::ensure_model_current`):** Unless `--no-sync` is
    passed, compares xxHash3 digests of current build files against
-   `build_files` in `.vlie/project.json` (`SPC-0160`). Legacy models
-   without `build_files` proceed directly. For a Maven or Gradle build
-   descriptor with no model, a trusted workspace runs its first sync
-   through the same locked path. An untrusted workspace continues with
-   an incomplete classpath (`SPC-0150`) and emits one hint on stderr,
-   including under `--quiet`:
+   `build_files` in `.vlie/project.json`, or their modification times
+   against `synced_at` for a model without them (`SPC-0160`). Under
+   `--no-sync` the same comparison runs and starts nothing. A run that
+   answers from a stale model (`--no-sync`, a failed or a cached-failed
+   sync) reports `J33063` once, on a changed build file (`REQ-1132`).
+   For a Maven or Gradle build descriptor with no model, a trusted
+   workspace runs its first sync through the same locked path. An
+   untrusted workspace continues with an incomplete classpath
+   (`SPC-0150`) and emits one hint on stderr, including under `--quiet`:
    `vlie: <tool> project has no synced model; run 'vlie sync --trust' to resolve its dependencies`.
    With `--format agent`, the hint is a JSON record on stderr
-   (`SPC-0760`). When hashes differ in a trusted workspace, runs a
+   (`SPC-0760`). When the model is stale in a trusted workspace, runs a
    `.vlie/sync.lock`-serialized sync and reports it on stderr (or warns
    and uses the last synced model or analyzes with an incomplete
    classpath on a failed or cached-failed sync, exiting by
    `vlie check`'s own outcome). The warning carries the sync's own
    reason, and when the failure couldn't be recorded for the next check,
-   the reason it couldn't. When hashes differ in an untrusted workspace,
-   prints the refusal on stderr and exits `2` (`REQ-0669`, `REQ-0678`,
-   `REQ-0757`); a failure to take `.vlie/sync.lock` routes to the
-   general failure exit (`project_cli::report_sync_failure`, exit `2`,
-   `REQ-3227`).
+   the reason it couldn't. When it is stale in an untrusted workspace
+   and `--no-sync` is not passed, prints the refusal on stderr and exits
+   `2` (`REQ-0669`, `REQ-0678`, `REQ-0757`); a failure to take
+   `.vlie/sync.lock` routes to the general failure exit
+   (`project_cli::report_sync_failure`, exit `2`, `REQ-3227`).
 1. **Workspace and store bootstrap:** Calls
    `vlie_workspace::bootstrap_workspace` to discover and intern source
    files, opens the workspace LMDB store (unless `VLIE_STORE=0`) and
@@ -649,8 +652,8 @@ needed.
 - **Model** reports the published model's path, writer version when
   recorded, freshness, failed builds, and any failure from the last sync
   run record. A model without writer metadata shows `unknown` in text
-  and `null` in JSON. It distinguishes current, stale, unrecorded
-  hashes, missing, and invalid.
+  and `null` in JSON. It distinguishes current, stale, unrecorded (no
+  build-file hashes and no readable sync time), missing, and invalid.
 - **Workspace store** and **Shared library store** give the store
   directories and byte counts summed over regular files. An absent store
   has size zero.

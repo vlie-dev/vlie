@@ -9,7 +9,10 @@
 //! memo hits
 //! (REQ-9887).
 
+use std::collections::BTreeSet;
 use std::ops::Range;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use gen_lsp_types::Uri;
 use vlie_analysis::{DriverEvent, Jobs, Resumed, Schedule, UnitReport};
@@ -17,7 +20,9 @@ use vlie_common::FileId;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::diagnostics::Demand;
 
-use crate::diagnostics::{FileReport, Rendering, file_diagnostics_from_reports};
+use crate::diagnostics::{
+    Descriptors, FileReport, Rendering, descriptor_reports, file_diagnostics_from_reports,
+};
 use crate::executor::Snapshots;
 use crate::priority::{Budget, Workers};
 use crate::server::ServerState;
@@ -41,6 +46,7 @@ pub(super) struct Batch {
     jobs: Jobs,
     budget: Option<Budget>,
     pub(super) rendering: Rendering,
+    stale: Arc<BTreeSet<PathBuf>>,
 }
 
 /// Each target owns one contiguous range of units, in physical-view order.
@@ -81,6 +87,7 @@ impl Batch {
             jobs: analysis_jobs(state),
             budget: state.background.clone(),
             rendering: state.delivery.rendering,
+            stale: state.delivery.stale.clone(),
         }
     }
 
@@ -155,13 +162,17 @@ impl Batch {
         Some(Analyzed { db, plan, reports })
     }
 
+    /// What goes on build files, on `db` (REQ-9997, REQ-1132).
+    pub(super) fn descriptors(&self, db: &VlieDatabase) -> Descriptors {
+        descriptor_reports(db, self.rendering, &self.stale)
+    }
+
     pub(super) fn render(&self, db: &VlieDatabase, reports: &[UnitReport]) -> FileReport {
         file_diagnostics_from_reports(db, reports, self.rendering)
     }
 }
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::time::Duration;

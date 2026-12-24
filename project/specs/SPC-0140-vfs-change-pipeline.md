@@ -558,13 +558,16 @@ excluded files do not leak into Salsa as false diagnostics:
 - **`vlie-lsp` (`crates/vlie-lsp/src/{watch,disk_sync}.rs`)**: Handles
   `workspace/didChangeWatchedFiles` and
   `workspace/did{Create,Rename,Delete}Files`, dynamically registers
-  client file watchers (with LSP 3.18 relative patterns when supported),
-  and falls back to `NativeWatcher::forwarding` when the client lacks
-  watched-file registration. The watcher, or the client's registration,
-  starts before indexing walks the folders and the main loop buffers
-  what it reports while the source scan is in flight, then replays it
-  once the scan is applied (`REQ-8633`). In both modes, once indexing
-  ends, `watch::indexed` spawns `BackgroundScanner` over
+  client file watchers (with LSP 3.18 relative patterns when supported)
+  over sources, build files, the other sync inputs (`*.gradle`,
+  `*.versions.toml`, `gradle.properties`, `gradle-wrapper.properties`,
+  `maven.config`, `extensions.xml`), `.vlie/project.json` and
+  `.vlie.toml`, and falls back to `NativeWatcher::forwarding` when the
+  client lacks watched-file registration. The watcher, or the client's
+  registration, starts before indexing walks the folders and the main
+  loop buffers what it reports while the source scan is in flight, then
+  replays it once the scan is applied (`REQ-8633`). In both modes, once
+  indexing ends, `watch::indexed` spawns `BackgroundScanner` over
   `vlie_workspace::discover_sources` of the workspace folders and
   answers its snapshot requests on the main loop (`REQ-1095`,
   `REQ-8259`). Native watcher and scanner events share one `DiskSender`,

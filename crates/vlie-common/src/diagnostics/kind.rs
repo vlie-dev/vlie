@@ -2437,6 +2437,10 @@ diagnostics! {
     IncompleteClasspath = "J33061" => vlie_only, "Workspace root '{0}' has unknown dependencies (affected file count {1}). Sync the build or use a supported source layout so a build module claims them.", level = Warning;
     /// A compilation has no installed platform library.
     MissingPlatformLibrary = "J33062" => vlie_only, "Workspace '{0}' has compilations missing {1}. Configure the platform library to enable complete analysis.", level = Warning;
+    /// The build files changed since the last sync and none has run since
+    /// (REQ-1132). `vlie check` and the language server report it on the
+    /// changed build file.
+    ProjectModelStale = "J33063" => vlie_only, "Project model is stale. Run `vlie sync`.", level = Information;
     ProcessorBadConfigFile = "J33053" => javac["proc.bad.config.file"], "The class path's service file for annotation processors names '{0}', which the service loader rejects: {1}. javac stops. Correct the entry, or fix the class.";
     /// A `provides` implementation that isn't public (JLS 7.7.4).
     ServiceImplementationNotPublic = "J04008" => javac["not.def.public"], "Implementation '{0}' isn't public, so the service loader can't create it. Make it public.";

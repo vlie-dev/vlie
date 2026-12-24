@@ -462,8 +462,11 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         if ended != Ended::Superseded && state.roots.contains(&synced.root) {
             report_outcome(state, &synced);
         }
+        // The indexing that follows a reload checks every folder again.
         if ended == Ended::Reload {
             state.reload();
+        } else {
+            crate::staleness::refresh(state, vec![synced.root]);
         }
     });
 }

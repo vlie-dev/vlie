@@ -611,6 +611,7 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
                     jobs,
                     only: file.as_deref(),
                     min_severity: min_severity.map(severity),
+                    stale_build_files: sync_outcome.stale_build_files(),
                 };
                 let mut stdout = std::io::stdout();
                 let mut stderr = std::io::stderr();
@@ -625,7 +626,7 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
             let measure = vlied::Measure {
                 memos: std::env::var("VLIE_MEMORY").as_deref() == Ok("1"),
             };
-            let outcome = match vlied::run_check_for_output(
+            let mut outcome = match vlied::run_check_for_output(
                 &project_dir,
                 config.as_deref(),
                 jobs,
@@ -637,6 +638,11 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
                 Ok(outcome) => outcome,
                 Err(e) => return check_failure_exit(&e, &mut std::io::stderr()),
             };
+            outcome.diagnostics.extend(vlied::stale_model_diagnostic(
+                &project_dir,
+                sync_outcome.stale_build_files(),
+                min_severity.map(severity),
+            ));
             if !quiet {
                 report(format_args!(
                     "Indexed {} file(s) under {}",
@@ -1109,6 +1115,7 @@ mod tests {
         std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
         let options = vlied::WatchOptions {
+            stale_build_files: &[],
             config_path: None,
             format: OutputFormat::Text,
             color: false,

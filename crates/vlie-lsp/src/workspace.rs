@@ -97,7 +97,14 @@ pub(crate) fn files_changed(
         return;
     }
     let mut sources = Vec::new();
+    let mut changed = Vec::new();
     for vlie_vfs::RawFileEvent { path, kind } in vlie_vfs::coalesce(events) {
+        // Checked whatever the sync setting and the trust say, so the model's
+        // staleness shows until a sync (REQ-1132).
+        changed.push(path.clone());
+        if crate::staleness::is_published_model(&path) {
+            continue;
+        }
         if is_build_file(&path) {
             let Some(root) = folder_holding(&state.roots, &path) else {
                 continue;
@@ -143,6 +150,7 @@ pub(crate) fn files_changed(
         sources.push((path, kind));
     }
     crate::disk_sync::sync_paths(state, sources);
+    crate::staleness::changed(state, changed.iter().map(PathBuf::as_path));
 }
 
 /// A changed configuration can affect a folder only if it lies on the
@@ -422,6 +430,7 @@ pub fn register(router: &mut Router<ServerState>) {
             for file in params.files {
                 if let Some(path) = path_of(&file.uri) {
                     sync_path(state, &path, ChangeKind::Created);
+                    crate::staleness::changed(state, [path.as_path()]);
                 }
             }
             ControlFlow::Continue(())
@@ -430,6 +439,7 @@ pub fn register(router: &mut Router<ServerState>) {
             for file in params.files {
                 if let Some(path) = path_of(&file.uri) {
                     sync_path(state, &path, ChangeKind::Deleted);
+                    crate::staleness::changed(state, [path.as_path()]);
                 }
             }
             ControlFlow::Continue(())
@@ -442,6 +452,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 };
                 sync_path(state, &old, ChangeKind::Deleted);
                 sync_path(state, &new, ChangeKind::Created);
+                crate::staleness::changed(state, [old.as_path(), new.as_path()]);
             }
             ControlFlow::Continue(())
         })
