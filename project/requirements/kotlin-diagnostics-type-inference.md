@@ -135,7 +135,8 @@ parameter.
   [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt,
-  tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda
 nor a call it is nested in as an argument has an expected type, and the

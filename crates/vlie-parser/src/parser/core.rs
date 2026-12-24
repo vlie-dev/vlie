@@ -58,7 +58,8 @@ pub(crate) struct Parser<'t> {
     /// switch arrow.
     no_inferred_lambda: bool,
     /// When true, trailing `{ }` is NOT consumed as a lambda call suffix.
-    /// Used in delegation expressions (`by expr`) where `{` starts the class body.
+    /// Used in delegation expressions (`by expr`) where `{` starts the class body,
+    /// outside any brackets of the expression.
     pub(crate) no_trailing_lambda: bool,
     /// Depth of class/object/interface body nesting. > 0 means inside a class body.
     pub(crate) class_body_depth: u32,
@@ -1270,10 +1271,15 @@ impl<'t> Parser<'t> {
         self.source.has_newline_before(self.pos + n)
     }
 
-    /// Execute `f` with newlines disabled.
+    /// Execute `f`, which parses what a pair of brackets encloses, with
+    /// newlines disabled. No `{` in there can start the class body that
+    /// follows a delegation expression, so lambda call suffixes are allowed:
+    /// `by (Sizer { 1 }) { .. }`.
     pub fn with_disabled_newlines<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         self.disable_newlines();
+        let no_trailing_lambda = std::mem::take(&mut self.no_trailing_lambda);
         let result = f(self);
+        self.no_trailing_lambda = no_trailing_lambda;
         self.enable_newlines();
         result
     }

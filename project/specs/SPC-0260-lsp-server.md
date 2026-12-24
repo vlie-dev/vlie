@@ -837,7 +837,10 @@ threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
   by `SymbolId` across revisions. On changed text, quick fixes follow
   the occurrence of a shown diagnostic, source actions match by kind and
   title, and Java method rewrites revalidate their symbols. A lost
-  action target produces `ContentModified` (`SPC-0370`).
+  action target produces `ContentModified` (`SPC-0370`). On changed
+  text, a code lens also requires its declaration at the listed range,
+  and `codeLens/resolve` returns `-32801 ContentModified` if that check
+  fails (`REQ-9942`, `SPC-0268`).
 - **Unified document resolution (`document.rs`)**: Every document
   handler resolves workspace files, `vlie-lib:` URIs, and extracted
   library copies through `document::locate` and `Document::resolve`.

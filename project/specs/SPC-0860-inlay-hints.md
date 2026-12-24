@@ -69,10 +69,10 @@ A declaration with an inferred type receives a type hint (`: <Type>`,
 `REQ-8481`, `REQ-8482`), after its name, or after its parameter list for
 a function:
 
-| Language | Emitted declarations                                                                                                                                                                                                                                                                          |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Java     | `var` locals, `var` loop variables, bare or `var` lambda parameters                                                                                                                                                                                                                           |
-| Kotlin   | Local `val` / `var`, class, object, and top-level properties, expression-bodied functions with no return type, loop variables, destructuring entries, lambda parameters (and `it: <Type>` after a lambda's `{` when inference records a single-parameter `TypeKind::Function` for the lambda) |
+| Language | Emitted declarations                                                                                                                                                                                                                                                                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Java     | `var` locals, `var` loop variables, bare or `var` lambda parameters                                                                                                                                                                                                                                                                                                             |
+| Kotlin   | Local `val` / `var`, class, object, and top-level properties, expression-bodied functions with no return type, loop variables, destructuring entries, lambda parameters (and `it: <Type>` after the `{` of a lambda with an implicit parameter, whether it is typed as a function type or as the functional interface it converts to, `InferenceResult::implicit_lambda_param`) |
 
 Inference, formatting, and suppression rules:
 
@@ -167,8 +167,9 @@ before the last expression of its body (`REQ-8493`):
   interface method returns `Unit` or `void`
   (`InferenceResult::discards_lambda_value`). For the lambda of a call
   resolved to construct an interface, such as `Runnable { }`, the
-  interface's method decides, with the type arguments the call writes; a
-  factory function with the interface's name is an ordinary call.
+  interface's method decides, with the type arguments the call writes,
+  or else those of the interface type it is expected to give; a factory
+  function with the interface's name is an ordinary call.
 - A body that ends in a declaration, `return`, `break`, `continue`,
   `throw` or an expression of type `Nothing` gets no hint.
 - The label part names no declaration.

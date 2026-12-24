@@ -524,7 +524,13 @@ condition, update and body.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/types/kotlin/ImplicitIt.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItOfTheInnermostLambdaIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutAParameterFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetIsTheOuterOne.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItInMembersOfANestedClass.kt,
+  crates/vlie-service/src/hover.rs]
 
 The parameters of a Java lambda, a Kotlin lambda literal, a Kotlin
 anonymous function and a Kotlin local function MUST belong to that

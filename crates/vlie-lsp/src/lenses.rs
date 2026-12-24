@@ -6,18 +6,19 @@
 //! `textDocument/codeLens` lists one lens per counted declaration with its
 //! range and a [`ResolveData`] naming the declaration, and
 //! `codeLens/resolve` counts it and gives it its command, which opens the
-//! counted places in the client's references view. A client that doesn't
+//! counted places in the client's references view. A moved or deleted
+//! declaration makes its listed lens stale (REQ-9942). A client that doesn't
 //! resolve a lens's command gets the counts in the list (REQ-9839).
 
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{CodeLens, CodeLensRequest, CodeLensResolveRequest, Uri};
 use serde_json::{Value, json};
 use vlie_salsa::VlieDatabase;
-use vlie_service::lenses::{LensKind, lens_targets};
+use vlie_service::lenses::{LensKind, code_lenses, lens_targets};
 use vlie_service::symbol::SymbolId;
 
 use crate::convert::Converter;
-use crate::executor::{on_document, on_snapshot};
+use crate::executor::{available, on_document};
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
@@ -99,7 +100,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let content = file.content(db);
                 let hash = vlie_common::ContentHash::of(content);
                 let mut cx = Converter::new(db, &uris, text.encoding);
-                let lenses = vlie_service::lenses::code_lenses(db, file)
+                let lenses = code_lenses(db, file)
                     .into_iter()
                     .filter_map(|lens| {
                         let data = ResolveData::new(
@@ -126,33 +127,53 @@ pub fn register(router: &mut Router<ServerState>) {
     });
 
     router.request::<CodeLensResolveRequest, _>(|state, lens| {
-        let data = ResolveData::from_value(lens.data.as_ref());
+        let data = ResolveData::from_value(lens.data.as_ref())
+            .filter(|data| matches!(data.item, ResolveItem::Lens { .. }));
+        let Some(data) = data.filter(|_| available::<CodeLensResolveRequest>(state)) else {
+            return futures::future::Either::Left(async move { Ok(lens) });
+        };
         let uris = state.uri_mapper();
-        let encoding = state.encoding;
-        let original = lens.clone();
-        let Some(ResolveData {
-            item:
-                ResolveItem::Lens {
+        let answered = on_document::<CodeLensResolveRequest, _, _>(
+            state,
+            &data.document(),
+            None,
+            move |db, document, text| {
+                let file = document.workspace()?;
+                let ResolveItem::Lens {
                     symbol,
                     counts: kind,
-                },
-            ..
-        }) = data.clone()
-        else {
-            // A lens whose data names no declaration comes back as it was.
-            return futures::future::Either::Left(async move { Ok(original) });
-        };
-        let uri = data
-            .map(|d| d.document())
-            .unwrap_or_else(|| Uri(String::new()));
-        let answered =
-            on_snapshot::<CodeLensResolveRequest, _, _>(state, Ok(original), move |db| {
-                let mut cx = Converter::new(db, &uris, encoding);
-                let value = serde_json::to_value(&lens)
-                    .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e))?;
-                serde_json::from_value::<CodeLens>(counted(db, &mut cx, value, &uri, &symbol, kind))
-                    .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e))
-            });
-        futures::future::Either::Right(async move { answered.await? })
+                } = &data.item
+                else {
+                    return None;
+                };
+                if !data.is_current(file.content(db))
+                    && (symbol.resolve(db).is_none()
+                        || !code_lenses(db, file).into_iter().any(|current| {
+                            current.symbol == *symbol && text.range(current.range) == lens.range
+                        }))
+                {
+                    return None;
+                }
+                let mut cx = Converter::new(db, &uris, text.encoding);
+                let uri = data.document();
+                Some(
+                    serde_json::to_value(&lens)
+                        .and_then(|value| {
+                            serde_json::from_value::<CodeLens>(counted(
+                                db, &mut cx, value, &uri, symbol, *kind,
+                            ))
+                        })
+                        .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e)),
+                )
+            },
+        );
+        futures::future::Either::Right(async move {
+            answered.await?.ok_or_else(|| {
+                ResponseError::new(
+                    ErrorCode::CONTENT_MODIFIED,
+                    "the code lens declaration is no longer at its listed range",
+                )
+            })?
+        })
     });
 }

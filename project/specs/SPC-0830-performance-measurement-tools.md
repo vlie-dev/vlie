@@ -331,7 +331,8 @@ project's analysis time.
   sequential locals, locals initialized by calls, member accesses on
   typed locals, an `if` chain, `when`, labeled loops, nested labeled
   loops, generic calls, lambdas, lambdas that write an outer `var`,
-  lambdas with an implicit parameter, lambdas with a receiver, one
+  lambdas with an implicit parameter, nested lambdas that each read the
+  implicit parameter of the outermost, lambdas with a receiver, one
   receiver lambda around every statement, local functions, smart casts
   of a captured `var`, anonymous objects that write one, calls no
   candidate takes, `try`/`catch` and definite assignment, and a class
@@ -364,19 +365,22 @@ project's analysis time.
   `scope_probes` counts the positions it inspects and the entries it
   steps through. Flow, including the unreferenced `try` resource check,
   and inference refinements resolve a local's name with
-  `BodyScopes::local_named`. Inference finds the receivers and the
-  implicit parameter `it` of the function literals around a name among
-  the lambda scopes around it (`BodyScopes::lambda_scopes`), and decides
-  whether a write in a Kotlin lambda captures an outer local by
-  comparing intervals (`BodyScopes::strictly_encloses`). Java's pattern
-  variable redeclaration check reads only the scopes around a binding
-  that declare its name (`BodyScopes::bindings_named`), and whether a
-  block lies between the two from the nearest block around the binding
+  `BodyScopes::local_named`. Inference finds the receivers of the
+  function literals around a name among the lambda scopes around it
+  (`BodyScopes::lambda_scopes`), reads the implicit parameter a name
+  `it` means from the entry of the innermost lambda without a parameter
+  list around it (`SPC-0560`), and decides whether a write in a Kotlin
+  lambda captures an outer local by comparing intervals
+  (`BodyScopes::strictly_encloses`). Java's pattern variable
+  redeclaration check reads only the scopes around a binding that
+  declare its name (`BodyScopes::bindings_named`), and whether a block
+  lies between the two from the nearest block around the binding
   (`BodyScopes::block_scope`). Outside `vlie-hir`, a scope's parent is
   read through `ScopeData::parent`, which counts each step as
-  `scope_steps`, so a walk outward that the index doesn't answer shows
-  in the doubling test. Whether a binding is a `try` resource is a set
-  lookup.
+  `scope_steps`, as `KotlinSites::parameterless_lambda_around` does for
+  a step from a lambda without a parameter list to the next, so a walk
+  outward that the index doesn't answer shows in the doubling test.
+  Whether a binding is a `try` resource is a set lookup.
 - **Flow graphs:** A body's nested lambda graphs share one table of
   tracked locals and one set of locals declared with a value (`Arc`), so
   building a lambda's graph copies neither.

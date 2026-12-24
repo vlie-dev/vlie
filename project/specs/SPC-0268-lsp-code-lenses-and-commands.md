@@ -7,6 +7,7 @@ states:
   [
     REQ-9837,
     REQ-9839,
+    REQ-9942,
     REQ-9840,
     REQ-9841,
     REQ-9870,
@@ -93,6 +94,17 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   `tooltip`, and arguments `[documentUri, rangeStart, locations]`.
   Locations that `Converter` cannot map are skipped and logged so the
   displayed count matches the shown list.
+- **Resolve after edits (`REQ-9942`)**: `codeLens/resolve` reads the
+  lens's document through `on_document`. When the content hash matches
+  the payload, it computes the current count directly. After an edit,
+  the `SymbolId` must resolve and the current list from
+  `vlie_service::lenses::code_lenses` must contain that symbol at the
+  lens's range in the negotiated position encoding. Otherwise the server
+  returns `-32801 ContentModified` and the client requests a fresh lens
+  list. The
+  [Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
+  `code_lens_resolve_checks_the_declaration_range_after_edits` covers
+  moved and deleted declarations and edits that preserve the range.
 - **Refresh (`REQ-9840`)**: `vlie_lsp::refresh::Refresh` sends
   `workspace/codeLens/refresh` (coalesced over 50 ms) after
   `Cause::Indexed`, `Cause::ConfigurationChanged`,
@@ -148,10 +160,15 @@ The main-loop handler for `RestartRequested` calls `ServerState::reload`
 
 ## Failure paths
 
-| Source                                         | Current behavior                                                                              |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `codeLens/resolve` after edits                 | Re-resolves `SymbolId` on the current snapshot; returns fresh count, or `0` if symbol is gone |
-| `codeLens/resolve` with invalid/missing `data` | Returns the incoming `CodeLens` unchanged                                                     |
-| Unknown command name                           | `-32602 InvalidParams` (`REQ-9870`)                                                           |
-| `vlie.applyCodeAction` on a stale/missing fix  | `-32801 ContentModified` (or `-32602 InvalidParams` if document is gone)                      |
-| Client rejects `workspace/applyEdit`           | User notified via `window/showMessage` (`Error`) with `failureReason` (`REQ-9871`)            |
+| Source                                         | Current behavior                                                                                                            |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `codeLens/resolve` for a stale lens            | `-32801 ContentModified` if the document is gone or an edit leaves no matching declaration at the listed range (`REQ-9942`) |
+| `codeLens/resolve` with invalid/missing `data` | Returns the incoming `CodeLens` unchanged                                                                                   |
+| Unknown command name                           | `-32602 InvalidParams` (`REQ-9870`)                                                                                         |
+| `vlie.applyCodeAction` on a stale/missing fix  | `-32801 ContentModified` (or `-32602 InvalidParams` if document is gone)                                                    |
+| Client rejects `workspace/applyEdit`           | User notified via `window/showMessage` (`Error`) with `failureReason` (`REQ-9871`)                                          |
+
+The
+[Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
+`code_lens_resolve_rejects_a_removed_document` covers the stale lens
+response after the document is removed.

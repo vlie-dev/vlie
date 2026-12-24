@@ -10,11 +10,11 @@ states: [REQ-6192]
 
 ## Status
 
-| Field             | Value                                                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                               |
-| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the nine theme fixtures, seven report it and two are clean. One theme 06 fixture also reports it. |
-| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                            |
+| Field             | Value                                                                                                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                               |
+| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the nine theme fixtures, seven report it and two are clean. It is also reported by one fixture each of themes 06, 08 and 11 (`JavaInterfaceConstructor.kt`, two reports), and by two of theme 12. |
+| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                            |
 
 ## Scope
 

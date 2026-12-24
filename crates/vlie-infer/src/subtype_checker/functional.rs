@@ -68,7 +68,7 @@ impl SamRule {
 /// type `(P1, .., PN) -> R` a lambda has, not as an interface it converts to:
 /// a Java signature names them, and a Kotlin lambda passed there types
 /// against the function type.
-fn is_kotlin_function_class(db: &dyn vlie_salsa::Db, base: TypeId<'_>) -> bool {
+pub(crate) fn is_kotlin_function_class(db: &dyn vlie_salsa::Db, base: TypeId<'_>) -> bool {
     let fqn = base.fqn(db);
     matches!(fqn.package.as_str(), "kotlin" | "kotlin.jvm.functions")
         && matches!(fqn.class_path.as_ref(), [name] if name

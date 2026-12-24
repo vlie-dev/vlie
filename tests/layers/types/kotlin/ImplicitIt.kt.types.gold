@@ -1,0 +1,224 @@
+## Source
+class Box {
+    fun size() = 1
+}
+
+fun interface Sizer {
+    fun of(box: Box): Int
+}
+
+class Pick {
+    operator fun get(by: (Box) -> Int) = 1
+}
+
+fun sized(sizer: Sizer) {}
+
+fun take(f: (Box) -> Int) {}
+
+fun use(f: (((Box) -> Int) -> Unit) -> Unit) {}
+
+fun targets() {
+    val expected: (Box) -> Int = { it.size() }
+    val extended: Box.(Int) -> Unit = { it.plus(size()) }
+    val none: () -> Int = { 2 }
+    val constructed = Sizer { it.size() }
+}
+
+fun calls(boxes: List<Box>, tasks: List<() -> Int>, handlers: MutableList<(Box) -> Int>, pick: Pick) {
+    boxes.map { it.size() }
+    sized { it.size() }
+    java.util.Optional.of(Box()).map { it.size() }
+    tasks.map { it() }
+    handlers += { it.size() }
+    pick[{ it.size() }]
+    use { it { it.size() } }
+}
+
+fun nested(boxes: List<Box>, any: List<Any>) {
+    boxes.forEach { listOf("").map { s -> it.size() } }
+    boxes.forEach { Thread { it.size() } }
+    any.forEach { if (it is Box) listOf("").map { s -> it.size() } }
+}
+
+fun untargeted(boxes: List<Box>) {
+    boxes.forEach { val thunk = { it.size() }; thunk() }
+    boxes.forEach { val wide: Any = { it.size() } }
+    boxes.forEach { take { -> it.size() } }
+}
+
+fun hidden(it: String) {
+    take { it.size() }
+    listOf(1).forEach { val it = ""; it.length }
+}
+
+## Inference: Box.size
+  28..30      " 1"                  Literal             Int
+
+## Inference: Sizer.of
+  (no expressions)
+
+## Inference: Pick.get
+  138..140    " 1"                  Literal             Int
+
+## Inference: sized
+  167..170    " {}"                 Block               Unit
+
+## Inference: take
+  197..200    " {}"                 Block               Unit
+
+## Inference: use
+  246..249    " {}"                 Block               Unit
+
+## Inference: targets
+  301..304    " it"                 Path                Box
+  301..311    " it.size()"          Call                Int
+  301..311    " it.size()"          Block               Int
+  299..313    " { it.size() }"      Lambda              (Box) -> Int
+  353..356    " it"                 Path                Int
+  362..368    "size()"              Call                Int
+  353..369    " it.plus(size())"    Call                Int
+  353..369    " it.plus(size())"    Block               Int
+  351..371    " { it.plus(size()) }"  Lambda              (Int) -> Unit
+  399..401    " 2"                  Literal             Int
+  399..401    " 2"                  Block               Int
+  397..403    " { 2 }"              Lambda              () -> Int
+  433..436    " it"                 Path                Box
+  433..443    " it.size()"          Call                Int
+  433..443    " it.size()"          Block               Int
+  431..445    " { it.size() }"      Lambda              (Box) -> Int
+  425..445    " Sizer { it.size() }"  Call                Sizer
+  264..447    " {"                  Block               Unit
+
+## Inference: calls
+  551..561    ""                    Path                List<Box>
+  567..570    " it"                 Path                Box
+  567..577    " it.size()"          Call                Int
+  567..577    " it.size()"          Block               Int
+  565..579    " { it.size() }"      Lambda              (Box) -> Int
+  551..579    ""                    Call                List<Int>
+  591..594    " it"                 Path                Box
+  591..601    " it.size()"          Call                Int
+  591..601    " it.size()"          Block               Int
+  589..603    " { it.size() }"      Lambda              Sizer
+  579..603    ""                    Call                Unit
+  603..612    ""                    Path                <error>
+  603..617    ""                    FieldAccess         <error>
+  603..626    ""                    FieldAccess         Optional
+  630..635    "Box()"               Call                Box
+  603..636    ""                    Call                Optional<Box>
+  642..645    " it"                 Path                Box
+  642..652    " it.size()"          Call                Int
+  642..652    " it.size()"          Block               Int
+  640..654    " { it.size() }"      Lambda              Function<in Box, Int>!
+  603..654    ""                    Call                Optional<Int>!
+  654..664    ""                    Path                List<() -> Int>
+  670..675    " it()"               Call                Int
+  670..675    " it()"               Block               Int
+  668..677    " { it() }"           Lambda              (() -> Int) -> Int
+  654..677    ""                    Call                List<Int>
+  677..690    ""                    Path                MutableList<(Box) -> Int>
+  695..698    " it"                 Path                Box
+  695..705    " it.size()"          Call                Int
+  695..705    " it.size()"          Block               Int
+  693..707    " { it.size() }"      Lambda              (Box) -> Int
+  677..707    ""                    CompoundAssign      MutableList<(Box) -> Int>
+  707..716    ""                    Path                Pick
+  718..721    " it"                 Path                Box
+  718..728    " it.size()"          Call                Int
+  718..728    " it.size()"          Block               Int
+  717..730    "{ it.size() }"       Lambda              (Box) -> Int
+  707..731    ""                    Index               Int
+  746..749    " it"                 Path                Box
+  746..756    " it.size()"          Call                Int
+  746..756    " it.size()"          Block               Int
+  744..758    " { it.size() }"      Lambda              (Box) -> Int
+  741..758    " it { it.size() }"   Call                Unit
+  741..758    " it { it.size() }"   Block               Unit
+  739..760    " { it { it.size() } }"  Lambda              (((Box) -> Int) -> Unit) -> Unit
+  731..760    ""                    Call                Unit
+  549..762    " {"                  Block               Unit
+
+## Inference: nested
+  810..820    ""                    Path                List<Box>
+  <no range>  <?>                   Literal             String
+  838..840    "\"\""                StringConcat        String
+  830..841    " listOf(\"\")"       Call                List<String>
+  852..855    " it"                 Path                Box
+  852..862    " it.size()"          Call                Int
+  852..862    " it.size()"          Block               Int
+  845..864    " { s -> it.size() }"  Lambda              (String) -> Int
+  830..864    " listOf(\"\").map { s -> it.size() }"  Call                List<Int>
+  830..864    " listOf(\"\").map { s -> it.size() }"  Block               List<Int>
+  828..866    " { listOf(\"\").map { s -> it.size() } }"  Lambda              (Box) -> Unit
+  810..866    ""                    Call                Unit
+  866..876    ""                    Path                List<Box>
+  895..898    " it"                 Path                Box
+  895..905    " it.size()"          Call                Int
+  895..905    " it.size()"          Block               Int
+  893..907    " { it.size() }"      Lambda              Runnable!
+  886..907    " Thread { it.size() }"  Call                Thread
+  886..907    " Thread { it.size() }"  Block               Thread
+  884..909    " { Thread { it.size() } }"  Lambda              (Box) -> Unit
+  866..909    ""                    Call                Unit
+  909..917    ""                    Path                List<Any>
+  932..934    "it"                  Path                Any
+  932..941    "it is Box"           TypeCheck           Boolean
+  <no range>  <?>                   Literal             String
+  950..952    "\"\""                StringConcat        String
+  942..953    " listOf(\"\")"       Call                List<String>
+  964..967    " it"                 Path                Box
+  964..974    " it.size()"          Call                Int
+  964..974    " it.size()"          Block               Int
+  957..976    " { s -> it.size() }"  Lambda              (String) -> Int
+  942..976    " listOf(\"\").map { s -> it.size() }"  Call                List<Int>
+  927..976    " if (it is Box) listOf(\"\").map { s -> it.size() }"  If                  Unit
+  927..976    " if (it is Box) listOf(\"\").map { s -> it.size() }"  Block               Unit
+  925..978    " { if (it is Box) listOf(\"\").map { s -> it.size() } }"  Lambda              (Any) -> Unit
+  909..978    ""                    Call                Unit
+  808..980    " {"                  Block               Unit
+
+## Inference: untargeted
+  1016..1026  ""                    Path                List<Box>
+  1050..1053  " it"                 Path                Box
+  1050..1060  " it.size()"          Call                Int
+  1050..1060  " it.size()"          Block               Int
+  1048..1062  " { it.size() }"      Lambda              () -> Int
+  1063..1071  " thunk()"            Call                Int
+  1036..1071  " val thunk = { it.size() }; thunk()"  Block               Int
+  1034..1073  " { val thunk = { it.size() }; thunk() }"  Lambda              (Box) -> Unit
+  1016..1073  ""                    Call                Unit
+  1073..1083  ""                    Path                List<Box>
+  1111..1114  " it"                 Path                Box
+  1111..1121  " it.size()"          Call                Int
+  1111..1121  " it.size()"          Block               Int
+  1109..1123  " { it.size() }"      Lambda              () -> Int
+  1093..1123  " val wide: Any = { it.size() }"  Block               Unit
+  1091..1125  " { val wide: Any = { it.size() } }"  Lambda              (Box) -> Unit
+  1073..1125  ""                    Call                Unit
+  1125..1135  ""                    Path                List<Box>
+  1155..1158  " it"                 Path                Box
+  1155..1165  " it.size()"          Call                Int
+  1155..1165  " it.size()"          Block               Int
+  1150..1167  " { -> it.size() }"   Lambda              () -> Int
+  1145..1167  " take { -> it.size() }"  Call                Unit
+  1145..1167  " take { -> it.size() }"  Block               Unit
+  1143..1169  " { take { -> it.size() } }"  Lambda              (Box) -> Unit
+  1125..1169  ""                    Call                Unit
+  1014..1171  " {"                  Block               Unit
+
+## Inference: hidden
+  1208..1211  " it"                 Path                Box
+  1208..1218  " it.size()"          Call                Int
+  1208..1218  " it.size()"          Block               Int
+  1206..1220  " { it.size() }"      Lambda              (Box) -> Int
+  1197..1220  ""                    Call                Unit
+  1232..1233  "1"                   Literal             Int
+  1220..1234  ""                    Call                List<Int>
+  <no range>  <?>                   Literal             String
+  1253..1256  " \"\""               StringConcat        String
+  1257..1260  " it"                 Path                String
+  1257..1267  " it.length"          FieldAccess         Int
+  1244..1267  " val it = \"\"; it.length"  Block               Int
+  1242..1269  " { val it = \"\"; it.length }"  Lambda              (Int) -> Unit
+  1220..1269  ""                    Call                Unit
+  1195..1271  " {"                  Block               Unit

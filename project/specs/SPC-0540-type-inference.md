@@ -143,6 +143,8 @@ flowchart TD
   calls into a cycle is not itself recursive; `K10001` reports at its
   call instead (`SPC-1610`). No return memo stores the transitive
   closure.
+- A Kotlin function that writes no return type and has no expression
+  body returns `Unit`, a top-level function and a member alike.
 - The same fixpoint gives an implicitly typed Kotlin property the type
   of its initializer, delegate value, or getter.
   `property_type_from_body` exposes the result to the editor. A
@@ -176,7 +178,9 @@ consumed by `fixup`:
   `in_progress: InProgressResult`, `refinements: TypeRefinementMap`,
   `binding_types`, `return_ty`, `fn_return: ReturnExpectation`,
   `lambda_depth`, and three context stacks: `expected_stack`,
-  `return_targets`, and `yield_targets`.
+  `return_targets`, and `yield_targets`. A frame of `expected_stack` is
+  an `Expected`: a type, nothing, the variable of a Kotlin result with
+  no written type, or a type inference couldn't tell (`SPC-0560`).
 - Deferred and post-pass tracking: `deferred_lambdas`, `lambda_targets`,
   `lambda_inference_sites`, `functional_targets`,
   `serializable_functions`, `final_bindings`, `hidden_members`,
@@ -428,8 +432,11 @@ During fixup:
   `serializable_functions`, `implicit_returns_read`,
   `implicit_return_calls`, `compound_assign_operators`,
   `lambdas_called_in_place`, `lambda_receivers`,
-  `discarded_lambda_values`, `class_facts`, `smart_casts`, and
-  `value_callees`.
+  `discarded_lambda_values`, `converted_lambda_params` (the type of the
+  implicit parameter `it` of each Kotlin lambda converted to a
+  functional interface), `class_facts`, `class_implicit_params` (what a
+  Kotlin `it` names where the body declares each local or anonymous
+  class, `SPC-0560`), `smart_casts`, and `value_callees`.
 - **`discarded_lambda_values` contract (`SparseSet<ExprId>`)**: the
   Kotlin lambdas whose value nothing uses, because their function type
   or the method of their functional interface returns `Unit` or `void`.

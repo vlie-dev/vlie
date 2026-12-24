@@ -523,25 +523,25 @@ those changes (a single entry is checked against its interval), then
 follow the links outward, nearest first, whatever the depth of the tree
 and however many closed sibling entries precede `scope`; each search
 adds the positions it inspects, and each entry it steps to, to the
-`scope_probes` counter. Inference reads the receivers and the implicit
-parameter `it` of the function literals around a name from its lambda
-scopes, and Java's pattern variable redeclaration check reads the scopes
-declaring a binding's name and the nearest block around it.
-`BodyScopes::local_named(expr, name)` is the first binding
-`bindings_named` finds at the scope of `expr`, the local a simple name
-there refers to, which flow and inference refinements resolve names
-through. `BodyScopes::is_try_resource` is a lookup in the set of `try`
-resource bindings built with the scopes. `BodyScopes::encloses` and
-`BodyScopes::strictly_encloses` compare two intervals. Outside
-`vlie-hir` a scope's parent is read with `ScopeData::parent`, which
-`BodyScopes::enclosing` steps through too and which counts each step as
-`scope_steps`: a walk outward that the index doesn't answer costs the
-depth of the tree, and the body-scaling test (`SPC-0830`) shows one in a
-per-body pass. Scope indices are relative to their own arena: the same
-raw index can name a scope of another body, so a caller passes only
-scopes of the body whose index it reads, and an index beyond the arena
-finds nothing. `BodyScopes::without_bindings_of` builds the tree with
-the bindings of some scopes removed, and its index with it.
+`scope_probes` counter. Inference reads the receivers of the function
+literals around a name from its lambda scopes, and Java's pattern
+variable redeclaration check reads the scopes declaring a binding's name
+and the nearest block around it. `BodyScopes::local_named(expr, name)`
+is the first binding `bindings_named` finds at the scope of `expr`, the
+local a simple name there refers to, which flow and inference
+refinements resolve names through. `BodyScopes::is_try_resource` is a
+lookup in the set of `try` resource bindings built with the scopes.
+`BodyScopes::encloses` and `BodyScopes::strictly_encloses` compare two
+intervals. Outside `vlie-hir` a scope's parent is read with
+`ScopeData::parent`, which `BodyScopes::enclosing` steps through too and
+which counts each step as `scope_steps`: a walk outward that the index
+doesn't answer costs the depth of the tree, and the body-scaling test
+(`SPC-0830`) shows one in a per-body pass. Scope indices are relative to
+their own arena: the same raw index can name a scope of another body, so
+a caller passes only scopes of the body whose index it reads, and an
+index beyond the arena finds nothing. `BodyScopes::without_bindings_of`
+builds the tree with the bindings of some scopes removed, and its index
+with it.
 
 #### Java lowering highlights
 
@@ -859,26 +859,27 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
   `O(log n)` (fitting typical 0–32-entry bodies in 1–2 cache lines),
   allocating zero bytes when empty, keeping the last value on duplicate
   keys, and providing deterministic `PartialEq` for Salsa backdating.
-- Rare side tables (`call_candidates`, a sparse map from a failed or
-  ambiguous call to its owned candidate declaration IDs,
-  `method_ref_resolutions`, `constructor_resolutions`,
+- The rare side tables (`method_type_args`, `call_candidates`, a sparse
+  map from a failed or ambiguous call to its owned candidate declaration
+  IDs, `method_ref_resolutions`, `constructor_resolutions`,
   `type_ref_resolutions` stored as a sorted
   `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by
   `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`,
   `final_bindings`, `record_component_types`,
   `anonymous_creation_throws`, `anonymous_supertypes`,
   `serializable_functions`, `compound_assign_operators`,
-  `implicit_return_calls`, the sparse map from a Kotlin expression to
-  the function or property body that supplies its implicit type,
   `lambdas_called_in_place`, `lambda_receivers`,
-  `discarded_lambda_values`, `class_facts`, `smart_casts`,
-  `value_callees`, and `implicit_returns_read`, the Kotlin function and
-  property bodies whose omitted types the walk reads, stored as a
-  `Box<[FunctionLoc<'db>]>` deduplicated and sorted by interned id) live
-  behind `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None`
-  whenever all rare tables are empty (`InferenceExtras::is_empty`,
-  checked by `InferenceResult::new`), so a body that reads one implicit
-  return type keeps the allocation alive on that table alone.
+  `discarded_lambda_values`, `converted_lambda_params`, `class_facts`,
+  `class_implicit_params`, `smart_casts`, `value_callees`,
+  `implicit_return_calls`, the sparse map from a Kotlin expression to
+  the function or property body that supplies its implicit type, and
+  `implicit_returns_read`, the Kotlin function and property bodies whose
+  omitted types the walk reads, stored as a `Box<[FunctionLoc<'db>]>`
+  deduplicated and sorted by interned id) live behind
+  `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever
+  every table is empty (`InferenceExtras::is_empty`, checked by
+  `InferenceResult::new`), so a body that reads one implicit return type
+  keeps the allocation alive on that table alone.
 
 ### HIR diagnostics
 
@@ -915,6 +916,18 @@ either rejected by syntax or semantic checks or fixed as a lowering bug.
   references, and the scope of each local class) on demand from the
   lowered body and CST, so `vlie-infer` holds zero `full_cst`
   dependencies and does not compete for `full_cst` LRU capacity.
+  `KotlinSites::implicit_it` links each name `it`, and each bare call
+  `it(..)`, to the innermost lambda around it that is written without a
+  parameter list (`ParameterlessLambda::Own`), and
+  `KotlinSites::parameterless_lambda_around` gives the next one around
+  such a lambda, a step counted as `scope_steps`. A link that leaves the
+  body of a local or anonymous class's member is
+  `ParameterlessLambda::Enclosing`, and `KotlinSites::class_lambdas` of
+  the declaring body links each class it declares to the innermost such
+  lambda around the class, where the member's link goes on. Whether a
+  lambda takes an implicit parameter depends on its expected type, so
+  lowering declares no binding for `it` and inference reads the links
+  (`SPC-0560`).
 - **Inference dispatch:** `inference` routes cyclic-eligible bodies
   (those declaring local/anonymous classes or Kotlin expression bodies
   without declared return types) to fixpoint `inference_cyclic` (no LRU)

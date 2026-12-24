@@ -1234,6 +1234,7 @@ hint with the inferred return type after the parameter list.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/tests/inlay_hints.rs]
 
 For a lambda parameter without a written type, the server MUST return an
 inlay hint with the inferred parameter type.
@@ -1387,7 +1388,10 @@ or item tree with synthetic members marked by origin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetIsTheOuterOne.kt,
+  tests/diagnostics/kotlin/11-call-application/ExplicitEmptyParameterListTakesNoParameter.kt]
 
 The Kotlin analyzer MUST report unresolved references at callees, bare
 names, dotted qualifier segments, and member accesses, without flagging

@@ -323,9 +323,10 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   (`val m: Map<String, (Int) -> Unit> = mapOf("" to { a -> })`), which
   kotlinc infers the nested calls with, and for synthetic
   `$destructuredN` bindings. This check inspects explicit deferred
-  lambda parameters and does not cover implicit `it` or
-  extension-function-type receivers. Lambda parameter type annotations
-  are lowered into `Expr::Lambda::param_types` by
+  lambda parameters. It does not cover extension-function-type receivers
+  or the implicit `it`, which no lambda without an expected function
+  type has (`SPC-0560`). Lambda parameter type annotations are lowered
+  into `Expr::Lambda::param_types` by
   `lower_kt_lambda_param`/`lower_kt_lambda_expr`. (REQ-6056)
 - Message:
   `"Cannot infer a type for parameter '{0}'. Declare it explicitly."`

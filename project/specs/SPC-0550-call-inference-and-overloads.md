@@ -163,7 +163,7 @@ invocation inference has a `Candidate<'db>` signature:
 Java calls follow JLS §15.12.2 and §18.5:
 
 1. `java_call::schedule_call` evaluates the outer instance (if any),
-   receiver, and every argument with `PushExpected(None)` — no target is
+   receiver, and every argument with no expected type — no target is
    guessed from candidates before selection. Standalone expressions get
    their types; explicitly typed lambdas are attributed with their
    declared parameters; nested generic invocations and diamonds keep
@@ -212,7 +212,7 @@ Both receiver-member and scope-resolved overload selection map named
 arguments, omitted defaults, and varargs to the call’s argument order
 before comparing applicability:
 
-1. Evaluate the receiver standalone (`PushExpected(None)`).
+1. Evaluate the receiver standalone, with no expected type.
 2. Pre-resolve per-argument expected types via `resolve_call_signature`
    / `class_call_signature` (walking supertypes when inherited,
    REQ-2301, REQ-5776), filtering candidates by `potentially_applicable`

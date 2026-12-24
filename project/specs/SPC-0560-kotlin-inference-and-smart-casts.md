@@ -39,10 +39,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/writes.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/contracts.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/writes.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/contracts.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, suspend-lambda
@@ -158,18 +158,31 @@ return the property's type with receiver arguments substituted.
   (`kotlin_sam_target`) binds its written parameter types and records
   the interface type when the interface's method takes as many
   parameters, or one parameter for a lambda written without a parameter
-  list (`KotlinSites::implicit_parameter_lambdas`), which takes it as
-  `it`: `{ }` passed for a Java `Runnable` is a `Runnable`, and
+  list (`KotlinSites::is_parameterless_lambda`), which takes it as `it`:
+  `{ }` passed for a Java `Runnable` is a `Runnable`, and
   `{ it.isEmpty() }` or `{ true }` for a
   `fun interface Check { fun test(value: String): Boolean }` is a
-  `Check`. An anonymous `fun` and an explicit empty parameter list
-  `{ -> true }` get no implicit parameter. In both cases an unsolved SAM
-  return type argument is refined from the inferred body type via
-  `refine_sam_return_type_arg`. `descriptor` reads the interface with
-  the body's `SamRule` (`InferenceContext::sam_rule`, `SPC-0510`): a
-  Kotlin lambda converts to a Kotlin `fun interface`, to a Java
-  single-abstract-method interface (`Runnable`, `Comparator`, sealed
-  ones included), and through Kotlin's function-type classes
+  `Check`, whose `it` is a `String`. An anonymous `fun` and an explicit
+  empty parameter list `{ -> true }` get no implicit parameter, and
+  overload resolution counts `{ -> true }` as a function of no
+  parameter, so it rules out a candidate that expects one
+  (`literal_meets_function_type`). A lambda whose target is a Kotlin
+  function-type class (`kotlin.Function1` or
+  `kotlin.jvm.functions.Function1`, as a compiled member or an inherited
+  type argument spells it) is a function of that type and records
+  `TypeKind::Function`. The lambda of a SAM constructor
+  (`Check { it.isEmpty() }`, also qualified as `Outer.Check { }` or
+  `java.util.function.Function<Box, Int> { }`) has the interface
+  method's function type as its expected type
+  (`sam_constructor_parameter`), at the type arguments the call writes,
+  else at those of the interface type the call is expected to give. In
+  both cases an unsolved SAM return type argument is refined from the
+  inferred body type via `refine_sam_return_type_arg`. `descriptor`
+  reads the interface with the body's `SamRule`
+  (`InferenceContext::sam_rule`, `SPC-0510`): a Kotlin lambda converts
+  to a Kotlin `fun interface`, to a Java single-abstract-method
+  interface (`Runnable`, `Comparator`, sealed ones included), and
+  through Kotlin's function-type classes
   (`kotlin.jvm.functions.Function1` in a Java signature), and to no
   Kotlin interface declared without `fun` (`REQ-2058`), whether declared
   in source or read from a class file (`kotlin.Comparable`,
@@ -224,16 +237,19 @@ return the property's type with receiver arguments substituted.
   (`REQ-8467`, `REQ-2401`).
 - **Lambda inference cases (`walk/func.rs`, `walk/entry.rs`)**:
 - **Case A**: Every parameter type is explicit in source (including
-  zero-parameter lambdas); the body is inferred immediately. The lambda
-  records the interface type when it is a Kotlin lambda whose expected
-  type is a functional interface of its arity, or of one parameter for a
-  lambda written without a parameter list. Otherwise it records
-  `TypeKind::Function`, whose result is a written return type or else
-  the body's type (`kotlin_literal_result` for a numeric literal result:
-  the expected function type's result when the literal fits it, `Long`
-  for `{ 1 }` passed as a `() -> Long`, and else the Kotlin class of the
-  literal's own type, `Int` for `{ other: Int -> 0 }`). A Kotlin lambda
-  literal is `suspend` when its expected function type is, so
+  zero-parameter lambdas and lambdas written without a parameter list);
+  the body is inferred immediately. A lambda without a parameter list
+  whose expected type is a function type of one parameter records the
+  function type with that parameter, whether or not its body reads `it`.
+  The lambda records the interface type when it is a Kotlin lambda whose
+  expected type is a functional interface of its arity, or of one
+  parameter for a lambda written without a parameter list. Otherwise it
+  records `TypeKind::Function`, whose result is a written return type or
+  else the body's type (`kotlin_literal_result` for a numeric literal
+  result: the expected function type's result when the literal fits it,
+  `Long` for `{ 1 }` passed as a `() -> Long`, and else the Kotlin class
+  of the literal's own type, `Int` for `{ other: Int -> 0 }`). A Kotlin
+  lambda literal is `suspend` when its expected function type is, so
   `val s: suspend () -> Int = { 1 }` is clean; an anonymous `fun` never
   is.
 - **Case B**: Parameter types come from an expected `TypeKind::Function`
@@ -248,6 +264,64 @@ return the property's type with receiver arguments substituted.
   unconstrained non-synthetic lambda parameters unless the enclosing
   call itself failed to resolve or a call around it has an expected type
   (`targeted_calls`).
+- **Implicit parameter `it` (`walk/implicit_it.rs`, `walk/func.rs`,
+  `walk/resolve.rs`, `walk/call.rs`, `REQ-8482`)**: A lambda written
+  without a parameter list takes an implicit parameter `it` only where
+  its target is a function type or a functional interface's method of
+  one parameter besides a receiver. When `schedule_lambda` reaches such
+  a lambda, `implicit_it::enter` decides what its target gives: the
+  parameter's type (`ImplicitParam::Typed`), no parameter (`Absent`), or
+  nothing that inference can tell (`Unknown`).
+- **Targets that give no `it`**: The parameter is `Absent` when the
+  target takes none or several parameters, when it is a type Kotlin
+  makes no function of (`Any`, a plain interface, `Function<R>`, a type
+  parameter with such bounds), and when there is no target at all
+  (`implicit_it::gives_no_target`): the initializer of a `val` without a
+  written type, an expression body without a written result, the operand
+  of a cast or of `==`, or an argument whose type variable nothing else
+  informs, as in `listOf({ it })` or `run { { it } }`. The parameter is
+  `Unknown`, and nothing is reported, when the call around the lambda
+  resolves to no function or its candidates expect different types. The
+  frames of `expected_stack` keep the two apart: `Expected::Nothing` and
+  `Expected::Inferred` (the result of a declaration that writes no type)
+  say that nothing is expected, `Expected::Type` holds the expected
+  type, and `Expected::Unknown` says that inference couldn't tell it. A
+  sibling result of a function type informs a lambda in an `if`, `when`,
+  `try` or elvis expression (`implicit_it::informed_frame`), and a
+  `return` with such a value informs the other results of its lambda, so
+  neither lambda counts as one without a target.
+- **What a name `it` means**: `InferenceContext::implicit_its` holds,
+  for each lambda without a parameter list, the implicit parameter that
+  `it` names directly inside it: its own, or for an `Absent` one that of
+  the lambda around it, which the walk types first. A name `it` and a
+  bare call `it(..)` read the entry of the innermost such lambda around
+  them (`KotlinSites::implicit_it`, `SPC-0610`), past every lambda with
+  a parameter list. So `it` in `{ y -> it }`, `{ -> it }`,
+  `{ val task = { it } }` or a lambda passed for `() -> Unit` is the
+  parameter of the lambda around it, at one lookup for each use however
+  deep the lambdas nest (`REQ-8530`). The lambda's parameter hides an
+  `it` declared around the lambda, and a local or parameter `it`
+  declared inside the lambda hides the lambda's. An `it` with a known
+  type has it, narrowed by the smart casts keyed by its lambda, and
+  `it(..)` calls the value. An `Unknown` one has an unknown type and
+  reports nothing. An `it` that no lambda takes resolves as any other
+  name, so it reports `K06004` when nothing else declares it
+  (`SPC-1570`).
+- **`it` in the members of a nested class**: Where a body declares a
+  local or anonymous class, `implicit_it::record_at_class` records what
+  `it` names there, with the smart casts in force, as
+  `InferenceExtras::class_implicit_params`. The body of a member reads
+  its declaring body's entry (`ParameterlessLambda::Enclosing`,
+  `walk/class_facts.rs`) through the query that also gives it the
+  class's flow facts, whose cycle recovery yields `Unknown`. The
+  parameter comes before a member of the class named `it`, as a captured
+  local does, and after the member's own parameters and locals. A class
+  nested in such a member passes the parameter on.
+- A lambda without a parameter list never takes Case C, since `kotlinc`
+  gives a lambda with no expected function type no implicit parameter to
+  infer. `InferenceResult::implicit_lambda_param` gives consumers the
+  parameter's type for a lambda of a function type and for one converted
+  to an interface.
 - **Local functions and function values (`REQ-6887`)**: A local
   function's name has the type its signature declares while its body is
   typed, so a recursive call has the declared result; one with an
@@ -267,11 +341,12 @@ return the property's type with receiver arguments substituted.
   bare call can invoke comes before every literal's receiver.
 - **Scope functions (`walk/func.rs`, `walk/call.rs`)**: Value-parameter
   scope functions (`let`, `also`, and user-defined equivalents such as
-  `fun <T, R> T.myLet(block: (T) -> R): R`) solve `T` from the receiver
-  and type `it` through Case B. Receiver-lambda scope functions
-  (`myRun`, `myApply` with `block: T. -> R`) populate
-  `lambda_receiver_scopes`. In a safe call, `x?.let { }`, the receiver's
-  type holds no null (`InferenceContext::call_receiver_ty`).
+  `fun <T, R> T.myLet(block: (T) -> R): R`) solve `T` from the receiver,
+  which gives the lambda's written parameter (Case B) or its implicit
+  `it` (Case A) its type. Receiver-lambda scope functions (`myRun`,
+  `myApply` with `block: T. -> R`) populate `lambda_receiver_scopes`. In
+  a safe call, `x?.let { }`, the receiver's type holds no null
+  (`InferenceContext::call_receiver_ty`).
 - **Operator conventions (`walk/operator_call.rs`, `walk/invoke.rs`)**:
   `+`, `-`, `*`, `/`, `%`, unary `-`, `+` and `!`, `in`, `!in`, `a[i]`
   and the call `a()` of a value whose type is no function type are typed
@@ -290,7 +365,14 @@ return the property's type with receiver arguments substituted.
   and `!in` are `Boolean`. The reports of the synthetic call are
   dropped, since an operator has its own nullable-receiver check
   (`K12005`, `SPC-1630`). An operator that resolves to no function keeps
-  its operand's type, or is of an unknown type for `a[i]`.
+  its operand's type, or is of an unknown type for `a[i]`. A lambda or
+  callable reference that is the argument of `a[i]`, `a + b`, the other
+  arithmetic operators or a compound assignment `a += b` waits for the
+  receiving operand's type (`schedule_argument`,
+  `PostStep::OperatorCallback`) and takes the parameter type of the
+  convention's function as its expected type, as an argument of a named
+  call does. A compound assignment asks `plusAssign` first and `plus`
+  next.
 - **Built-in operators (`operator_call::built_in_arithmetic`,
   `built_in_sign`)**: The operators of the number classes, `Boolean`,
   `Char` and `String` are typed by the walk. The wider operand decides
@@ -313,8 +395,14 @@ return the property's type with receiver arguments substituted.
   position, and a parameter with a default value can be left out. The
   call's type is unknown when none does. A `vararg` parameter is an
   array in the function's body and takes each argument by its element
-  type. A lambda or reference argument of the call of a value of a class
-  type takes its expected type from the class's `invoke` operator.
+  type. A lambda or reference argument of the call of a value of a
+  function type takes its expected type from that type's parameter,
+  whether the value is called by its name, through a receiver or as
+  `it`: in `it { it.size() }` with `it` a `((Box) -> Int) -> Unit`, the
+  inner `it` is a `Box`. One of the call of a value of a class type
+  takes it from the class's `invoke` operator. An argument of a compiled
+  function's `vararg` parameter takes the array's element type, unless
+  it is a spread.
 - **Callable references (`walk/func.rs`, `walk/callable_ref.rs`)**:
   `::f` finds a local, top-level or enclosing-class function by its
   simple name and is typed as its function type. `x::f` takes the
@@ -439,6 +527,7 @@ pub(crate) enum NarrowTarget<'db> {
         kind: vlie_hir::ImplicitReceiverKind,
         name: smol_str::SmolStr,
     },
+    ImplicitIt(ParameterlessLambda<'db>),
 }
 
 pub(crate) enum Narrowing<'db> {
@@ -450,14 +539,16 @@ pub(crate) enum Narrowing<'db> {
 
 #### Facts and writes
 
-- `resolve_narrow_target` keys a local by its binding and a property by
-  its receiver (or declaring owner for non-instance properties such as
-  top-level file-facade properties) and name. A bare `p`, `this.p` and a
-  labeled `this@label.p` share facts only when they select the same
-  receiver. An extension receiver and a class dispatch receiver remain
-  distinct even when their types coincide. Reads use the resolved path,
-  and the write prepass uses the same lookup before the path is typed.
-  The member read checks stability as described in `SPC-1680`.
+- `resolve_narrow_target` keys a local by its binding, a lambda's
+  implicit parameter `it` by the lambda that takes it, so a fact holds
+  in the lambdas nested in it, and a property by its receiver (or
+  declaring owner for non-instance properties such as top-level
+  file-facade properties) and name. A bare `p`, `this.p` and a labeled
+  `this@label.p` share facts only when they select the same receiver. An
+  extension receiver and a class dispatch receiver remain distinct even
+  when their types coincide. Reads use the resolved path, and the write
+  prepass uses the same lookup before the path is typed. The member read
+  checks stability as described in `SPC-1680`.
 - `extract_narrowings` walks conditions with an explicit worklist. A
   Kotlin `x is T` supplies `IsType(T)` on success and `IsNotType(T)` on
   failure. A negated test swaps the facts. Pattern bindings receive the

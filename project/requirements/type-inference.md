@@ -314,7 +314,8 @@ phase and re-analyze it if its variable is resolved by then.
   tests/diagnostics/kotlin/10-type-inference/OperatorResultsAreTypedFromTheirFunctions.kt,
   tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt,
   tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsClean.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsFlagged.kt]
+  tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt]
 
 An index read `a[i]` MUST type as the return of the receiver's `get`
 operator, found through the receiver's supertypes, with the receiver's
@@ -1916,7 +1917,9 @@ Java overload resolution MUST treat a `T...` parameter as variadic and a
 - verification: behavioural
 - tests: [tests/layers/types/kotlin/SamConversion.kt,
   tests/layers/types/java/LambdaToKotlinInterfaceWithoutFun.java,
-  tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt]
+  tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt,
+  tests/layers/types/kotlin/ImplicitIt.kt,
+  tests/diagnostics/kotlin/10-type-inference/SamConstructorLambdasTakeTheInterfacesParameters.kt]
 
 SAM conversion MUST type the converted lambda as the SAM interface type,
 for any interface with exactly one abstract method.
@@ -2043,7 +2046,9 @@ cleanly with javac and kotlinc.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/08-type-compatibility/LocalFunctionSignatures.kt]
+  [tests/diagnostics/kotlin/08-type-compatibility/LocalFunctionSignatures.kt,
+  tests/diagnostics/kotlin/10-type-inference/FunctionValueTypesItsCallbacks.kt,
+  tests/layers/types/kotlin/ImplicitIt.kt]
 
 A call to a Kotlin local function, from its own body too, and a call
 through a value of a function type MUST have the declared or inferred

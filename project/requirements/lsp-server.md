@@ -990,6 +990,20 @@ A file can hold hundreds of declarations and the editor shows only the
 visible ones, so counting every lens up front wastes a workspace search
 on each lens nobody sees.
 
+## REQ-9942
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs]
+
+`codeLens/resolve` MUST return `-32801 ContentModified` when the lens's
+document is gone, or when its text has changed and the declaration no
+longer resolves at the listed range. When the text matches the listed
+lens's content hash or the declaration still resolves at the listed
+range, the server MUST compute the current count.
+
 ## REQ-9840
 
 - class: functional

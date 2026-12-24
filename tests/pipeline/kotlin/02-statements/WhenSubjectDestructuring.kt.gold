@@ -351,13 +351,13 @@ Scopes {
   <no range>  <?>                   Call                String
   <no range>  <?>                   Literal             Boolean
   125..129    "name"                Path                String
-  120..130    " bar(name)"          Call                <error>
+  120..130    " bar(name)"          Call                Unit
   <no range>  <?>                   Literal             String
   151..157    "\"none\""            StringConcat        String
-  146..158    " bar(\"none\")"      Call                <error>
-  72..164     ""                    Match               <error>
-  <no range>  <?>                   Block               <error>
-  44..166     " {"                  Block               <error>
+  146..158    " bar(\"none\")"      Call                Unit
+  72..164     ""                    Match               Unit
+  <no range>  <?>                   Block               Unit
+  44..166     " {"                  Block               Unit
 
 ## Inference: bar
   183..186    " {}"                 Block               Unit

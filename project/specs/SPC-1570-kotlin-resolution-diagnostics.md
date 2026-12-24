@@ -36,9 +36,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (231 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 107 firing `K06*` across 14
-  codes, 116 clean negatives and 8 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (240 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 113 firing `K06*` across 14
+  codes, 118 clean negatives and 9 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -234,10 +234,17 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   variables, implicit receivers, class members, extensions, top-level
   functions, import-map names, a same-file top-level property, an
   in-scope type or type parameter, a same-file classifier or enum entry,
-  an enclosing `context(...)` parameter, `it` in a parameterless lambda,
-  and primary-constructor `val`/`var` parameters. A name unresolved only
-  because the environment lacks a stdlib member table (`length`,
-  `println`) reports like any other unresolved reference.
+  an enclosing `context(...)` parameter, `it` in a lambda without a
+  parameter list whose expected type gives it one parameter or is
+  unknown (`SPC-0560`), and primary-constructor `val`/`var` parameters.
+  A name unresolved only because the environment lacks a stdlib member
+  table (`length`, `println`) reports like any other unresolved
+  reference. An `it` reports when no lambda around it, including one
+  around the class whose member holds it, takes an implicit parameter:
+  in `{ -> it }`, `{ box -> it }`, a lambda whose expected type takes no
+  parameter or several, and a lambda without a target or with one that
+  is no function type, as in `val f = { it }`, `val f: Any = { it }` and
+  `listOf({ it })`.
 - A call `x.p(…)` that no member function `p` takes reads the property
   `p` that the class of `x` or a supertype declares, and invokes its
   value. A class name as the receiver reads its companion object's

@@ -543,18 +543,31 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
 
 `ScopeKind` has nine variants:
 
-| Variant       | Created by                                                                                                                                                                                                                   |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Function`    | Root function, method, constructor, or initializer scope (parameters live here).                                                                                                                                             |
-| `Block`       | `{ }` block statement, Kotlin block body, initializer block, or Kotlin local declaration continuation.                                                                                                                       |
-| `Declaration` | Remainder of a Java block or switch block after a local variable declaration (JLS 6.3).                                                                                                                                      |
-| `For`         | Java `for`-loop init bindings outliving the loop body (`REQ-2541`) and Kotlin `for` iteration and destructuring component bindings (`REQ-2540`).                                                                             |
-| `Lambda`      | Lambda literal parameters (`REQ-2542`, including Kotlin's implicit `it`) and Kotlin local function parameters and body (`lower_kt_local_fun`, which binds the local function's own name in the enclosing scope, `REQ-2543`). |
-| `When`        | Kotlin `when` expression subject binding.                                                                                                                                                                                    |
-| `Catch`       | `catch` clause exception parameter.                                                                                                                                                                                          |
-| `TryResource` | Java `try`-with-resources header bindings (JLS 14.20.3).                                                                                                                                                                     |
-| `Pattern`     | Java pattern-variable scope (JLS 6.3.1, 6.3.2), optionally carrying `introduced_by: Option<PatternIntroduction<'db>>` (`REQ-2544`).                                                                                          |
+| Variant       | Created by                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Function`    | Root function, method, constructor, or initializer scope (parameters live here).                                                                                                           |
+| `Block`       | `{ }` block statement, Kotlin block body, initializer block, or Kotlin local declaration continuation.                                                                                     |
+| `Declaration` | Remainder of a Java block or switch block after a local variable declaration (JLS 6.3).                                                                                                    |
+| `For`         | Java `for`-loop init bindings outliving the loop body (`REQ-2541`) and Kotlin `for` iteration and destructuring component bindings (`REQ-2540`).                                           |
+| `Lambda`      | Lambda literal parameters (`REQ-2542`) and Kotlin local function parameters and body (`lower_kt_local_fun`, which binds the local function's own name in the enclosing scope, `REQ-2543`). |
+| `When`        | Kotlin `when` expression subject binding.                                                                                                                                                  |
+| `Catch`       | `catch` clause exception parameter.                                                                                                                                                        |
+| `TryResource` | Java `try`-with-resources header bindings (JLS 14.20.3).                                                                                                                                   |
+| `Pattern`     | Java pattern-variable scope (JLS 6.3.1, 6.3.2), optionally carrying `introduced_by: Option<PatternIntroduction<'db>>` (`REQ-2544`).                                                        |
 
+- **Kotlin implicit lambda parameter**: The `Lambda` scope of a lambda
+  written without a parameter list holds no binding for `it`, because
+  the lambda takes one only where its expected type is a function type
+  or a functional interface of one parameter, which lowering doesn't
+  know. Lowering links each name `it` to the lambdas around it
+  (`KotlinSites`, `SPC-0610`), and inference picks the innermost one
+  whose target gives it the parameter (`SPC-0560`). Lexically, the
+  parameter behaves as a binding of that lambda's scope: it hides an
+  `it` declared around the lambda, a local or parameter `it` declared
+  inside the lambda hides it, and lambdas nested in it and the members
+  of a local or anonymous class see it unless they have an `it` of their
+  own. A lambda that takes no implicit parameter is transparent to the
+  name.
 - **Pattern-scope completion (`completion.rs`)**: For a Java `Pattern`
   scope opened after an `if` or loop, lowering records a
   `PatternIntroduction` (`IntroductionRule::If { abrupt, normal }` or

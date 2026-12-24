@@ -192,7 +192,9 @@ Raw tokens remain accessible for trivia attachment by `TreeSink`.
   `pending_split: Option<SyntaxKind>`, `mode: ParseMode`
 - Language/nesting context: `newline_depth` (Kotlin; `0` means newlines
   are significant), `no_inferred_lambda` (Java `when` guards),
-  `no_trailing_lambda` (Kotlin delegation), `class_body_depth`,
+  `no_trailing_lambda` (Kotlin delegation, where a `{` after `by expr`
+  starts the class body; off inside the expression's brackets, so
+  `by (Sizer { 1 }) { }` keeps its lambda), `class_body_depth`,
   `function_body_depth`, `class_body_inside_function_depth`,
   `method_body_required`, `implicit_no_body_depth`
 - Diagnostic state: `error_count` (capped at
