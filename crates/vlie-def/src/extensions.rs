@@ -838,7 +838,10 @@ fn api_type(ty: &TypeRef) -> api::Type {
             args: Vec::new(),
             nullable: nullness(*nullable),
         },
-        TypeRef::Array { element } => api::Type::Array(Box::new(api_type(element))),
+        TypeRef::Array { element, nullable } => api::Type::Array {
+            element: Box::new(api_type(element)),
+            nullable: nullness(*nullable),
+        },
         TypeRef::Primitive(p) => api::Type::Primitive(primitive_name(*p).into()),
         TypeRef::Wildcard { bound } => api::Type::Wildcard {
             bound: bound.as_ref().map(|(direction, t)| {
@@ -876,7 +879,8 @@ fn type_ref(ty: &api::Type) -> TypeRef {
             }
         }
         api::Type::Primitive(name) => primitive_of(name).map_or(TypeRef::Error, TypeRef::Primitive),
-        api::Type::Array(element) => TypeRef::Array {
+        api::Type::Array { element, nullable } => TypeRef::Array {
+            nullable: nullability(*nullable),
             element: Box::new(type_ref(element)),
         },
         api::Type::Wildcard { bound } => TypeRef::Wildcard {

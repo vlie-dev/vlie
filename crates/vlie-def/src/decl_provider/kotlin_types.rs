@@ -49,6 +49,7 @@ impl TypeDecl {
                 .map(|p| {
                     if let Some(element) = &p.vararg_element_type {
                         TypeRef::Array {
+                            nullable: vlie_types::Nullability::Unknown,
                             element: Box::new(declared(element)),
                         }
                     } else {

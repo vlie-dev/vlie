@@ -448,15 +448,15 @@ Body {
     Idx::<Pat<'_>>(8) = Pat::Bind(Idx::<Binding<'_>>(8)) @Some(CstPtr { range: 291..307, kind: DECLARATOR })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Array { element: Named { qualifier: [], name: Name("TIFFTagSet"), type_args: [], qualifier_args: [], nullable: Unknown } }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 75..100, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Array { element: Named { qualifier: [], name: Name("TIFFTagSet"), type_args: [], qualifier_args: [], nullable: Unknown } }, init: Some(Idx::<Expr<'_>>(2)), mut: true) @Some(CstPtr { range: 101..145, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Array { element: Named { qualifier: [], name: Name("TIFFTagSet"), type_args: [], qualifier_args: [], nullable: Unknown } }, init: Some(Idx::<Expr<'_>>(4)), mut: true) @Some(CstPtr { range: 146..189, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Array { element: Primitive(Int) }, init: Some(Idx::<Expr<'_>>(7)), mut: true) @Some(CstPtr { range: 202..215, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Array { element: Primitive(Int) }, init: Some(Idx::<Expr<'_>>(9)), mut: true) @Some(CstPtr { range: 216..226, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(5) = Stmt::Let(pat: Idx::<Pat<'_>>(5), type_ref: Array { element: Array { element: Primitive(Int) } }, init: Some(Idx::<Expr<'_>>(12)), mut: true) @Some(CstPtr { range: 227..241, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Array { element: Named { qualifier: [], name: Name("TIFFTagSet"), type_args: [], qualifier_args: [], nullable: Unknown }, nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 75..100, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Array { element: Named { qualifier: [], name: Name("TIFFTagSet"), type_args: [], qualifier_args: [], nullable: Unknown }, nullable: Unknown }, init: Some(Idx::<Expr<'_>>(2)), mut: true) @Some(CstPtr { range: 101..145, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Array { element: Named { qualifier: [], name: Name("TIFFTagSet"), type_args: [], qualifier_args: [], nullable: Unknown }, nullable: Unknown }, init: Some(Idx::<Expr<'_>>(4)), mut: true) @Some(CstPtr { range: 146..189, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Array { element: Primitive(Int), nullable: Unknown }, init: Some(Idx::<Expr<'_>>(7)), mut: true) @Some(CstPtr { range: 202..215, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Array { element: Primitive(Int), nullable: Unknown }, init: Some(Idx::<Expr<'_>>(9)), mut: true) @Some(CstPtr { range: 216..226, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(5) = Stmt::Let(pat: Idx::<Pat<'_>>(5), type_ref: Array { element: Array { element: Primitive(Int), nullable: Unknown }, nullable: Unknown }, init: Some(Idx::<Expr<'_>>(12)), mut: true) @Some(CstPtr { range: 227..241, kind: DECLARATOR })
     Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(6), type_ref: Primitive(Char), init: Some(Idx::<Expr<'_>>(13)), mut: true) @Some(CstPtr { range: 255..264, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(7) = Stmt::Let(pat: Idx::<Pat<'_>>(7), type_ref: Array { element: Primitive(Char) }, init: Some(Idx::<Expr<'_>>(15)), mut: true) @Some(CstPtr { range: 278..290, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(8) = Stmt::Let(pat: Idx::<Pat<'_>>(8), type_ref: Array { element: Array { element: Primitive(Char) } }, init: Some(Idx::<Expr<'_>>(18)), mut: true) @Some(CstPtr { range: 291..307, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(7) = Stmt::Let(pat: Idx::<Pat<'_>>(7), type_ref: Array { element: Primitive(Char), nullable: Unknown }, init: Some(Idx::<Expr<'_>>(15)), mut: true) @Some(CstPtr { range: 278..290, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(8) = Stmt::Let(pat: Idx::<Pat<'_>>(8), type_ref: Array { element: Array { element: Primitive(Char), nullable: Unknown }, nullable: Unknown }, init: Some(Idx::<Expr<'_>>(18)), mut: true) @Some(CstPtr { range: 291..307, kind: DECLARATOR })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::ArrayInit(None, []) @Some(CstPtr { range: 97..100, kind: ARRAY_INIT_EXPR })

@@ -667,7 +667,7 @@ fn written_erasure(ty: &vlie_def::TypeRef) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join("."),
         ),
-        vlie_def::TypeRef::Array { element } => written_erasure(element).map(|e| e + "[]"),
+        vlie_def::TypeRef::Array { element, .. } => written_erasure(element).map(|e| e + "[]"),
         vlie_def::TypeRef::Primitive(primitive) => Some(format!("{primitive:?}")),
         _ => None,
     }

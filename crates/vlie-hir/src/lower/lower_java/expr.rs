@@ -1245,6 +1245,7 @@ fn primitive_name_expr_type_ref(node: &SyntaxNode) -> Option<TypeRef> {
         .count();
     Some(
         (0..dims).fold(TypeRef::Primitive(prim), |element, _| TypeRef::Array {
+            nullable: vlie_types::Nullability::Unknown,
             element: Box::new(element),
         }),
     )

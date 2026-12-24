@@ -575,7 +575,7 @@ Body {
     Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(20)) @None
     Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(21)) @Some(CstPtr { range: 309..424, kind: FOR_EACH_STMT })
     Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(28)) @None
-    Idx::<Stmt<'_>>(10) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Array { element: Primitive(Int) }, init: Some(Idx::<Expr<'_>>(29)), mut: false) @None
+    Idx::<Stmt<'_>>(10) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Array { element: Primitive(Int), nullable: Unknown }, init: Some(Idx::<Expr<'_>>(29)), mut: false) @None
     Idx::<Stmt<'_>>(11) = Stmt::Expr(Idx::<Expr<'_>>(22)) @None
     Idx::<Stmt<'_>>(12) = Stmt::Let(pat: Idx::<Pat<'_>>(5), init: Some(Idx::<Expr<'_>>(23)), mut: false) @None
     Idx::<Stmt<'_>>(13) = Stmt::Expr(Idx::<Expr<'_>>(31)) @None

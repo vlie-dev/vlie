@@ -919,6 +919,7 @@ A narrowing established before a loop MUST survive the loop when the loop body n
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-def/src/collector/mod.rs, tests/diagnostics/kotlin/12-nullability/JavaRecordAccessorNullability.kt, tests/layers/items/java/AnnotatedRecord.java, tests/diagnostics/kotlin/12-nullability/JSpecifyArrayElementNullability.kt, tests/diagnostics/kotlin/12-nullability/JetBrainsArrayElementNullability.kt]
 
 A Java type annotated `@NonNull` MUST resolve to not-null and one annotated `@Nullable` to nullable, while a Kotlin type without `?` resolves to not-null.
 

@@ -113,7 +113,10 @@ pub enum Type {
     },
     /// A primitive type or `void`, by its keyword.
     Primitive(SmolStr),
-    Array(Box<Type>),
+    Array {
+        element: Box<Type>,
+        nullable: Nullness,
+    },
     Wildcard {
         bound: Option<(WildcardBound, Box<Type>)>,
     },

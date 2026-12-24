@@ -378,7 +378,7 @@ Body {
     Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 180..210, kind: RETURN_STMT })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Array { element: Primitive(Long) }) @Some(CstPtr { range: 196..209, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Array { element: Primitive(Long), nullable: Unknown }) @Some(CstPtr { range: 196..209, kind: CLASS_LITERAL_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, safe: false) @Some(CstPtr { range: 187..209, kind: CAST_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 180..210, kind: RETURN_STMT })
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 178..212, kind: BLOCK })

@@ -639,13 +639,6 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) inferred_invocations: FxHashSet<ExprId<'db>>,
 }
 
-/// The nullability of an array type written in source (`T[]`, inventory row
-/// 24). Java has no nullability annotations on the array itself in this model,
-/// so the array is a platform type like every other unannotated Java
-/// reference; `NotNull` made a parameter `T[]` reject an argument whose array
-/// came back from a platform call.
-const ARRAY_TYPE_REF_NULLABILITY: Nullability = Nullability::Unknown;
-
 /// What the enclosing method/constructor expects of a `return` statement.
 #[derive(Clone)]
 pub(crate) enum ReturnExpectation<'db> {
@@ -2168,9 +2161,9 @@ pub(crate) fn resolve_type_ref_impl<'db>(
                 None => Type::new_error(db),
             }
         }
-        TypeRef::Array { element } => {
+        TypeRef::Array { element, nullable } => {
             let elem_ty = resolve_type_ref_impl(db, file_import_map, element);
-            Type::new(db, TypeKind::Array(elem_ty), ARRAY_TYPE_REF_NULLABILITY)
+            Type::new(db, TypeKind::Array(elem_ty), *nullable)
         }
         TypeRef::Annotated { inner, .. } => resolve_type_ref_impl(db, file_import_map, inner),
         TypeRef::DefinitelyNonNull(inner) => {
@@ -2376,9 +2369,9 @@ pub fn resolve_type_ref_with_owner<'db>(
                 None => Type::new_error(db),
             }
         }
-        TypeRef::Array { element } => {
+        TypeRef::Array { element, nullable } => {
             let elem_ty = resolve_type_ref_with_owner(db, file_import_map, element, owner);
-            Type::new(db, TypeKind::Array(elem_ty), ARRAY_TYPE_REF_NULLABILITY)
+            Type::new(db, TypeKind::Array(elem_ty), *nullable)
         }
         TypeRef::Annotated { inner, .. } => {
             resolve_type_ref_with_owner(db, file_import_map, inner, owner)
@@ -2853,7 +2846,7 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
                 None => Type::new_error(db),
             }
         }
-        TypeRef::Array { element } => {
+        TypeRef::Array { element, nullable } => {
             let elem_ty = resolve_type_ref_with_type_params_scoped(
                 db,
                 file_import_map,
@@ -2863,7 +2856,7 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
                 enclosing,
                 local_lookup,
             );
-            Type::new(db, TypeKind::Array(elem_ty), ARRAY_TYPE_REF_NULLABILITY)
+            Type::new(db, TypeKind::Array(elem_ty), *nullable)
         }
         TypeRef::Annotated { inner, .. } => resolve_type_ref_with_type_params_scoped(
             db,

@@ -40,8 +40,8 @@ def type_var(name):
 def primitive_type(name):
     return struct(kind = "primitive", name = name)
 
-def array_type(element):
-    return struct(kind = "array", element = element)
+def array_type(element, nullable = "unknown"):
+    return struct(kind = "array", element = element, nullable = nullable)
 
 def param(name, type, annotations = []):
     return struct(name = name, type = type, annotations = annotations)

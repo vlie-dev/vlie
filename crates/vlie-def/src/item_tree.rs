@@ -887,6 +887,10 @@ pub enum TypeRef {
     Array {
         #[rkyv(omit_bounds)]
         element: Box<TypeRef>,
+        /// Nullability of this array dimension.
+        #[serde(default = "platform_array_nullability")]
+        #[rkyv(with = WireNullability)]
+        nullable: Nullability,
     },
     Primitive(PrimitiveType),
     /// Kotlin function type: `(Params) -> Return` or `Receiver.(Params) -> Return`.
@@ -938,6 +942,10 @@ pub enum TypeRef {
     },
     /// Unresolvable (source error or elided type).
     Error,
+}
+
+fn platform_array_nullability() -> Nullability {
+    Nullability::Unknown
 }
 
 impl TypeRef {

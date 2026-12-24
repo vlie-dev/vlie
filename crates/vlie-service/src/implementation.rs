@@ -123,7 +123,7 @@ pub(crate) fn declared_type<'db>(
         _ => return None,
     };
     let ty = match ty.unannotated() {
-        vlie_def::TypeRef::Array { element } => element,
+        vlie_def::TypeRef::Array { element, .. } => element,
         ty => ty,
     };
     resolve_in(db, member.owner, ty)
@@ -472,7 +472,7 @@ fn written_erasure<'db>(
             Some(format!("L{};", binary_name(db, tid)))
         }
         vlie_def::TypeRef::Primitive(p) => Some(primitive_letter(*p).to_string()),
-        vlie_def::TypeRef::Array { element } => {
+        vlie_def::TypeRef::Array { element, .. } => {
             written_erasure(db, imports, element, enclosing).map(|inner| format!("[{inner}"))
         }
         _ => None,
@@ -491,7 +491,7 @@ fn written_matches(written: &vlie_def::TypeRef, erasure: &str) -> bool {
         vlie_def::TypeRef::Primitive(p) => {
             erasure.len() == 1 && erasure.starts_with(primitive_letter(*p))
         }
-        vlie_def::TypeRef::Array { element } => erasure
+        vlie_def::TypeRef::Array { element, .. } => erasure
             .strip_prefix('[')
             .is_some_and(|inner| written_matches(element, inner)),
         _ => false,

@@ -4677,7 +4677,7 @@ fn param_shape(r: &vlie_def::TypeRef) -> String {
     match r.unannotated() {
         TypeRef::Named { name, .. } | TypeRef::TypeVariable { name, .. } => name.to_string(),
         TypeRef::Primitive(p) => format!("{p:?}"),
-        TypeRef::Array { element } => format!("{}[]", param_shape(element)),
+        TypeRef::Array { element, .. } => format!("{}[]", param_shape(element)),
         TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => param_shape(inner),
         TypeRef::Intersection(parts) => parts.first().map(param_shape).unwrap_or_default(),
         _ => String::from("?"),

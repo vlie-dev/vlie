@@ -22,6 +22,9 @@ the source languages Vlie supports.
 | Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                | Broader refactoring support and more verified installation environments       |
 | CI and extensions | JSON and SARIF diagnostics, compiler-oracle suites, and Starlark extensions                                                    | Broader extension APIs and framework modeling                                 |
 
+Kotlin analysis honors Java source nullability annotations on record accessors,
+including accessors that return a varargs component's array.
+
 The compiler-oracle suites compare selected cases against `javac` and `kotlinc`.
 See [the project record](project/README.md) for precise behavior and coverage.
 

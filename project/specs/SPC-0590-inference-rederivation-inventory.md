@@ -73,7 +73,7 @@ This specification records the 29 regression-inventory behaviors preserved by th
 | 21  | Java enum's implicit `extends Enum<E>` is parameterized by itself (JLS §8.9) (`REQ-2420`)                       | checkstyle `Scope.isIn`                                                          |
 | 22  | Nested generic call typed jointly against enclosing target variable (JLS §18.5.2)                               | jackson `OptionalTest.roundtrip(Optional.of("test"), ...)`, `J10002`             |
 | 23  | Argument whose declared type directly extends the bound satisfies it                                            | jackson `CreatorCollector._fixAccess(newOne)`, `J10003`                          |
-| 24  | Declared Java array type has platform nullability                                                               | junit-framework `assertArrayEquals(null, ...)` x74                               |
+| 24  | Unannotated Java array type has platform nullability                                                            | junit-framework `assertArrayEquals(null, ...)` x74                               |
 | 25  | Only assignment and invocation contexts give a call a target type (JLS §15.12, §18.5.2.1)                       | jackson `CreatorCollector._fixAccess`, `(Map<?, ?>) readValue(...)`              |
 | 26  | Method's own type parameters keep declared bounds inside its body (`REQ-2425`)                                  | jackson `PropertyWriter.getAnnotation(acls)`                                     |
 | 27  | Wildcard-typed argument is captured before binding a parameter's variable (JLS §5.1.10)                         | jackson `ClassUtil.createInstance(Class<? extends ObjectIdResolver>)`            |

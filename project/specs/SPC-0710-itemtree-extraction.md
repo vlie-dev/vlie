@@ -122,6 +122,7 @@ Java 25 compact compilation units (top-level methods or fields outside any expli
 
 Declarations with their own syntax receive a `FileAstId`. Compiler-generated members without a CST node borrow an existing ID so later declarations keep their IDs (`REQ-9103`).
 
+- The synthesized field, accessor, and implicit canonical constructor parameter reuse the record component type. On a variadic component, recognized JSR-305 declaration annotations qualify the array and recognized leading type-use nullability annotations qualify the base element (SPC-0500).
 - A Java record declares a canonical constructor with the component types in header order (JLS 8.10.4). A compact constructor takes its implicit parameters from the header, including the array type and `Modifiers::VARARG` of a variadic component. It retains its own `FileAstId`, visibility, modifiers and annotations. A written parameter list, even `()`, supplies its own parameters.
 - `synthesize_record_members` supplies the canonical constructor only when no declared constructor has the canonical signature. It also supplies `private final` component fields and any missing `public` zero-argument component accessors. Each synthesized member uses the record's `FileAstId`.
 - **Java enums (`synthesize_enum_members`):** `public static E[] values` and `public static E valueOf(String)` (unless explicitly declared with matching signature) reuse the enum's `FileAstId`.

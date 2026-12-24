@@ -47,7 +47,8 @@ impl TypeRef {
                 qualifier_args: qualifier_args.iter().map(|args| list(args, f)).collect(),
                 nullable: *nullable,
             }),
-            TypeRef::Array { element } => TypeRef::Array {
+            TypeRef::Array { element, nullable } => TypeRef::Array {
+                nullable: *nullable,
                 element: Box::new(element.map_named(f)),
             },
             TypeRef::Function {

@@ -340,7 +340,7 @@ Body {
     Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(3)), mut: true) @Some(CstPtr { range: 71..78, kind: DECLARATOR })
     Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Long), init: Some(Idx::<Expr<'_>>(5)), mut: true) @Some(CstPtr { range: 92..101, kind: DECLARATOR })
     Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Primitive(Float), init: Some(Idx::<Expr<'_>>(7)), mut: true) @Some(CstPtr { range: 116..127, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Array { element: Primitive(Byte) }, init: Some(Idx::<Expr<'_>>(15)), mut: true) @Some(CstPtr { range: 143..179, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Array { element: Primitive(Byte), nullable: Unknown }, init: Some(Idx::<Expr<'_>>(15)), mut: true) @Some(CstPtr { range: 143..179, kind: DECLARATOR })
     Idx::<Stmt<'_>>(5) = Stmt::Let(pat: Idx::<Pat<'_>>(5), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(17)), mut: true) @Some(CstPtr { range: 192..201, kind: DECLARATOR })
     Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(6), type_ref: Primitive(Boolean), init: Some(Idx::<Expr<'_>>(19)), mut: true) @Some(CstPtr { range: 218..230, kind: DECLARATOR })
   ]
@@ -360,7 +360,7 @@ Body {
     Idx::<Expr<'_>>(12) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 176..177, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(13) = Expr::UnaryOp(Plus, Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 174..177, kind: UNARY_EXPR })
     Idx::<Expr<'_>>(14) = Expr::ArrayInit(None, [Idx::<Expr<'_>>(9), Idx::<Expr<'_>>(11), Idx::<Expr<'_>>(13)]) @Some(CstPtr { range: 160..179, kind: ARRAY_INIT_EXPR })
-    Idx::<Expr<'_>>(15) = Expr::ArrayNew(Array { element: Primitive(Byte) }, [], Some(Idx::<Expr<'_>>(14))) @Some(CstPtr { range: 149..179, kind: NEW_ARRAY_EXPR })
+    Idx::<Expr<'_>>(15) = Expr::ArrayNew(Array { element: Primitive(Byte), nullable: Unknown }, [], Some(Idx::<Expr<'_>>(14))) @Some(CstPtr { range: 149..179, kind: NEW_ARRAY_EXPR })
     Idx::<Expr<'_>>(16) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 200..201, kind: NAME_EXPR })
     Idx::<Expr<'_>>(17) = Expr::UnaryOp(Neg, Idx::<Expr<'_>>(16)) @Some(CstPtr { range: 198..201, kind: UNARY_EXPR })
     Idx::<Expr<'_>>(18) = Expr::Literal(Literal { kind: Bool(true) }) @Some(CstPtr { range: 226..230, kind: LITERAL_EXPR })

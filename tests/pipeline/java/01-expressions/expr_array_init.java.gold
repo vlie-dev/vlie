@@ -135,7 +135,7 @@ Body {
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 53..55, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 56..58, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::ArrayInit(None, [Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2)]) @Some(CstPtr { range: 50..59, kind: ARRAY_INIT_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::ArrayNew(Array { element: Primitive(Int) }, [], Some(Idx::<Expr<'_>>(3))) @Some(CstPtr { range: 40..59, kind: NEW_ARRAY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::ArrayNew(Array { element: Primitive(Int), nullable: Unknown }, [], Some(Idx::<Expr<'_>>(3))) @Some(CstPtr { range: 40..59, kind: NEW_ARRAY_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 22..66, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(5))

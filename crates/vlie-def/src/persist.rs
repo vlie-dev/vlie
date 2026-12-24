@@ -235,7 +235,8 @@ impl PerFileIndex for ItemTreeIndex {
     /// 18: a Java type keeps its type-use annotations, and an annotated type
     /// records which class of a qualified name they stand on.
     /// 19: a Kotlin property keeps its explicit backing field.
-    const FORMAT_VERSION: u32 = 19;
+    /// 20: preserve array nullability on type references.
+    const FORMAT_VERSION: u32 = 20;
     type Value = ItemTree;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {

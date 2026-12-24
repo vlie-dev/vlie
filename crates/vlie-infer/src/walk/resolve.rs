@@ -2761,7 +2761,7 @@ fn type_ref_mentions_name(type_ref: &vlie_def::TypeRef, is_name: &dyn Fn(&str) -
             (qualifier.is_empty() && is_name(name.as_str()))
                 || type_args.iter().any(|a| type_ref_mentions_name(a, is_name))
         }
-        TypeRef::Array { element } => type_ref_mentions_name(element, is_name),
+        TypeRef::Array { element, .. } => type_ref_mentions_name(element, is_name),
         TypeRef::Wildcard { bound } => bound
             .as_ref()
             .is_some_and(|(_, b)| type_ref_mentions_name(b, is_name)),
@@ -2791,7 +2791,7 @@ fn mentions_local_class<'db>(
             (qualifier.is_empty() && local_class_type_id(ctx, name.as_str(), at).is_some())
                 || type_args.iter().any(|a| mentions_local_class(ctx, a, at))
         }
-        TypeRef::Array { element } => mentions_local_class(ctx, element, at),
+        TypeRef::Array { element, .. } => mentions_local_class(ctx, element, at),
         TypeRef::Wildcard { bound } => bound
             .as_ref()
             .is_some_and(|(_, b)| mentions_local_class(ctx, b, at)),

@@ -478,16 +478,16 @@ Body {
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 153..174, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Array { element: Primitive(Int) }, init: Some(Idx::<Expr<'_>>(3)), mut: true) @Some(CstPtr { range: 189..207, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Array { element: Array { element: Primitive(Long) } }, init: Some(Idx::<Expr<'_>>(5)), mut: true) @Some(CstPtr { range: 225..250, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Array { element: Primitive(Int), nullable: Unknown }, init: Some(Idx::<Expr<'_>>(3)), mut: true) @Some(CstPtr { range: 189..207, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Array { element: Array { element: Primitive(Long), nullable: Unknown }, nullable: Unknown }, init: Some(Idx::<Expr<'_>>(5)), mut: true) @Some(CstPtr { range: 225..250, kind: DECLARATOR })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["d"] }) @Some(CstPtr { range: 172..174, kind: NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Cast(Idx::<Expr<'_>>(0), Annotated { annotations: [Annotation { name: Name("NonNull"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Primitive(Int) }, safe: false) @Some(CstPtr { range: 157..174, kind: CAST_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 205..207, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(3) = Expr::Cast(Idx::<Expr<'_>>(2), Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Array { element: Primitive(Int) } }, safe: false) @Some(CstPtr { range: 193..207, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Cast(Idx::<Expr<'_>>(2), Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Array { element: Primitive(Int), nullable: Unknown } }, safe: false) @Some(CstPtr { range: 193..207, kind: CAST_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 248..250, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(5) = Expr::Cast(Idx::<Expr<'_>>(4), Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Array { element: Annotated { annotations: [Annotation { name: Name("B"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Array { element: Primitive(Long) } } } }, safe: false) @Some(CstPtr { range: 229..250, kind: CAST_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Cast(Idx::<Expr<'_>>(4), Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Array { element: Annotated { annotations: [Annotation { name: Name("B"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Array { element: Primitive(Long), nullable: Unknown } }, nullable: Unknown } }, safe: false) @Some(CstPtr { range: 229..250, kind: CAST_EXPR })
     Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 139..257, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(6))

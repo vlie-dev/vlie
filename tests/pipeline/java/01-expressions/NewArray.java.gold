@@ -200,7 +200,7 @@ Body {
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 96..98, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 99..101, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::ArrayInit(None, [Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2)]) @Some(CstPtr { range: 93..102, kind: ARRAY_INIT_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::ArrayNew(Array { element: Primitive(Int) }, [], Some(Idx::<Expr<'_>>(3))) @Some(CstPtr { range: 83..102, kind: NEW_ARRAY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::ArrayNew(Array { element: Primitive(Int), nullable: Unknown }, [], Some(Idx::<Expr<'_>>(3))) @Some(CstPtr { range: 83..102, kind: NEW_ARRAY_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 76..103, kind: RETURN_STMT })
     Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 74..105, kind: BLOCK })
   ]

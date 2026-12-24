@@ -837,7 +837,7 @@ impl DeclProvider for SourceTypeDecl {
         let sole_array_param = is_native
             .then(|| match &*method.params {
                 [param] => match param.type_ref.unannotated() {
-                    TypeRef::Array { element } => match element.unannotated() {
+                    TypeRef::Array { element, .. } => match element.unannotated() {
                         TypeRef::Named {
                             qualifier,
                             name,
@@ -1504,7 +1504,7 @@ fn resolve_supertype_type_arg<'db>(
 ) -> SupertypeTypeArg<'db> {
     let arg = arg.unannotated();
     match arg {
-        TypeRef::Array { element } => {
+        TypeRef::Array { element, .. } => {
             return SupertypeTypeArg::Array(Arc::new(supertype_type_arg_from_ref(
                 db,
                 owner,
@@ -4018,6 +4018,7 @@ fn stub_type_ref_to_def_type_ref_with(
             let mut t = stub_type_ref_to_def_type_ref_with(inner, nullable);
             for _ in 0..*dims {
                 t = TypeRef::Array {
+                    nullable: vlie_types::Nullability::Unknown,
                     element: Box::new(t),
                 };
             }
@@ -4820,8 +4821,8 @@ mod tests {
         };
         let converted = stub_type_ref_to_def_type_ref(&two_d_int_array);
         match converted {
-            TypeRef::Array { element } => match *element {
-                TypeRef::Array { element: inner } => match *inner {
+            TypeRef::Array { element, .. } => match *element {
+                TypeRef::Array { element: inner, .. } => match *inner {
                     TypeRef::Primitive(_) => {}
                     other => panic!("expected the innermost element to be `int`, got {other:?}"),
                 },

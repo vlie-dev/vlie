@@ -458,7 +458,7 @@ fn stub_type_name(ty: &vlie_stubs::TypeRef) -> String {
 fn source_type_name(ty: &vlie_def::TypeRef) -> String {
     match ty {
         vlie_def::TypeRef::Named { name, .. } => name.to_string(),
-        vlie_def::TypeRef::Array { element } => {
+        vlie_def::TypeRef::Array { element, .. } => {
             format!("{}[]", source_type_name(element))
         }
         primitive @ vlie_def::TypeRef::Primitive(_) => {

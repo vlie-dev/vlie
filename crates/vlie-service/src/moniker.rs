@@ -290,7 +290,7 @@ pub(crate) fn type_variable_erasure(
 fn descriptor(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef, out: &mut String) {
     match ty {
         TypeRef::Primitive(p) => out.push(primitive_letter(*p)),
-        TypeRef::Array { element } => {
+        TypeRef::Array { element, .. } => {
             out.push('[');
             descriptor(db, owner, element, out);
         }

@@ -120,7 +120,7 @@ impl Signature {
                         }
                     }
                 }
-                TypeRef::Array { element } | TypeRef::DefinitelyNonNull(element) => {
+                TypeRef::Array { element, .. } | TypeRef::DefinitelyNonNull(element) => {
                     pending.push(element);
                 }
                 TypeRef::Function {
