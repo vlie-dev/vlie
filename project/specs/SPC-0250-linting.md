@@ -2,7 +2,7 @@
 id: SPC-0250
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1280,
@@ -130,6 +130,18 @@ Disabled checks are skipped structurally before running (`REQ-7420`, `REQ-3915`)
 - In `vlie-resolve`, `vlie-infer`, `vlie-cfg`, and `vlie-analysis`, configurable checks gate themselves on `check_enabled` and increment their execution counter only when enabled (`K03006` once per named Kotlin import, `K11010` and `K20003` once per Kotlin body, and each enabled liveness code `J50002`, `J50003` and `K29001`–`K29004` once per body that parses cleanly; `semantic_diagnostics` runs its `SemanticCheck` walk and filters disabled codes in `all_diagnostics`'s `finish` pass). `vlie_common::counters::record_stage` counts only the stage codes that are not configurable at their default level.
 - `crates/vlie-testsuite/tests/disabled_checks.rs` iterates over every configurable `DiagnosticKind` in `DiagnosticKind::ALL` and verifies that off-by-default codes, `[lint.rules] "<code>" = "off"`, and `--min-severity error` record `0` check executions and `0` reported diagnostics.
 - **Revisit conditions**: Reverse structural stage gating only if profiling shows disabled-diagnostic construction and cloning overhead is negligible and shared intermediates prevent skipping meaningful work, or where runtime-discovered external rule codes from Starlark or WASM packs cannot declare static `DiagnosticKind` slices.
+
+### Kotlin standard-library function table
+
+A check that recognizes a Kotlin standard-library call matches the call's resolved callee, never its spelling, so a user's own `first` or `let` never matches (`REQ-9204`). `vlie_analysis::kotlin_stdlib` is the one table every such check reads:
+
+- `callee_of(db, def)` describes a resolved `DefId` as a `StdlibCallee`: its kind (function, property or constructor), its fully qualified name (the package for a top-level function, the class for a member), its extension receiver's class and its value parameters' classes, read from the library's Kotlin metadata. A type parameter stands for its first upper bound, or `kotlin.Any` without one. A declaration from source, or one without Kotlin metadata, has no callee.
+- `lookup(&StdlibCallee)` returns the `StdlibFn` entry whose kind, name, receiver and parameters all equal the callee's, or `None`.
+- An entry records a stable `id` (`Iterable.first`, `CharSequence.substring(Int, Int)`, `let`; an overload that differs only in parameters appends them), the Kotlin API version it exists `since`, and its `Facts`: `pure`, `returns_receiver`, `calls_in_place` and `must_use`.
+- `StdlibFn::offered_at(api_version)` is true when the module's API version has the entry, as its `@SinceKotlin` says. A check suggests a replacement only when it is. `api_version(db, file)` is the module's API version: the `-api-version` of its compilation's kotlinc invocation, else its Kotlin language version (`SPC-0180`).
+- Inference records a resolved callee for a call, a property read, and a Kotlin construction. A construction of a library class records its constructor when exactly one constructor of the class takes the call's number of arguments. A member the receiver's class overrides resolves to the most derived declaration, so the table lists `List`, `Set`, `Map` and `String` members (`List.size`, `Map.isEmpty`, `String.length`) beside the `Collection` and `CharSequence` ones, and the `List` and `Collection` extension overloads beside the `Iterable` ones.
+
+The table is static data. Its tests hold that no two entries share a key or an id, that every entry resolves against the Kotlin standard library's declarations, that every function entry's `since` equals the `@SinceKotlin` version in the standard library's sources, that a user-defined function with a standard-library name finds no entry, and that an entry newer than the API version is not offered. A check that needs another standard-library call adds an entry to this table instead of keeping a list of names or versions of its own.
 
 ### Build compiler options (`-Xlint`, `-nowarn`, `-Werror`, `-Xdoclint`, `-XD*`)
 

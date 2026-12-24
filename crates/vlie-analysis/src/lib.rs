@@ -29,6 +29,7 @@ pub mod counters;
 pub mod driver;
 pub mod external;
 pub mod hir;
+pub mod kotlin_stdlib;
 pub mod module_graph;
 mod processing;
 pub mod semantic;

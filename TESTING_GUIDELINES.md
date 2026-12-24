@@ -250,6 +250,8 @@ section. Rename a listed test and its row in the same change.
   `PATH` or a common install root holds
   (`crates/vlie-stubs/src/kotlin_stdlib.rs`). A local result matches CI's only
   with the same jar.
+  The test of the standard library function table also reads
+  `<jar name>-sources.jar` beside that jar, and skips locally without it.
 - Run one `cargo test` or `cargo nextest` invocation at a time, because they
   contend for one build lock and target directory.
 - When the owner asks for a full local run, or a CI failure needs one to

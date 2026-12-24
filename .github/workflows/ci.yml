@@ -30,6 +30,7 @@ env:
   RUSTFLAGS: "-D warnings"
   KOTLIN_STDLIB_VERSION: "2.4.20"
   KOTLIN_STDLIB_SHA256: "2226de463d309d4a5500a481320b3dea515a6981dcae1def531fbc158884e25f"
+  KOTLIN_STDLIB_SOURCES_SHA256: "9a2ce1266925b3cb0ff361392b91c3e288d3e78ca0961bb39e33e27aa6d1749a"
   # The real Kotlin libraries the class-stub tests parse (REQ-8939).
   KOTLINX_COROUTINES_VERSION: "1.10.2"
   KOTLINX_COROUTINES_SHA256: "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd"
@@ -297,7 +298,7 @@ jobs:
         uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           path: ${{ runner.temp }}/kotlin
-          key: kotlin-libs-${{ env.KOTLIN_STDLIB_SHA256 }}-${{ env.KOTLINX_COROUTINES_SHA256 }}-${{ env.KOTLINX_SERIALIZATION_SHA256 }}
+          key: kotlin-libs-${{ env.KOTLIN_STDLIB_SHA256 }}-${{ env.KOTLIN_STDLIB_SOURCES_SHA256 }}-${{ env.KOTLINX_COROUTINES_SHA256 }}-${{ env.KOTLINX_SERIALIZATION_SHA256 }}
       # All test and gold shards use one verified copy of the compiler-pinned
       # JARs. Maven Central rate-limits shared runner addresses, so a failed
       # download is retried on its Google-hosted mirror; the checksum holds
@@ -318,6 +319,8 @@ jobs:
           }
           kotlin=org/jetbrains/kotlin/kotlin-stdlib/$KOTLIN_STDLIB_VERSION
           fetch kotlin-stdlib.jar "$kotlin/kotlin-stdlib-$KOTLIN_STDLIB_VERSION.jar" "$KOTLIN_STDLIB_SHA256"
+          fetch kotlin-stdlib-sources.jar "$kotlin/kotlin-stdlib-$KOTLIN_STDLIB_VERSION-sources.jar" \
+            "$KOTLIN_STDLIB_SOURCES_SHA256"
           fetch_kotlinx() {
             fetch "$1.jar" "org/jetbrains/kotlinx/$1/$2/$1-$2.jar" "$3"
           }
@@ -328,13 +331,14 @@ jobs:
         uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           path: ${{ runner.temp }}/kotlin
-          key: kotlin-libs-${{ env.KOTLIN_STDLIB_SHA256 }}-${{ env.KOTLINX_COROUTINES_SHA256 }}-${{ env.KOTLINX_SERIALIZATION_SHA256 }}
+          key: kotlin-libs-${{ env.KOTLIN_STDLIB_SHA256 }}-${{ env.KOTLIN_STDLIB_SOURCES_SHA256 }}-${{ env.KOTLINX_COROUTINES_SHA256 }}-${{ env.KOTLINX_SERIALIZATION_SHA256 }}
       - name: Upload the Kotlin standard library
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kotlin-stdlib
           path: |
             ${{ runner.temp }}/kotlin/kotlin-stdlib.jar
+            ${{ runner.temp }}/kotlin/kotlin-stdlib-sources.jar
             ${{ runner.temp }}/kotlin/kotlinx-coroutines-core-jvm.jar
             ${{ runner.temp }}/kotlin/kotlinx-serialization-core-jvm.jar
           if-no-files-found: error
