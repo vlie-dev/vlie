@@ -12,7 +12,7 @@ use starlark::syntax::{AstModule, Dialect};
 use starlark::values::structs::FrozenStructRef;
 use starlark::values::{FrozenValue, OwnedFrozenValue, Value};
 
-use crate::api::{ClassDecl, LocalKind, PluginOutput};
+use crate::api::{CallError, ClassDecl, LocalKind, PluginFailure, PluginOutput};
 use crate::convert;
 use crate::manifest::{MAX_SOURCE_BYTES, Manifest, ManifestError};
 
@@ -131,6 +131,9 @@ impl Default for Budget {
 /// Why a `.star` file couldn't be loaded as a plugin.
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
+    /// A host already contains an extension with this manifest id.
+    #[error("another extension already has id `{0}`")]
+    DuplicateId(SmolStr),
     #[error("{0}")]
     Starlark(String),
     #[error("the file assigns no `PLUGIN`, or `PLUGIN` isn't a `plugin(...)` value: {0}")]
@@ -143,30 +146,6 @@ pub enum LoadError {
     TooLarge,
     #[error("the entry file holds an expression more than {MAX_EXPRESSION_DEPTH} tokens deep")]
     TooDeep,
-}
-
-/// Why a plugin gave a class nothing (REQ-1448).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, thiserror::Error)]
-pub enum PluginFailure {
-    #[error("it raised an error: {0}")]
-    Error(String),
-    #[error("it ran more than {0} ticks")]
-    StepBudget(u64),
-    #[error("its heap grew past {0} bytes")]
-    HeapBudget(usize),
-    #[error("it returned an invalid member: {0}")]
-    Invalid(String),
-}
-
-/// Why a plugin call returned no output.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum CallError {
-    /// The caller cancelled the call. It says nothing about the plugin, so
-    /// it is never a [`PluginFailure`].
-    #[error("the plugin call was cancelled")]
-    Cancelled,
-    #[error(transparent)]
-    Failed(#[from] PluginFailure),
 }
 
 /// A loaded processor plugin.

@@ -5,8 +5,8 @@ use smol_str::SmolStr;
 
 use crate::api::*;
 use crate::{
-    Budget, CallError, Extension, LoadError, Manifest, ManifestError, PluginFailure, bundled,
-    bundled_named,
+    Budget, CallError, Extension, ExtensionOrigin, ExtensionSource, LoadError, Manifest,
+    ManifestError, PluginFailure, StarlarkHost, bundled, bundled_named,
 };
 
 const MANIFEST: &str = r#"
@@ -113,6 +113,54 @@ fn every_bundled_plugin_loads() {
     assert_eq!(lombok.manifest().config_import.as_deref(), Some("import"));
     assert_eq!(lombok.helpers(), ["lombok.experimental.Helper"]);
     assert_eq!(lombok.sneaky_throws_annotations(), ["lombok.SneakyThrows"]);
+}
+
+/// A duplicate id cannot replace the first descriptor or its evaluator.
+#[test]
+fn a_host_refuses_a_second_source_with_the_same_id() {
+    let source = ExtensionSource {
+        origin: ExtensionOrigin::Bundled,
+        manifest: MANIFEST.into(),
+        entry: "PLUGIN = plugin(annotations = [\"p.Gen\"], members = lambda cls: [])".into(),
+    };
+    let mut host = StarlarkHost::from_sources(std::slice::from_ref(&source)).unwrap();
+    let first = host.extensions().to_vec();
+    let duplicate = ExtensionSource {
+        entry: "def members(cls):\n    fail(\"duplicate\")\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = members)".into(),
+        ..source
+    };
+    assert!(
+        matches!(host.load_source(&duplicate), Err(LoadError::DuplicateId(id)) if id == "test")
+    );
+    assert_eq!(host.extensions(), first);
+    let cls = class("C", vec![annotation("p.Gen")], Vec::new());
+    assert_eq!(
+        host.evaluate("test", &cls, &|| false),
+        Ok(PluginOutput::default())
+    );
+}
+
+/// The host conveys runtime failures and unknown ids as ABI variants.
+#[test]
+fn a_host_returns_typed_failures() {
+    let source = ExtensionSource {
+        origin: ExtensionOrigin::Bundled,
+        manifest: MANIFEST.into(),
+        entry: "def members(cls):\n    fail(\"boom\")\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = members)".into(),
+    };
+    let host = StarlarkHost::from_sources(&[source]).unwrap();
+    let cls = class("C", vec![annotation("p.Gen")], Vec::new());
+    assert!(
+        matches!(host.evaluate("test", &cls, &|| false), Err(CallError::Failed(PluginFailure::Error(message))) if message.contains("boom"))
+    );
+    assert_eq!(
+        host.evaluate("missing", &cls, &|| false),
+        Err(PluginFailure::NotLoaded("missing".into()).into())
+    );
+    assert_eq!(
+        NoExtensions.evaluate("missing", &cls, &|| false),
+        Err(PluginFailure::NotLoaded("missing".into()).into())
+    );
 }
 
 #[test]

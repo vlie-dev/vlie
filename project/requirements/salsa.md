@@ -395,6 +395,7 @@ persisted index.
   crates/vlie-service/src/usages.rs,
   crates/vlie-service/tests/usage_freshness.rs,
   crates/vlie-service/tests/scale.rs,
+  crates/vlie-service/src/declarations.rs,
   crates/vlie-service/src/dependencies/graph.rs,
   crates/vlie-stubs/src/class_references.rs,
   crates/vlie-service/src/subtype_edges.rs, tests/it/smoke.rs]

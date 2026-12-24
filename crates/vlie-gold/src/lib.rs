@@ -771,21 +771,20 @@ impl GoldWriter {
         // `processors:` enables each named bundled plugin, as a build that
         // runs its processor does (ADR-0686).
         if !header.processors.is_empty() {
-            let sources: std::sync::Arc<[vlie_salsa::ExtensionSource]> = vlie_starlark::BUNDLED
-                .iter()
-                .map(|b| vlie_salsa::ExtensionSource {
-                    origin: vlie_salsa::ExtensionOrigin::Bundled,
-                    manifest: std::sync::Arc::from(b.manifest),
-                    entry: std::sync::Arc::from(b.entry),
-                })
-                .collect();
+            let sources = vlie_starlark::StarlarkHost::bundled_sources();
             let enable = header
                 .processors
                 .iter()
                 .map(smol_str::SmolStr::new)
                 .collect();
-            let set = vlie_salsa::ExtensionSet::new(db.db(), sources, enable, Default::default());
-            db.db_mut().set_extension_set(set);
+            let host = vlie_starlark::StarlarkHost::from_sources(&sources).map_err(|error| {
+                HeaderError {
+                    line: 1,
+                    message: error.to_string(),
+                }
+            })?;
+            db.db_mut()
+                .set_extension_host(std::sync::Arc::new(host), enable, Default::default());
         }
         // An `xlint:` option Vlie reads from no compilation's options turns
         // its warnings on through the configuration, each at its own level.

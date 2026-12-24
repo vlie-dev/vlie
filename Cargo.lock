@@ -3764,6 +3764,7 @@ dependencies = [
  "vlie-parser",
  "vlie-resolve",
  "vlie-salsa",
+ "vlie-starlark",
  "vlie-store",
  "vlie-stubs",
  "vlie-types",
@@ -3885,7 +3886,6 @@ dependencies = [
  "vlie-parser",
  "vlie-project",
  "vlie-salsa",
- "vlie-starlark",
  "vlie-store",
  "vlie-stubs",
  "vlie-types",
@@ -3898,6 +3898,7 @@ name = "vlie-ext-abi"
 version = "0.0.1"
 dependencies = [
  "smol_str",
+ "thiserror",
 ]
 
 [[package]]
@@ -4143,6 +4144,7 @@ dependencies = [
  "toml",
  "tracing",
  "vlie-common",
+ "vlie-ext-abi",
 ]
 
 [[package]]
@@ -4168,6 +4170,7 @@ dependencies = [
  "vlie-cfg",
  "vlie-common",
  "vlie-def",
+ "vlie-ext-abi",
  "vlie-formatter",
  "vlie-gold",
  "vlie-hir",
@@ -4187,6 +4190,7 @@ dependencies = [
 name = "vlie-starlark"
 version = "0.0.1"
 dependencies = [
+ "blake3",
  "semver",
  "serde",
  "smol_str",
@@ -4295,6 +4299,7 @@ name = "vlie-workspace"
 version = "0.0.1"
 dependencies = [
  "blake3",
+ "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
  "salsa",
  "serde_json",
@@ -4303,11 +4308,13 @@ dependencies = [
  "tracing",
  "vlie-analysis",
  "vlie-common",
+ "vlie-def",
  "vlie-project",
  "vlie-salsa",
  "vlie-starlark",
  "vlie-store",
  "vlie-stubs",
+ "vlie-types",
  "vlie-vfs",
  "walkdir",
  "zip",

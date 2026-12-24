@@ -807,38 +807,6 @@ impl CompilerOptions {
     }
 }
 
-/// Where a loaded extension came from (ADR-0686).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum ExtensionOrigin {
-    /// Compiled into the binary.
-    Bundled,
-    /// The directory under the project's `.vlie/extensions/` holding it.
-    Project(std::path::PathBuf),
-}
-
-/// One extension's manifest and entry file, as text: the bootstrap read
-/// them, and `vlie-def` validates and compiles them inside a query.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct ExtensionSource {
-    pub origin: ExtensionOrigin,
-    pub manifest: Arc<str>,
-    pub entry: Arc<str>,
-}
-
-/// The extensions a project loads and its `[extensions]` table (ADR-0686,
-/// REQ-1457): every source, bundled ones included unless an in-project one
-/// replaced them, and the ids `enable` and `disable` name. `vlie check` and
-/// the language server fill it through the same bootstrap.
-#[salsa::input]
-pub struct ExtensionSet {
-    #[returns(ref)]
-    pub sources: Arc<[ExtensionSource]>,
-    #[returns(ref)]
-    pub enable: std::collections::BTreeSet<SmolStr>,
-    #[returns(ref)]
-    pub disable: std::collections::BTreeSet<SmolStr>,
-}
-
 /// One configuration file an extension's manifest names, such as a
 /// `lombok.config`, as the bootstrap read it (ADR-0687).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

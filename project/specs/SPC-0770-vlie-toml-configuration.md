@@ -78,8 +78,9 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   `DiagnosticsConfig::lint_generated`) plus an optional CLI
   `min_severity` into a `DiagnosticsConfig` Salsa input.
 - `apply_extensions` merges bundled and `.vlie/extensions/` plugins with
-  `[extensions].enable` and `[extensions].disable` into the
-  `ExtensionSet` input (`REQ-1446`, `REQ-1457`).
+  `[extensions].enable` and `[extensions].disable` into an installed
+  Starlark host and structural `ActiveExtensions` input (`REQ-1446`,
+  `REQ-1457`).
 
 `vlie-project` stays Salsa-free and independent of the root `vlie`
 binary crate so `.vlie.toml` parsing remains unit-testable in isolation

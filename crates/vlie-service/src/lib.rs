@@ -31,6 +31,8 @@
 //! | A fix that introduces a feature-gated error fails the harness. | an error path that no source file can reach | REQ-9802 | `fixes::harness::a_fix_that_introduces_a_feature_gated_error_fails` |
 //! | A fix that leaves its diagnostic fails the harness. | an error path that no source file can reach | REQ-9806 | `fixes::harness::a_fix_that_leaves_its_diagnostic_fails` |
 //! | A component's fingerprint changes with exactly the nodes it reaches, in one pass with no sort. | a pure data structure or algorithm | REQ-8305 | `dependencies::graph::tests::a_fingerprint_follows_exactly_what_a_node_reaches` |
+//! | Extension content and activation changes invalidate usage fingerprints. | incremental recomputation | REQ-8305 | `declarations::tests::an_extension_changes_the_fingerprint` |
+//! | Types named by extensions or their configuration invalidate all dependent usage fingerprints. | incremental recomputation | REQ-8305 | `declarations::tests::extension_named_declarations_are_implicit_dependencies` |
 //! | A deep supertype chain uses no stack, and a coverage question about it ends early. | a pure data structure or algorithm | REQ-9889 | `dependencies::graph::tests::a_deep_chain_uses_no_stack_and_no_unbounded_walk` |
 //! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |
 //! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |

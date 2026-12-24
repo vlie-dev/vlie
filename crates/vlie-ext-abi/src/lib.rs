@@ -20,10 +20,15 @@
 //! | :-- | :-- | :-- | :-- |
 //! | An interface version is compatible with the versions that share its major version, whatever their minor version, and with no others. | a pure data structure or algorithm | REQ-1432 | `version::tests::a_version_is_compatible_with_its_own_major_version_only` |
 
+mod host;
 mod version;
 
 use smol_str::SmolStr;
 
+pub use host::{
+    ActiveExtensions, CallError, ExtensionHost, ExtensionInfo, NoExtensions, PluginFailure,
+    qualified_name_candidates,
+};
 pub use version::{API_VERSION, ApiVersion};
 
 /// What kind of type a class declaration is.

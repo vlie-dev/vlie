@@ -40,6 +40,7 @@ pub struct VlieDatabase {
     /// The handles of the singleton inputs, which every database built by
     /// [`VlieDatabase::from_storage`] has.
     handles: Option<Handles>,
+    extension_host: Arc<dyn crate::ExtensionHost>,
 }
 
 /// The handles of the database's singleton inputs, each `None` until set.
@@ -80,8 +81,8 @@ struct Handles {
     external_diagnostics: Option<crate::ExternalDiagnostics>,
     #[returns(ref)]
     diagnostics_configs: Vec<(SmolStr, DiagnosticsConfig)>,
-    #[returns(copy)]
-    extension_set: Option<crate::ExtensionSet>,
+    #[returns(ref)]
+    active_extensions: crate::ActiveExtensions,
     #[returns(copy)]
     extension_config_files: Option<crate::ExtensionConfigFiles>,
 }
@@ -135,6 +136,7 @@ impl VlieDatabase {
             parse_cache: Arc::new(IncrementalParseCache::new()),
             full_parse_observations: Arc::new(crate::FullParseObservations::default()),
             handles: None,
+            extension_host: Arc::new(vlie_ext_abi::NoExtensions),
         };
         let handles = Handles::builder(
             None,
@@ -151,7 +153,7 @@ impl VlieDatabase {
             None,
             None,
             Vec::new(),
-            None,
+            crate::ActiveExtensions::default(),
             None,
         )
         .durability(salsa::Durability::HIGH)
@@ -462,18 +464,32 @@ impl VlieDatabase {
         }
     }
 
-    /// Returns the stored extension-set input handle, if one has been set.
-    pub fn extension_set(&self) -> Option<crate::ExtensionSet> {
-        self.handles()?.extension_set(self)
+    /// The structural extension identities and activation configuration.
+    pub fn active_extensions(&self) -> &crate::ActiveExtensions {
+        static EMPTY: std::sync::LazyLock<crate::ActiveExtensions> =
+            std::sync::LazyLock::new(crate::ActiveExtensions::default);
+        self.handles()
+            .map_or(&*EMPTY, |handles| handles.active_extensions(self))
     }
 
-    /// Store the extension-set input handle in the database.
-    pub fn set_extension_set(&mut self, set: crate::ExtensionSet) {
+    /// Install a host and its structural identities together. The Salsa write
+    /// cancels outstanding snapshots before replacing the local host.
+    pub fn set_extension_host(
+        &mut self,
+        host: Arc<dyn crate::ExtensionHost>,
+        enable: std::collections::BTreeSet<smol_str::SmolStr>,
+        disable: std::collections::BTreeSet<smol_str::SmolStr>,
+    ) {
         if let Some(handles) = self.handles() {
-            handles
-                .set_extension_set(self)
-                .with_durability(salsa::Durability::HIGH)
-                .to(Some(set));
+            let active = crate::ActiveExtensions {
+                extensions: Arc::from(host.extensions()),
+                enable,
+                disable,
+            };
+            if handles.active_extensions(self) != &active {
+                handles.set_active_extensions(self).to(active);
+                self.extension_host = host;
+            }
         }
     }
 
@@ -641,12 +657,12 @@ impl crate::Db for VlieDatabase {
         VlieDatabase::set_diagnostics_config(self, config);
     }
 
-    fn extension_set(&self) -> Option<crate::ExtensionSet> {
-        VlieDatabase::extension_set(self)
+    fn active_extensions(&self) -> &crate::ActiveExtensions {
+        VlieDatabase::active_extensions(self)
     }
 
-    fn set_extension_set(&mut self, set: crate::ExtensionSet) {
-        VlieDatabase::set_extension_set(self, set);
+    fn extension_host(&self) -> &dyn crate::ExtensionHost {
+        self.extension_host.as_ref()
     }
 
     fn extension_config_files(&self) -> Option<crate::ExtensionConfigFiles> {
@@ -667,6 +683,7 @@ impl Clone for VlieDatabase {
             parse_cache: Arc::clone(&self.parse_cache),
             full_parse_observations: Arc::clone(&self.full_parse_observations),
             handles: self.handles,
+            extension_host: Arc::clone(&self.extension_host),
         }
     }
 }

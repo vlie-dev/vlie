@@ -34,13 +34,6 @@ use std::path::{Path, PathBuf};
 /// compared structurally, and say why here.
 const REVIEWED: &[(&str, &str)] = &[
     (
-        "LoadedExtensions",
-        "holds compiled Starlark plugins, which aren't comparable; compares \
-         the sources they were compiled from, which is exact, because one \
-         binary compiles the same source text to the same plugin, and `None` \
-         stands for the bundled set the binary itself fixes",
-    ),
-    (
         "TypeDecl",
         "holds a member cache built from its kind; compares `type_index` and \
          the kind structurally and leaves out only the cache, which the kind \

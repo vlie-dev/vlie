@@ -2574,7 +2574,6 @@ dependencies = [
  "vlie-ext-abi",
  "vlie-parser",
  "vlie-salsa",
- "vlie-starlark",
  "vlie-store",
  "vlie-stubs",
  "vlie-types",
@@ -2586,6 +2585,7 @@ name = "vlie-ext-abi"
 version = "0.0.1"
 dependencies = [
  "smol_str",
+ "thiserror",
 ]
 
 [[package]]
@@ -2684,12 +2684,14 @@ dependencies = [
  "smol_str",
  "tracing",
  "vlie-common",
+ "vlie-ext-abi",
 ]
 
 [[package]]
 name = "vlie-starlark"
 version = "0.0.1"
 dependencies = [
+ "blake3",
  "semver",
  "serde",
  "smol_str",

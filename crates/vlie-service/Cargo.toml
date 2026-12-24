@@ -26,6 +26,7 @@ tracing = { workspace = true }
 vlie-cfg = { path = "../vlie-cfg" }
 vlie-common = { path = "../vlie-common" }
 vlie-def = { path = "../vlie-def" }
+vlie-ext-abi = { path = "../vlie-ext-abi" }
 vlie-formatter = { path = "../vlie-formatter" }
 vlie-hir = { path = "../vlie-hir" }
 vlie-infer = { path = "../vlie-infer" }

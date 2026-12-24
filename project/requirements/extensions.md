@@ -992,7 +992,8 @@ warning diagnostic on its `.star` file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-starlark/src/tests.rs,
-  crates/vlie-def/src/extensions/tests.rs]
+  crates/vlie-def/src/extensions/tests.rs,
+  crates/vlie-workspace/tests/extensions.rs]
 
 A Starlark rule evaluated on the same tracked inputs MUST produce the
 same outcome, including whether it times out.
@@ -1381,6 +1382,8 @@ to their respective languages.
 - verification: behavioural
 - tests: [tests/diagnostics/java/33-compilation,
   crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/vlie-starlark/src/tests.rs,
+  crates/vlie-workspace/tests/extensions.rs,
   crates/vlie-analysis/src/semantic/java/extensions.rs]
 
 When a plugin fails on a class—by a runtime error or trap, by exceeding
@@ -1400,7 +1403,7 @@ same file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/extensions/tests.rs,
+- tests: [crates/vlie-workspace/tests/extensions.rs,
   crates/vlie-service/src/navigation.rs]
 
 Go to definition on a use of a member added by a plugin MUST navigate to
@@ -1475,7 +1478,8 @@ edited after the lock was written can't change what runs.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-workspace/src/extensions.rs, crates/vlied/src/lib.rs]
+  crates/vlie-workspace/src/extensions.rs,
+  crates/vlie-starlark/src/tests.rs, crates/vlied/src/lib.rs]
 
 When an extension can't be loaded, because its manifest is invalid, its
 API range excludes Vlie's, its content doesn't match the lock, two
@@ -1493,7 +1497,7 @@ feature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/extensions/tests.rs]
+- tests: [crates/vlie-workspace/tests/extensions.rs]
 
 A plugin MUST be able to change the access level and the `static` and
 `final` modifiers of a Java class or of one of its source fields and
@@ -1732,7 +1736,7 @@ javac with Lombok reports J13007 on an override of a getter
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/extensions/tests.rs]
+- tests: [crates/vlie-workspace/tests/extensions.rs]
 
 A plugin MUST be able to replace the type of a Java class's source field
 and to add annotations to the class or to one of its source members, the
@@ -1810,8 +1814,9 @@ javac with Lombok reports `cant.assign.val.to.var` on
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-workspace/src/extensions.rs]
+  crates/vlie-lsp/src/workspace.rs, crates/vlie-lsp/src/watch.rs,
+  crates/vlie-workspace/src/extensions.rs,
+  crates/vlie-workspace/tests/extensions.rs]
 
 When a configuration file an enabled extension's manifest names, or a
 file one of them imports, is created, changed or deleted while the
@@ -2115,7 +2120,7 @@ extension cannot starve the analysis of other files.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/semantic/java/extensions.rs,
-  crates/vlie-def/src/extensions/tests.rs,
+  crates/vlie-workspace/tests/extensions.rs,
   crates/vlie-workspace/src/extensions.rs,
   crates/vlie-starlark/src/tests.rs]
 

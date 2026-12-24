@@ -45,11 +45,11 @@ pub use inputs::SourceRootId;
 pub use inputs::{
     ClasspathCompleteness, ClasspathInput, Compilation, CompilationId, CompilerOptions,
     CompletionStats, DefaultBuild, DiagnosticsConfig, ExtensionConfigFile, ExtensionConfigFiles,
-    ExtensionOrigin, ExtensionSet, ExtensionSource, ExternalDiagnostic, ExternalDiagnostics,
-    ExternalPosition, FileCompilations, FileSet, GeneratedClassFile, JarEntry, LanguageVersions,
-    MavenCoordinates, ModuleAssignments, ModulePlacement, ModulePlacements, PatchArchive,
-    Persisted, PersistedReader, PlatformArchive, Producer, ProjectConfig, ProjectModel,
-    ReparseBase, SourceFile, SourcePaths, SourceRoot, UsageCounts, Workspace,
+    ExternalDiagnostic, ExternalDiagnostics, ExternalPosition, FileCompilations, FileSet,
+    GeneratedClassFile, JarEntry, LanguageVersions, MavenCoordinates, ModuleAssignments,
+    ModulePlacement, ModulePlacements, PatchArchive, Persisted, PersistedReader, PlatformArchive,
+    Producer, ProjectConfig, ProjectModel, ReparseBase, SourceFile, SourcePaths, SourceRoot,
+    UsageCounts, Workspace,
 };
 pub use inputs::{compact_profile_of, is_source_path_file, javac_options_of};
 pub use interned::{InternedPath, JarId, MemberId, Name, ScopeId, TypeId};
@@ -161,12 +161,10 @@ pub trait Db: salsa::Database {
     fn set_external_diagnostics(&mut self, diagnostics: ExternalDiagnostics);
     /// Ordered folder configurations; an empty list uses the unconfigured levels.
     fn diagnostics_configs(&self) -> &[(SmolStr, DiagnosticsConfig)];
-    /// Returns the extension-set input singleton, if one has been set
-    /// (ADR-0686). Unset means only the bundled extensions, run where their
-    /// processors run.
-    fn extension_set(&self) -> Option<ExtensionSet>;
-    /// Store or replace the extension-set input singleton.
-    fn set_extension_set(&mut self, set: ExtensionSet);
+    /// The structural extension identities and activation configuration.
+    fn active_extensions(&self) -> &ActiveExtensions;
+    /// The immutable runtime host paired with the structural input.
+    fn extension_host(&self) -> &dyn ExtensionHost;
     /// Returns the extensions' configuration files input, if one has been
     /// set (ADR-0687). Unset means no configuration file applies.
     fn extension_config_files(&self) -> Option<ExtensionConfigFiles>;
@@ -528,6 +526,7 @@ use std::sync::Arc;
 
 pub use salsa::Durability;
 use vlie_common::SourceOrigin;
+pub use vlie_ext_abi::{ActiveExtensions, ExtensionHost};
 
 /// How much of the workspace the database can answer about, in the four
 /// levels SPC-0100 names (REQ-9891). During startup the level only rises, in

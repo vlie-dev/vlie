@@ -83,6 +83,20 @@ fn the_parser_depends_on_no_model_builder() {
 /// through another crate. `Cargo.lock` names the whole tree.
 #[test]
 fn the_extension_data_model_depends_on_no_runtime() {
+    assert_lock_dependencies(
+        &["vlie-ext-abi"],
+        &["starlark", "wasmtime", "salsa", "rowan"],
+    );
+}
+
+/// Declaration and inference crates call extensions through the ABI. The
+/// dependency closure in the lockfile includes development dependencies.
+#[test]
+fn declaration_and_inference_crates_depend_on_no_runtime() {
+    assert_lock_dependencies(&["vlie-def", "vlie-infer"], &["starlark", "wasmtime"]);
+}
+
+fn assert_lock_dependencies(roots: &[&str], banned: &[&str]) {
     let lock = include_str!("../../../../Cargo.lock")
         .parse::<toml::Table>()
         .expect("Cargo.lock must be valid TOML");
@@ -98,21 +112,24 @@ fn the_extension_data_model_depends_on_no_runtime() {
             .filter_map(|d| d.as_str()?.split(' ').next());
         graph.entry(name).or_default().extend(dependencies);
     }
-    assert!(
-        graph.contains_key("vlie-ext-abi"),
-        "the lock names the crate"
-    );
+    for root in roots {
+        assert!(graph.contains_key(root), "the lock names {root}");
+        assert_no_dependencies(&graph, root, banned);
+    }
+}
+
+fn assert_no_dependencies(graph: &BTreeMap<&str, Vec<&str>>, root: &str, banned: &[&str]) {
     let mut reached = BTreeSet::new();
-    let mut pending = vec!["vlie-ext-abi"];
+    let mut pending = vec![root];
     while let Some(krate) = pending.pop() {
         if reached.insert(krate) {
             pending.extend(graph.get(krate).into_iter().flatten());
         }
     }
-    for banned in ["starlark", "wasmtime", "salsa", "rowan"] {
+    for banned in banned {
         assert!(
             !reached.contains(banned),
-            "vlie-ext-abi depends on {banned}: {reached:?}"
+            "{root} depends on {banned}: {reached:?}"
         );
     }
 }

@@ -26,6 +26,7 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::FileId;
 use vlie_def::ImportItem;
+use vlie_ext_abi::qualified_name_candidates;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::{Type, TypeKind};
 use xxhash_rust::xxh3::Xxh3;
@@ -176,29 +177,29 @@ impl NamedOutside {
 }
 
 /// The keys of the classes the loaded extensions and their configuration
-/// files name: each dotted name in their text, and each name it starts with,
-/// as `p.Log` starts `p.Log.of`.
+/// files name: each dotted name in their descriptors or configuration text,
+/// and each name it starts with, as `p.Log` starts `p.Log.of`.
 #[salsa::tracked(returns(clone))]
 fn extension_class_names(db: &dyn Db) -> Arc<FxHashSet<u64>> {
-    let mut texts: Vec<&str> = Vec::new();
-    if let Some(set) = db.extension_set() {
-        for source in set.sources(db).iter() {
-            texts.extend([&*source.manifest, &*source.entry]);
-        }
-    }
-    if let Some(config) = db.extension_config_files() {
-        let files = config.files(db).iter().chain(config.imported(db).iter());
-        texts.extend(files.map(|file| &*file.text));
-    }
+    let extension_names = db
+        .active_extensions()
+        .extensions
+        .iter()
+        .flat_map(|extension| extension.referenced_names.iter().map(|name| name.as_str()));
+    let config_names = db.extension_config_files().into_iter().flat_map(|config| {
+        config
+            .files(db)
+            .iter()
+            .chain(config.imported(db).iter())
+            .flat_map(|file| qualified_name_candidates(&file.text))
+    });
     let mut keys = FxHashSet::default();
-    for text in texts {
-        for word in text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '.'))) {
-            let binary = word.trim_matches('.').replace('.', "/");
-            let ends = binary.match_indices('/').map(|(at, _)| at);
-            for end in ends.chain([binary.len()]) {
-                if binary[..end].contains('/') {
-                    keys.insert(vlie_stubs::top_level_class_key(&binary[..end]));
-                }
+    for name in extension_names.chain(config_names) {
+        let binary = name.replace('.', "/");
+        let ends = binary.match_indices('/').map(|(at, _)| at);
+        for end in ends.chain([binary.len()]) {
+            if binary[..end].contains('/') {
+                keys.insert(vlie_stubs::top_level_class_key(&binary[..end]));
             }
         }
     }

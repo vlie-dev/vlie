@@ -741,9 +741,9 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
             JavaVersion(17)
         );
         assert_eq!(state.project_config().unwrap().analysis.jobs, Some(1));
-        let extensions = state.db.extension_set().unwrap();
-        assert!(extensions.disable(&state.db).contains("lombok"));
-        assert!(!extensions.enable(&state.db).contains("lombok"));
+        let extensions = state.db.active_extensions();
+        assert!(extensions.disable.contains("lombok"));
+        assert!(!extensions.enable.contains("lombok"));
         std::fs::write(
             &paths[1],
             concat!(
@@ -771,14 +771,7 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
             JavaVersion(17)
         );
         assert_eq!(state.project_config().unwrap().analysis.jobs, Some(1));
-        assert!(
-            state
-                .db
-                .extension_set()
-                .unwrap()
-                .disable(&state.db)
-                .contains("lombok")
-        );
+        assert!(state.db.active_extensions().disable.contains("lombok"));
         std::fs::write(
             &paths[0],
             "[project]\njava_version = 18\n[lint.rules]\nJ50001 = \"error\"\n",

@@ -93,6 +93,14 @@ whether or not it changes the body's length:
   `function_body`, can re-execute when requested. Their source maps
   reflect the current positions even when declaration queries backdate.
 
+Java declaration augmentation reads the `item_tree` result through
+`plugin_outputs(db, file, id)` and `java_declarations(db, file)`. Each
+plugin output memo tracks its own extension descriptor and backdates
+when its outputs remain equal. Body-only edits leave these declaration
+memos cached; extension content writes re-execute only the changed
+extension's output queries and the augmented declarations whose outputs
+change (`SPC-0330`).
+
 ```text
 SourceFile input updated (body-only edit)
 ├── diet_cst re-runs (incremental body stub splice if open)

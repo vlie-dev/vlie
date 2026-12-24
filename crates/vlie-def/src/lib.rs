@@ -11,6 +11,12 @@
 //!
 //! Also provides the `item_tree` Salsa tracked query and the `DefDb` trait
 //! for ergonomic access.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `extensions::tests::host_cancellation_propagates_through_declarations` |
 
 mod actuals;
 mod ast_ids;

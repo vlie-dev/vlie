@@ -19,7 +19,6 @@ vlie-ext-abi = { path = "../vlie-ext-abi" }
 vlie-project = { path = "../vlie-project" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-salsa = { path = "../vlie-salsa" }
-vlie-starlark = { path = "../vlie-starlark" }
 vlie-store = { path = "../vlie-store" }
 vlie-stubs = { path = "../vlie-stubs" }
 vlie-types = { path = "../vlie-types" }

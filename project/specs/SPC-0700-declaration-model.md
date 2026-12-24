@@ -20,10 +20,10 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-starlark`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
 
 ## Scope
 
@@ -144,7 +144,7 @@ flowchart LR
  Src["Source file (Java / Kotlin)"] --> Diet["Diet CST (vlie-parser)"]
  Diet --> IT["ItemTree (vlie-def::queries::item_tree)"]
  Store["LMDB workspace store (vlie-store)"] <--> IT
- IT --> Ext["java_declarations (vlie-def::extensions + vlie-starlark)"]
+ IT --> Ext["java_declarations (vlie-def::extensions + ExtensionHost)"]
  IT --> JvmProj["jvm_projection (vlie-def::jvm_projection)"]
  Ext --> Boundary["ClassViewKey + type_decl_in / declarations_in"]
  JvmProj --> Boundary
@@ -262,11 +262,13 @@ and in-project Starlark extensions (`REQ-8491`, `REQ-8492`):
   supported API versions 1.5.0 and 2.0.0) from bundled sources
   (`extensions/lombok/`, compiled into the binary) and project-local
   `.vlie/extensions/`, enforcing a deterministic tick budget and 10 MB
-  heap cap.
+  heap cap. `vlie-workspace` installs the runtime as an `ExtensionHost`
+  on the database. Per-extension queries in `vlie-def` read raw class
+  declarations and call the host via `vlie-ext-abi` (`SPC-0330`).
 - **Declaration augmentation:**
-  `vlie_def::extensions::java_declarations(db, file)` runs enabled
-  plugins on each Java class's `ItemTree` (never mutating the CST;
-  `REQ-8492`), appends synthetic members after source members to
+  `vlie_def::extensions::java_declarations(db, file)` applies enabled
+  plugins' outputs on each Java class's `ItemTree` (never mutating the
+  CST; `REQ-8492`), appends synthetic members after source members to
   preserve source slot indices, supports source
   modifier/field-type/annotation updates, and records `SyntheticMember`
   (origin, cause `FileAstId` for go-to-definition,
