@@ -11,7 +11,7 @@
 
 use smol_str::SmolStr;
 use vlie_def::{
-    InvocationKind, KotlinValueParam, MemberDecl, MemberDeclKind, Name, TrailingLambda,
+    InvocationKind, KotlinValueParam, LastArgument, MemberDecl, MemberDeclKind, Name,
     map_kotlin_call_args,
 };
 use vlie_hir::{Expr, ExprId};
@@ -53,7 +53,7 @@ pub(super) fn record_in_place_lambda_args<'db>(
         return;
     }
 
-    let trailing_lambda = super::call::trailing_lambda_of(ctx, expr_id);
+    let last_argument = super::call::last_argument_of(ctx, expr_id);
     let has_explicit_receiver = receiver.is_some();
     let has_implicit_this =
         !has_explicit_receiver && super::receivers::kotlin_this(ctx, expr_id, None).is_some();
@@ -61,7 +61,7 @@ pub(super) fn record_in_place_lambda_args<'db>(
         method_name: method_name.as_str(),
         arg_count: args.len(),
         arg_names: &arg_names,
-        trailing_lambda,
+        last_argument,
         has_explicit_receiver,
         has_implicit_this,
     };
@@ -116,7 +116,7 @@ struct CallShape<'a> {
     method_name: &'a str,
     arg_count: usize,
     arg_names: &'a [Option<SmolStr>],
-    trailing_lambda: TrailingLambda,
+    last_argument: LastArgument,
     has_explicit_receiver: bool,
     has_implicit_this: bool,
 }
@@ -199,7 +199,7 @@ fn match_member_candidate<'db>(
             &kt_params,
             shape.arg_count,
             shape.arg_names,
-            shape.trailing_lambda,
+            shape.last_argument,
         )?;
         return Some(ContractCandidate::Mapped {
             owner,
@@ -224,7 +224,7 @@ fn match_member_candidate<'db>(
             &kt_params,
             shape.arg_count,
             shape.arg_names,
-            shape.trailing_lambda,
+            shape.last_argument,
         )?;
         return Some(ContractCandidate::Mapped {
             owner,
@@ -372,7 +372,7 @@ fn expand_contract_candidates<'db>(
                                 &kt_params,
                                 shape.arg_count,
                                 shape.arg_names,
-                                shape.trailing_lambda,
+                                shape.last_argument,
                             )?;
                             let inlined_args = arg_to_param
                                 .iter()

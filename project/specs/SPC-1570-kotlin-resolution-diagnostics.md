@@ -124,11 +124,11 @@ Every descriptor in this theme has severity `Error` and carries
 | `K06001` | `KUnresolvedTypeRef`                   | Error | `kotlinc["UNRESOLVED_REFERENCE"]`                                                                                                                       | Semantic analysis | Emitted                |
 | `K06002` | `KUnresolvedLabel`                     | Error | `kotlinc["UNRESOLVED_LABEL"]`                                                                                                                           | Semantic analysis | Emitted                |
 | `K06003` | `KEnumEntryAsType`                     | Error | `kotlinc["ENUM_ENTRY_AS_TYPE"]`                                                                                                                         | Semantic analysis | Emitted                |
-| `K06004` | `KUnresolvedReference`                 | Error | `kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION"]`                                                            | Inference         | Emitted                |
+| `K06004` | `KUnresolvedReference`                 | Error | `kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION", "NO_GET_METHOD", "NO_SET_METHOD"]`                          | Inference         | Emitted                |
 | `K06005` | `KResolutionToClassifier`              | Error | `kotlinc["RESOLUTION_TO_CLASSIFIER"]`                                                                                                                   | —                 | Registered (unemitted) |
 | `K06006` | `KNestedClassViaInstance`              | Error | `kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE"]`                                                                                               | Inference         | Emitted                |
 | `K06007` | `KFunctionExpected`                    | Error | `kotlinc["FUNCTION_EXPECTED"]`                                                                                                                          | Inference         | Emitted                |
-| `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY"]`                                                                                                              | Inference         | Emitted                |
+| `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY"]`                                                                                 | Inference         | Emitted                |
 | `K06009` | `KNoCompanionObject`                   | Error | `kotlinc["NO_COMPANION_OBJECT"]`                                                                                                                        | Inference         | Emitted                |
 | `K06010` | `KExpressionExpectedPackageFound`      | Error | `kotlinc["EXPRESSION_EXPECTED_PACKAGE_FOUND"]`                                                                                                          | Semantic analysis | Emitted                |
 | `K06011` | `KUnresolvedReferenceWrongReceiver`    | Error | `kotlinc["UNRESOLVED_REFERENCE_WRONG_RECEIVER"]`                                                                                                        | Inference         | Emitted                |
@@ -206,7 +206,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   because a target such as a Java field reached through a lambda's
   implicit receiver does not resolve yet and reporting it would flag
   valid code.
-- Trigger: three inference-walk sites and one pass over the walk's
+- Trigger: four inference-walk sites and one pass over the walk's
   result.
 - Callee (`infer_call`): receiver member lookup followed by scope
   resolution yields no candidate. A call on a receiver whose own type is
@@ -222,6 +222,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   the receiver's class and every resolved supertype, after enum-entry
   selection and in-scope extension suppression, with a source owner and
   fully resolved supertype chain. (REQ-5854)
+- Operator (`operator_selection::report`): an operator whose function
+  neither the receiver's type nor an extension in scope declares, such
+  as `a + b` without `plus`. A missing `get` or `set` is kotlinc's
+  `NO_GET_METHOD` or `NO_SET_METHOD`, reported at the brackets. A
+  receiver or an operand of an unknown type reports nothing
+  (`SPC-0560`). (REQ-6456, REQ-6458)
 - Hidden receiver (`check_dsl_scopes`): a bare name or call selects a
   member or an extension through an implicit receiver that shares a
   `@DslMarker` annotation with a nearer one, in nested builder literals
@@ -337,6 +343,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   source set's function is one candidate in every source set that
   refines it, because `source_package_members` gives it once, under its
   declaring file (`SPC-0600`).
+- Operators: an operator that several `operator` functions of one tier
+  take, none of them the most specific, reports at the operator. So does
+  a compound assignment whose assignment and value operators both apply
+  to a target that can be reassigned, kotlinc's
+  `ASSIGN_OPERATOR_AMBIGUITY` (`SPC-0560`). A call that lowering adds
+  for a convention, such as a loop's `iterator()`, reports `K06015`
+  alone. (REQ-6457)
 - Message:
   `"Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload."`
 - Emission: inference
@@ -410,9 +423,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An
   `expect` function beside `actual` ones of the name doesn't count,
   since the `actual` stands for the pair. A call a loop or a
-  destructuring declaration desugars to reports `K06004`, and an
-  operator written as `a + b`, `x in a` or `-a` has no resolution to
-  report from. (REQ-5861)
+  destructuring declaration desugars to reports `K06004`. An operator
+  reports as a call through its receiver does, at the operator.
+  (REQ-5861, REQ-6456)
 - Message:
   `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
   where `{0}` is the accessed member name.

@@ -2,7 +2,7 @@
 id: SPC-1500
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-24
 states:
   [REQ-7300, REQ-7710, REQ-3427, REQ-9716, REQ-9717, REQ-9721, REQ-9744]
 ---
@@ -17,13 +17,13 @@ states:
 | Populated themes           | 28 compiler-rule themes (`00`–`24`, `27`, `29`, `32`), advisory theme `46` (`K46001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26` and `30` and advisory themes `40`–`45`, `47`–`48`, `50`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                                                        |
 | Emitting crates            | `vlie-common` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                                                             |
 
-All 359 Kotlin descriptors are declared in `diagnostics!` in
-`crates/vlie-common/src/diagnostics/kind.rs`. All 356 compiler-rule
+All 360 Kotlin descriptors are declared in `diagnostics!` in
+`crates/vlie-common/src/diagnostics/kind.rs`. All 357 compiler-rule
 descriptors carry `Counterpart::Kotlinc`, and 3 carry
 `Counterpart::VlieOnly` (`K46001`, `K90001`, `K90002`). One descriptor
 (`K01066` `KWrappedLhsInAssignment`) uses `LevelRule::Gated`
 (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`), and the
-other 358 use `LevelRule::Fixed`.
+other 359 use `LevelRule::Fixed`.
 
 ## Scope
 

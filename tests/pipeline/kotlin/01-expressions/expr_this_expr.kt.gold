@@ -84,7 +84,7 @@ Scopes {
 }
 
 ## Inference: f
-  21..26      " this"               This                Any
+  21..26      " this"               This                <error>
   7..28       " {"                  Block               Unit
 
 ## FileImportMap

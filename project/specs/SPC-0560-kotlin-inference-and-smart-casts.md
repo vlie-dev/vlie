@@ -13,6 +13,8 @@ states:
     REQ-2255,
     REQ-2256,
     REQ-2257,
+    REQ-2258,
+    REQ-2259,
     REQ-2260,
     REQ-2261,
     REQ-2262,
@@ -20,6 +22,9 @@ states:
     REQ-2264,
     REQ-2265,
     REQ-2266,
+    REQ-6456,
+    REQ-6457,
+    REQ-6458,
     REQ-6887,
     REQ-7922,
     REQ-8383,
@@ -362,19 +367,72 @@ return the property's type with receiver arguments substituted.
   promotion, a concatenation is a `String`, and the sign of a `Byte` or
   `Short` is an `Int`. An `in` or `!in` condition of a `when`
   (`Expr::WhenIn`) is the call of its operand's `contains` with the
-  subject. The function is recorded at the operator expression, as a
-  named call's is; a call of a value keeps the value's declaration. `in`
-  and `!in` are `Boolean`. The reports of the synthetic call are
-  dropped, since an operator has its own nullable-receiver check
-  (`K12005`, `SPC-1630`). An operator that resolves to no function keeps
-  its operand's type, or is of an unknown type for `a[i]`. A lambda or
-  callable reference that is the argument of `a[i]`, `a + b`, the other
-  arithmetic operators or a compound assignment `a += b` waits for the
-  receiving operand's type (`schedule_argument`,
+  subject. The function is recorded at the operator expression in
+  `call_resolutions`, as a named call's is; a call of a value keeps the
+  value's declaration. `in` and `!in` are `Boolean`. The subject of a
+  `when` condition has the smart casts of the entries before it. An
+  operator that selects no one function is of an unknown type. A lambda
+  or callable reference that is the argument of `a[i]`, `a + b`, the
+  other arithmetic operators or a compound assignment `a += b` waits for
+  the receiving operand's type (`schedule_argument`,
   `PostStep::OperatorCallback`) and takes the parameter type of the
   convention's function as its expected type, as an argument of a named
-  call does. A compound assignment asks `plusAssign` first and `plus`
-  next.
+  call does. For that type a compound assignment asks `plusAssign` first
+  and `plus` next.
+- **Operator selection (`walk/operator_selection.rs`)**: An operator
+  calls only a function declared `operator`: `select` answers `Unique`,
+  `Ambiguous`, `Absent` or `Unknown`, and only `Unique` records a
+  function.
+  - An override inherits the modifier from the function it overrides,
+    through supertypes of any language, and a Java method needs none. A
+    function without the modifier is no candidate and hides none, so an
+    `operator` extension answers where a member of the name isn't an
+    operator.
+  - The members of the receiver's type come first, and then the
+    extensions of the nearest scope with one that takes the receiver and
+    the arguments. A tier with several applicable functions and no most
+    specific one makes the operator ambiguous, and no later tier is
+    asked.
+  - Ranges (`a..b`, `a..<b`) and reads with several indices (`a[i, j]`),
+    which lowering writes as calls, are selected in the same way.
+  - An operand of an unknown type, a receiver whose supertypes don't all
+    resolve, an extension whose type arguments the receiver and the
+    arguments disagree on, and a variable that a closure reassigns leave
+    a missing function unjudged.
+- **Operator reports**: An operator that selects no function is reported
+  with the code of kotlinc's verdict: `K06004` when nothing of the name
+  takes the receiver, `K06011` when one extension of another receiver
+  exists, `K11003` when several operators of the name don't take the
+  operands (`SPC-1570`, `SPC-1620`), `K18005` when only a function
+  without the modifier takes them (`SPC-1690`), and `K06008` when it is
+  ambiguous. One operator function that alone fails its argument is
+  unreported, as for a named call. The range is the operator's token
+  between or after operands, the whole expression for a prefix operator
+  and an index expression, the brackets for a missing `get` or `set`,
+  and the whole assignment for an assignment operator without the
+  modifier. A nullable receiver has its own check (`K12005`,
+  `SPC-1630`).
+- **Operators typed apart from their function
+  (`operator_call::record_function`)**: `<`, `>`, `<=` and `>=` are
+  `Boolean` whatever `compareTo` returns, `++` and `--` call `inc` and
+  `dec`, and an indexed assignment calls `set` with the indices and the
+  value, which goes to the last parameter of `set` whatever defaults or
+  `vararg` come before it. The function is recorded in
+  `operator_resolutions` (`SPC-0540`), at the operator expression and,
+  for `set`, at the indexed target.
+- **Compound assignment (`walk/assign_operator.rs`)**: `a += b` calls
+  `plusAssign` or writes back `a + b`. The value operator applies when
+  its result, with the receiver's type arguments substituted, is
+  assignable to `a`. When both apply, a target that can't be reassigned
+  (a `val`, a parameter, a call's result) takes the assignment operator
+  and any other target is ambiguous (`K06008`). An operand of an unknown
+  type records neither. Flow analysis reads the same selection, so an
+  ambiguous assignment writes nothing there.
+- **Indexed write-back**: `a[i] += v` and `a[i]++` read `get`, and `set`
+  is selected with the type of the value operator's result, not with the
+  type of `v` or of the element. An indexed target counts as one that
+  can be reassigned when a `set` takes that result. An assignment
+  operator calls no `set`.
 - **Built-in operators (`operator_call::built_in_arithmetic`,
   `built_in_sign`)**: The operators of the number classes, `Boolean`,
   `Char` and `String` are typed by the walk. The wider operand decides
@@ -385,6 +443,12 @@ return the property's type with receiver arguments substituted.
   `String` concatenation is a non-null `String`. When the other operand
   is of no built-in type, the operator is a convention call on the
   built-in receiver: `2.0 * v` calls `operator fun Double.times(v: V)`.
+- **Members through an extension receiver
+  (`resolve::member_type_on_extension_receiver`)**: In an extension of
+  `Row<String>`, a member of `Row<T>` named without a receiver has the
+  receiver's type arguments: `value` of type `T` is a `String`
+  (`REQ-2259`). `this` outside a class, an extension and a function
+  literal with a receiver names nothing and is of an unknown type.
 - **Index read (`walk/resolve.rs`)**: `Expr::Index` dispatches to
   `infer_index`, which types array indexing (`arr[0]`) from the array's
   element type and otherwise as the call of the receiver's `get`
@@ -577,15 +641,23 @@ pub(crate) enum Narrowing<'db> {
   strips nullable and platform nullability.
 - Simple and compound assignments and prefix and postfix increments and
   decrements clear every fact for the resolved target after operand
-  evaluation (`REQ-2252`). The capture scan (`refinements/writes.rs`)
-  marks each mutable local that a closure reassigns, with where the
-  first such closure is entered. A closure is a lambda or local function
-  the local's scope strictly encloses, or a deferred member body of a
-  class the body declares, which `vlie_hir::inner_class_bodies` lists,
-  where only a stored `null` counts. A narrowed read is unstable after
-  that point, or inside a closure that the local's scope encloses and
-  that its callee doesn't run in place (`in_place_closures`,
-  `walk/contracts.rs`) (`K17005`, `K17006`; `SPC-1680`).
+  evaluation (`REQ-2252`). In Kotlin the written value then smart casts
+  a local variable (`flow::narrow_to_assigned`, `REQ-2258`): to the
+  value's type when that is a subtype of the declared type, and to a
+  non-null value when only that is known. After `x += 1` and `x++` the
+  value is the operator's result, and an assignment operator
+  (`plusAssign`) writes nothing and keeps the facts. A `null` or unknown
+  value, a property and a variable that a closure reassigns get no such
+  smart cast, and an initializer casts no variable that declares its
+  type. The capture scan (`refinements/writes.rs`) marks each mutable
+  local that a closure reassigns, with where the first such closure is
+  entered. A closure is a lambda or local function the local's scope
+  strictly encloses, or a deferred member body of a class the body
+  declares, which `vlie_hir::inner_class_bodies` lists, where only a
+  stored `null` counts. A narrowed read is unstable after that point, or
+  inside a closure that the local's scope encloses and that its callee
+  doesn't run in place (`in_place_closures`, `walk/contracts.rs`)
+  (`K17005`, `K17006`; `SPC-1680`).
 
 - `InferenceResult::smart_casts` lists the Kotlin reads whose type a
   narrowing changes: a local, a captured local, a property, the implicit

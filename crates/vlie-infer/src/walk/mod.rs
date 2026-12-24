@@ -40,6 +40,7 @@ mod loops;
 mod mapped_members;
 mod nullable_inference;
 mod operator_call;
+mod operator_selection;
 mod overload;
 mod processor_facts;
 mod property;

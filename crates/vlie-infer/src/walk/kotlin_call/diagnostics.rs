@@ -15,34 +15,43 @@ use crate::context::InferenceContext;
 use crate::walk::candidate::Candidate;
 use crate::walk::overload::{arg_type, candidate_param_lists};
 
-/// K06008 uses the same applicable signatures that supplied the call's type.
-/// An argument whose type a builder's body still decides fits every overload
-/// until it does, as does an unresolved effective parameter during recovery.
+/// What a Kotlin call selects among its candidates.
+pub(in crate::walk) enum KotlinChoice<'a, 'db> {
+    /// No candidate takes the arguments.
+    None,
+    /// One candidate takes them, or is more specific than each other that does.
+    One(&'a Candidate<'db>),
+    /// Several take them and none is the most specific.
+    Several,
+    /// Several take them as far as inference knows, which can't tell whether
+    /// kotlinc finds as many.
+    Undecided,
+}
+
+/// The candidate of `selection` a Kotlin call with arguments of the types
+/// `arg_tys` selects on a receiver of type `receiver`.
+///
+/// An error type matches every parameter for recovery, which gives no
+/// evidence that two candidates accept the actual receiver and arguments. An
+/// argument whose type a builder's body still decides fits every overload
+/// until it does, as does an unresolved effective parameter.
 ///
 /// A candidate whose type parameter is bounded by another one, `S : T?`, is
-/// left unjudged. kotlinc rejects it when what `S` is given has no value in
+/// left undecided. kotlinc rejects it when what `S` is given has no value in
 /// common with what `T` is, and the solver doesn't weigh whether an
 /// intersection is empty.
-pub(in crate::walk) fn kotlin_overload_ambiguity<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    method_name: &str,
-    selection: &KotlinSelection<'db>,
+pub(in crate::walk) fn kotlin_choice<'a, 'db>(
+    ctx: &InferenceContext<'db>,
+    selection: &'a KotlinSelection<'db>,
     arg_tys: &[InferTy<'db>],
     receiver: Option<Type<'db>>,
-) {
+) -> KotlinChoice<'a, 'db> {
     let applicable = selection.applicable();
-    // Error types match every parameter for recovery. They give no evidence
-    // that two candidates would both accept the actual receiver and arguments.
-    if applicable.len() < 2
-        || selection.applicable_signature_has_error(ctx)
-        || receiver.is_some_and(|ty| ty.has_error(ctx.db))
-        || arg_tys.iter().any(|ty| {
-            let ty = arg_type(ctx, ty);
-            ty.has_error(ctx.db) || crate::walk::call::type_contains_any_postponed(ctx, ty)
-        })
-    {
-        return;
+    let Some(best) = selection.applicable_candidate() else {
+        return KotlinChoice::None;
+    };
+    if applicable.len() < 2 || selection.is_unique(ctx) {
+        return KotlinChoice::One(best);
     }
     let bounded_by_sibling = |candidate: &&Candidate<'db>| {
         candidate.type_params.as_ref().is_some_and(|own| {
@@ -52,18 +61,61 @@ pub(in crate::walk) fn kotlin_overload_ambiguity<'db>(
             })
         })
     };
-    if applicable.iter().any(bounded_by_sibling) {
-        return;
+    if selection.applicable_signature_has_error(ctx)
+        || receiver.is_some_and(|ty| ty.has_error(ctx.db))
+        || arg_tys.iter().any(|ty| {
+            let ty = arg_type(ctx, ty);
+            ty.has_error(ctx.db) || crate::walk::call::type_contains_any_postponed(ctx, ty)
+        })
+        || applicable.iter().any(bounded_by_sibling)
+    {
+        return KotlinChoice::Undecided;
     }
-    if !selection.is_unique(ctx) {
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::KOverloadResolutionAmbiguity,
-                ctx.expr_diagnostic_range(expr_id),
-                [smol_str::SmolStr::new(method_name)],
-            ));
+    KotlinChoice::Several
+}
+
+/// K06008 when the call `expr_id` of `method_name` is ambiguous among the
+/// candidates that supplied its type. A call that lowering adds for a
+/// convention, as a loop's `iterator()`, has a report of its own (K06015).
+pub(in crate::walk) fn kotlin_overload_ambiguity<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    method_name: &str,
+    selection: &KotlinSelection<'db>,
+    arg_tys: &[InferTy<'db>],
+    receiver: Option<Type<'db>>,
+) {
+    if !ctx.expr_range(expr_id).is_empty()
+        && matches!(
+            kotlin_choice(ctx, selection, arg_tys, receiver),
+            KotlinChoice::Several
+        )
+    {
+        let range = ctx.expr_diagnostic_range(expr_id);
+        report_kotlin_overload(
+            ctx,
+            vlie_common::DiagnosticKind::KOverloadResolutionAmbiguity,
+            range,
+            method_name,
+        );
     }
+}
+
+/// Report `kind`, which names the function a Kotlin call selects or misses,
+/// at `range`.
+pub(in crate::walk) fn report_kotlin_overload(
+    ctx: &mut InferenceContext<'_>,
+    kind: vlie_common::DiagnosticKind,
+    range: rowan::TextRange,
+    function: &str,
+) {
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            kind,
+            range,
+            [SmolStr::new(function)],
+        ));
 }
 
 /// Arity information for a Kotlin call candidate: its declared parameter count,
@@ -227,12 +279,12 @@ pub(in crate::walk) fn kt_argument_mapping<'db>(
     arg_len: usize,
 ) -> Option<Option<Vec<Option<usize>>>> {
     let params = kt_candidate_params(ctx, candidate)?;
-    let trailing_lambda = crate::walk::call::trailing_lambda_of(ctx, call);
+    let last_argument = crate::walk::call::last_argument_of(ctx, call);
     Some(vlie_def::map_kotlin_call_args(
         &params,
         arg_len,
         arg_names,
-        trailing_lambda,
+        last_argument,
     ))
 }
 
@@ -502,7 +554,7 @@ pub(in crate::walk) fn diagnose_kt_spread_errors<'db>(
                 &params,
                 args.len(),
                 &crate::walk::call::call_arg_names(ctx, expr_id),
-                crate::walk::call::trailing_lambda_of(ctx, expr_id),
+                crate::walk::call::last_argument_of(ctx, expr_id),
             )
         });
     let is_vararg_position = |i| {
@@ -569,6 +621,26 @@ pub(in crate::walk) fn diagnose_kt_inapplicable_candidate<'db>(
     if first.is_generic() && arity_matches.next().is_none() {
         return false;
     }
+    if !kt_arguments_are_judged(ctx, args, arg_tys) {
+        return false;
+    }
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KInapplicableCandidate,
+            ctx.expr_diagnostic_range(expr_id),
+            [SmolStr::new(method_name)],
+        ));
+    true
+}
+
+/// Whether the types `arg_tys` of the Kotlin arguments `args` are known well
+/// enough to say that a candidate doesn't take them.
+pub(in crate::walk) fn kt_arguments_are_judged<'db>(
+    ctx: &InferenceContext<'db>,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) -> bool {
     // An argument expression that is a callable reference (`::f`) is out of
     // scope: method-reference values are not yet modeled as `TypeKind::Function`
     // during inference, so any applicability check against one would be
@@ -617,22 +689,15 @@ pub(in crate::walk) fn diagnose_kt_inapplicable_candidate<'db>(
     // fallback) that is not a sound basis for applicability either. Skip to
     // avoid a redundant cascade on top of whatever diagnosed the failure —
     // possibly in a later pipeline stage this pass can't see directly.
-    if args.iter().any(|a| arg_subtree_has_error_expr(ctx, *a)) {
-        return false;
-    }
-    ctx.in_progress
-        .diagnostics
-        .push(vlie_common::Diagnostic::with_args(
-            vlie_common::DiagnosticKind::KInapplicableCandidate,
-            ctx.expr_diagnostic_range(expr_id),
-            [SmolStr::new(method_name)],
-        ));
-    true
+    !args.iter().any(|a| arg_subtree_has_error_expr(ctx, *a))
 }
 
 /// Whether `ty` is a function type or a class type with one among its type
 /// arguments.
-fn mentions_function_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
+pub(in crate::walk) fn mentions_function_type<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+) -> bool {
     match ty.kind(db) {
         TypeKind::Function { .. } => true,
         TypeKind::Applied { args, .. } => args

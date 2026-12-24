@@ -16,7 +16,7 @@ use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use crate::navigation::{
     enclosing_class_path, is_qualified_name, is_type_arguments, name_segments, qualified_symbol,
 };
-use crate::spelling::{NameRole, Spellings, name_token, resolutions};
+use crate::spelling::{Spellings, UseToken, resolutions, use_token};
 
 /// How a reference uses its symbol.
 #[derive(
@@ -43,6 +43,10 @@ pub enum ReferenceKind {
     TypeRef,
     /// An import that names the symbol.
     Import,
+    /// A Kotlin operator that calls the symbol, a function, by convention
+    /// and spells no name: the `+` of `a + b` for `plus`. An edit of the
+    /// name has no text to change there.
+    Operator,
 }
 
 /// Where a use sits, for ranking by typed context (SPC-0300).
@@ -308,10 +312,17 @@ fn body_references<'db>(
             for symbol in symbols {
                 // A Java call names a Kotlin property by its accessor, and a
                 // `new` expression its constructor by its class's name.
-                let Some(token) = spellings_of(db, &mut spellings, symbol)
-                    .and_then(|spellings| name_token(&node, spellings, NameRole::Use))
+                let Some(used) = spellings_of(db, &mut spellings, symbol)
+                    .and_then(|spellings| use_token(&node, spellings))
                 else {
                     continue;
+                };
+                let token = match used {
+                    UseToken::Name(token) => token,
+                    UseToken::Operator(token) => {
+                        found.insert((symbol, token.text_range(), ReferenceKind::Operator));
+                        continue;
+                    }
                 };
                 if let Some(contexts) = contexts.as_deref_mut()
                     && let Some((enclosing, expected)) = &of_uses
@@ -433,7 +444,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::references::find_references;
-    use crate::references::tests::{at, definition_at, refs};
+    use crate::references::tests::{at, refs};
     use crate::symbol_at;
 
     /// REQ-1334, ADR-0766: a class literal, a qualified constant and enum
@@ -507,44 +518,6 @@ pub(crate) mod tests {
                 (id, run(1), ReferenceKind::Read),
                 (id, run(2), ReferenceKind::Read),
             ]
-        );
-    }
-
-    /// REQ-9905: a Kotlin operator calls a function without spelling its
-    /// name, so an operand that spells the name of another declaration is no
-    /// reference to that function, and a call that spells it is.
-    #[test]
-    fn an_operator_is_no_reference_to_a_name_its_operands_spell() {
-        let text = "class Money(val n: Int) { operator fun plus(o: Money): Money = o\n\
-                    operator fun get(i: Int): Money = this\n\
-                    operator fun contains(i: Int): Boolean = true\n\
-                    operator fun unaryMinus(): Money = this\n\
-                    operator fun invoke(): Money = this }\n\
-                    class H(val plus: Money, val get: Int, val contains: Money, \
-                    val unaryMinus: Money, val invoke: Money, val v: Money)\n\
-                    fun f(a: Money, h: H) { a + h.plus\n a[h.get]\n h.get in h.contains\n\
-                    -h.unaryMinus\n h.invoke.n\n\
-                    when (1) { in h.contains -> {} }\n\
-                    a.plus(a) }\n\
-                    fun g(plus: Money, a: Money) { a + plus }";
-        let mut db = TestDb::new();
-        let (file, id) = db.add_kotlin(text);
-        db.seal_workspace();
-        assert_eq!(
-            refs(&db, file, text, "plus", 0, false),
-            [(id, at(text, "plus(a)", 0), ReferenceKind::Read)]
-        );
-        for name in ["get(i", "contains(i", "unaryMinus()", "invoke()"] {
-            assert_eq!(refs(&db, file, text, name, 0, false), [], "{name}");
-        }
-        // The operand's name still leads to the property it reads.
-        assert_eq!(
-            refs(&db, file, text, "plus: Money, val", 0, false),
-            [(id, at(text, "plus\n", 0), ReferenceKind::Read)]
-        );
-        assert_eq!(
-            definition_at(&db, file, text, "plus }", 0),
-            Some(at(text, "plus: Money, a", 0))
         );
     }
 

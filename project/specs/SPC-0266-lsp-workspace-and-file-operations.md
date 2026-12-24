@@ -300,12 +300,12 @@ files and `didCreate`, `didRename`, `didDelete`, `willRename`, and
   contributes its own references, and a single import brings the moved
   overloads of that name into scope. A moved file also gains imports for
   declarations it used from its original package that stay there. A
-  short Kotlin string-template reference counts as unqualified access.
-  The qualifier matcher reads package name tokens across trivia and
-  accepts backticks around Kotlin identifiers. When a new package
-  declaration and an import edit share a starting offset, one edit
-  writes the package declaration before the imports. The editor performs
-  the move.
+  short Kotlin string-template reference counts as unqualified access,
+  and so does an operator that calls a moved extension function. The
+  qualifier matcher reads package name tokens across trivia and accepts
+  backticks around Kotlin identifiers. When a new package declaration
+  and an import edit share a starting offset, one edit writes the
+  package declaration before the imports. The editor performs the move.
 - **`workspace/willDeleteFiles` (`REQ-9869`)**: Always returns `None`.
 - **`workspace/didCreateFiles`, `didRenameFiles`, `didDeleteFiles`
   (`REQ-9868`)**: Synchronize affected files and directories into the

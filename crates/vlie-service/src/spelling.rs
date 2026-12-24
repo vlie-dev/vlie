@@ -7,16 +7,18 @@
 //! [`Spellings`] lists every way source spells one symbol: its own name,
 //! the JVM names Java sees a Kotlin member under (ADR-0439), and the
 //! property Kotlin reads a Java accessor as. [`name_token`] finds the token
-//! in a syntax node that spells it, with one rule per role, and
+//! in a syntax node that spells it, with one rule per role, [`use_token`]
+//! adds the Kotlin operator that calls a function without its name, and
 //! [`resolutions`] lists what inference resolved an expression to.
-//! Definition, find references, the usage index and rename all read these
-//! three, so they agree on what every name denotes.
+//! Definition, find references, the usage index and rename all read these,
+//! so they agree on what every name and operator denotes.
 
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::jvm_names::{JvmName, JvmNameKind};
 use vlie_hir::{DefId, DefKind, ExprId, InferenceResult};
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_resolve::ConventionName;
 use vlie_salsa::{Db, DeclOrigin};
 
 use crate::navigation::def_name;
@@ -229,7 +231,8 @@ pub fn name_token(node: &SyntaxNode, spellings: &Spellings, role: NameRole) -> O
             | SyntaxKind::KT_UNARY_EXPR
             | SyntaxKind::KT_POSTFIX_EXPR
             | SyntaxKind::KT_INDEX_EXPR
-            | SyntaxKind::KT_WHEN_CONDITION => return None,
+            | SyntaxKind::KT_WHEN_CONDITION
+            | SyntaxKind::KT_ASSIGNMENT_STMT => return None,
             SyntaxKind::KT_INFIX_EXPR => {
                 return node
                     .children_with_tokens()
@@ -269,10 +272,107 @@ pub fn name_token(node: &SyntaxNode, spellings: &Spellings, role: NameRole) -> O
     last
 }
 
+/// How an expression uses a symbol, with the token that does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UseToken {
+    /// The name that spells the symbol.
+    Name(SyntaxToken),
+    /// The Kotlin operator that calls the symbol, a function, by convention
+    /// (Kotlin specification, "Operator overloading"): the `+` of `a + b`
+    /// for `plus`, the `[` of `a[i]` for `get`.
+    Operator(SyntaxToken),
+}
+
+impl UseToken {
+    /// The token, a name or an operator.
+    pub fn token(&self) -> &SyntaxToken {
+        match self {
+            UseToken::Name(token) | UseToken::Operator(token) => token,
+        }
+    }
+}
+
+/// The token through which the expression `node`, which inference resolved
+/// to the symbol `spellings` lists, uses it: the name that spells it, or the
+/// operator that calls it.
+pub fn use_token(node: &SyntaxNode, spellings: &Spellings) -> Option<UseToken> {
+    name_token(node, spellings, NameRole::Use)
+        .map(UseToken::Name)
+        .or_else(|| {
+            operator_tokens(node)
+                .find(|token| {
+                    operator_functions(token.kind())
+                        .iter()
+                        .any(|function| spellings.spells(function.as_str()))
+                })
+                .map(UseToken::Operator)
+        })
+}
+
+/// The operator at `token` when it can call a function by convention: a
+/// token of a Kotlin operator expression, never the `<` of a type argument
+/// list or the `[` of a collection literal.
+pub(crate) fn is_operator_use(token: &SyntaxToken) -> bool {
+    token
+        .parent()
+        .is_some_and(|node| operator_tokens(&node).any(|operator| operator == *token))
+}
+
+/// The tokens of the Kotlin operator expression `node` that can call a
+/// function by convention; none for any other node.
+fn operator_tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
+    let is_operator = matches!(
+        node.kind(),
+        SyntaxKind::KT_BINARY_EXPR
+            | SyntaxKind::KT_IN_EXPR
+            | SyntaxKind::KT_RANGE_EXPR
+            | SyntaxKind::KT_UNARY_EXPR
+            | SyntaxKind::KT_POSTFIX_EXPR
+            | SyntaxKind::KT_INDEX_EXPR
+            | SyntaxKind::KT_WHEN_CONDITION
+            | SyntaxKind::KT_ASSIGNMENT_STMT
+    );
+    is_operator
+        .then(|| node.children_with_tokens())
+        .into_iter()
+        .flatten()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .filter(|token| !operator_functions(token.kind()).is_empty())
+}
+
+/// The functions a Kotlin operator token of `kind` can call by convention,
+/// whatever its operands; none for a token that is no such operator. The
+/// word filter reads it too, so a file that only writes the operator stays a
+/// candidate for a search of the function.
+pub(crate) fn operator_functions(kind: SyntaxKind) -> &'static [ConventionName] {
+    use ConventionName as C;
+    match kind {
+        SyntaxKind::PLUS => &[C::Plus, C::UnaryPlus],
+        SyntaxKind::MINUS => &[C::Minus, C::UnaryMinus],
+        SyntaxKind::STAR => &[C::Times],
+        SyntaxKind::SLASH => &[C::Div],
+        SyntaxKind::PERCENT => &[C::Rem],
+        SyntaxKind::BANG => &[C::Not],
+        SyntaxKind::PLUS_PLUS => &[C::Inc],
+        SyntaxKind::MINUS_MINUS => &[C::Dec],
+        SyntaxKind::RANGE => &[C::RangeTo],
+        SyntaxKind::RANGE_UNTIL => &[C::RangeUntil],
+        SyntaxKind::KT_IN_KW => &[C::Contains],
+        SyntaxKind::LT | SyntaxKind::GT | SyntaxKind::LT_EQ | SyntaxKind::GT_EQ => &[C::CompareTo],
+        SyntaxKind::L_BRACKET => &[C::Get, C::Set],
+        SyntaxKind::PLUS_EQ => &[C::PlusAssign, C::Plus],
+        SyntaxKind::MINUS_EQ => &[C::MinusAssign, C::Minus],
+        SyntaxKind::STAR_EQ => &[C::TimesAssign, C::Times],
+        SyntaxKind::SLASH_EQ => &[C::DivAssign, C::Div],
+        SyntaxKind::PERCENT_EQ => &[C::RemAssign, C::Rem],
+        _ => &[],
+    }
+}
+
 /// What inference resolved the expression `expr` to: its path, field,
-/// method reference and call resolutions, the constructor a `new`
-/// expression calls (#757), and the type a qualified type name or a class
-/// literal names (ADR-0762). Each is the symbol in the declared view, as
+/// method reference and call resolutions, the function an operator calls,
+/// the constructor a `new` expression calls (#757), and the type a qualified
+/// type name or a class literal names (ADR-0762). Each is the symbol in the declared view, as
 /// `crate::symbol::declared_symbol` maps it from `view`, the view of the
 /// file whose inference it is, so a Java call of a Kotlin property's
 /// accessor resolves to the property (ADR-0679).
@@ -305,6 +405,7 @@ pub(crate) fn raw_resolutions<'db>(
         inference.field_resolutions.get(expr),
         inference.method_ref_resolution(expr),
         inference.call_resolutions.get(expr),
+        inference.operator_resolution(expr),
         inference.constructor_resolution(expr),
         inference.value_callee(expr),
     ]

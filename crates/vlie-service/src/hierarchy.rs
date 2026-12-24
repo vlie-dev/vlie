@@ -14,7 +14,7 @@ use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 
 use crate::navigation::{
     Destination, NavTarget, declaration_named, declared_here, def_location, def_name, def_target,
-    destination, header_name, identifier_at, location_target, symbol_at, type_decl,
+    destination, header_name, location_target, symbol_at, type_decl, use_at,
 };
 use crate::references::{ReferenceKind, file_references, find_references};
 use crate::structure::SymbolKind;
@@ -38,7 +38,7 @@ pub fn declaration(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Desti
         .or_else(|| {
             let parse = vlie_parser::queries::full_cst(db, file);
             let root = SyntaxNode::new_root(parse.green().clone());
-            let token = identifier_at(&root, offset)?;
+            let token = use_at(&root, offset)?;
             declaration_named(db, file, &token).map(|(location, _)| location)
         });
     if let Some(location) = location {
@@ -367,7 +367,10 @@ pub fn incoming_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
     }
     let mut calls: Vec<(DefKind<'_>, Call)> = Vec::new();
     for reference in find_references(db, symbol, false) {
-        if reference.kind != ReferenceKind::Read {
+        if !matches!(
+            reference.kind,
+            ReferenceKind::Read | ReferenceKind::Operator
+        ) {
             continue;
         }
         let Some(source) = db.lookup_file(reference.file) else {
@@ -441,7 +444,7 @@ pub fn outgoing_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
                 DefKind::Property(_) => {
                     matches!(kind, ReferenceKind::Read | ReferenceKind::Write)
                 }
-                _ => kind == ReferenceKind::Read,
+                _ => matches!(kind, ReferenceKind::Read | ReferenceKind::Operator),
             };
             let from_ranges: Vec<TextRange> = refs
                 .iter()
@@ -751,6 +754,28 @@ mod tests {
         assert_eq!(
             names(outgoing.into_iter().map(|c| c.item)),
             ["leaf", "size"]
+        );
+    }
+
+    /// REQ-9930: a Kotlin operator calls its function, so it is in the call
+    /// hierarchy in both directions.
+    #[test]
+    fn an_operator_is_a_call() {
+        let text = "class V\noperator fun V.plus(o: V): V = o\noperator fun V.compareTo(o: V): Int = 0\n\
+                    fun top(a: V, b: V) { a + b\n a < b }";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        for (function, operator) in [("plus", "+"), ("compareTo", "<")] {
+            let callee = callable_at(db.db(), file, at(text, function, 0)).unwrap();
+            let incoming = incoming_calls(db.db(), &callee);
+            assert_eq!(names(incoming.iter().map(|c| c.item.clone())), ["top"]);
+            assert_eq!(&text[incoming[0].from_ranges[0]], operator);
+        }
+        let top = callable_at(db.db(), file, at(text, "top", 0)).unwrap();
+        assert_eq!(
+            names(outgoing_calls(db.db(), &top).into_iter().map(|c| c.item)),
+            ["plus", "compareTo"]
         );
     }
 

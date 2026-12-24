@@ -227,6 +227,10 @@ pub fn semantic_tokens(
             continue;
         };
         for &(range, use_kind) in references {
+            // An operator keeps the class its own token has.
+            if use_kind == ReferenceKind::Operator {
+                continue;
+            }
             let mut modifiers = modifiers;
             if use_kind == ReferenceKind::Write {
                 modifiers |= modifier::MODIFICATION;

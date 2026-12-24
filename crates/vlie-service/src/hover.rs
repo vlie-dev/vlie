@@ -21,7 +21,7 @@ use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 use vlie_def::ClassViewKey;
 
-use crate::navigation::{def_location, identifier_at, symbol_at, symbol_view, type_decl};
+use crate::navigation::{def_location, symbol_at, symbol_view, type_decl, use_at};
 use crate::render::library_signature;
 
 /// What hover shows for one name.
@@ -58,7 +58,7 @@ pub fn hover_linked(
     }
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let token = identifier_at(&root, offset)?;
+    let token = use_at(&root, offset)?;
     if level == AvailabilityLevel::OpenFilesParsed {
         let (_, node) = crate::navigation::declaration_named(db, file, &token)?;
         let links = DocLinks::new(db, file, &node, uri);

@@ -735,3 +735,27 @@ fn kotlin_extension_uses_keep_their_receiver_and_gain_imports() {
         "package p\n\nimport r.make\nimport r.size\n\nclass Receiver\nfun use(p: Receiver) = p.make() + p.size\n"
     );
 }
+
+/// REQ-9866: a use by an operator needs the function's import as a call by
+/// its name does, and holds no package to rewrite.
+#[test]
+fn kotlin_operator_uses_gain_imports() {
+    let result = moved_texts(
+        Language::Kotlin,
+        &[
+            (
+                "src/p/A.kt",
+                "package p\n\noperator fun V.plus(o: V) = o\noperator fun V.get(i: Int) = this\n",
+            ),
+            (
+                "src/p/B.kt",
+                "package p\n\nclass V\nfun use(a: V) = (a + a)[1]\n",
+            ),
+        ],
+        &[(0, Some("r"), None)],
+    );
+    assert_eq!(
+        result[1],
+        "package p\n\nimport r.get\nimport r.plus\n\nclass V\nfun use(a: V) = (a + a)[1]\n"
+    );
+}

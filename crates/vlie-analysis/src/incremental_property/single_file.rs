@@ -5,7 +5,7 @@
 
 use vlie_common::Language;
 
-use super::{assert_java_edit, target_edit};
+use super::{assert_files_edit, assert_java_edit, target_edit};
 
 #[test]
 fn body_edit() {
@@ -156,4 +156,64 @@ fn script_changes_declaration_order() {
                 .any(|s| s.starts_with("visible Value helper item"))
         );
     }
+}
+
+/// An edit of the file that declares an operator changes the function each
+/// use in another file calls: another overload, none once it isn't an
+/// operator, and none once two apply.
+#[test]
+fn operator_declaration_edit_reaches_its_uses() {
+    let selected = |name: &str, before: &str, after: &str| {
+        let uses = "fun use(a: V, b: Sub) { var v = a\n v + b\n v < b\n v[1]\n v[1] = b\n v += b }";
+        let (before, after) = assert_files_edit(
+            name,
+            &[("src/V.kt", before), ("src/Use.kt", uses)],
+            &[("src/V.kt", after), ("src/Use.kt", uses)],
+        );
+        [before, after].map(|observed| {
+            observed
+                .iter()
+                .filter(|s| s.starts_with("call ") || s.starts_with("operator "))
+                .filter_map(|s| s.split_once(": fn "))
+                .map(|(_, function)| function.to_owned())
+                .collect::<Vec<_>>()
+        })
+    };
+    let class =
+        |members: &str| format!("interface I\nopen class V {{ {members} }}\nclass Sub : V(), I");
+    let functions = |names: &[(&str, usize)]| {
+        names
+            .iter()
+            .map(|(owner, index)| format!("{owner}#{index}"))
+            .collect::<Vec<_>>()
+    };
+    let member = |index| ("V@Source(src/V.kt)", index);
+    let operators = "operator fun plus(o: V): V = o; operator fun compareTo(o: V): Int = 0; \
+                     operator fun get(i: Int): V = this; operator fun set(i: Int, v: V) {}";
+    let [all, overloaded] = selected(
+        "a more specific overload",
+        &class(operators),
+        &class(&format!("{operators}; operator fun plus(o: Sub): V = o")),
+    );
+    // The calls of `+`, `[1]` come first, then `<`, `[1] =` and `+=`.
+    assert_eq!(all, functions(&[0, 2, 1, 3, 0].map(member)));
+    assert_eq!(overloaded, functions(&[4, 2, 1, 3, 4].map(member)));
+
+    let [_, ordinary] = selected(
+        "no operator any more",
+        &class(operators),
+        &class(&operators.replace("operator ", "")),
+    );
+    assert_eq!(ordinary, functions(&[]));
+
+    let [_, ambiguous] = selected(
+        "two that apply",
+        &class(operators),
+        &class(&operators.replace(
+            "operator fun plus(o: V): V = o;",
+            "operator fun plus(o: V): V = o; operator fun plus(o: I): V = this;",
+        )),
+    );
+    // `V` and `I` are unrelated, so neither overload of `plus` is chosen.
+    assert_eq!(ambiguous, functions(&[3, 2, 4].map(member)));
 }

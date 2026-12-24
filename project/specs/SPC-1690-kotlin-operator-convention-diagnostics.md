@@ -2,21 +2,21 @@
 id: SPC-1690
 artifact: spec
 status: live
-revised: 2026-12-19
-states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454]
+revised: 2026-12-24
+states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454, REQ-6455]
 ---
 
 # Kotlin operator and convention diagnostics (K18)
 
 ## Status
 
-| Metric            | Value                                                                     |
-| ----------------- | ------------------------------------------------------------------------- |
-| Theme             | `18` (`operators-and-conventions`, compiler rule)                         |
-| Implemented codes | `4` (`K18001`–`K18004`; severity: `4` errors, `0` warnings)               |
-| Counterparts      | `4` mapped (`Counterpart::Kotlinc`) in `kind.rs`                          |
-| Gold fixtures     | `14` (`K18001`: 3, `K18002`: 4, `K18003`: 3, `K18004`: 4)                 |
-| Emitting crate    | `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`) |
+| Metric            | Value                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `18` (`operators-and-conventions`, compiler rule)                                                                                            |
+| Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                                                                                  |
+| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
+| Gold fixtures     | `15` (`K18001`: 3, `K18002`: 4, `K18003`: 3, `K18004`: 4, `K18005`: 1)                                                                       |
+| Emitting crates   | `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`), `vlie-infer` (`crates/vlie-infer/src/walk/operator_selection.rs`) |
 
 ## Scope
 
@@ -24,7 +24,9 @@ Theme `18` covers Kotlin operator and convention diagnostics. Its four
 implemented declaration-shape error codes (`K18001` through `K18004`)
 check `operator` and `infix` function declarations: return types on
 compound-assignment operators and `compareTo`, fixed-arity operator
-parameter counts, and `infix` receiver and arity rules.
+parameter counts, and `infix` receiver and arity rules. The use-site
+code `K18005` reports an operator whose function lacks the `operator`
+modifier.
 
 ## Boundary
 
@@ -48,6 +50,10 @@ parameter counts, and `infix` receiver and arity rules.
   types to be sound, or replace the fixed-arity table if a false
   `K18002` on valid Kotlin code shows a table cannot express a
   convention's arity rule.
+- An operator that calls a missing, ambiguous or inapplicable function
+  reports the code a named call does: `K06004`, `K06008`, `K06011`
+  (`SPC-1570`) or `K11003` (`SPC-1620`). `SPC-0560` describes the
+  selection.
 - Ambiguous convention resolution over a receiver's member closure
   reports `K06015` ConventionCallAmbiguity (theme `06`).
 - Nullable-receiver `for`-loop and destructuring conventions report
@@ -71,6 +77,7 @@ lint category, and `Counterpart::Kotlinc` in
 | `K18002` | `KInapplicableOperatorModifier`  | Error | none | `kotlinc["INAPPLICABLE_OPERATOR_MODIFIER"]`         | semantic analysis |
 | `K18003` | `KCompareToOperatorReturnsInt`   | Error | none | `kotlinc["COMPARE_TO_TYPE_MISMATCH"]`               | semantic analysis |
 | `K18004` | `KInapplicableInfixModifier`     | Error | none | `kotlinc["INAPPLICABLE_INFIX_MODIFIER"]`            | semantic analysis |
+| `K18005` | `KOperatorModifierRequired`      | Error | none | `kotlinc["OPERATOR_MODIFIER_REQUIRED"]`             | type inference    |
 
 ### K18001 AssignmentOperatorReturnsUnit
 
@@ -143,6 +150,37 @@ lint category, and `Counterpart::Kotlinc` in
 - **Counterpart**: `kotlinc["INAPPLICABLE_INFIX_MODIFIER"]` in
   `kind.rs`.
 
+### K18005 OperatorModifierRequired
+
+- **Trigger**: `operator_selection::report` finds that no `operator`
+  function takes an operator's operands and that a member or an
+  extension of the convention's name without the modifier does. An
+  override of an `operator` function and a Java method need no modifier.
+  An operand of an unknown type reports nothing. A function that a body
+  declares counts as an operator, because its declaration keeps no
+  modifiers in HIR. (REQ-6455, REQ-6458)
+- **Stage and range**: type inference
+  (`crates/vlie-infer/src/walk/operator_selection.rs`); anchored on the
+  operator between or after operands, on the whole expression for a
+  prefix operator and an index expression, and on the whole assignment
+  for an assignment operator.
+- **Message template**:
+  `"'{0}' is called as an operator but isn't declared 'operator'. Add the modifier, or call it by name."`
+- **Counterpart**: `kotlinc["OPERATOR_MODIFIER_REQUIRED"]` in `kind.rs`.
+
+| Code     | Condition      | What the fixture shows                                  |
+| -------- | -------------- | ------------------------------------------------------- |
+| `K18005` | `plus`         | a binary operator on a member                           |
+| `K18005` | `extension`    | an operator on an extension function                    |
+| `K18005` | `unary-minus`  | a prefix operator                                       |
+| `K18005` | `inc`          | a postfix operator                                      |
+| `K18005` | `compare-to`   | a comparison                                            |
+| `K18005` | `contains`     | `in`                                                    |
+| `K18005` | `range-to`     | `..`                                                    |
+| `K18005` | `get`          | an index read                                           |
+| `K18005` | `set`          | an indexed assignment                                   |
+| `K18005` | `times-assign` | a compound assignment, reported at the whole assignment |
+
 ## Failure paths
 
 - `K18001` through `K18004` leave the function declaration registered in
@@ -151,3 +189,5 @@ lint category, and `Counterpart::Kotlinc` in
 - Unresolved return types and declarations with omitted return types,
   `vararg`, or default parameters stay silent rather than producing
   speculative errors.
+- `K18005` types the operator as `TypeKind::Error` and records no
+  function for it.

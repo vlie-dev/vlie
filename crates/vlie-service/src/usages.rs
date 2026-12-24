@@ -22,7 +22,7 @@ use vlie_store::Table;
 
 use crate::declarations::workspace_declaration_fingerprint;
 use crate::dependencies::{closure_fingerprint, has_untracked_dependency};
-use crate::references::{ReferenceKind, file_references_with_contexts};
+use crate::references::{ArchivedReferenceKind, ReferenceKind, file_references_with_contexts};
 use crate::symbol::{index_key, type_index_key};
 use crate::workspace_symbols::stored_range;
 
@@ -42,7 +42,7 @@ use crate::workspace_symbols::stored_range;
 pub struct Usage {
     /// The symbol it names, by its `SymbolId::index_key`.
     pub key: SmolStr,
-    /// The name as the file spells it.
+    /// The name as the file spells it, or the operator that calls the symbol.
     #[serde(with = "stored_range")]
     #[rkyv(with = vlie_store::rkyv_with::Coordinate)]
     pub range: TextRange,
@@ -156,7 +156,8 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
 
 /// The workspace's usage counts, summed from every file's usage list, which
 /// completion ranks by once the language server sets them as the
-/// `CompletionStats` input (SPC-0300). Two views of one file count once.
+/// `CompletionStats` input (SPC-0300). Two views of one file count once. A
+/// Kotlin operator doesn't count, because it writes no name to complete.
 ///
 /// An explicit collection resolves missing or stale lists for every file.
 pub fn usage_counts(db: &dyn Db) -> vlie_salsa::UsageCounts {
@@ -199,6 +200,9 @@ pub fn usage_counts_for(
         };
         if archived(db, source, |v| {
             for u in v.usages.iter() {
+                if matches!(u.kind, ArchivedReferenceKind::Operator) {
+                    continue;
+                }
                 add(
                     u.key.as_str(),
                     u.receiver.as_ref().map(|r| r.as_str()),
@@ -210,6 +214,9 @@ pub fn usage_counts_for(
             && resolve(source)
         {
             for u in file_usages(db, source).usages.iter() {
+                if u.kind == ReferenceKind::Operator {
+                    continue;
+                }
                 add(&u.key, u.receiver.as_deref(), u.expected.as_deref());
             }
         }
@@ -229,7 +236,8 @@ impl PerFileIndex for UsageIndex {
     /// 10 includes short Kotlin string-template references.
     /// 11 stamps a list with the declarations its file reaches, or with the
     /// whole workspace's where they can't be told.
-    const FORMAT_VERSION: u32 = 11;
+    /// 12 includes the Kotlin operators that call a function by convention.
+    const FORMAT_VERSION: u32 = 12;
     const NEEDS_CURRENT_CHECK: bool = true;
     /// Each compilation resolves a shared source against its own classpath.
     const PER_COMPILATION: bool = true;
@@ -424,6 +432,35 @@ mod tests {
         }
     }
 
+    /// REQ-8775: completion counts the names a project writes, so an operator
+    /// that calls a function by convention counts nothing, read from a fresh
+    /// usage list or a stored one.
+    #[test]
+    fn an_operator_counts_as_no_written_name() {
+        use vlie_salsa::TestDb;
+
+        let text = "package p\nclass V { operator fun plus(o: V) = o }\n\
+                    fun f(a: V) { a + a\n a + a\n a.plus(a) }";
+        let count = |db: &VlieDatabase| {
+            usage_counts(db)
+                .overall
+                .iter()
+                .find(|(name, _)| name.starts_with("p/V#plus"))
+                .map(|(_, count)| *count)
+        };
+        let (mut db, file) = TestDb::single_kotlin(text);
+        db.seal_workspace();
+        assert_eq!(count(db.db()), Some(1));
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let indexes = crate::workspace_indexes();
+        vlie_def::persist::persist(db.db(), &store, &[file], &indexes).unwrap();
+        vlie_def::persist::load(db.db_mut(), &store, &[file], &indexes);
+        assert!(archived(db.db(), file, |_| ()).is_some());
+        assert_eq!(count(db.db()), Some(1));
+    }
+
     /// ADR-0452: a warm find references reads stored usages and runs no
     /// inference, matches the cold answer, and after another file's
     /// declaration changes it gives the cold answer for the new text.
@@ -507,5 +544,61 @@ mod tests {
             twice_refs(&fresh, fresh_files[0])
         );
         assert_eq!(twice_refs(&warm, files[0]).len(), 1);
+    }
+
+    /// REQ-9930: the stored usages of a file name the function each of its
+    /// operators calls, and once the declarations of another file change
+    /// they are resolved again, to the function a fresh analysis finds.
+    #[test]
+    fn stored_operator_references_follow_a_declaration_edit() {
+        let library = "package p\ninterface I\nopen class V { operator fun plus(o: V) = o\n\
+                       fun plus(o: Int) = this }\nclass W : V(), I";
+        let user = "package q\nimport p.*\nfun f(a: V, w: W) { a+w\n a + w }";
+        let texts = |library| [("p/V.kt", library), ("q/U.kt", user)];
+        let uses = |db: &VlieDatabase, file: SourceFile| {
+            let text = file.content(db);
+            text.match_indices("plus(")
+                .flat_map(|(at, _)| {
+                    let at = TextSize::from(at as u32);
+                    let symbol = crate::symbol_at(db, file, at).unwrap();
+                    find_references(db, &symbol, false)
+                        .into_iter()
+                        .map(move |r| (at, r.file, r.range, r.kind))
+                })
+                .collect::<Vec<_>>()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let indexes = crate::workspace_indexes();
+        let mut cold = VlieDatabase::new();
+        let files = open(&mut cold, &texts(library));
+        let expected = uses(&cold, files[0]);
+        assert_eq!(expected.len(), 2);
+        assert!(expected.iter().all(|u| u.3 == ReferenceKind::Operator));
+        vlie_def::persist::persist(&cold, &store, &files, &indexes).unwrap();
+
+        let more_specific = library.replace("fun plus(o: Int)", "operator fun plus(o: W)");
+        let ambiguous = library.replace("fun plus(o: Int)", "operator fun plus(o: I)");
+        let absent = library.replace("operator ", "");
+        for (edited, count) in [(&more_specific, 2), (&ambiguous, 0), (&absent, 0)] {
+            let mut warm = VlieDatabase::new();
+            let files = open(&mut warm, &texts(library));
+            vlie_def::persist::load(&mut warm, &store, &files, &indexes);
+            assert!(archived(&warm, files[1], |_| ()).is_some());
+            assert_eq!(uses(&warm, files[0]), expected);
+
+            files[0]
+                .set_content(&mut warm)
+                .to(Arc::from(edited.as_str()));
+            files[0]
+                .set_content_hash(&mut warm)
+                .to(ContentHash::of(edited));
+            let mut fresh = VlieDatabase::new();
+            let fresh_files = open(&mut fresh, &texts(edited));
+            let found = uses(&warm, files[0]);
+            assert_eq!(found, uses(&fresh, fresh_files[0]), "{edited}");
+            assert_eq!(found.len(), count, "{edited}");
+            assert_ne!(found, expected, "{edited}");
+        }
     }
 }

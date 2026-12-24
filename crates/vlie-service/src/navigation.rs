@@ -83,17 +83,50 @@ pub(crate) fn destination(
     }
 }
 
-/// The symbol the name at `offset` declares or names, which go to
-/// definition, find references and rename all start from.
+/// The symbol the name at `offset` declares or names, or the function the
+/// Kotlin operator there calls, which go to definition and find references
+/// start from.
 pub fn symbol_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<DefKind<'db>> {
     symbols_at(db, file, offset, false).into_iter().next()
 }
 
+/// The symbol the name at `offset` declares or names, whatever operator
+/// touches the name: what an editor renames there.
+pub(crate) fn named_symbol_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<DefKind<'db>> {
+    symbols_with(db, file, false, |root| identifier_at(root, offset))
+        .into_iter()
+        .next()
+}
+
+/// The symbols at `offset`: every candidate of a call selection rejected when
+/// `overloads` asks for them, and then a constructor delegation too.
 fn symbols_at<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     offset: TextSize,
     overloads: bool,
+) -> Vec<DefKind<'db>> {
+    symbols_with(db, file, overloads, |root| {
+        use_at(root, offset).or_else(|| {
+            if overloads {
+                delegation_at(root, offset)
+            } else {
+                None
+            }
+        })
+    })
+}
+
+/// The symbols of the token that `find` selects in the tree of `file`.
+fn symbols_with<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    overloads: bool,
+    find: impl FnOnce(&SyntaxNode) -> Option<SyntaxToken>,
 ) -> Vec<DefKind<'db>> {
     let level = db.availability();
     if level < AvailabilityLevel::FullyParsed {
@@ -101,15 +134,22 @@ fn symbols_at<'db>(
     }
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let Some(token) = identifier_at(&root, offset).or_else(|| {
-        if overloads {
-            delegation_at(&root, offset)
-        } else {
-            None
-        }
-    }) else {
+    let Some(token) = find(&root) else {
         return Vec::new();
     };
+    let lookup = if overloads {
+        BodyLookup::Overloads
+    } else {
+        BodyLookup::Declared
+    };
+    if crate::spelling::is_operator_use(&token) {
+        // An operator names only the functions its expression calls.
+        return if level == AvailabilityLevel::FullSemantic {
+            in_body(db, file, &token, lookup)
+        } else {
+            Vec::new()
+        };
+    }
     // A Kotlin `val` parameter is a constructor parameter too, and the
     // property it declares is the symbol a user means at its name. A local
     // is never a declaration node's name, so the declarations, found from
@@ -124,11 +164,6 @@ fn symbols_at<'db>(
         return vec![symbol];
     }
     if level == AvailabilityLevel::FullSemantic {
-        let lookup = if overloads {
-            BodyLookup::Overloads
-        } else {
-            BodyLookup::Declared
-        };
         let symbols = in_body(db, file, &token, lookup);
         if !symbols.is_empty() {
             return symbols;
@@ -432,23 +467,42 @@ fn class_type_parameter<'db>(
     None
 }
 
-/// The range of the name at `offset`, which a go-to link starts from
-/// (SPC-0280).
+/// The range of the name or the Kotlin operator at `offset`, which a go-to
+/// link starts from (SPC-0280).
 pub fn name_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<TextRange> {
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    identifier_at(&root, offset)
+    use_at(&root, offset)
         .or_else(|| delegation_at(&root, offset))
         .map(|token| token.text_range())
 }
 
+/// The token at `offset` that can use a symbol: an identifier, or a Kotlin
+/// operator that can call a function by convention. Where the two touch, as
+/// in `a+b`, the one that starts at `offset` comes first, so the start of
+/// every range that find references reports selects its own token.
+pub(crate) fn use_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
+    token_that(root, offset, |token| {
+        token.kind() == SyntaxKind::IDENT || crate::spelling::is_operator_use(token)
+    })
+}
+
 /// The identifier at `offset`, the one after it when two touch.
 pub(crate) fn identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
+    token_that(root, offset, |token| token.kind() == SyntaxKind::IDENT)
+}
+
+/// The token at `offset` that `matches`, the one after it when two do.
+fn token_that(
+    root: &SyntaxNode,
+    offset: TextSize,
+    matches: impl Fn(&SyntaxToken) -> bool,
+) -> Option<SyntaxToken> {
     let at = vlie_parser::positioning::token_at_offset(root, offset);
     at.clone()
         .right_biased()
-        .filter(|t| t.kind() == SyntaxKind::IDENT)
-        .or_else(|| at.left_biased().filter(|t| t.kind() == SyntaxKind::IDENT))
+        .filter(&matches)
+        .or_else(|| at.left_biased().filter(&matches))
 }
 
 /// A constructor delegation keyword in callee position.
@@ -971,10 +1025,8 @@ fn in_body<'db>(
                 return true;
             }
             crate::spelling::Spellings::of(db, symbol)
-                .and_then(|spellings| {
-                    crate::spelling::name_token(&node, &spellings, crate::spelling::NameRole::Use)
-                })
-                .is_some_and(|named| named == *token)
+                .and_then(|spellings| crate::spelling::use_token(&node, &spellings))
+                .is_some_and(|used| used.token() == token)
         };
         if matches!(lookup, BodyLookup::Overloads) {
             let mut candidates = Vec::new();
