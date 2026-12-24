@@ -180,16 +180,16 @@ pub(crate) fn parse_statement(p: &mut Parser) {
             declarations::parse_declaration(p);
         }
         SyntaxKind::KT_FUN_KW => {
-            // `fun(` or `fun Type.(` = anonymous function expression
-            // `fun name(` or `fun <T> name(` = function declaration
-            if p.nth(1) == SyntaxKind::L_PAREN {
-                // fun() — anonymous function expression
-                expressions::parse_expr(p);
-            } else if p.nth(1) == SyntaxKind::IDENT
-                && (p.nth(2) == SyntaxKind::DOT || p.nth(2) == SyntaxKind::SAFE_DOT)
-                && p.nth(3) == SyntaxKind::L_PAREN
-            {
-                // fun Type.() — anonymous function expression with simple receiver
+            let paren_start = p.nth(1) == SyntaxKind::L_PAREN;
+            let named_receiver = paren_start
+                && declarations::parenthesized_receiver_end(p, 1).is_some_and(|end| {
+                    matches!(p.nth(end), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
+                        && p.nth(end + 1) == SyntaxKind::IDENT
+                });
+            let anonymous_receiver = p.nth(1) == SyntaxKind::IDENT
+                && matches!(p.nth(2), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
+                && p.nth(3) == SyntaxKind::L_PAREN;
+            if (paren_start && !named_receiver) || anonymous_receiver {
                 expressions::parse_expr(p);
             } else {
                 declarations::parse_declaration(p);

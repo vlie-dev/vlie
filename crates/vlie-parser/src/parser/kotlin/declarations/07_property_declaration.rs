@@ -112,36 +112,39 @@ pub(crate) fn parse_full_form_destructuring_property(p: &mut Parser) {
 /// `val (a, b) by delegate` (destructuring with an invalid — but structurally complete —
 /// delegate) must NOT be misparsed as parenthesized receiver types.
 pub(crate) fn looks_like_paren_receiver(p: &Parser) -> bool {
-    let mut i = 0;
-    if p.nth(i) != SyntaxKind::L_PAREN {
+    let Some(end) = parenthesized_receiver_end(p, 0) else {
         return false;
+    };
+    matches!(p.nth(end), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
+        || (p.nth(end) == SyntaxKind::IDENT
+            && !p.has_newline_before_nth(end)
+            && p.nth_text(end) != "by")
+}
+
+/// The offset after a parenthesized extension receiver and its nullable markers.
+pub(crate) fn parenthesized_receiver_end(p: &Parser, start: usize) -> Option<usize> {
+    if p.nth(start) != SyntaxKind::L_PAREN {
+        return None;
     }
-    i += 1;
+    let mut i = start + 1;
     let mut depth = 1usize;
     loop {
         match p.nth(i) {
-            SyntaxKind::EOF => return false,
-            SyntaxKind::L_PAREN => {
-                depth += 1;
-                i += 1;
-            }
+            SyntaxKind::EOF => return None,
+            SyntaxKind::L_PAREN => depth += 1,
             SyntaxKind::R_PAREN => {
                 depth -= 1;
                 if depth == 0 {
-                    // Check what follows the closing paren
-                    let next = p.nth(i + 1);
-                    return next == SyntaxKind::DOT
-                        || next == SyntaxKind::SAFE_DOT
-                        || (next == SyntaxKind::IDENT
-                            && !p.has_newline_before_nth(i + 1)
-                            && p.nth_text(i + 1) != "by");
+                    i += 1;
+                    while p.nth(i) == SyntaxKind::QUESTION {
+                        i += 1;
+                    }
+                    return Some(i);
                 }
-                i += 1;
             }
-            _ => {
-                i += 1;
-            }
+            _ => {}
         }
+        i += 1;
     }
 }
 

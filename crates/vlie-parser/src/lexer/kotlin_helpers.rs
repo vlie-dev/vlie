@@ -241,7 +241,7 @@ pub(super) fn lex_operator(cursor: &mut Cursor) -> Option<SyntaxKind> {
 
 /// Look up a Kotlin hard keyword from identifier text.
 /// Returns `None` for soft keywords (they stay as IDENT).
-pub(super) fn kotlin_keyword(text: &str) -> Option<SyntaxKind> {
+pub(crate) fn kotlin_keyword(text: &str) -> Option<SyntaxKind> {
     match text {
         "as" => Some(SyntaxKind::KT_AS_KW),
         "break" => Some(SyntaxKind::KT_BREAK_KW),

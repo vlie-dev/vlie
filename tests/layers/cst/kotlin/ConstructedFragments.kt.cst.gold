@@ -1,0 +1,335 @@
+## Source
+typealias Render = suspend String?.(Int) -> String
+interface Renderer { fun render(count: Int): String }
+fun render(value: String?, n: Int = 0): String {
+    val (count, _) = Pair(n, false)
+    return when (count) { 0 -> "empty"; else -> run result@ { return@result "\$\"\\ ${value?.length ?: count}" } }
+}
+fun (suspend () -> Int)?.invokeOrZero() = 0
+
+fun cast(value: Any) = when (value) {
+    else -> { value as () -> Int }
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_TYPEALIAS_DECL
+    KT_TYPEALIAS_KW "typealias"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Render"
+    WHITESPACE " "
+    EQ "="
+    KT_FUNCTION_TYPE
+      WHITESPACE " "
+      IDENT "suspend"
+      KT_NULLABLE_TYPE
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+        QUESTION "?"
+      DOT "."
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_USER_TYPE
+            KT_NAME_REF
+              IDENT "Int"
+        R_PAREN ")"
+      WHITESPACE " "
+      ARROW "->"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "String"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    KT_INTERFACE_KW "interface"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Renderer"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        WHITESPACE " "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "render"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "count"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "render"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "value"
+        COLON ":"
+        KT_NULLABLE_TYPE
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+          QUESTION "?"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "n"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "0"
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "String"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_DESTRUCTURING_DECL
+          WHITESPACE " "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              IDENT "count"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              WHITESPACE " "
+              IDENT "_"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Pair"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  IDENT "n"
+            COMMA ","
+            KT_VALUE_ARG
+              KT_LITERAL_EXPR
+                WHITESPACE " "
+                KT_FALSE_KW "false"
+            R_PAREN ")"
+      KT_JUMP_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_RETURN_KW "return"
+        KT_WHEN_EXPR
+          WHITESPACE " "
+          KT_WHEN_KW "when"
+          KT_WHEN_SUBJECT
+            WHITESPACE " "
+            L_PAREN "("
+            KT_NAME_EXPR
+              KT_NAME_REF
+                IDENT "count"
+            R_PAREN ")"
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_WHEN_ENTRY
+            KT_WHEN_CONDITION
+              KT_LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            WHITESPACE " "
+            ARROW "->"
+            KT_STRING_TEMPLATE_EXPR
+              WHITESPACE " "
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "empty"
+              STRING_TEMPLATE_END "\""
+          SEMICOLON ";"
+          KT_WHEN_ENTRY
+            WHITESPACE " "
+            KT_ELSE_KW "else"
+            WHITESPACE " "
+            ARROW "->"
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "run"
+              KT_LABELED_EXPR
+                KT_NAME
+                  WHITESPACE " "
+                  IDENT "result"
+                AT "@"
+                KT_LAMBDA_EXPR
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  KT_BLOCK
+                    KT_JUMP_EXPR
+                      WHITESPACE " "
+                      KT_RETURN_KW "return"
+                      KT_LABEL
+                        AT "@"
+                        KT_NAME_REF
+                          IDENT "result"
+                      KT_STRING_TEMPLATE_EXPR
+                        WHITESPACE " "
+                        STRING_TEMPLATE_START "\""
+                        STRING_TEMPLATE_PART "\\$\\\"\\\\ "
+                        TEMPLATE_ENTRY_START "${"
+                        KT_ELVIS_EXPR
+                          KT_SAFE_ACCESS_EXPR
+                            KT_NAME_EXPR
+                              KT_NAME_REF
+                                IDENT "value"
+                            SAFE_DOT "?."
+                            KT_NAME_REF
+                              IDENT "length"
+                          WHITESPACE " "
+                          ELVIS "?:"
+                          KT_NAME_EXPR
+                            KT_NAME_REF
+                              WHITESPACE " "
+                              IDENT "count"
+                        TEMPLATE_ENTRY_END "}"
+                        STRING_TEMPLATE_END "\""
+                  WHITESPACE " "
+                  R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_RECEIVER_TYPE
+      KT_NULLABLE_TYPE
+        KT_PAREN_TYPE
+          WHITESPACE " "
+          L_PAREN "("
+          KT_MODIFIER_LIST
+            IDENT "suspend"
+          KT_FUNCTION_TYPE
+            KT_PARAM_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+          R_PAREN ")"
+        QUESTION "?"
+    DOT "."
+    KT_NAME
+      IDENT "invokeOrZero"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "0"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "cast"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "value"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Any"
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_WHEN_EXPR
+      WHITESPACE " "
+      KT_WHEN_KW "when"
+      KT_WHEN_SUBJECT
+        WHITESPACE " "
+        L_PAREN "("
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "value"
+        R_PAREN ")"
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_WHEN_ENTRY
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_ELSE_KW "else"
+        WHITESPACE " "
+        ARROW "->"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_AS_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "value"
+            WHITESPACE " "
+            KT_AS_KW "as"
+            KT_FUNCTION_TYPE
+              KT_PARAM_LIST
+                WHITESPACE " "
+                L_PAREN "("
+                R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Int"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

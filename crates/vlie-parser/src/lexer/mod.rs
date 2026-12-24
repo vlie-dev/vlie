@@ -16,6 +16,8 @@ pub mod test_utils;
 
 use vlie_common::SyntaxKind;
 
+pub(crate) use kotlin_helpers::kotlin_keyword;
+
 /// A single token produced by the lexer.
 ///
 /// Tokens are compact (8 bytes): a `SyntaxKind` discriminant plus a byte length.
