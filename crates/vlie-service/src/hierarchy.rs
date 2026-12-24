@@ -202,16 +202,41 @@ pub(crate) fn anonymous_members(
         .clone()?;
     let source = db.lookup_file(file)?;
     let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
-    let class_body = site.to_node(&root)?.descendants().find(|n| {
+    let class_body = site.to_node(&root)?.children().find(|n| {
         matches!(
             n.kind(),
             vlie_common::SyntaxKind::CLASS_BODY | vlie_common::SyntaxKind::KT_CLASS_BODY
         )
     })?;
-    let members = class_body
-        .children()
+    // The HIR collector counts members (including multiple field variables),
+    // not syntax children. Match declared methods and properties in order.
+    let mut nodes = class_body.children().collect::<Vec<_>>();
+    let members = vlie_hir::local_or_anon_members(db, tid)?;
+    let members = members
+        .iter()
         .enumerate()
-        .filter_map(|(i, member)| Some((u32::try_from(i).ok()?, member)))
+        .filter_map(|(i, member)| {
+            let (name, kind) = match member {
+                vlie_def::MemberItem::Method(m) => (
+                    m.name.as_str(),
+                    if source.language(db) == vlie_common::Language::Java {
+                        vlie_common::SyntaxKind::METHOD_DECL
+                    } else {
+                        vlie_common::SyntaxKind::KT_FUN_DECL
+                    },
+                ),
+                vlie_def::MemberItem::Property(p) => {
+                    (p.name.as_str(), vlie_common::SyntaxKind::KT_PROPERTY_DECL)
+                }
+                _ => return None,
+            };
+            let at = nodes.iter().position(|node| {
+                node.kind() == kind
+                    && crate::navigation::header_name(node)
+                        .is_some_and(|token| crate::navigation::names(&token, name))
+            })?;
+            Some((u32::try_from(i).ok()?, nodes.remove(at)))
+        })
         .collect();
     Some((file, members))
 }

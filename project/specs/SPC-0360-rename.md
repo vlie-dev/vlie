@@ -2,7 +2,7 @@
 id: SPC-0360
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-24
 states:
   [
     REQ-1450,
@@ -20,11 +20,11 @@ states:
 
 ## Status
 
-| Property          | Value                                                                                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                |
-| Owning crates     | `vlie-service` (`crates/vlie-service/src/rename.rs`, `crates/vlie-service/src/spelling.rs`), `vlie-lsp` (`crates/vlie-lsp/src/rename.rs`, `crates/vlie-lsp/src/edits.rs`) |
-| Related consumers | `crates/vlie-service/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                     |
+| Property          | Value                                                                                                                                                                                                                         |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                                    |
+| Owning crates     | `vlie-service` (`crates/vlie-service/src/rename.rs`, `crates/vlie-service/src/rename/override_names.rs`, `crates/vlie-service/src/spelling.rs`), `vlie-lsp` (`crates/vlie-lsp/src/rename.rs`, `crates/vlie-lsp/src/edits.rs`) |
+| Related consumers | `crates/vlie-service/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                                         |
 
 ## Scope
 
@@ -102,23 +102,24 @@ flowchart LR
 - A local conflicts with a binding named `new_name` whose scope overlaps its own. The HIR scope chain and declaration order allow sibling blocks to reuse the name.
 - A top-level type conflicts with a same-package type visible in `ScopedTypeIndex` from the declaration file. Nested types check the enclosing type.
 - **Field or property**: refuses if the declaring type already has a field or property named `new_name`.
-- Every method in the override family checks its declaring type in that file's compilation for a method named `new_name` with the same erased parameter signature (JLS 8.4.2). The comparison uses `crate::moniker::param_erasures` with type-variable erasure and written-type fallback.
+- Every method in the override family checks its declaring type in that file's compilation for a method with its new declared spelling and the same erased parameter signature (JLS 8.4.2). The comparison uses `crate::moniker::param_erasures` with type-variable erasure and written-type fallback.
 
 1. **Collect affected ranges** (`REQ-1455`, `REQ-8754`):
 
 - Expands Java record components (`record_component_family`): renaming a record component field or its 0-argument accessor collects the component field, its 0-argument accessor(s), and the matching parameter of any explicit canonical constructor (JLS 8.10.3, 8.10.4).
-- Runs `find_references(db, &member, true)` (including declarations) for the symbol and any record-component family members.
-- For `DefKind::Function`, includes the declaration focus range of every member of the override family.
+- Runs `find_references_with_members` (including declarations) for the symbol and any record-component family members, retaining the member each reference names.
+- For methods and properties, includes the declaration focus range of every member of the override family.
 - For `DefKind::Type`, adds declaration focus ranges of all declared constructors, and checks `class_file_rename`: if a top-level class's current name equals its file stem, schedules moving `<OldName>.<ext>` to `<NewName>.<ext>`.
 - Sorts and deduplicates all `(FileId, TextRange)` pairs.
 
 1. **Check reference-site shadowing (`shadowing`)** (`REQ-1452`):
 
 - A renamed local must preserve the targets of unqualified references to other locals, fields and properties. A binding can hide another name only after its declaration and in expressions whose HIR scopes include the binding.
-- A renamed field or property must remain visible at every unqualified use. A matching local in a disjoint scope leaves the use intact.
+- A renamed field or property must remain visible at every unqualified use; Java accessor calls are method names and do not participate in property shadowing checks. A matching local in a disjoint scope leaves the use intact.
 
 1. **Compute per-use-site spellings (`Spellings::after`)** (`REQ-9916`):
 
+- For a mixed Kotlin property and Java accessor override family, derives the new property, getter, and setter names from the selected declaration and requested name, validates each declaration name, and checks conflicts using its own spelling. A rename selected on an accessor requires the derived property name to project back to the requested accessor name. Every override family, including a Kotlin `val` overridden by a `var`, uses each range’s resolved member retained by the reference search, including Kotlin short template entries.
 - Inspects each range's current source text and syntax context (`UseSite::of`: `Java`, `KotlinPropertyRead`, or `Kotlin`).
 - Rewrites declaration-language uses to `new_name`.
 - In files with declarations or semantic uses, rename replaces whole words in documentation and string text, including template parts and text blocks. Escape sequences and documentation tag names stay intact. Local matches require a containing expression in scope, except that parameter bindings also update their own callable’s documentation, including `@param name` and KDoc `[name]`. Ordinary comments remain unchanged.
@@ -148,12 +149,12 @@ flowchart LR
 
 ## Failure paths
 
-| `RenameError` variant           | Condition                                                                                                                                                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NoSymbol`                      | No renamable symbol (or unsupported `DefKind` such as a package) at the cursor                                                                                                                                |
-| `NotRenamable { reason }`       | Library declaration (`REQ-1450`), reserved `main` / `toString` method (`REQ-1454`), method overriding a library method, or Java getter read by Kotlin as a property renamed to a non-getter name (`REQ-9916`) |
-| `InvalidName(SmolStr)`          | `new_name` is not a valid unquoted identifier or is a hard keyword in the declaring language (`REQ-1451`)                                                                                                     |
-| `Conflict { conflicting_with }` | Colliding declaration in the target scope or shadowing collision at a reference site (`REQ-1452`)                                                                                                             |
-| `Edit(TransactionError)`        | Missing file during edit assembly or transaction validation failure (`SPC-0350`)                                                                                                                              |
+| `RenameError` variant           | Condition                                                                                                                                                                                                                                                                                                |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NoSymbol`                      | No renamable symbol (or unsupported `DefKind` such as a package) at the cursor                                                                                                                                                                                                                           |
+| `NotRenamable { reason }`       | Library declaration (`REQ-1450`), reserved `main` / `toString` method (`REQ-1454`), member overriding a library member, Java getter read by Kotlin as a property renamed to a non-getter name, or mixed-family accessor renamed to a name that does not project back from a Kotlin property (`REQ-9916`) |
+| `InvalidName(SmolStr)`          | `new_name` is not a valid unquoted identifier or is a hard keyword in the declaring language (`REQ-1451`)                                                                                                                                                                                                |
+| `Conflict { conflicting_with }` | Colliding declaration in the target scope or shadowing collision at a reference site (`REQ-1452`)                                                                                                                                                                                                        |
+| `Edit(TransactionError)`        | Missing file during edit assembly or transaction validation failure (`SPC-0350`)                                                                                                                                                                                                                         |
 
 Salsa cancellation unwinds out of `prepare_rename` and `rename` to the LSP executor and is not represented in `RenameError`.

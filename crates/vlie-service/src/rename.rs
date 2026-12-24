@@ -4,7 +4,7 @@
 //! Rename (SPC-0360): a symbol and every reference to it.
 //!
 //! The edits are find references' results with the declaration, so a
-//! method's overrides and the methods it overrides are renamed with it
+//! member's overrides and the members it overrides are renamed with it
 //! (REQ-8604). Renaming a class renames its constructors too, and the file
 //! of a top-level class the file is named after (REQ-8754).
 
@@ -16,7 +16,7 @@ use vlie_hir::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
 use crate::navigation::{def_location, def_name, def_target, symbol_at, symbol_view, type_decl};
-use crate::references::find_references;
+use crate::references::{find_references, find_references_with_members};
 use crate::spelling::{Spellings, UseSite};
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
@@ -91,42 +91,74 @@ pub fn rename(
     if !is_identifier(new_name, language) {
         return Err(RenameError::InvalidName(new_name.into()));
     }
+    let names = FamilyNames::new(db, view, symbol, &family, new_name, language)?;
     if let Some(existing) = family.iter().find_map(|member| {
         let declaring_view = def_target(db, member)
             .and_then(|location| db.lookup_file(location.file))
             .map_or(view, |source| symbol_view(db, source));
-        conflict(db, declaring_view, member, new_name)
+        conflict(db, declaring_view, member, names.after(member))
     }) {
         return Err(RenameError::Conflict {
             conflicting_with: existing,
         });
     }
-    let mut ranges: Vec<(FileId, TextRange)> = std::iter::once(symbol)
-        .chain(record_component_family(db, view, &symbol))
-        .flat_map(|member| find_references(db, &member, true))
-        .map(|r| (r.file, r.range))
-        .collect();
+    let mut ranges = Vec::new();
+    for member in std::iter::once(symbol).chain(record_component_family(db, view, &symbol)) {
+        find_references_with_members(db, &member, true, &mut |batch| {
+            ranges.extend(
+                batch
+                    .iter()
+                    .map(|(r, resolved)| (r.file, r.range, *resolved)),
+            );
+        });
+    }
     // Find references includes only the selected declaration. Add the
     // declarations of every override, including siblings in other modules.
-    for other in family {
-        if other != symbol
-            && let Some(target) = def_target(db, &other)
+    for other in &family {
+        if *other != symbol
+            && let Some(target) = def_target(db, other)
         {
-            ranges.push((target.file, target.focus_range));
+            ranges.push((target.file, target.focus_range, *other));
         }
     }
     let mut file_rename = None;
     if let DefKind::Type(tid) = &symbol {
         for constructor in constructors(db, view, *tid) {
             if let Some(target) = def_target(db, &DefKind::Constructor(constructor)) {
-                ranges.push((target.file, target.focus_range));
+                ranges.push((target.file, target.focus_range, symbol));
             }
         }
         file_rename = class_file_rename(db, *tid, new_name);
     }
-    ranges.sort_by_key(|(f, r)| (*f, r.start()));
-    ranges.dedup();
-    if let Some(existing) = shadowing(db, &symbol, new_name, &ranges) {
+    ranges.sort_by_key(|(f, r, _)| (*f, r.start()));
+    ranges.dedup_by_key(|(f, r, _)| (*f, *r));
+    let shadowed = family
+        .iter()
+        .find(|m| matches!(m, DefKind::Property(_)))
+        .unwrap_or(&symbol);
+    let positions: Vec<_> = ranges
+        .iter()
+        .filter(|&&(file, range, member)| {
+            if !matches!(shadowed, DefKind::Property(_)) {
+                return true;
+            }
+            let Some(source) = db.lookup_file(file) else {
+                return false;
+            };
+            if source.language(db) == Language::Java {
+                return false;
+            }
+            if matches!(member, DefKind::Property(_)) {
+                return true;
+            }
+            let root = vlie_parser::queries::full_cst(db, source).cst();
+            crate::navigation::identifier_at(&root, range.start()).is_some_and(|token| {
+                UseSite::of(&token, source.language(db)) == UseSite::KotlinPropertyRead
+            })
+        })
+        .map(|&(file, range, _)| (file, range))
+        .collect();
+    if let Some(existing) = shadowing(db, shadowed, names.after(shadowed), &positions) {
         return Err(RenameError::Conflict {
             conflicting_with: existing,
         });
@@ -141,7 +173,7 @@ pub fn rename(
             text_occurrences(db, source, &symbol, &old_name, new_name, &mut transaction)?;
         }
     }
-    for (file, range) in ranges {
+    for (file, range, resolved) in ranges {
         // A reference in a file the workspace no longer has refuses the
         // whole rename, which a skipped file would leave half done.
         let source = db
@@ -159,11 +191,21 @@ pub fn rename(
         let site = match crate::navigation::identifier_at(&root, range.start()) {
             Some(token) => UseSite::of(&token, language),
             None if language == Language::Java => UseSite::Java,
-            None => UseSite::Kotlin,
+            // The Kotlin short-template reference has a name range but no
+            // identifier token; it reads the value of the property.
+            None => UseSite::KotlinPropertyRead,
         };
         // A pinned JVM name keeps its text, so its range gets no edit.
-        let Some(text) = spellings
-            .after(&spelled, site, new_name)
+        let member = resolved;
+        let member_spellings;
+        let use_spellings = if member == symbol {
+            &spellings
+        } else {
+            member_spellings = Spellings::of(db, &member).ok_or(RenameError::NoSymbol)?;
+            &member_spellings
+        };
+        let Some(text) = use_spellings
+            .after(&spelled, site, names.after(&member))
             .map_err(|reason| RenameError::NotRenamable { reason })?
         else {
             continue;
@@ -390,108 +432,6 @@ fn declaring_language(db: &dyn Db, symbol: &DefKind<'_>) -> Option<Language> {
     Some(db.lookup_file(file)?.language(db))
 }
 
-/// The name already declared where `symbol` is that `new_name` would clash
-/// with: a member of the same kind and arity in the same type, a type of the
-/// same package, or a local of the same body.
-fn conflict<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    symbol: &DefKind<'db>,
-    new_name: &str,
-) -> Option<SmolStr> {
-    match symbol {
-        DefKind::Local {
-            body_owner,
-            binding,
-        } => {
-            let body = vlie_hir::function_body(db, *body_owner);
-            body.body
-                .bindings
-                .iter()
-                .any(|(id, b)| {
-                    id != *binding && b.name == new_name && scopes_overlap(&body, id, *binding)
-                })
-                .then(|| new_name.into())
-        }
-        DefKind::Type(tid) => {
-            let fqn = tid.fqn(db);
-            let taken = if fqn.class_path.len() == 1 {
-                !vlie_def::ScopedTypeIndex::new(db, def_location(db, symbol)?.file)
-                    .lookup(&fqn.package, new_name)
-                    .is_empty()
-            } else {
-                let parent: Box<[SmolStr]> = fqn.class_path[..fqn.class_path.len() - 1].into();
-                let parent = vlie_salsa::TypeId::new(
-                    db,
-                    tid.origin(db),
-                    vlie_salsa::FqName::new(fqn.package, parent),
-                );
-                vlie_def::declared_nested_type_id(db, parent, new_name).is_some()
-            };
-            taken.then(|| new_name.into())
-        }
-        DefKind::Function(m) | DefKind::Field(m) | DefKind::Property(m) => {
-            let decl = type_decl(db, view, m.owner);
-            let this = decl.member(db, m.index)?;
-            // Two methods of one class clash when their parameters erase
-            // alike (JLS 8.4.2). A type variable erases to its leftmost
-            // bound, or `Object`. A parameter whose erasure doesn't resolve
-            // otherwise is compared as written, and two that neither
-            // resolves nor spells count as alike, so an unsure rename is
-            // refused.
-            let parameters = |index| {
-                let types = crate::moniker::param_type_refs(db, view, m.owner, index);
-                crate::moniker::param_erasures(db, view, m.owner, index)
-                    .into_iter()
-                    .zip(types)
-                    .map(|(erasure, ty)| {
-                        let erasure = erasure.or_else(|| match ty.unannotated() {
-                            vlie_def::TypeRef::Named { name, .. } => {
-                                crate::moniker::type_variable_erasure(
-                                    db,
-                                    m.owner,
-                                    index,
-                                    name.as_str(),
-                                )
-                            }
-                            _ => None,
-                        });
-                        (erasure, ty)
-                    })
-                    .collect::<Vec<_>>()
-            };
-            let mine = parameters(m.index);
-            let same_erasure = |d: &vlie_def::MemberDecl| {
-                let theirs = parameters(d.member_index);
-                theirs.len() == mine.len()
-                    && mine
-                        .iter()
-                        .zip(&theirs)
-                        .all(|((a, a_ref), (b, b_ref))| match (a, b) {
-                            (Some(a), Some(b)) => a == b,
-                            _ => match (written_erasure(a_ref), written_erasure(b_ref)) {
-                                (Some(a), Some(b)) => a == b,
-                                _ => true,
-                            },
-                        })
-            };
-            decl.members_by_name(db, &vlie_def::Name::new(new_name))
-                .iter()
-                .find(|d| match (&this.kind, &d.kind) {
-                    (MemberDeclKind::Method { .. }, MemberDeclKind::Method { .. }) => {
-                        same_erasure(d)
-                    }
-                    (MemberDeclKind::Method { .. }, _) | (_, MemberDeclKind::Method { .. }) => {
-                        false
-                    }
-                    _ => true,
-                })
-                .map(|d| d.name.as_str().into())
-        }
-        _ => None,
-    }
-}
-
 /// The declaration `new_name` would hide from a simple name, or that would
 /// hide `symbol` from one of its own references, which changes what the code
 /// means (REQ-1452):
@@ -652,26 +592,6 @@ fn is_simple_name(token: &vlie_parser::SyntaxToken) -> bool {
     })
 }
 
-/// The erasure of `ty` as the source spells it, without type arguments, for
-/// a parameter whose type doesn't resolve; `None` for a form it can't spell.
-fn written_erasure(ty: &vlie_def::TypeRef) -> Option<String> {
-    match ty.unannotated() {
-        vlie_def::TypeRef::Named {
-            qualifier, name, ..
-        } => Some(
-            qualifier
-                .iter()
-                .chain(std::iter::once(name))
-                .map(|segment| segment.as_str())
-                .collect::<Vec<_>>()
-                .join("."),
-        ),
-        vlie_def::TypeRef::Array { element, .. } => written_erasure(element).map(|e| e + "[]"),
-        vlie_def::TypeRef::Primitive(primitive) => Some(format!("{primitive:?}")),
-        _ => None,
-    }
-}
-
 fn constructors<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
@@ -754,11 +674,15 @@ fn fqn_name(db: &dyn Db, tid: vlie_salsa::TypeId<'_>) -> Option<SmolStr> {
     tid.fqn(db).class_path.last().cloned()
 }
 
+mod conflicts;
 mod identifier;
 mod occurrences;
+mod override_names;
+use conflicts::conflict;
 pub use identifier::is_identifier;
 pub(crate) use identifier::kotlin_quoted;
 use occurrences::text_occurrences;
+use override_names::FamilyNames;
 
 #[cfg(test)]
 mod tests;

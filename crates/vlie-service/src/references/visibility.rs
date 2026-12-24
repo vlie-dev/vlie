@@ -131,7 +131,9 @@ fn narrower(a: Visibility, b: Visibility) -> Visibility {
 
 fn source_file(origin: &DeclOrigin) -> Option<FileId> {
     match origin {
-        DeclOrigin::Source(file) => Some(*file),
+        DeclOrigin::Source(file)
+        | DeclOrigin::Anonymous { file, .. }
+        | DeclOrigin::Local { file, .. } => Some(*file),
         _ => None,
     }
 }
