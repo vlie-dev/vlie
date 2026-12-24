@@ -30,6 +30,22 @@ impl TypeDecl {
         receiver.as_ref().map(declared)
     }
 
+    /// Context receiver and parameter types supplied by the calling scope.
+    pub fn kotlin_context_parameter_types(&self, index: u32) -> Vec<TypeRef> {
+        let Some(function) = self
+            .kotlin_member(index)
+            .and_then(|member| member.function())
+        else {
+            return Vec::new();
+        };
+        function
+            .context_receivers
+            .iter()
+            .chain(function.context_parameters.iter().map(|param| &param.ty))
+            .map(declared)
+            .collect()
+    }
+
     /// Kotlin return or property type before JVM erasure and suspend lowering.
     pub fn kotlin_return_type(&self, index: u32) -> Option<TypeRef> {
         match self.kotlin_member(index)? {

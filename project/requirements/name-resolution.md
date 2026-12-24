@@ -484,9 +484,9 @@ A member that a Java class inherits from a generic local or anonymous class MUST
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt, tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt, tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower in priority order and select candidates only from the first level that holds an applicable candidate.
 

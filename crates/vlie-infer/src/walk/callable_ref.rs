@@ -197,7 +197,7 @@ pub(super) fn omissible<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
 ) -> Option<usize> {
-    let params = super::overload::kt_candidate_params(ctx, name)?;
+    let params = super::kotlin_call::kt_candidate_params(ctx, name)?;
     Some(params.iter().rev().take_while(|p| p.has_default).count())
 }
 

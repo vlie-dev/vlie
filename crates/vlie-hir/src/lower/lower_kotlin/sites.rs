@@ -89,6 +89,31 @@ pub(crate) fn record<'db>(
             sites.context_parameter_names.insert(id);
         }
     }
+    for (binding, ptr) in source_map.binding_map_back.iter() {
+        let Some(ptr) = ptr.as_ref() else {
+            continue;
+        };
+        if !matches!(
+            ptr.kind,
+            SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_PROPERTY_DECL
+                | SyntaxKind::KT_DESTRUCTURING_COMPONENT
+        ) {
+            continue;
+        }
+        if let Some(block) = ptr.to_node(root).and_then(|node| {
+            node.ancestors().skip(1).find(|parent| {
+                matches!(
+                    parent.kind(),
+                    SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR
+                )
+            })
+        }) {
+            sites
+                .local_declaration_blocks
+                .insert(binding, block.text_range());
+        }
+    }
     sites.local_classes = body
         .local_classes
         .iter()

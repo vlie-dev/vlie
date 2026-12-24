@@ -35,10 +35,10 @@ states:
 ## Status
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (229 fixtures in `tests/diagnostics/kotlin/06-resolution/`: 107 firing `K06*` across 14 codes, 113 clean negatives and 9 firing only codes of other themes; `K06013` and `K06014` are verified by byte-level unit tests over temporary JARs).
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (231 fixtures in `tests/diagnostics/kotlin/06-resolution/`: 107 firing `K06*` across 14 codes, 116 clean negatives and 8 firing only codes of other themes; `K06013` and `K06014` are verified by byte-level unit tests over temporary JARs).
 - **1 registered without an emission site:** `K06005 ResolutionToClassifier` (`REQ-5855`). A bare classifier in value position reports `K06009`; `K06005` stays registered for `kotlinc`'s call-resolution `RESOLUTION_TO_CLASSIFIER`, which no rule emits.
 - **Emitting crates:**
-- `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`, `walk/overload.rs`, `walk/func.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/flow.rs`): `K06004`, `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.
+- `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`, `walk/kotlin_call/diagnostics.rs`, `walk/func.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/flow.rs`): `K06004`, `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.
 - `vlie-analysis` (`semantic/kotlin/resolution.rs`, `semantic/kotlin/resolution_labels.rs`): `K06001`–`K06003`, `K06010`.
 - `vlie-resolve` (`import_map.rs`): `K06013`, `K06014`.
 - `vlie-service` (`fixes.rs`) attaches the `AddImport` quick fix to `K06001` and `K06004` and emits no diagnostics.
@@ -135,9 +135,9 @@ Taken together, the codes in this theme report unresolved references at callees,
 
 ### K06008 OverloadResolutionAmbiguity
 
-- Trigger: `kotlin_overload_ambiguity` reads the applicable candidates from call selection, including imported library overloads. At least two signatures apply and there is no unique most specific signature. Between mutually specific signatures, fixed arity takes precedence over variable arity, then fewer omitted defaults take precedence. Distinct source overloads whose argument mapping yields the same formal types still compete. Mapped library extensions with the same formal types and specificity rank are grouped when each is at least as specific as the other (SPC-0550). An unresolved argument or receiver cannot establish ambiguity (REQ-5858). Nor can a candidate with a type parameter bounded by another of its own (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc rejects when the two are given types with no common value. A common source set's function is one candidate in every source set that refines it, because `source_package_members` gives it once, under its declaring file (`SPC-0600`).
+- Trigger: `kotlin_overload_ambiguity` reads the applicable candidates from the selected Kotlin scope level, including imported library overloads, constructors, written receiver calls, and ordinary calls through a lambda receiver. Synthesized convention calls use `K06015`. At least two signatures apply and there is no unique most specific signature. Between mutually specific signatures, non-generic declarations take precedence over generic declarations, followed by fixed arity over variable arity and fewer omitted defaults. Distinct source overloads whose argument mapping yields the same formal types still compete. Mapped library extensions with the same formal types and specificity rank are grouped when each is at least as specific as the other (SPC-0550). An unresolved argument, receiver, or applicable signature's effective parameter or receiver cannot establish ambiguity (REQ-5858). Nor can a candidate with a type parameter bounded by another of its own (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc rejects when the two are given types with no common value. A common source set's function is one candidate in every source set that refines it, because `source_package_members` gives it once, under its declaring file (`SPC-0600`).
 - Message: `"Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload."`
-- Emission: inference (`crates/vlie-infer/src/walk/overload.rs`); FIR `OVERLOAD_RESOLUTION_AMBIGUITY`.
+- Emission: inference (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`); FIR `OVERLOAD_RESOLUTION_AMBIGUITY`.
 
 ### K06009 NoCompanionObject
 
@@ -193,7 +193,7 @@ Taken together, the codes in this theme report unresolved references at callees,
 
 ### K06017 AmbiguousContextArgument
 
-- Trigger: `check_ambiguous_context_argument` (`crates/vlie-infer/src/walk/call.rs`), invoked from `infer_call_combine`, counts for each of the resolved callee's `context_params` how many of the nearest enclosing function's or method's own `context_params` (`enclosing_context_params`) are subtypes of the required type via `SubtypeChecker`, and fires when more than one match. `context_params` are collected by `collect_kt_context_params` from `KtContextReceiverList`. A lambda shares its enclosing function's body; an anonymous-class method's clause and outer functions two or more levels away are not read; zero matches does not fire. (REQ-5867)
+- Trigger: `check_ambiguous_context_argument` (`crates/vlie-infer/src/walk/call.rs`), invoked after selecting a bare, member, or ordinary extension call through a lambda receiver, counts for each of the resolved callee's `context_params` how many of the nearest enclosing function's or method's own `context_params` (`enclosing_context_params`) are subtypes of the required type via `SubtypeChecker`, and fires when more than one match. `context_params` are collected by `collect_kt_context_params` from `KtContextReceiverList`. A lambda shares its enclosing function's body; an anonymous-class method's clause and outer functions two or more levels away are not read; zero matches does not fire. (REQ-5867)
 - Message: `"Ambiguous context argument: more than one context receiver matches. Disambiguate the context parameters."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR `AMBIGUOUS_CONTEXT_ARGUMENT`, `AMBIGUOUS_CALL_WITH_IMPLICIT_CONTEXT_RECEIVER` (Kotlin 2.4+).
 

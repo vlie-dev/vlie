@@ -10,8 +10,9 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt]
 
 When a call inside a Kotlin inline function resolves to that same enclosing function, the type inference MUST report K11001 RecursionInInline at the call.
 
@@ -81,9 +82,9 @@ When a positional argument inside the parentheses of a Kotlin call follows a nam
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/11-call-application/NonVarargSpreadFixedParamIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/NonVarargSpreadIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/NonVarargSpreadOnMemberIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/11-call-application/NonVarargSpreadFixedParamIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/NonVarargSpreadIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/NonVarargSpreadOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt]
 
 When a spread argument in a Kotlin call to a single resolvable candidate falls outside that candidate's vararg parameter, the type inference MUST report K11008 NonVarargSpread.
 

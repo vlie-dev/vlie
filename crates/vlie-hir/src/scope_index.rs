@@ -177,7 +177,9 @@ impl<'db> ScopeIndex<'db> {
             if data.kind == ScopeKind::Lambda {
                 lambdas.push((span, scope));
             }
-            if !matches!(data.kind, ScopeKind::Pattern | ScopeKind::Declaration) {
+            if !data.declaration_continuation
+                && !matches!(data.kind, ScopeKind::Pattern | ScopeKind::Declaration)
+            {
                 blocks.push((span, scope));
             }
         }
@@ -328,6 +330,7 @@ mod tests {
             kind: ScopeKind::Block,
             bindings: bindings.iter().copied().collect(),
             introduced_by: None,
+            declaration_continuation: false,
         }
     }
 
@@ -477,7 +480,11 @@ mod tests {
         }
         let inner = scopes.alloc(kinded(parent, ScopeKind::Lambda));
         let block = scopes.alloc(kinded(inner, ScopeKind::Block));
-        let mut deepest = block;
+        let continuation = scopes.alloc(ScopeData {
+            declaration_continuation: true,
+            ..kinded(block, ScopeKind::Block)
+        });
+        let mut deepest = continuation;
         for _ in 0..DEPTH {
             deepest = scopes.alloc(kinded(deepest, ScopeKind::Pattern));
         }
@@ -489,6 +496,7 @@ mod tests {
         assert_eq!(index.lambda_scopes(parent).collect::<Vec<_>>(), [outer]);
         assert_eq!(index.lambda_scopes(root).count(), 0);
         assert_eq!(index.block_scope(deepest), Some(block));
+        assert_eq!(index.block_scope(continuation), Some(block));
         assert_eq!(index.block_scope(parent), Some(outer));
     }
 }

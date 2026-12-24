@@ -34,7 +34,9 @@ the source languages Vlie supports.
 | CI and extensions | JSON and SARIF diagnostics, compiler-oracle suites, and Starlark extensions                                                    | Broader extension APIs and framework modeling                                 |
 
 Kotlin analysis honors Java source nullability annotations on record accessors,
-including accessors that return a varargs component's array.
+including accessors that return a varargs component's array. Kotlin overload
+resolution follows applicable receiver and import scopes, including functions
+with default and vararg parameters.
 
 When an editor requests a Kotlin file move across packages, Vlie updates imports
 and package-qualified references to top-level functions and properties.
