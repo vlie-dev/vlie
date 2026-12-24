@@ -22,7 +22,7 @@ use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
 use crate::declarations::workspace_declaration_fingerprint;
-use crate::references::{ReferenceKind, file_references};
+use crate::references::{ReferenceKind, file_references_with_contexts};
 use crate::symbol::{index_key, type_index_key};
 use crate::workspace_symbols::stored_range;
 
@@ -99,7 +99,7 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
     {
         return Arc::new(stored);
     }
-    let references = file_references(db, file);
+    let (references, contexts) = file_references_with_contexts(db, file);
     let mut usages: Vec<Usage> = Vec::new();
     for (symbol, uses) in references.iter() {
         if matches!(symbol, DefKind::Local { .. }) {
@@ -109,7 +109,7 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
             continue;
         };
         for &(range, kind) in uses {
-            let context = references.context(range);
+            let context = contexts.get(&range).copied().unwrap_or_default();
             usages.push(Usage {
                 key: key.clone(),
                 range,
@@ -266,7 +266,11 @@ mod tests {
                     id,
                     Arc::from(*text),
                     ContentHash::of(text),
-                    Language::Java,
+                    if path.ends_with(".kt") {
+                        Language::Kotlin
+                    } else {
+                        Language::Java
+                    },
                     (*path).into(),
                 );
                 db.insert_file(id, file);
@@ -325,6 +329,48 @@ mod tests {
         let stats = vlie_salsa::CompletionStats::new(&db, Arc::new(counts));
         db.set_completion_stats(stats);
         assert_eq!(labels(&db), ["beta", "alpha"]);
+    }
+
+    /// REQ-1380: the index a request reads computes no usage context, which
+    /// only the usage list does, in Java and in Kotlin: the class of the
+    /// receiver and the one an argument or a typed local expects. Both walks
+    /// find the same uses of a symbol named more than once.
+    #[test]
+    fn only_the_usage_list_computes_contexts() {
+        use crate::references::CONTEXT_BODIES;
+
+        let lib = "package p;\npublic class Lib { public static Lib same(Lib v) { return v; } }";
+        let java =
+            "package q;\nclass User { void f() { p.Lib x = p.Lib.same(p.Lib.same(null)); } }";
+        let kotlin = "package q\nfun use() { val x: p.Lib = p.Lib.same(p.Lib.same(p.Lib())) }";
+        let mut db = VlieDatabase::new();
+        let files = open(
+            &mut db,
+            &[
+                ("p/Lib.java", lib),
+                ("q/User.java", java),
+                ("q/Use.kt", kotlin),
+            ],
+        );
+
+        for &file in &files[1..] {
+            let before = CONTEXT_BODIES.get();
+            let index = crate::references::file_references(&db, file);
+            assert_eq!(CONTEXT_BODIES.get(), before);
+            let (walked, contexts) = file_references_with_contexts(&db, file);
+            assert!(CONTEXT_BODIES.get() > before);
+            assert!(*index == walked);
+            assert!(contexts.values().any(|c| c.expected.is_some()));
+
+            let listed = file_usages(&db, file);
+            let calls: Vec<(Option<&str>, Option<&str>)> = listed
+                .usages
+                .iter()
+                .filter(|u| u.key.starts_with("p/Lib#same("))
+                .map(|u| (u.receiver.as_deref(), u.expected.as_deref()))
+                .collect();
+            assert_eq!(calls, [(Some("p/Lib"), Some("p/Lib")); 2]);
+        }
     }
 
     /// ADR-0452: a warm find references reads stored usages and runs no

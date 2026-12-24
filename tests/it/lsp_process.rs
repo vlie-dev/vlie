@@ -23,8 +23,14 @@ struct Server {
 
 impl Server {
     fn start() -> Server {
+        Server::start_with(&[])
+    }
+
+    /// [`Server::start`] with `env` set for the server's process.
+    fn start_with(env: &[(&str, &str)]) -> Server {
         let mut child = Command::new(crate::vlie_bin())
             .arg("lsp")
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -316,6 +322,48 @@ fn the_server_exits_when_its_client_process_dies() {
     client.kill().unwrap();
     client.wait().unwrap();
     assert_eq!(server.exit_code(), 1);
+}
+
+/// REQ-8385: under the filter `bench lsp` sets, the server traces what a
+/// full semantic-tokens answer took to compute, named by its result id.
+#[test]
+fn a_full_token_answer_has_its_computation_time_traced() {
+    let workspace = workspace();
+    let mut server = Server::start_with(&[("VLIE_LOG", "warn,vlie_lsp::semantic=debug")]);
+    server.initialize(workspace.path(), &Value::Null);
+    let file = workspace.path().canonicalize().unwrap().join("A.java");
+    let uri = vlie_lsp::uri::from_path(&file).0;
+    server.send(&json!({
+        "jsonrpc": "2.0", "method": "textDocument/didOpen",
+        "params": {"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": "class A {}\n"}}
+    }));
+    server.send(&json!({
+        "jsonrpc": "2.0", "id": 2, "method": "textDocument/semanticTokens/full",
+        "params": {"textDocument": {"uri": uri}}
+    }));
+    // The line and the answer travel separately, so either may come first.
+    let (mut id, mut traced) = (None, Vec::<String>::new());
+    let deadline = Instant::now() + SESSION_BOUND;
+    let took = loop {
+        let message = server
+            .messages
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap_or_else(|e| panic!("{e}: id {id:?}, traced {traced:?}"));
+        if message["method"] == "$/logTrace" {
+            traced.extend(message["params"]["message"].as_str().map(str::to_owned));
+        } else if message["id"] == 2 {
+            id = message["result"]["resultId"].as_str().map(str::to_owned);
+            assert!(id.is_some(), "{message}");
+        }
+        if let Some(id) = &id {
+            let line = format!("DEBUG semantic tokens {id} computed in ");
+            if let Some(took) = traced.iter().find_map(|m| m.strip_prefix(&line)) {
+                break took.to_owned();
+            }
+        }
+    };
+    let micros = took.strip_suffix(" us").expect("microseconds");
+    assert!(micros.parse::<u64>().is_ok(), "{took}");
 }
 
 /// REQ-9899: the editor and batch checker share an environment.
