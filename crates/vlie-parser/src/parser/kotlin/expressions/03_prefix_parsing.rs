@@ -320,7 +320,7 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
                     p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
                 });
             } else {
-                p.error_diagnostic(DiagnosticKind::KExpectedLParen);
+                p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
             }
             // then branch (may be empty).
             // `;` is the then-body ONLY when `else` immediately follows (e.g. `if (x) ; else y`).
@@ -497,7 +497,7 @@ pub(crate) fn parse_anon_fun_rest(p: &mut Parser<'_>) -> bool {
     if p.at(SyntaxKind::L_PAREN) {
         crate::parser::kotlin::declarations::parse_fun_param_list(p);
     } else {
-        p.error_diagnostic(DiagnosticKind::KExpectedLParen);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
     }
     if p.eat(SyntaxKind::COLON) {
         types::parse_type(p);

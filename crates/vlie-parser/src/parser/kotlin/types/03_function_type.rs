@@ -28,7 +28,7 @@ pub(crate) fn parse_function_type(p: &mut Parser) -> CompletedMarker {
         if p.at(SyntaxKind::DOT) {
             p.bump();
         } else if p.at(SyntaxKind::L_PAREN) {
-            p.error_diagnostic(DiagnosticKind::KExpectedDotBeforeFunType);
+            p.missing_token_diagnostic(DiagnosticKind::KExpectedDotBeforeFunType);
         }
     }
     parse_function_type_signature(p);

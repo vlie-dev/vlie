@@ -72,7 +72,7 @@ pub(crate) struct TreeSink<'t> {
 - **Error materialization (`REQ-1773`)**: `Event::Error` resolves its start offset as `offset.unwrap_or(text_pos)` and builds a `Diagnostic` according to `ErrorSpan`:
 - `ErrorSpan::Over(end)` (with `end > start`): range `start..end`.
 - `ErrorSpan::Point`: zero-length point diagnostic at `start` (`Diagnostic::at_point`, used for missing tokens and Java EOF).
-- `ErrorSpan::NextToken` (or degenerate `Over`): spans the next non-trivia raw token, or at EOF spans `start.saturating_sub(1)..start` (zero-length when `start == 0`).
+- `ErrorSpan::NextToken` (or degenerate `Over`): uses the length of the next non-trivia raw token. When no such token remains, `Diagnostic::at_point` emits a zero-length range at the end of the source after any trailing trivia.
 - Non-empty `expected` token slices attach via `with_expected_tokens`, and `reported_at` attaches via `with_reported_at`.
 - **Split tokens**: `Event::Token { kind, n_raw_tokens: 0 }` slices the consumed prefix of the current raw token (`split_consumed_len`: 1 byte for `>`, 2 bytes for `>>` out of `>>>`) and advances `text_pos` without advancing `raw_pos`. A subsequent `n_raw_tokens >= 1` emits the remaining slice up to the raw token's end offset and advances `raw_pos`.
 - **Abandoned markers**: `Event::Placeholder` is skipped as a no-op.

@@ -22,7 +22,7 @@ Every source byte MUST appear in exactly one leaf of the CST, in both full and d
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/src/parser/mod.rs]
 
 `TreeSink` MUST attach each trivia token (whitespace, newline, comment) as leading trivia of the next meaningful token.
 
@@ -32,7 +32,7 @@ Every source byte MUST appear in exactly one leaf of the CST, in both full and d
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/src/parser/mod.rs]
 
 When the root node closes, `TreeSink` MUST attach the trivia remaining at the end of the file to the root.
 
@@ -42,9 +42,9 @@ When the root node closes, `TreeSink` MUST attach the trivia remaining at the en
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/src/parser/mod.rs]
 
-Each parse diagnostic `TreeSink` materializes MUST span the next non-trivia token after its start offset, or be zero-length at EOF.
+A next-token diagnostic that `TreeSink` materializes MUST span the next non-trivia token from its start offset, or be zero-length at the end of the source if no such token remains.
 
 ## REQ-1774
 

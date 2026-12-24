@@ -953,12 +953,132 @@ mod tests {
         let ts = TokenSource::new(&lex.tokens, source);
         let p = Parser::new(ts, ParseMode::Full);
 
-        // Call current() 257 times without bumping
         for _ in 0..256 {
-            let _ = p.current();
+            assert_eq!(p.current(), SyntaxKind::IDENT);
         }
-        // Should not panic in release mode (returns EOF due to fuel exhaustion)
-        // In debug mode this would panic — we can't easily test that here.
+        assert_eq!(p.current(), SyntaxKind::EOF);
+    }
+
+    #[test]
+    fn tree_sink_next_token_error_is_a_point_at_eof() {
+        for (source, eof) in [
+            ("", 0),
+            ("class A { int x", 15),
+            ("class A { int é", 16),
+            ("é /* end */", 12),
+        ] {
+            let lex = lexer::java::token_stream(source);
+            let tokens = TokenSource::new(&lex.tokens, source);
+            let mut parser = Parser::new(tokens, ParseMode::Full);
+            let root = parser.start();
+            while !parser.at_end() {
+                parser.bump();
+            }
+            parser.error_diagnostic(DiagnosticKind::JExpectedRBrace);
+            root.complete(&mut parser, SyntaxKind::SOURCE_FILE);
+
+            let tokens = TokenSource::new(&lex.tokens, source);
+            let (green, errors) = TreeSink::new(tokens, source, parser.finish()).finish();
+            assert_eq!(SyntaxNode::new_root(green).text().to_string(), source);
+            let [error] = errors.as_slice() else {
+                panic!("expected one syntax diagnostic for {source:?}, got {errors:?}");
+            };
+            assert_eq!(
+                error.range,
+                rowan::TextRange::empty(eof.into()),
+                "input: {source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn tree_sink_attaches_leading_trivia_to_the_next_tokens_parent_and_trailing_trivia_to_root() {
+        let source = "/* leading */ x // trailing\n";
+        let lex = lexer::java::token_stream(source);
+        let tokens = TokenSource::new(&lex.tokens, source);
+        let mut parser = Parser::new(tokens, ParseMode::Full);
+        let root = parser.start();
+        let child = parser.start();
+        parser.bump();
+        child.complete(&mut parser, SyntaxKind::ERROR);
+        root.complete(&mut parser, SyntaxKind::SOURCE_FILE);
+
+        let tokens = TokenSource::new(&lex.tokens, source);
+        let (green, errors) = TreeSink::new(tokens, source, parser.finish()).finish();
+        assert!(errors.is_empty());
+        let root = SyntaxNode::new_root(green);
+        let child = root.first_child().unwrap();
+        let trivia_parents: Vec<_> = root
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .filter(|token| token.kind().is_trivia())
+            .map(|token| (token.text().to_owned(), token.parent().unwrap()))
+            .collect();
+        assert_eq!(
+            trivia_parents,
+            [
+                ("/* leading */".into(), child.clone()),
+                (" ".into(), child),
+                (" ".into(), root.clone()),
+                ("// trailing".into(), root.clone()),
+                ("\n".into(), root.clone()),
+            ]
+        );
+        assert_eq!(root.text().to_string(), source);
+    }
+
+    #[test]
+    fn kotlin_missing_token_is_a_point_before_the_unconsumed_token() {
+        let source = "x  {";
+        let lex = lexer::kotlin::token_stream(source);
+        let tokens = TokenSource::new(&lex.tokens, source);
+        let mut parser = Parser::new(tokens, ParseMode::Full);
+        let root = parser.start();
+        parser.bump();
+        assert!(!parser.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen));
+        assert_eq!(parser.current(), SyntaxKind::L_BRACE);
+        parser.bump();
+        root.complete(&mut parser, SyntaxKind::KT_SOURCE_FILE);
+
+        let tokens = TokenSource::new(&lex.tokens, source);
+        let (green, errors) = TreeSink::new(tokens, source, parser.finish()).finish();
+        assert_eq!(SyntaxNode::new_root(green).text().to_string(), source);
+        let [error] = errors.as_slice() else {
+            panic!("expected one missing-token diagnostic, got {errors:?}");
+        };
+        assert_eq!(error.kind, DiagnosticKind::KExpectedRParen);
+        assert_eq!(error.range, rowan::TextRange::empty(1.into()));
+    }
+
+    #[test]
+    fn kotlin_missing_context_asserts_in_debug_and_reports_a_catch_all_in_release() {
+        let result = std::panic::catch_unwind(|| {
+            let source = "x";
+            let lex = lexer::kotlin::token_stream(source);
+            let tokens = TokenSource::new(&lex.tokens, source);
+            let mut parser = Parser::new(tokens, ParseMode::Full);
+            assert!(!parser.kt_expect(SyntaxKind::R_PAREN));
+            parser.finish()
+        });
+        if cfg!(debug_assertions) {
+            let panic = result.expect_err("an unset context must trip the debug assertion");
+            let message = panic
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| panic.downcast_ref::<String>().map(String::as_str));
+            assert_eq!(
+                message,
+                Some("context_error_code not set before kt_expect call")
+            );
+        } else {
+            assert!(matches!(
+                result.unwrap().as_slice(),
+                [Event::Error {
+                    kind: DiagnosticKind::KUnexpectedInDeclaration,
+                    ..
+                }]
+            ));
+        }
     }
 
     #[test]

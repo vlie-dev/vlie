@@ -1,0 +1,8 @@
+## Source
+//! at: K01001@3:28
+//! verdict: kotlinc 2.4.20 reject h=12ba528517773fdc SYNTAX@3:28
+fun f() { do {} while (true }
+
+## Diagnostics
+  (count: 1)
+K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  3:28..3:28    ""

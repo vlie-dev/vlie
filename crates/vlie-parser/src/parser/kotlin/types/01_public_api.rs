@@ -152,7 +152,7 @@ fn parse_type_atom(p: &mut Parser) -> Option<CompletedMarker> {
             if p.at(SyntaxKind::L_PAREN) && looks_like_function_type(p) {
                 // `IDENT (params) -> Ret`: a receiver with no `.` after it.
                 let m = user_type.precede(p);
-                p.error_diagnostic(DiagnosticKind::KExpectedDotBeforeFunType);
+                p.missing_token_diagnostic(DiagnosticKind::KExpectedDotBeforeFunType);
                 parse_function_type_signature(p);
                 return Some(m.complete(p, SyntaxKind::KT_FUNCTION_TYPE));
             }

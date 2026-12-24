@@ -5,4 +5,4 @@ val f = { a: (Int) -> Unit } //~ K01005
 
 ## Diagnostics
   (count: 1)
-K01005    KExpectedArrow                       A lambda or function type requires '->' after its parameter list. Add '->' before the body.  3:28..3:29    "}"
+K01005    KExpectedArrow                       A lambda or function type requires '->' after its parameter list. Add '->' before the body.  3:27..3:27    ""

@@ -18,7 +18,7 @@ pub(crate) fn parse_try_expr(p: &mut Parser) -> CompletedMarker {
         crate::parser::kotlin::statements::parse_block(p);
         p.context_error_code = saved_try;
     } else {
-        p.error_diagnostic(DiagnosticKind::KExpectedLBrace);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLBrace);
     }
 
     // Catch clauses (soft keyword)
@@ -87,7 +87,7 @@ pub(crate) fn parse_catch_clause(p: &mut Parser) {
             if p.eat(SyntaxKind::COLON) {
                 types::parse_type(p);
             } else {
-                p.error_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
+                p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
             }
             // Default values are not valid in catch parameters.
             if p.at(SyntaxKind::EQ) {
@@ -100,19 +100,17 @@ pub(crate) fn parse_catch_clause(p: &mut Parser) {
             param.complete(p, SyntaxKind::KT_PARAM);
             // Allow trailing comma
             p.eat(SyntaxKind::COMMA);
-            if !p.eat(SyntaxKind::R_PAREN) {
-                p.error_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
-            }
+            p.kt_expect(SyntaxKind::R_PAREN);
         });
         pl.complete(p, SyntaxKind::KT_PARAM_LIST);
     } else {
-        p.error_diagnostic(DiagnosticKind::KExpectedLParen);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
     }
     // Body
     if p.at(SyntaxKind::L_BRACE) {
         crate::parser::kotlin::statements::parse_block(p);
     } else {
-        p.error_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
+        p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
     }
     p.context_error_code = saved;
     m.complete(p, SyntaxKind::KT_CATCH_CLAUSE);
@@ -125,7 +123,7 @@ pub(crate) fn parse_finally_clause(p: &mut Parser) {
     if p.at(SyntaxKind::L_BRACE) {
         crate::parser::kotlin::statements::parse_block(p);
     } else {
-        p.error_diagnostic(DiagnosticKind::KExpectedLBrace);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLBrace);
     }
     m.complete(p, SyntaxKind::KT_FINALLY_CLAUSE);
 }

@@ -15,6 +15,11 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Speculation checks the continuation after a whole generic closer and leaves the token stream and events intact. | pure data structure or algorithm | REQ-8052 | `parser::java::types::tests::java_type_argument_probe_rolls_back` |
+//! | The tree sink places an end-of-file diagnostic at a point on a UTF-8 boundary. | pure data structure or algorithm | REQ-1773 | `parser::tests::tree_sink_next_token_error_is_a_point_at_eof` |
+//! | Leading trivia follows the token’s parent and trailing trivia belongs to the root. | pure data structure or algorithm | REQ-1771, REQ-1772 | `parser::tests::tree_sink_attaches_leading_trivia_to_the_next_tokens_parent_and_trailing_trivia_to_root` |
+//! | Repeated inspection without consuming a token exhausts parser fuel and returns EOF. | error path that no source file can reach | REQ-1744 | `parser::tests::fuel_exhaustion_returns_eof` |
+//! | A missing Kotlin token produces a point without consuming the next token. | pure data structure or algorithm | REQ-1191 | `parser::tests::kotlin_missing_token_is_a_point_before_the_unconsumed_token` |
+//! | An unset Kotlin expectation context asserts in debug and reports a catch-all in release. | error path that no source file can reach | REQ-7600 | `parser::tests::kotlin_missing_context_asserts_in_debug_and_reports_a_catch_all_in_release` |
 
 pub mod analysis;
 pub mod ast;

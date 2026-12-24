@@ -3,7 +3,7 @@ fun f(vararg x: T...) {}
 
 ## Diagnostics
   (count: 1)
-K01027    KUnexpectedInParameterList           This token is not valid in a parameter list. Parameters take the form 'name: Type' or 'modifier name: Type = default'.  1:18..1:21    "..."
+K01027    KUnexpectedInParameterList           This token is not valid in a parameter list. Parameters take the form 'name: Type' or 'modifier name: Type = default'.  1:18..1:18    ""
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

@@ -3,7 +3,7 @@ class
 
 ## Diagnostics
   (count: 1)
-K01013    KExpectedClassName                   A class or interface declaration must have a name. Provide a name after 'class' or 'interface'.  1:5..1:6      "s"
+K01013    KExpectedClassName                   A class or interface declaration must have a name. Provide a name after 'class' or 'interface'.  1:6..1:6      ""
 
 ## Lexer
 KT_CLASS_KW                  5  "class"

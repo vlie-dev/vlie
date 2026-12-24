@@ -17,7 +17,10 @@ pub(crate) fn parse_typealias_decl(p: &mut Parser, m: crate::parser::marker::Mar
     if p.at(SyntaxKind::LT) {
         types::parse_type_param_list(p);
     }
-    p.kt_expect_in(SyntaxKind::EQ, DiagnosticKind::KExpectedEq);
+    if !p.eat(SyntaxKind::EQ) {
+        // Kotlinc points at the aliased type when the equals sign is absent.
+        p.missing_token_at_current(DiagnosticKind::KExpectedEq);
+    }
     types::expect_type(p);
     m.complete(p, SyntaxKind::KT_TYPEALIAS_DECL);
 }

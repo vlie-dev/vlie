@@ -55,8 +55,7 @@ pub(crate) enum Event {
 /// The text a parse error's range covers, from the error's offset.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ErrorSpan {
-    /// The next significant token, the one the parser stands at, or the last
-    /// character of the file when none follows.
+    /// The next significant token, or a zero-width point at EOF when none follows.
     NextToken,
     /// Text the parser already read, up to this end offset.
     Over(u32),

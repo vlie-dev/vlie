@@ -1,5 +1,5 @@
 ## Source
-//! at: K01022@26:10
+//! at: K01022@27:1
 val top =
 val ok = 1 //~ K01022 empty-initializer
 
@@ -36,4 +36,4 @@ K01022    KUnexpectedInExpression              This token cannot start an expres
 K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  18:5..18:8    "var"
 K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  21:1..21:2    "}"
 K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  24:1..24:4    "val"
-K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  26:10..27:1   "\n"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  27:1..27:1    ""
