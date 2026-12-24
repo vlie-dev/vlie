@@ -255,7 +255,8 @@ fn class_index_name(dotted: &str) -> String {
     crate::moniker::jvm_binary_name(dotted).replace('/', ".")
 }
 
-fn owner_of<'db>(symbol: &DefKind<'db>) -> Option<TypeId<'db>> {
+/// The type that declares a member, or the type itself.
+pub(crate) fn owner_of<'db>(symbol: &DefKind<'db>) -> Option<TypeId<'db>> {
     match symbol {
         DefKind::Type(tid) => Some(*tid),
         DefKind::Function(m)

@@ -5,6 +5,10 @@ status: live
 revised: 2026-12-24
 states:
   [
+    REQ-0723,
+    REQ-0724,
+    REQ-0725,
+    REQ-0726,
     REQ-1225,
     REQ-1226,
     REQ-1227,
@@ -24,7 +28,7 @@ states:
 | Field              | Value                                                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation     | **Implemented** — powers all `vlie-lsp` IDE features and the persisted workspace indexes shared with `vlie check`               |
-| Owning crate       | `crates/vlie-service` (41 modules); index persistence via `crates/vlie-def::persist` and `vlie-store`                           |
+| Owning crate       | `crates/vlie-service`; index persistence via `crates/vlie-def::persist` and `vlie-store`                                        |
 | Related boundaries | `crates/vlie-analysis` (diagnostics), `crates/vlie-formatter` (formatting), `crates/vlie-lsp` (LSP adapter & capability gating) |
 
 `crates/vlie-service` powers every IDE feature of `vlie-lsp` as well as the persisted workspace indexes shared with `vlie check`. Diagnostic computation lives in `vlie-analysis` rather than `vlie-service`.
@@ -66,6 +70,7 @@ All modules below live in `crates/vlie-service/src/` and are re-exported from `c
 | ---------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Document structure           | `structure`, `document`                                                            | `document_symbols` (hierarchical tree from `ItemTree`, `REQ-8752`), `folding_ranges`, `selection_ranges`, `highlights`, `document_links`, `linked_label_ranges`, `SyntaxDocument`                                                                                             |
 | Navigation & hierarchies     | `navigation`, `implementation`, `hierarchy`                                        | `definition`, `symbol_at`, `name_at`, `type_definition`, `implementation`, `implementations`, `overridden`, `overriders`, `declaration`, `supertypes`, `subtypes`, `incoming_calls`, `outgoing_calls`, `warm_subtypes`, `Destination`, `NavTarget`, `HierarchyItem`           |
+| Declaration targets          | `target`                                                                           | `resolve_target`, `canonical_target`, `Resolved`, `Candidate`, `TargetError`                                                                                                                                                                                                  |
 | References & search          | `references`, `workspace_symbols`, `text_search`, `word_filter`                    | `file_references`, `find_references`, `file_symbols`, `workspace_symbols` (per-module FST + subsequence/Levenshtein-2), `text_search` (per-module roaring-bitmap trigrams), `file_word_filter`                                                                                |
 | Completion & assistance      | `access`, `callables`, `completion`, `hover`, `signature`                          | `completion`, `inline_completion`, `hover`, `symbol_documentation`, `doc_to_markdown`, `hover_linked`, `signature_help`, `kotlin_callables`, `Completions`, `HoverResult`, `SignatureHelp`                                                                                    |
 | Semantic tokens & hints      | `semantic_tokens`, `inlay_hints`                                                   | `semantic_tokens`, `TOKEN_TYPES`, `TOKEN_MODIFIERS`, `inlay_hints`, `resolve_hint` (note: range slicing and delta encoding live in `vlie-lsp/src/semantic.rs`)                                                                                                                |
@@ -74,6 +79,16 @@ All modules below live in `crates/vlie-service/src/` and are re-exported from `c
 | Formatting & indentation     | `formatting`, `on_type`                                                            | `format`, `format_range`, `formatting::format_ranges` (`FormatOptions`, `IndentStyle`, `FormatTextEdit`, `REQ-8751`), `indent_edit` (formatter-backed indentation for `textDocument/onTypeFormatting`, `REQ-9860`, `REQ-9972`)                                                |
 | Library documents & identity | `library`, `symbol`, `spelling`                                                    | `library_document`, `library_document_at`, `library_location`, `library_symbol_at`, `library_hover`, `SymbolId`, `Spellings`                                                                                                                                                  |
 | Persisted workspace indexes  | `lib`, `declarations`, `usages`, `word_filter`, `text_search`, `workspace_symbols` | `content_indexes` (5 per-file LMDB indexes: `ItemTreeIndex`, `WordFilterIndex`, `TrigramIndex`, `OutlineIndex`, `DeclarationHashIndex`), `workspace_indexes` (adds `UsageIndex`), `file_declaration_hash`, `workspace_declaration_fingerprint`, `file_usages`, `usage_counts` |
+
+### Declaration targets
+
+The `target` module resolves declaration names against a read-only database snapshot. `resolve_target` accepts one-based line and Unicode scalar column positions (`path:line:column`), a file path and simple name (`path::Name`), a qualified type name (`a.b.Outer.Inner`), a member name (`a.b.Outer#member`), or a unique simple name. Parameter lists distinguish overloads, such as `a.b.Outer#member(int)`. The parser also accepts JVM parameter descriptors. Constructors use `<init>` as their simple and qualified member name. Paths are workspace-relative logical paths. Positions on package names return `NotFound`. Spaces in Kotlin escaped declaration names are significant; parameter-list whitespace is ignored.
+
+A member name without parameters searches all matching member kinds. `#name@field` selects a field or enum constant, `#name@property` selects a Kotlin property, and `#name@property(ReceiverType)` selects an extension property by its receiver. These forms distinguish a field from a same-named method and overloaded extension properties.
+
+Kotlin top-level functions and properties accept both package-qualified names and JVM facade member names, including custom `@file:JvmName` facades. Library metadata supplies the package and public multi-file facade aliases of declarations held by their part classes. JVM forwarding members resolve to their part declaration. Qualified library names are looked up in the class index irrespective of import-completion filtering.
+
+Resolution is case-sensitive and reports zero, one, or all matching declarations. An ambiguous result carries the verified canonical target of each candidate. `canonical_target` selects a unique qualified source name or library binary name, adding a parameter list or member-kind selector as needed. Source declarations can fall back to a file-qualified name or position when their qualified name is ambiguous. If no supported spelling resolves uniquely, the service returns `TargetError::Unnameable` (REQ-0723–REQ-0726).
 
 ### Availability gating
 
