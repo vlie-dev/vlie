@@ -2,7 +2,7 @@
 id: SPC-0320
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1380,
@@ -119,5 +119,5 @@ flowchart TD
 
 ## Failure paths
 
-- Target latency budgets for a 1,000-line file are 30 ms p95 cold full semantic (`REQ-1380`), 5 ms p95 cached delta (`REQ-1381`), and a tighter 20 ms full-file goal (`REQ-8385`).
+- Target latency budgets for a 1,000-line file are 30 ms p95 cold full semantic (`REQ-1380`), 5 ms p95 cached delta (`REQ-1381`), and a tighter 20 ms full-file goal (`REQ-8385`). `bench lsp` (`SPC-0830`) measures them over the protocol and reports a verdict against each; nothing gates them.
 - Unresolved identifiers retain their lexical token (or emit none) without failing the request (`REQ-8809`).

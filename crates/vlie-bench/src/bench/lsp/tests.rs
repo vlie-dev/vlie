@@ -108,6 +108,7 @@ fn a_failed_private_lookup_leaves_no_private_latency_in_the_record() {
             warm_up: 0.0,
             index: 0.0,
             keystrokes: vec![0.0],
+            tokens: Vec::new(),
         };
         let request = (PRIVATE_REFERENCES, Class::PrivateReferences);
         run.sampled.keep(request, 0.001, &found, uri, &here);
@@ -144,4 +145,27 @@ fn only_the_private_symbol_budget_excludes_its_bound() {
     assert!(Class::PrivateReferences.over(0.020));
     assert!(!Class::Syntax.over(0.020));
     assert!(!Class::Workspace.over(60.0));
+}
+
+/// Semantic tokens are measured on the file nearest 1,000 lines, and on
+/// none when every file is far from it.
+#[test]
+fn a_tokens_file_is_the_one_nearest_a_thousand_lines() {
+    let project = std::env::temp_dir().join(format!("vlie-bench-tokens-{}", std::process::id()));
+    std::fs::create_dir_all(&project).unwrap();
+    for (name, lines) in [
+        ("Small", 100),
+        ("Near", 960),
+        ("Far", 1_090),
+        ("Huge", 3_000),
+    ] {
+        std::fs::write(project.join(format!("{name}.kt")), "//\n".repeat(lines)).unwrap();
+    }
+
+    let found = tokens::tokens_file(&project, "kt");
+    let none = tokens::tokens_file(&project, "java");
+    std::fs::remove_dir_all(&project).unwrap();
+
+    assert_eq!(found, Some(project.join("Near.kt")));
+    assert_eq!(none, None);
 }
