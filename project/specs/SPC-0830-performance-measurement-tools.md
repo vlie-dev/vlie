@@ -787,14 +787,13 @@ For startup evaluation, use `cargo xtask bench workspace --files 50000`
 with an output workspace of that size. The benchmark reuses the
 assembled sources and model when the output already holds
 `.vlie/project.json`. Before the first timing child it clears the
-current workspace store format under `.vlie/cache/index` and the
-benchmark library cache under `.vlie/cache/workspace-bench`. The parent
-holds a workspace benchmark lock through all children, so another
+isolated XDG cache base under `.vlie/cache/workspace-bench`, which
+contains both the salted workspace store and the library cache. The
+parent holds a workspace benchmark lock through all children, so another
 invocation measuring the same workspace waits before clearing either
-cache. The timing children share that isolated library cache, so the
-first starts with both caches empty and the later children reuse the
-data it writes. Cache reset and index write failures abort the
-measurement.
+cache. The timing children share that isolated cache base, so the first
+starts with both caches empty and the later children reuse the data it
+writes. Cache reset and index write failures abort the measurement.
 
 The report counts indexed physical source files once, even when several
 compilations use one file. It gives the first child's time to
