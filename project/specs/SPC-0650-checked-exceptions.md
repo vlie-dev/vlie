@@ -2,8 +2,8 @@
 id: SPC-0650
 artifact: spec
 status: live
-revised: 2026-12-19
-states: [REQ-2850, REQ-2851, REQ-5105, REQ-7560, REQ-9417]
+revised: 2026-12-24
+states: [REQ-2850, REQ-2851, REQ-2903, REQ-5105, REQ-7560, REQ-9417, REQ-9889]
 ---
 
 # Java checked-exception analysis
@@ -48,12 +48,14 @@ Checked-exception flow runs as a structural HIR post-pass inside `vlie-infer::in
 
 **Memoization cost**: Running `check_exceptions` inside `inference_inner` couples checked-exception diagnostics to inference's Salsa memoization boundary and adds a second HIR walk to every Java inference run, so any inference invalidation reruns exception checking.
 
-`Walker` traverses HIR recursively and tracks:
+`Walker::walk` uses an explicit last-in, first-out task stack for the diagnostic traversal and for collecting exceptions that escape a callback body (`REQ-2903`, `REQ-9889`). It schedules ordinary HIR children from `vlie_hir::each_child` in visitation order. Invocation and constructor tasks check declared throws at their traversal positions. Scope tasks control which handlers, rethrow bindings, and declared exceptions are active when each expression is checked.
 
-- **Active handlers and `try`/`catch`/`finally` scoping**: Maintains active enclosing `catch` handler sets (`handlers`), checking subtype coverage against each handler and the enclosing body's declared `throws` (`REQ-7560`). A `finally` block is walked outside its own `try` statement's `catch` handlers (against enclosing handlers and declared `throws` only, `REQ-5109`) and is never included in its own `try`'s never-thrown (`J23003`) or precise-rethrow sets. Because `push_children` deliberately skips `Expr::Try` and `Expr::Lambda`, both `Walker::walk` and `Walker::collect_thrown` handle nested `Expr::Try` explicitly to subtract inner caught types, apply inner precise-rethrow narrowings, and propagate throws from inner `catch` and `finally` blocks.
+The walker tracks:
+
+- **Active handlers and `try`/`catch`/`finally` scoping**: Maintains active enclosing `catch` handler sets (`handlers`), checking subtype coverage against each handler and the enclosing body's declared `throws` (`REQ-7560`). A `finally` block is walked outside its own `try` statement's `catch` handlers (against enclosing handlers and declared `throws` only, `REQ-5109`) and is never included in its own `try`'s never-thrown (`J23003`) or precise-rethrow sets. A try-body completion task removes the current handlers and schedules each catch with its narrowed binding, followed by the `finally` block. The separate recursive `Walker::collect_thrown` walk computes the try body's thrown set. It subtracts types caught by nested handlers, applies precise rethrow in nested catch bodies, and includes exceptions from their catch and finally blocks.
 - **Invocation-type `throws` (`method_throws`)**: Reads source and bytecode `throws` clauses, substitutes method type variables and receiver class type arguments (JLS 15.12.2.6), and for abstract-method calls on intersection/type-parameter receivers intersects the `throws` clauses of all override-equivalent abstract methods (`override_equivalent_throws`, JLS 15.12.2.5).
 - **Precise rethrow (`precise_rethrow`, JLS 11.2.2–11.2.3)**: Narrows a caught parameter's effective thrown types to the try body's actual thrown types intersected with the catch's declared types, excluding types already caught by preceding catch clauses on the same `try`. If the body declares a broader exception, the narrower checked catch alternative is the type that escapes a rethrow. Each alternative contributes at most once.
-- **Lambdas and method references**: `check_lambda` validates each lambda body in its own nested `Walker` seeded with its functional interface's `throws` (JLS 11.2.3); `check_method_ref` checks `Expr::MethodRef` targets against their functional interface's `throws` (JLS 15.13.2).
+- **Lambdas and method references**: `check_lambda` schedules each lambda body on the same task stack with a fresh scope seeded with its functional interface's `throws` (JLS 11.2.3). The exit task restores the enclosing scope. In callback collection mode, nested lambda bodies contribute no escaping types. `check_method_ref` checks `Expr::MethodRef` targets against their functional interface's `throws` (JLS 15.13.2).
 - **Constructors and anonymous classes**: Checks `Expr::New` and `Expr::NewAnonymous` against `constructor_resolutions` and records allowed exceptions at each anonymous creation site (`InferenceExtras::anonymous_creation_throws`) so anonymous class initializers check against their creation site.
 - **Try-with-resources**: Distinguishes `ResourceClose::Declared` (reporting `J23005` and checking `J23010` for interruptible `close`) from `ResourceClose::Expression` (reporting `J23001`), includes nested implicit `close` calls in the `try` body's thrown set for `J23003`, and closes an intersection-typed resource through a single resolved `close` method.
 

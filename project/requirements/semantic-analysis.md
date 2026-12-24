@@ -226,7 +226,7 @@ Every analysis pass driver MUST traverse its IR without native call recursion, s
 - status: approved
 - revised: 2026-12-24
 - verification: static
-- tests: [crates/vlie-infer/src/refinements.rs, crates/vlie-cfg/tests/cfg.rs]
+- tests: [crates/vlie-infer/src/refinements.rs, crates/vlie-cfg/tests/cfg.rs, crates/vlie-infer/src/walk/tests.rs]
 
 The internal traversal of the `inference`, `file_import_map` and `cfg` model builders MUST use an explicit worklist rather than native call recursion.
 
@@ -1335,7 +1335,7 @@ For Kotlin files and Kotlin scripts the driver reports K90001 KInternalError. Fo
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-analysis/src/hir.rs, crates/vlie-common/src/depth.rs, crates/vlie-service/src/completion/unlowered/chain.rs, crates/vlie-analysis/src/module_graph/sites.rs, crates/vlie-cfg/tests/flow_jumps.rs, crates/vlie-cfg/tests/cfg.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-analysis/src/hir.rs, crates/vlie-common/src/depth.rs, crates/vlie-service/src/completion/unlowered/chain.rs, crates/vlie-analysis/src/module_graph/sites.rs, crates/vlie-cfg/tests/flow_jumps.rs, crates/vlie-cfg/tests/cfg.rs, crates/vlie-infer/src/walk/tests.rs]
 
 Analysis MUST NOT overflow the stack on any input, on a thread with the default stack size of the platform's Rust runtime.
 
