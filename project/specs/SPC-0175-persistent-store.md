@@ -176,7 +176,7 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   document views. They skip overlays whose content differs from disk.
   Word filters use version 3. Trigram and outline entries use version 2.
   Declaration hash entries use version 4. Subtype edges use version 1.
-  Usage lists use version 14. When a compilation is present, a leading
+  Usage lists use version 15. When a compilation is present, a leading
   NUL, the decimal byte lengths of the module and compilation names
   separated and terminated by colons, and the two names precede the
   path. This separates compilation views of a shared source and prevents

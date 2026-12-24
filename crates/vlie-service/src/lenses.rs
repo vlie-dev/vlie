@@ -77,7 +77,8 @@ pub fn code_lenses(db: &dyn Db, file: SourceFile) -> Vec<Lens> {
         let Some(symbol) = crate::navigation::symbol_at(db, file, at) else {
             continue;
         };
-        let Some(id) = SymbolId::of(db, &symbol) else {
+        let Some(id) = SymbolId::of_in(db, crate::navigation::symbol_view(db, file), &symbol)
+        else {
             continue;
         };
         lenses.push(Lens {
@@ -106,6 +107,30 @@ pub fn code_lenses(db: &dyn Db, file: SourceFile) -> Vec<Lens> {
     lenses
 }
 
+/// Reference lenses over the declarations in a read-only library document.
+/// The identity retains the archive view, and its usage key spans copies.
+pub fn library_code_lenses(db: &dyn Db, document: &crate::library::LibraryDocument) -> Vec<Lens> {
+    if !crate::semantic(db) {
+        return Vec::new();
+    }
+    let Some(view) = crate::library::document_view(db, document) else {
+        return Vec::new();
+    };
+    let mut lenses: Vec<_> = crate::library::declaration_symbols(db, document)
+        .into_iter()
+        .filter_map(|(symbol, range)| {
+            Some(Lens {
+                range,
+                kind: LensKind::References,
+                symbol: SymbolId::of_in(db, view, &symbol)?,
+            })
+        })
+        .collect();
+    lenses.sort_by_key(|lens| lens.range.start());
+    lenses.dedup();
+    lenses
+}
+
 /// What a lens's count counts, as the places its command opens: the
 /// references of `symbol`, its declaration left out, or its
 /// implementations.
@@ -117,21 +142,21 @@ pub fn lens_targets(
     if db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
         return Vec::new();
     }
+    let Some(view) = symbol.view(db) else {
+        return Vec::new();
+    };
     let Some(resolved) = symbol.resolve(db) else {
         return Vec::new();
     };
     match kind {
-        LensKind::References => crate::references::find_references(db, &resolved, false)
+        LensKind::References => crate::references::find_references_in(db, view, &resolved, false)
             .into_iter()
             .map(|reference| (reference.file, reference.range))
             .collect(),
-        // A symbol id resolves among the pool's copies.
-        LensKind::Implementations => {
-            crate::implementation::implementations(db, vlie_def::ClassViewKey::POOL, &resolved)
-                .into_iter()
-                .map(|target| (target.file, target.focus_range))
-                .collect()
-        }
+        LensKind::Implementations => crate::implementation::implementations(db, view, &resolved)
+            .into_iter()
+            .map(|target| (target.file, target.focus_range))
+            .collect(),
     }
 }
 

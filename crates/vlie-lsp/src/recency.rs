@@ -106,6 +106,7 @@ mod tests {
         SymbolId {
             key: name.into(),
             archive: None,
+            usage: None,
         }
     }
 

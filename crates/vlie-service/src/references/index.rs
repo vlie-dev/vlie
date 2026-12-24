@@ -9,6 +9,7 @@ use std::sync::Arc;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::SyntaxKind;
+use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
@@ -299,7 +300,7 @@ fn body_references<'db>(
                     smart_casts.insert(ptr.range);
                 }
                 for symbol in resolutions(db, view, &inference, expr) {
-                    if spellings_of(db, &mut spellings, symbol)
+                    if spellings_of(db, view, &mut spellings, symbol)
                         .is_some_and(|spellings| spellings.spells(name))
                     {
                         found.insert((symbol, ptr.range, ReferenceKind::Read));
@@ -318,7 +319,7 @@ fn body_references<'db>(
                 continue;
             };
             for symbol in operators {
-                if let Some(token) = spellings_of(db, &mut spellings, symbol)
+                if let Some(token) = spellings_of(db, view, &mut spellings, symbol)
                     .and_then(|spellings| operator_use(&node, spellings))
                 {
                     found.insert((symbol, token.text_range(), ReferenceKind::Operator));
@@ -328,7 +329,7 @@ fn body_references<'db>(
             for symbol in symbols {
                 // A Java call names a Kotlin property by its accessor, and a
                 // `new` expression its constructor by its class's name.
-                let Some(used) = spellings_of(db, &mut spellings, symbol)
+                let Some(used) = spellings_of(db, view, &mut spellings, symbol)
                     .and_then(|spellings| use_token(&node, spellings))
                 else {
                     continue;
@@ -382,12 +383,13 @@ fn body_references<'db>(
 /// The spellings of `symbol`, listed on its first use and kept in `known`.
 fn spellings_of<'a, 'db>(
     db: &'db dyn Db,
+    view: ClassViewKey<'db>,
     known: &'a mut FxHashMap<DefKind<'db>, Option<Spellings>>,
     symbol: DefKind<'db>,
 ) -> Option<&'a Spellings> {
     known
         .entry(symbol)
-        .or_insert_with(|| Spellings::of(db, &symbol))
+        .or_insert_with(|| Spellings::of_in(db, view, &symbol))
         .as_ref()
 }
 

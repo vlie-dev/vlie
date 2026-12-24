@@ -7,7 +7,7 @@
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
-use vlie_def::{DeclKind, MemberDeclKind};
+use vlie_def::{ClassViewKey, DeclKind, MemberDeclKind};
 use vlie_hir::{DefKind, Expr};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
@@ -16,7 +16,7 @@ use crate::navigation::{
     Destination, NavTarget, declaration_named, declared_here, def_location, def_name, def_target,
     destination, header_name, location_target, symbol_at, type_decl, use_at,
 };
-use crate::references::{ReferenceKind, file_references, find_references};
+use crate::references::{ReferenceKind, file_references, find_references_in};
 use crate::structure::SymbolKind;
 
 mod subtype_search;
@@ -308,6 +308,15 @@ pub fn callable_at<'db>(
 /// The hierarchy entry of a method, constructor, or of a type or field
 /// whose initializer makes a call.
 pub fn callable_item(db: &dyn Db, symbol: &DefKind<'_>) -> Option<HierarchyItem> {
+    callable_item_in(db, ClassViewKey::POOL, symbol)
+}
+
+/// The hierarchy entry of a callable in the class view that supplied it.
+pub fn callable_item_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+) -> Option<HierarchyItem> {
     let member = match symbol {
         DefKind::Type(tid) => return type_item(db, *tid),
         DefKind::Function(m)
@@ -316,8 +325,7 @@ pub fn callable_item(db: &dyn Db, symbol: &DefKind<'_>) -> Option<HierarchyItem>
         | DefKind::Property(m) => *m,
         _ => return None,
     };
-    // A hierarchy belongs to no document's compilation (ADR-0571).
-    let decl = type_decl(db, vlie_def::ClassViewKey::POOL, member.owner);
+    let decl = type_decl(db, view, member.owner);
     let kind = if decl.is_kotlin_file_facade(db) {
         SymbolKind::Function
     } else {
@@ -336,15 +344,15 @@ pub fn callable_item(db: &dyn Db, symbol: &DefKind<'_>) -> Option<HierarchyItem>
     };
     let fqn = member.owner.fqn(db);
     Some(HierarchyItem {
-        name: def_name(db, vlie_def::ClassViewKey::POOL, symbol)?,
+        name: def_name(db, view, symbol)?,
         kind,
         detail: if decl.is_kotlin_file_facade(db) {
             fqn.package
         } else {
             dotted(&fqn)
         },
-        target: destination(db, None, symbol)?,
-        symbol: Some(crate::symbol::SymbolId::of(db, symbol)?),
+        target: crate::navigation::destination_in(db, view, symbol)?,
+        symbol: Some(crate::symbol::SymbolId::of_in(db, view, symbol)?),
     })
 }
 
@@ -362,15 +370,25 @@ pub struct Call {
 /// The callers of `symbol`, grouped by the declaration each call sits in,
 /// method and constructor references included (REQ-9847).
 pub fn incoming_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
+    incoming_calls_in(db, ClassViewKey::POOL, symbol)
+}
+
+/// The callers of a symbol in the class view that supplied its member index.
+pub fn incoming_calls_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+) -> Vec<Call> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
         return Vec::new();
     }
     let mut calls: Vec<(DefKind<'_>, Call)> = Vec::new();
-    for reference in find_references(db, symbol, false) {
+    for reference in find_references_in(db, view, symbol, false) {
         if !matches!(
             reference.kind,
             ReferenceKind::Read | ReferenceKind::Operator
-        ) {
+        ) && !(reference.kind == ReferenceKind::Write && matches!(symbol, DefKind::Property(_)))
+        {
             continue;
         }
         let Some(source) = db.lookup_file(reference.file) else {
@@ -452,7 +470,7 @@ pub fn outgoing_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
                 .map(|(range, _)| *range)
                 .collect();
             let first = from_ranges.first()?.start();
-            let item = callable_item(db, callee)?;
+            let item = callable_item_in(db, crate::navigation::symbol_view(db, source), callee)?;
             Some((first, Call { item, from_ranges }))
         })
         .collect();

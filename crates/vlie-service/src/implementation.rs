@@ -152,6 +152,34 @@ pub fn implementations<'db>(
     view: vlie_def::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> Vec<NavTarget> {
+    if let Some(owner) = crate::symbol::owner_of(symbol)
+        && matches!(owner.origin(db), DeclOrigin::Bytecode)
+        && matches!(symbol, DefKind::Function(_) | DefKind::Property(_))
+    {
+        let mut views = crate::references::family_views(db);
+        if !views.contains(&view) {
+            views.push(view);
+        }
+        let mut targets = Vec::new();
+        for (reader, equivalent) in crate::references::members_in_views(db, &views, view, *symbol) {
+            let Some(owner) = crate::symbol::owner_of(&equivalent) else {
+                continue;
+            };
+            let candidates = overriders(db, reader, equivalent);
+            for candidate in candidates {
+                if let Some(sub) = crate::symbol::owner_of(&candidate)
+                    && crate::references::declaring_view(db, sub)
+                        .is_some_and(|actual| actual == reader)
+                    && all_supertypes(db, reader, sub).contains(&owner)
+                    && let Some(target) = def_target(db, &candidate)
+                    && !targets.contains(&target)
+                {
+                    targets.push(target);
+                }
+            }
+        }
+        return targets;
+    }
     let symbols: Vec<DefKind<'_>> = match symbol {
         DefKind::Type(tid) => all_subtypes(db, *tid)
             .into_iter()

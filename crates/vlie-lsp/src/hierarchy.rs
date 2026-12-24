@@ -152,14 +152,20 @@ fn on_symbol<R, T, F>(
 where
     R: gen_lsp_types::Request,
     T: Send + 'static,
-    F: Fn(&VlieDatabase, vlie_service::DefKind<'_>) -> Result<Option<T>, ResponseError>
+    F: for<'db> Fn(
+            &'db VlieDatabase,
+            vlie_def::ClassViewKey<'db>,
+            vlie_service::DefKind<'db>,
+        ) -> Result<Option<T>, ResponseError>
         + Send
         + Sync
         + 'static,
 {
-    let answered = on_snapshot::<R, _, _>(state, Ok(None), move |db| match symbol.resolve(db) {
-        Some(symbol) => work(db, symbol),
-        None => Ok(None),
+    let answered = on_snapshot::<R, _, _>(state, Ok(None), move |db| {
+        match (symbol.view(db), symbol.resolve(db)) {
+            (Some(view), Some(symbol)) => work(db, view, symbol),
+            _ => Ok(None),
+        }
     });
     async move { answered.await? }
 }
@@ -240,10 +246,16 @@ pub fn register(router: &mut Router<ServerState>) {
             Ok(None),
             move |db, document, text| {
                 let offset = text.offset(at.position);
-                let symbol = match document {
-                    Document::Workspace(file) => vlie_service::callable_at(db, *file, offset),
+                let (symbol, view) = match document {
+                    Document::Workspace(file) => (
+                        vlie_service::callable_at(db, *file, offset),
+                        vlie_service::navigation::symbol_view(db, *file),
+                    ),
                     Document::Library(library) => {
-                        vlie_service::library::library_symbol_at(db, library, offset)
+                        let Some(view) = vlie_service::library::document_view(db, library) else {
+                            return Ok(None);
+                        };
+                        let symbol = vlie_service::library::library_symbol_at(db, library, offset)
                             .map(|(symbol, _)| symbol)
                             .filter(|symbol| {
                                 matches!(
@@ -251,10 +263,13 @@ pub fn register(router: &mut Router<ServerState>) {
                                     vlie_service::DefKind::Function(_)
                                         | vlie_service::DefKind::Constructor(_)
                                 )
-                            })
+                            });
+                        (symbol, view)
                     }
                 };
-                let Some(item) = symbol.and_then(|s| vlie_service::callable_item(db, &s)) else {
+                let Some(item) =
+                    symbol.and_then(|s| vlie_service::hierarchy::callable_item_in(db, view, &s))
+                else {
                     return Ok(None);
                 };
                 let mut cx = Converter::new(db, &uris, text.encoding);
@@ -276,8 +291,8 @@ pub fn register(router: &mut Router<ServerState>) {
         let answered = on_symbol::<CallHierarchyIncomingCallsRequest, _, _>(
             state,
             symbol,
-            move |db, symbol| {
-                let calls = vlie_service::incoming_calls(db, &symbol);
+            move |db, view, symbol| {
+                let calls = vlie_service::hierarchy::incoming_calls_in(db, view, &symbol);
                 let mut cx = Converter::new(db, &uris, encoding);
                 incoming(&mut cx, db, calls).map(Some)
             },
@@ -303,8 +318,8 @@ pub fn register(router: &mut Router<ServerState>) {
         Either::Left(on_symbol::<CallHierarchyOutgoingCallsRequest, _, _>(
             state,
             symbol,
-            move |db, symbol| {
-                let Some(own) = vlie_service::callable_item(db, &symbol) else {
+            move |db, view, symbol| {
+                let Some(own) = vlie_service::hierarchy::callable_item_in(db, view, &symbol) else {
                     return Ok(None);
                 };
                 let mut cx = Converter::new(db, &uris, encoding);
@@ -379,12 +394,16 @@ fn type_neighbours<R: gen_lsp_types::Request>(
         type_items(&mut cx, db, neighbours).map(Some)
     };
     if let Some(symbol) = item_symbol(item.data.as_ref()) {
-        return Either::Left(on_symbol::<R, _, _>(state, symbol, move |db, symbol| {
-            let vlie_service::DefKind::Type(tid) = symbol else {
-                return Ok(None);
-            };
-            neighbours(db, tid)
-        }));
+        return Either::Left(on_symbol::<R, _, _>(
+            state,
+            symbol,
+            move |db, _view, symbol| {
+                let vlie_service::DefKind::Type(tid) = symbol else {
+                    return Ok(None);
+                };
+                neighbours(db, tid)
+            },
+        ));
     }
     // An anonymous class, found again at the `new` expression its item
     // selects, while its document's text is the one the item was made on.

@@ -71,7 +71,7 @@ responses:
 
 Workspace `hover` and `signature_help` read library declarations through
 the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while
-`library_hover` reads `ClassViewKey::POOL`.
+`library_hover` reads the open document's archive view.
 
 Both `textDocument/hover` and `textDocument/signatureHelp` register
 dynamically at `AvailabilityLevel::OpenFilesParsed`
@@ -125,7 +125,7 @@ full behavior below applies at `FullSemantic`.
 - In read-only library documents (`Document::Library`), `library_hover`
   resolves declared names and type references in headers or imports
   through `library_symbol_at` (`crates/vlie-service/src/library.rs`) and
-  renders via `declaration_hover` against `ClassViewKey::POOL`.
+  renders via `declaration_hover` against the document's archive view.
 - Both `hover` and `library_symbol_at` always set `HoverResult.range` to
   the range of the single hovered token, an identifier or a Kotlin
   operator (`REQ-1368`) — never `None` and never the enclosing qualified
@@ -387,8 +387,10 @@ documentation.
   names, else a `-sources.jar` beside the jar, else the JDK's `src.zip`.
   A bounded salsa query parses the class's source document once and
   pairs each stub member with the source method or constructor of its
-  name and arity. Where several overloads share both, it compares the
-  parameter types' erased simple names exactly (a stub keeps a type
+  name and arity. Where several overloads share both, it compares
+  normalized erased simple names, unwrapping annotations and Kotlin
+  definitely-non-null types and mapping Kotlin primitive, array, object
+  and function types to their JVM spelling (a stub keeps a type
   variable's own name, and a varargs parameter is an array); a stub read
   from a descriptor alone, which erases a type variable to its bound,
   matches a type-variable-typed declaration instead. A member that no

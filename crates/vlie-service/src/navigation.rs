@@ -72,13 +72,27 @@ pub(crate) fn destination(
     from: Option<vlie_salsa::FileId>,
     kind: &DefKind<'_>,
 ) -> Option<Destination> {
+    let view = from.map_or(vlie_def::ClassViewKey::POOL, |file| {
+        vlie_def::ClassViewKey::of_file(db, file).declared()
+    });
+    destination_in(db, view, kind)
+}
+
+/// The destination of a symbol in the view that supplied its member index.
+pub(crate) fn destination_in<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    kind: &DefKind<'db>,
+) -> Option<Destination> {
     let found = def_target(db, kind)
         .map(Destination::Workspace)
-        .or_else(|| crate::library::library_location(db, from, kind).map(Destination::Library));
+        .or_else(|| crate::library::library_location_in(db, view, kind).map(Destination::Library));
     // A constructor no declaration writes, a class's implicit one, is
     // declared by its class.
     match (found, kind) {
-        (None, DefKind::Constructor(member)) => destination(db, from, &DefKind::Type(member.owner)),
+        (None, DefKind::Constructor(member)) => {
+            destination_in(db, view, &DefKind::Type(member.owner))
+        }
         (found, _) => found,
     }
 }
@@ -526,9 +540,9 @@ fn delegate_in_body<'db>(
         })?;
         let inference = vlie_infer::inference(db, func);
         let mut called = crate::spelling::convention_resolutions(db, view, &inference, site);
-        let get_value = called
-            .iter()
-            .position(|symbol| def_name(db, view, symbol).as_deref() == Some("getValue"));
+        let get_value = called.iter().position(|symbol| {
+            def_name(db, view.declared(), symbol).as_deref() == Some("getValue")
+        });
         (!called.is_empty()).then(|| called.swap_remove(get_value.unwrap_or(0)))
     })
 }
@@ -937,10 +951,10 @@ pub(crate) fn view_of(db: &dyn Db, file: SourceFile) -> vlie_def::ClassViewKey<'
 }
 
 /// The view a request about `file` reads a symbol in: its compilation's
-/// library copies, with each source file as its language declares it. A
-/// symbol an editor feature holds is in this view, because
-/// [`crate::symbol::declared_symbol`] maps what the file resolved into it.
-pub(crate) fn symbol_view(db: &dyn Db, file: SourceFile) -> vlie_def::ClassViewKey<'_> {
+/// library copies, with each source file as its language declares it.
+/// Editor features use this view for symbols normalized to their declared
+/// form, including Kotlin members resolved through their JVM projections.
+pub fn symbol_view(db: &dyn Db, file: SourceFile) -> vlie_def::ClassViewKey<'_> {
     view_of(db, file).declared()
 }
 
@@ -1082,7 +1096,7 @@ fn in_body<'db>(
             {
                 return true;
             }
-            crate::spelling::Spellings::of(db, symbol)
+            crate::spelling::Spellings::of_in(db, view.declared(), symbol)
                 .and_then(|spellings| crate::spelling::use_token(&node, &spellings))
                 .is_some_and(|used| used.token() == token)
         };
@@ -1110,7 +1124,7 @@ fn in_body<'db>(
         }
         for def in inference.operator_resolutions_of(expr) {
             let symbol = class_property(db, crate::symbol::declared_symbol(db, view, &def.kind));
-            let calls_it = crate::spelling::Spellings::of(db, &symbol)
+            let calls_it = crate::spelling::Spellings::of_in(db, view.declared(), &symbol)
                 .and_then(|spellings| crate::spelling::operator_use(&node, &spellings))
                 .is_some_and(|operator| operator == *token);
             if calls_it {

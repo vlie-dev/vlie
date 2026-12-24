@@ -280,6 +280,7 @@ active symbol token during link navigation.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/library/copy_tests.rs,
   crates/vlie-service/src/fixes/tests.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/completion.rs]
@@ -970,7 +971,9 @@ list. That is the default I chose.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/lenses.rs]
+  crates/vlie-service/src/lenses.rs,
+  crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/library/copy_tests.rs]
 
 The LSP server MUST return a code lens above each type, method,
 constructor, field and Kotlin property declaration, showing how many
@@ -1106,7 +1109,9 @@ to the whole file, with no two ranges equal.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-service/src/hierarchy.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/library/copy_tests.rs]
 
 `callHierarchy/incomingCalls` MUST list every method, constructor,
 initializer and Kotlin property accessor in the workspace that calls the
@@ -1477,8 +1482,9 @@ to replace, such as a generated method body or a new variable's name.
 - tests: [crates/vlie-service/tests/sweep.rs,
   crates/vlie-lsp/tests/it/conformance.rs,
   crates/vlie-service/src/library.rs,
-  crates/vlie-service/src/library/tests.rs, crates/vlie-lsp/src/uri.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/library/copy_tests.rs,
+  crates/vlie-lsp/src/uri.rs, crates/vlie-lsp/tests/it/session.rs]
 
 When the client supports `workspace/textDocumentContent`, a location the
 LSP server returns inside a library or JDK class MUST open as read-only
@@ -1910,9 +1916,11 @@ a false K06004 error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/symbol.rs]
+- tests: [crates/vlie-service/src/symbol.rs,
+  crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/library/copy_tests.rs]
 
 Every feature that identifies a symbol across requests or in a stored
 index MUST use a single canonical symbol identity that distinguishes any
@@ -1920,9 +1928,17 @@ two declarations (including overloads of the same top-level function),
 qualifies each library declaration with its archive, and remains stable
 across edits that do not modify the declaration.
 
-Features such as find references key symbol uses by this identity, so
-any collision causes distinct declarations—such as overloaded
-functions—to return each other's references.
+Library members in different archives MUST share a usage identity when
+their binary owner, raw JVM member name, and complete JVM descriptor
+agree, while their location identities MUST retain the exact archive
+view. Kotlin property and accessor uses MUST share the property's JVM
+signature identity, and mapped Kotlin built-in members MUST share the
+equivalent Java member's usage identity. Members lacking a JVM signature
+MUST share their binary owner, member name, and unique erased signature;
+only metadata overloads with ambiguous erasure retain distinct
+archive-specific usage identities. This lets find references, reference
+lenses and incoming calls find every equivalent library member use while
+distinguishing overloads.
 
 ## REQ-9921
 

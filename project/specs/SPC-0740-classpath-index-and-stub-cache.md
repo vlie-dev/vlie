@@ -317,9 +317,14 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
   File-scoped service/LSP requests (hover, go-to-definition, completion,
   navigation) read declarations and open `vlie-lib:` archive sources
   through the requesting file's view
-  (`class_copy_from`/`type_decl_from`), while file-less requests
-  (workspace symbols, type/call hierarchy) read `ClassViewKey::POOL`
-  (`type_decl(db, tid)`).
+  (`class_copy_from`/`type_decl_from`). `ClassViewKey::of_archive`
+  validates and prefers a named archive, keeping the other pool entries
+  available for classes absent from that archive. Library documents and
+  resolved `SymbolId` payloads use that view to recover the exact copy
+  and its member indices. Workspace symbol and type hierarchy pool walks
+  use `ClassViewKey::POOL`. Library reference search compares shared JVM
+  or unique erased member identities across copies (`SPC-0220`,
+  `SPC-0290`).
 - **Hierarchy equality**. The tracked `hierarchy_copies_differ` query
   compares bytecode kind, static and inner class status, readability,
   nullability defaults, type parameters and complete superclass and

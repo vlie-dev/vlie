@@ -14,10 +14,11 @@ use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{CodeLens, CodeLensRequest, CodeLensResolveRequest, Uri};
 use serde_json::{Value, json};
 use vlie_salsa::VlieDatabase;
-use vlie_service::lenses::{LensKind, code_lenses, lens_targets};
+use vlie_service::lenses::{LensKind, code_lenses, lens_targets, library_code_lenses};
 use vlie_service::symbol::SymbolId;
 
 use crate::convert::Converter;
+use crate::document::Document;
 use crate::executor::{available, on_document};
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
@@ -93,14 +94,18 @@ pub fn register(router: &mut Router<ServerState>) {
             &params.text_document.uri,
             None,
             move |db, document, text| {
-                // A library declaration's uses outside it aren't indexed.
-                let Some(file) = document.workspace() else {
-                    return Some(Vec::new());
+                let (hash, lenses) = match document {
+                    Document::Workspace(file) => (
+                        vlie_common::ContentHash::of(file.content(db)),
+                        code_lenses(db, *file),
+                    ),
+                    Document::Library(library) => (
+                        vlie_common::ContentHash::of(&library.text),
+                        library_code_lenses(db, library),
+                    ),
                 };
-                let content = file.content(db);
-                let hash = vlie_common::ContentHash::of(content);
                 let mut cx = Converter::new(db, &uris, text.encoding);
-                let lenses = code_lenses(db, file)
+                let lenses = lenses
                     .into_iter()
                     .filter_map(|lens| {
                         let data = ResolveData::new(
@@ -138,7 +143,6 @@ pub fn register(router: &mut Router<ServerState>) {
             &data.document(),
             None,
             move |db, document, text| {
-                let file = document.workspace()?;
                 let ResolveItem::Lens {
                     symbol,
                     counts: kind,
@@ -146,13 +150,21 @@ pub fn register(router: &mut Router<ServerState>) {
                 else {
                     return None;
                 };
-                if !data.is_current(file.content(db))
-                    && (symbol.resolve(db).is_none()
-                        || !code_lenses(db, file).into_iter().any(|current| {
-                            current.symbol == *symbol && text.range(current.range) == lens.range
-                        }))
-                {
-                    return None;
+                let content = match document {
+                    Document::Workspace(file) => file.content(db),
+                    Document::Library(library) => &library.text,
+                };
+                if !data.is_current(content) {
+                    symbol.resolve(db)?;
+                    let current = match document {
+                        Document::Workspace(file) => code_lenses(db, *file),
+                        Document::Library(library) => library_code_lenses(db, library),
+                    };
+                    if !current.into_iter().any(|current| {
+                        current.symbol == *symbol && text.range(current.range) == lens.range
+                    }) {
+                        return None;
+                    }
                 }
                 let mut cx = Converter::new(db, &uris, text.encoding);
                 let uri = data.document();

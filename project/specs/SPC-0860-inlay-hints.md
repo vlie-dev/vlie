@@ -202,7 +202,8 @@ before the last expression of its body (`REQ-8493`):
 - `inlayHint/resolve` calls `resolve_hint` to populate
   `label[i].location` for each named part and `tooltip` with CommonMark
   documentation of the first named symbol (via
-  `hover::symbol_documentation` against `ClassViewKey::POOL`).
+  `hover::symbol_documentation` in the archive view named by the symbol,
+  or the pool view for a workspace declaration).
 - When the client does not advertise both `"tooltip"` and
   `"label.location"` under
   `textDocument.inlayHint.resolveSupport.properties`,
