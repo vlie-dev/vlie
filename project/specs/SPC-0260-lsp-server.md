@@ -6,6 +6,7 @@ revised: 2026-12-24
 states:
   [
     REQ-1296,
+    REQ-3900,
     REQ-1297,
     REQ-1299,
     REQ-1300,
@@ -269,7 +270,8 @@ This table is the single authoritative home for LSP latency budgets (other speci
 | Syntax                   | document symbol, folding, selection range, document link, linked editing, on-type formatting                                                                      | 20 ms (`REQ-9881`)                                                                                      |
 | One document's semantics | hover, definition, type definition, declaration, implementation, highlight, inlay hint, code action, prepare rename, inline value, code lens, document diagnostic | 50 ms at `FullSemantic` (`REQ-9882`); hover: under 50 ms warm (`REQ-1478`), 100 ms at most (`REQ-1365`) |
 | Typing                   | completion, signature help                                                                                                                                        | 50 ms (`REQ-1345`, `REQ-1366`)                                                                          |
-| Workspace                | references, workspace symbol, call hierarchy, workspace diagnostic                                                                                                | streamed through partial results (`REQ-9827`)                                                           |
+| Private references       | references on a private symbol within a single file                                                                                                               | under 20 ms at p95 (`REQ-3900`)                                                                         |
+| Workspace                | all other references, workspace symbol, call hierarchy, workspace diagnostic                                                                                      | streamed through partial results (`REQ-9827`)                                                           |
 
 ### Idle memory reclamation (`REQ-4014`, `REQ-4016`)
 

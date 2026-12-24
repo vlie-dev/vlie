@@ -3,8 +3,8 @@
 
 //! The printed report of `bench lsp` and its verdicts.
 
-use super::sample::METHODS;
-use super::{COLD_START_BUDGET, KEYSTROKE_BUDGET};
+use super::sample::{FAILED_LOOKUPS, METHODS};
+use super::{COLD_START_BUDGET, Class, KEYSTROKE_BUDGET};
 use crate::bench::record::{Figure, ProjectRecord, Record, Stats};
 
 /// The methods with a hard limit in seconds beside their class's budget:
@@ -27,10 +27,10 @@ pub(super) fn errors_figure(method: &str) -> String {
 /// for a method with a hard limit, a verdict against each of the two. The
 /// warm target beside a hard limit is met only under it (REQ-1478), and the
 /// hard limit up to and including it (REQ-1365).
-fn verdict(p95: f64, budget: Option<f64>, limit: Option<f64>) -> String {
+fn verdict(p95: f64, class: Class, limit: Option<f64>) -> String {
+    let budget = class.budget();
     let Some(limit) = limit else {
-        let over = budget.is_some_and(|b| p95 > b);
-        return if over { "  OVER" } else { "" }.to_string();
+        return if class.over(p95) { "  OVER" } else { "" }.to_string();
     };
     let word = |over: bool, bound: f64| {
         let word = if over { "OVER" } else { "within" };
@@ -125,6 +125,18 @@ fn method_rows(project: &ProjectRecord) -> Vec<String> {
         } else {
             String::new()
         };
+        if class == Class::PrivateReferences
+            && let Some(lookups) = project
+                .figure(FAILED_LOOKUPS)
+                .and_then(Figure::stats)
+                .filter(|lookups| lookups.min > 0.0)
+        {
+            rows.push(format!(
+                "  {method:<34} INVALID: {:.0} lookups failed, so there is no figure",
+                lookups.min
+            ));
+            continue;
+        }
         let (Some(p50), Some(p95)) = (stats("p50"), stats("p95")) else {
             if errors > 0.0 {
                 rows.push(format!(
@@ -143,7 +155,7 @@ fn method_rows(project: &ProjectRecord) -> Vec<String> {
             p50.min * 1000.0,
             p95.min * 1000.0,
             p95.spread() * 100.0,
-            verdict(p95.min, budget, hard_limit(method))
+            verdict(p95.min, class, hard_limit(method))
         ));
     }
     rows

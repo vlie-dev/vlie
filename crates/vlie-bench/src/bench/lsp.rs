@@ -16,6 +16,11 @@
 //! (REQ-1365) beside the warm target (REQ-1478), gets a verdict against
 //! each, and its error replies are counted and never timed. The numbers are reported, never gated, until they are
 //! stable (ADR-0303).
+//!
+//! A Java file also gets references requests on its private members and
+//! locals, at positions taken from the facts javac derives for the project,
+//! against the private-symbol budget (REQ-3900). One lookup that fails leaves
+//! that file with no private-references figure.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,12 +32,15 @@ use serde_json::{Value, json};
 
 use super::probe;
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use crate::facts;
+use crate::facts::schema::Pos;
+use crate::install;
 use crate::lsp_client::Client;
 
 mod report;
 mod sample;
 
-use sample::Sampled;
+use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
 
 /// How long one request may take before the session fails.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
@@ -59,6 +67,10 @@ pub(crate) struct LspArgs {
     /// Positions each method is asked at in one run.
     #[arg(long, default_value_t = 20)]
     positions: usize,
+    /// The unresolved-symbol errors javac may report before a project's
+    /// facts, which choose the private-symbol positions, are refused.
+    #[arg(long, default_value_t = 0)]
+    max_unresolved: usize,
     /// The name the results are saved under in `target/bench/`.
     #[arg(long)]
     label: Option<String>,
@@ -70,6 +82,7 @@ enum Class {
     Syntax,
     Semantics,
     Typing,
+    PrivateReferences,
     Workspace,
 }
 
@@ -79,6 +92,7 @@ impl Class {
             Class::Syntax => "syntax",
             Class::Semantics => "one document's semantics",
             Class::Typing => "typing",
+            Class::PrivateReferences => "private references",
             Class::Workspace => "workspace",
         }
     }
@@ -86,10 +100,19 @@ impl Class {
     /// The budget in seconds; the workspace class streams and has none.
     fn budget(self) -> Option<f64> {
         match self {
-            Class::Syntax => Some(0.020),
+            Class::Syntax | Class::PrivateReferences => Some(0.020),
             Class::Semantics | Class::Typing => Some(0.050),
             Class::Workspace => None,
         }
+    }
+
+    /// Whether `p95` seconds misses the budget. REQ-3900 asks for under
+    /// 20 ms, and the other classes' budgets include their bound.
+    fn over(self, p95: f64) -> bool {
+        self.budget().is_some_and(|budget| match self {
+            Class::PrivateReferences => p95 >= budget,
+            _ => p95 > budget,
+        })
     }
 }
 
@@ -130,6 +153,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
         targets.push(("large-workspace".to_string(), workspace.clone()));
     }
     let conditions = Conditions::current(profile, None, false);
+    let mut jdk = None;
     let mut projects = Vec::new();
     for (name, dir) in targets {
         if !dir.is_dir() {
@@ -145,9 +169,20 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                 args.runs,
                 file.strip_prefix(&dir).unwrap_or(&file).display()
             );
+            let private = if language == "java" {
+                private_positions(&mut jdk, &dir, &file, &args).unwrap_or_else(|error| {
+                    eprintln!("  no private-references figure for {name}: {error:#}");
+                    Vec::new()
+                })
+            } else {
+                eprintln!(
+                    "  no private-references figure for Kotlin: javac derives no facts for it"
+                );
+                Vec::new()
+            };
             let mut runs = Vec::new();
             for _ in 0..args.runs {
-                runs.push(session(&binary, &dir, &file, args.positions)?);
+                runs.push(session(&binary, &dir, &file, args.positions, &private)?);
             }
             projects.push(ProjectRecord {
                 name: format!("{name} ({language})"),
@@ -169,6 +204,27 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
     println!();
     println!("saved {}", path.display());
     Ok(())
+}
+
+/// The positions in `file` of uses of its private members and locals, from
+/// the facts javac derives for the project at `dir`. `jdk` keeps the pinned
+/// JDK once it's installed.
+fn private_positions(
+    jdk: &mut Option<PathBuf>,
+    dir: &Path,
+    file: &Path,
+    args: &LspArgs,
+) -> Result<Vec<Pos>> {
+    let jdk = match jdk {
+        Some(jdk) => jdk,
+        None => jdk.insert(install::ensure_jdk()?),
+    };
+    let facts = facts::derive(dir, jdk, args.max_unresolved)?;
+    let positions = facts.private_symbol_positions(file, args.positions);
+    if positions.is_empty() {
+        bail!("the measured file uses no private member or local");
+    }
+    Ok(positions)
 }
 
 /// The largest source file of `language` under `dir` with at most 5,000
@@ -206,8 +262,15 @@ struct Run {
     keystrokes: Vec<f64>,
 }
 
-/// One whole session on `file` of the project at `dir`.
-fn session(binary: &Path, dir: &Path, file: &Path, positions: usize) -> Result<Run> {
+/// One whole session on `file` of the project at `dir`, asking for references
+/// to a private symbol at each of `private`.
+fn session(
+    binary: &Path,
+    dir: &Path,
+    file: &Path,
+    positions: usize,
+    private: &[Pos],
+) -> Result<Run> {
     let text = std::fs::read_to_string(file)?;
     let uri = file_uri(file);
     let mut command = Command::new(binary);
@@ -271,7 +334,7 @@ fn session(binary: &Path, dir: &Path, file: &Path, positions: usize) -> Result<R
         m["method"] == "$/logTrace" && m["params"]["message"] == "usage collection finished"
     })?;
     let warm_up = seconds(collected.first, collecting);
-    let sampled = sample::sample(&mut client, &uri, &text, positions)?;
+    let sampled = sample::sample(&mut client, &uri, &text, positions, private)?;
     let keystrokes = keystrokes(&mut client, &uri, &text)?;
     client.finish();
     Ok(Run {
@@ -336,7 +399,23 @@ fn figures(runs: &[Run]) -> Vec<Figure> {
         Unit::Seconds,
         runs.iter().map(|r| r.warm_up).collect(),
     ));
-    for &(method, _, _) in sample::METHODS {
+    let failed: usize = runs.iter().map(|r| r.sampled.failed_lookups).sum();
+    if runs
+        .iter()
+        .any(|r| r.sampled.samples.contains_key(PRIVATE_REFERENCES))
+    {
+        figures.push(Figure::new(
+            FAILED_LOOKUPS,
+            Unit::Count,
+            vec![failed as f64],
+        ));
+    }
+    for &(method, class, _) in sample::METHODS {
+        // A failed lookup's latency measures no answer, so the file gets no
+        // private-references figure at all.
+        if class == Class::PrivateReferences && failed > 0 {
+            continue;
+        }
         for (label, quantile) in [("p50", 0.50), ("p95", 0.95)] {
             let per_run: Vec<f64> = runs
                 .iter()
@@ -397,52 +476,4 @@ fn reply_to(request: &Value) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A corpus under a directory named `build` still has files to measure;
-    /// only a `build` directory inside the project is skipped.
-    #[test]
-    fn a_measured_file_skips_only_the_projects_own_build_directory() {
-        let tmp = std::env::temp_dir().join(format!("vlie-bench-{}", std::process::id()));
-        let project = tmp.join("build/project");
-        std::fs::create_dir_all(project.join("src")).unwrap();
-        std::fs::create_dir_all(project.join("build")).unwrap();
-        std::fs::write(project.join("src/A.java"), "class A {}\n").unwrap();
-        std::fs::write(project.join("build/B.java"), "class B {}\nclass C {}\n").unwrap();
-
-        let found = measured_file(&project, "java");
-        std::fs::remove_dir_all(&tmp).unwrap();
-
-        assert_eq!(found, Some(project.join("src/A.java")));
-    }
-
-    /// The server's configuration request takes one value per item asked.
-    #[test]
-    fn a_configuration_request_is_answered_per_item() {
-        let request = json!({
-            "id": 3,
-            "method": "workspace/configuration",
-            "params": {"items": [{"section": "vlie"}, {"section": "java"}]}
-        });
-        assert_eq!(reply_to(&request), json!([null, null]));
-        let other = json!({"id": 4, "method": "window/workDoneProgress/create"});
-        assert_eq!(reply_to(&other), Value::Null);
-    }
-
-    #[test]
-    fn a_file_uri_is_absolute_and_encoded() {
-        let dir = std::env::temp_dir().join("vlie bench dir");
-        std::fs::create_dir_all(&dir).unwrap();
-        let uri = file_uri(&dir);
-        assert!(uri.starts_with("file:///"), "{uri}");
-        assert!(uri.ends_with("vlie%20bench%20dir"), "{uri}");
-    }
-
-    #[test]
-    fn a_percentile_is_the_sample_at_its_rank() {
-        let samples = [5.0, 1.0, 3.0, 2.0, 4.0];
-        assert_eq!(percentile(&samples, 0.5), 3.0);
-        assert_eq!(percentile(&samples, 0.95), 5.0);
-    }
-}
+mod tests;
