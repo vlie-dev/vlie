@@ -38,7 +38,7 @@ This specification owns the incremental query phases from source text to type in
 
 ## Behaviour
 
-`classpath_kotlin_facades` reads the package index for each archive with module mappings. Unindexed archives use the package fallback. The query keys library discovery by classpath data independently of source bodies.
+`classpath_kotlin_facades` reads Kotlin module mappings and the requested package's direct entries in the merged classpath index for archives without mappings (`SPC-0740`). The query keys library discovery by classpath data independently of source bodies.
 
 ### The `ItemTree` invalidation firewall
 

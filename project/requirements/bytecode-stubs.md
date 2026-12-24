@@ -191,9 +191,9 @@ When an archive index build unwinds, by a panic or a Salsa cancellation, the arc
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlie-stubs/src/queries.rs]
 
 When two classpath archives hold a class with the same fully qualified name, class lookup MUST return the one in the earlier archive, as JVM classpath shadowing does.
 

@@ -1031,7 +1031,7 @@ impl ClassLocation {
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct MergedClassIndex {
     classes: FxHashMap<SmolStr, ClassLocation>,
-    /// Direct children for package and module imports, one entry per class.
+    /// Full binary names by direct package, one entry per class.
     by_package: FxHashMap<SmolStr, Vec<SmolStr>>,
     /// Every package that physically has classes, plus all of its ancestors, so
     /// `p` is present whenever a class exists in `p` *or any subpackage*.
@@ -1089,7 +1089,12 @@ impl MergedClassIndex {
         let Some(children) = self.by_package.get(package) else {
             return Vec::new();
         };
-        let mut names: Vec<_> = children.iter().map(SmolStr::as_str).collect();
+        let mut names: Vec<_> = children
+            .iter()
+            .map(SmolStr::as_str)
+            .map(|name| name.rsplit_once('.').map_or(name, |(_, simple)| simple))
+            .filter(|name| !name.is_empty())
+            .collect();
         names.sort_unstable();
         names
     }
@@ -1107,11 +1112,18 @@ impl MergedClassIndex {
             .map(SmolStr::as_str)
             .collect();
         if !self.unmapped_jars.is_empty() {
-            names.extend(self.classes.iter().filter_map(|(name, loc)| {
-                let owner = name.rsplit_once('.').map_or("", |(p, _)| p);
-                (owner == package && self.unmapped_jars.contains(&loc.jar_index))
-                    .then_some(name.as_str())
-            }));
+            names.extend(
+                self.by_package
+                    .get(package)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|name| {
+                        let loc = self.classes.get(name)?;
+                        self.unmapped_jars
+                            .contains(&loc.jar_index)
+                            .then_some(name.as_str())
+                    }),
+            );
             names.sort_unstable();
         }
         names
@@ -1185,17 +1197,16 @@ impl MergedClassIndex {
                 });
             return;
         };
+        let name = slot.key().clone();
         slot.insert(ClassLocation {
             jar_index,
             class_path: SmolStr::new(class_path),
         });
-        let (package, simple) = fqn.rsplit_once('.').unwrap_or(("", fqn));
-        if !simple.is_empty() {
-            self.by_package
-                .entry(SmolStr::new(package))
-                .or_default()
-                .push(SmolStr::new(simple));
-        }
+        let package = fqn.rsplit_once('.').map_or("", |(package, _)| package);
+        self.by_package
+            .entry(SmolStr::new(package))
+            .or_default()
+            .push(name);
         // A class `a.b.C` makes `a.b` exist, and `a` exist by way of a
         // subpackage. Walking the dots here is what turns `package_exists` from
         // a scan into a hash lookup.
@@ -2242,6 +2253,27 @@ mod tests {
         assert!(!MergedClassIndex::default().has_package(""));
     }
 
+    #[test]
+    fn facade_fallback_uses_qualified_names_indexed_by_package() {
+        let mut index = MergedClassIndex::default();
+        index.unmapped_jars.insert(1);
+        index.insert("p.Shadowed", 0, "p/Shadowed.class");
+        index.insert("p.Shadowed", 1, "p/Shadowed.class");
+        index.insert("p.Facade", 1, "p/Facade.class");
+        index.insert("p.child.Nested", 1, "p/child/Nested.class");
+        index.insert("other.Unrelated", 1, "other/Unrelated.class");
+        index.insert("DefaultFacade", 1, "DefaultFacade.class");
+
+        assert_eq!(
+            index.by_package["p"],
+            ["p.Shadowed", "p.Facade"],
+            "facade lookup needs the qualified keys for just this package's classes"
+        );
+        assert_eq!(index.kotlin_facade_candidates("p"), ["p.Facade"]);
+        assert_eq!(index.kotlin_facade_candidates(""), ["DefaultFacade"]);
+        assert!(index.kotlin_facade_candidates("absent").is_empty());
+    }
+
     /// `classes_in_package` is the candidate-scan `classpath_package_member`
     /// (in `vlie-def`) needs to find a Kotlin top-level function's
     /// synthetic file-facade class — Kotlin source never names it, so it
@@ -2305,6 +2337,10 @@ mod tests {
         db.set_classpath(classpath);
         let before = classpath_class_index(&db, classpath);
         assert!(before.location("com.example.Added").is_none());
+        assert_eq!(
+            before.kotlin_facade_candidates("com.example"),
+            ["com.example.Only"]
+        );
 
         let entries = vec![
             JarEntry::new(
@@ -2331,6 +2367,14 @@ mod tests {
             "the merged index served a stale answer after the classpath changed"
         );
         assert!(after.location("com.example.Only").is_some());
+
+        let fresh = VlieDatabase::new();
+        let fresh_classpath = classpath_of(&fresh, &[first, second]);
+        let fresh_index = classpath_class_index(&fresh, fresh_classpath);
+        assert_eq!(
+            after.kotlin_facade_candidates("com.example"),
+            fresh_index.kotlin_facade_candidates("com.example")
+        );
     }
 
     /// re-computation of `classpath_jar_indexes`.

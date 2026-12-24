@@ -2,7 +2,7 @@
 id: SPC-0740
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-5870,
@@ -133,7 +133,8 @@ Archive indexes share the hash and release key used by prefetch and demand reads
 - `location(fqn) -> Option<&ClassLocation>`: the pool's first copy in classpath order, implementing JVM shadowing and negative caching (`REQ-3118`).
 - `copies(fqn)`: iterator over the first copy followed by `later_copies` in classpath order.
 - `has_package(package)`: O(1) lookup over `packages`, which stores every package holding a class along with all ancestor prefixes.
-- `classes_in_package(package)`: the sorted simple (binary) names of the classes declared directly in `package`, read from `by_package`, which records each class's first copy under its package as the index is merged, so the cost is that package's class count. It serves Kotlin top-level facade discovery and the package types `ScopedTypeIndex::types_in_package` lists for name completion across package, star, and module imports.
+- `classes_in_package(package)`: the sorted simple (binary) names of the classes declared directly in `package`. The merged index stores full binary names by package and adds each name once, at its first classpath copy. Package and module imports and name completion use this index.
+- `kotlin_facade_candidates(package)`: the sorted full binary names from Kotlin module mappings for the package, including mappings that relocate classes to a different JVM package, and the direct entries in the package index whose first copies come from archives without a module mapping. The fallback examines only the requested package's direct classes.
 
 `ClassLocation` stores `{ jar_index: u32, class_path: SmolStr }` with no `'db` handles (`REQ-3119`). `classpath_class_index` additionally caches up to `MERGED_INDEX_MEMO = 32` merged maps per process keyed by the ordered vector of archive fingerprints, each of which also hashes the entry's source set, so repeated database creation (such as gold tests) avoids re-merging tens of thousands of JDK entries.
 
