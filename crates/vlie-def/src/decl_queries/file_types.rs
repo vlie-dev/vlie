@@ -1,0 +1,86 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Each file's contributions to the workspace type and JVM facade indexes.
+
+use smol_str::SmolStr;
+use vlie_salsa::{Db, Language, SourceFile};
+
+use crate::item_tree::Item;
+use crate::persist::{TypeIndexPersist, with_archived};
+use crate::queries::item_tree;
+
+/// Source names needed by the workspace index, independent of process-local IDs.
+#[derive(PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+pub struct FileTypes {
+    /// Dot-separated package.
+    pub package: SmolStr,
+    /// Named top-level classes in declaration order.
+    pub classes: Box<[SmolStr]>,
+    /// JVM facade of a Kotlin source file, if any.
+    pub kotlin_facade: Option<SmolStr>,
+}
+
+impl FileTypes {
+    pub(crate) fn package(tree: &crate::ItemTree) -> SmolStr {
+        tree.package
+            .as_ref()
+            .map(|p| {
+                SmolStr::from(
+                    p.segments()
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join("."),
+                )
+            })
+            .unwrap_or_default()
+    }
+
+    /// Collect the live declarations for persistence or a cold lookup.
+    pub(crate) fn collect(db: &dyn Db, file: SourceFile) -> Self {
+        let tree = item_tree(db, file);
+        let package = Self::package(tree);
+        let classes = tree
+            .items
+            .iter()
+            .filter_map(|item| {
+                let Item::Class(class) = item else {
+                    return None;
+                };
+                Some(SmolStr::new(class.name.as_ref()?.as_str()))
+            })
+            .collect();
+        let kotlin_facade = if file.language(db) == Language::Kotlin {
+            let path = file.path(db);
+            let basename = path.rsplit(['/', '\\']).next().unwrap_or(path.as_str());
+            crate::jvm_names::facade_class(tree, basename).map(|jvm| jvm.name)
+        } else {
+            None
+        };
+        Self {
+            package,
+            classes,
+            kotlin_facade,
+        }
+    }
+}
+
+/// Memoize declaration names so content-hash changes revalidate one file
+/// and backdate when its contribution to the workspace index stays equal.
+#[salsa::tracked(returns(ref))]
+pub(super) fn indexed_file_types(db: &dyn Db, file: SourceFile) -> FileTypes {
+    with_archived::<TypeIndexPersist, _>(db, file, |types| FileTypes {
+        package: SmolStr::new(types.package.as_str()),
+        classes: types
+            .classes
+            .iter()
+            .map(|name| SmolStr::new(name.as_str()))
+            .collect(),
+        kotlin_facade: types
+            .kotlin_facade
+            .as_ref()
+            .map(|name| SmolStr::new(name.as_str())),
+    })
+    .unwrap_or_else(|| FileTypes::collect(db, file))
+}

@@ -206,7 +206,7 @@ Keeping stale entries in the allowlist would silently permit a future type with 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/invalidation.rs, crates/vlie-def/src/queries.rs]
+- tests: [crates/vlie-lsp/tests/it/invalidation.rs, crates/vlie-def/src/queries.rs, crates/vlie-def/tests/warm_aliases.rs, crates/vlie-def/tests/warm_types.rs, tests/diagnostics/kotlin/06-resolution/ImportedPackageTypeAlias.kt]
 
 An edit confined to a function body MUST NOT invalidate any cross-file query, including name resolution, type inference of other functions, and symbol indexes.
 

@@ -15,6 +15,6 @@ pub const ANALYSIS_JOBS: usize = 0;
 pub const MEMO_SCALE: usize = 1;
 /// `[analysis].diet_trees`: the diet tree memo's capacity.
 pub const DIET_TREES: usize = 1024;
-/// `[analysis].memory_limit`, in MiB of resident memory. Headroom above the
-/// 100,000-file cold indexing peak measured in SPC-0830.
-pub const MEMORY_LIMIT_MIB: usize = 4096;
+/// `[analysis].memory_limit`, in MiB of resident memory. The largest whole
+/// MiB below the 500 MB server target (REQ-1476).
+pub const MEMORY_LIMIT_MIB: usize = 476;

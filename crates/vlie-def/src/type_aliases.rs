@@ -5,9 +5,9 @@
 //! source declares and those a library's metadata records. An alias is no
 //! class, so no type index holds one.
 
-use std::sync::Arc;
+mod source;
+mod type_ref;
 
-use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, TypeId};
 
@@ -23,7 +23,7 @@ use crate::item_tree::{
 };
 use crate::queries::{file_header, item_tree};
 
-mod type_ref;
+use self::source::source_type_aliases;
 
 /// The declaration of one typealias.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
@@ -71,34 +71,6 @@ impl TypeAliasDecl {
             visibility: alias.visibility,
         }
     }
-}
-
-type SourceAliases = FxHashMap<(SmolStr, SmolStr), Vec<(FileId, u32)>>;
-
-/// The workspace's top-level typealiases by package and name.
-#[salsa::tracked(returns(clone))]
-fn source_type_aliases(db: &dyn Db) -> Arc<SourceAliases> {
-    let mut aliases = SourceAliases::default();
-    let files = db.workspace().map(|w| w.files(db));
-    for &file in files.iter().flat_map(|files| files.iter()) {
-        let Some(source) = db.lookup_file(file) else {
-            continue;
-        };
-        if !source.language(db).is_kotlin() {
-            continue;
-        }
-        let tree = item_tree(db, source);
-        for (index, item) in tree.items.iter().enumerate() {
-            if let Item::TypeAlias(alias) = item {
-                let package = FileTypes::package(tree);
-                aliases
-                    .entry((package, SmolStr::new(alias.name.as_str())))
-                    .or_default()
-                    .push((file, index as u32));
-            }
-        }
-    }
-    Arc::new(aliases)
 }
 
 /// The typealiases of the Kotlin file facades `package` holds on the

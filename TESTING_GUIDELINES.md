@@ -324,8 +324,9 @@ or tree diff around it. A layer gold, `Name.<lang>.<dump>.gold` in
   about 2.7%.
 - Add a counter before you reach for a timer or a profiler, descending project,
   file, body, call site, then counter.
-- Add a benchmark to the `vlie-bench` crate, which measures time and memory
-  locally and never on CI. Run the `vlie check` timing on the
+- Add a benchmark to the `vlie-bench` crate. Run time and memory benchmarks
+  locally. CI runs the fixed reference workspace memory gate (`SPC-0830`).
+  Run the `vlie check` timing on the
   five-project probe set with `mise run bench-check`, which saves its figures
   under `target/bench/`.
 - If a performance change alters documented behavior, update the specification

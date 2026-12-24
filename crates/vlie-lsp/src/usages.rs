@@ -135,6 +135,11 @@ enum Collection {
 }
 
 impl Collector {
+    /// Whether this workspace has any mapped indexes to reclaim.
+    pub(crate) fn has_stores(&self) -> bool {
+        !self.stores.is_empty()
+    }
+
     /// Let the kernel reclaim workspace index pages before evicting memos.
     pub(crate) fn release_pages(&self) {
         for folder in &self.stores {

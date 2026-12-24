@@ -6,6 +6,8 @@
 //! Implements `workspace_type_index` and `type_decl`, which together provide the
 //! package → TypeId lookup backbone consumed by `vlie-resolve`'s `FileImportMap`.
 
+mod file_types;
+
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -17,56 +19,10 @@ use vlie_salsa::{Db, DeclOrigin, FileId, FqName, JarId, TypeId};
 
 use crate::decl_provider::{ItemLoc, TypeDecl};
 use crate::item_tree::Item;
-use crate::persist::{TypeIndexPersist, with_archived};
 use crate::queries::item_tree;
 
-/// Source names needed by the workspace index, independent of process-local IDs.
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
-pub struct FileTypes {
-    /// Dot-separated package.
-    pub package: SmolStr,
-    /// Named top-level classes in declaration order.
-    pub classes: Box<[SmolStr]>,
-    /// JVM facade of a Kotlin source file, if any.
-    pub kotlin_facade: Option<SmolStr>,
-}
-
-impl FileTypes {
-    pub(crate) fn package(tree: &crate::ItemTree) -> SmolStr {
-        tree.package
-            .as_ref()
-            .map(|p| {
-                SmolStr::from(
-                    p.segments()
-                        .iter()
-                        .map(|s| s.as_str())
-                        .collect::<Vec<_>>()
-                        .join("."),
-                )
-            })
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn collect(db: &dyn Db, file: vlie_salsa::SourceFile) -> Self {
-        let tree = item_tree(db, file);
-        let package = Self::package(tree);
-        let classes = tree
-            .items
-            .iter()
-            .filter_map(|item| {
-                let Item::Class(class) = item else {
-                    return None;
-                };
-                Some(SmolStr::new(class.name.as_ref()?.as_str()))
-            })
-            .collect();
-        Self {
-            package,
-            classes,
-            kotlin_facade: source_facade_name(db, file),
-        }
-    }
-}
+pub use self::file_types::FileTypes;
+use self::file_types::indexed_file_types;
 
 // ── TypeIndex ──────────────────────────────────────────────────────────────────
 
@@ -193,8 +149,8 @@ impl<'db> TypeIndex<'db> {
 
 /// Build a cross-file type index from all source files registered in the workspace.
 ///
-/// Scans `item_tree(file)` for every `FileId` in `db.workspace().files` and
-/// indexes top-level `Item::Class` entries by `(package, simple_name)`.
+/// Reads per-file declarations from the archive or the item tree and indexes
+/// top-level classes and Kotlin file facades by `(package, simple_name)`.
 ///
 /// Returns an empty `TypeIndex` when no workspace input has been set.
 #[salsa::tracked(returns(clone))]
@@ -231,29 +187,17 @@ pub fn workspace_type_index(db: &dyn Db) -> Arc<TypeIndex<'_>> {
             let Some(source_file) = db.lookup_file(file_id) else {
                 continue;
             };
-            let (package_str, classes) =
-                with_archived::<TypeIndexPersist, _>(db, source_file, |v| {
-                    (
-                        SmolStr::new(v.package.as_str()),
-                        v.classes
-                            .iter()
-                            .map(|name| SmolStr::new(name.as_str()))
-                            .collect::<Box<[_]>>(),
-                    )
-                })
-                .unwrap_or_else(|| {
-                    let types = FileTypes::collect(db, source_file);
-                    (types.package, types.classes)
-                });
-            for name in classes {
-                if pass_catch_all_only && !index.lookup(&package_str, name.as_str()).is_empty() {
+            let types = indexed_file_types(db, source_file);
+            let package_str = &types.package;
+            for name in &types.classes {
+                if pass_catch_all_only && !index.lookup(package_str, name.as_str()).is_empty() {
                     // A module or an earlier catch-all file owns this slot.
                     continue;
                 }
                 let fqn = FqName::new(package_str.clone(), Box::new([name.clone()]));
                 let origin = DeclOrigin::Source(file_id);
                 let type_id = TypeId::new(db, origin, fqn);
-                index.insert(package_str.clone(), name, type_id);
+                index.insert(package_str.clone(), name.clone(), type_id);
             }
         }
     }
@@ -2331,16 +2275,7 @@ pub fn source_facade_name(db: &dyn Db, file: vlie_salsa::SourceFile) -> Option<S
     if !matches!(file.language(db), vlie_salsa::Language::Kotlin) {
         return None;
     }
-    if let Some(name) = with_archived::<TypeIndexPersist, _>(db, file, |v| {
-        v.kotlin_facade
-            .as_ref()
-            .map(|name| SmolStr::new(name.as_str()))
-    }) {
-        return name;
-    }
-    let path = file.path(db);
-    let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path.as_str());
-    crate::jvm_names::facade_class(item_tree(db, file), file_name).map(|jvm| jvm.name)
+    indexed_file_types(db, file).kotlin_facade.clone()
 }
 
 /// A top-level function or property declared in Kotlin source, as a member
@@ -2557,17 +2492,9 @@ pub fn source_facade<'db>(db: &'db dyn Db, file: vlie_salsa::SourceFile) -> Opti
     if !matches!(file.language(db), vlie_salsa::Language::Kotlin) {
         return None;
     }
-    let (package, name) = with_archived::<TypeIndexPersist, _>(db, file, |v| {
-        Some((
-            SmolStr::new(v.package.as_str()),
-            SmolStr::new(v.kotlin_facade.as_ref()?.as_str()),
-        ))
-    })
-    .unwrap_or_else(|| {
-        let name = source_facade_name(db, file)?;
-        Some((FileTypes::package(item_tree(db, file)), name))
-    })?;
-    let fqn = FqName::new(package, Box::new([name]));
+    let types = indexed_file_types(db, file);
+    let name = types.kotlin_facade.as_ref()?;
+    let fqn = FqName::new(types.package.clone(), Box::new([name.clone()]));
     Some(TypeId::new(db, DeclOrigin::Source(file.file_id(db)), fqn))
 }
 

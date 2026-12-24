@@ -209,9 +209,8 @@ fn a_query_that_reads_the_edited_document_is_caught() {
 
 /// The tracked queries that read a file's declarations through `item_tree`
 /// and hold no source position of their own: the import map, its
-/// diagnostics and a type's declaration. (`workspace_type_index` also reads
-/// the content hash for the persistent store, so it runs on every edit and
-/// backdates.)
+/// diagnostics and a type's declaration. The persisted type-name projection
+/// keeps its own content-hash dependency behind the declaration boundary.
 const DECLARATION_READERS: [&str; 3] = ["file_import_map", "resolution_diagnostics", "type_decl"];
 
 /// The names of the queries in `events`.

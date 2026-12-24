@@ -1,0 +1,459 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The reference workspace's LSP and batch memory budgets (REQ-1476).
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::Args;
+use serde_json::{Value, json};
+use vlie_lsp::debug::{Memory, Metrics};
+
+use super::{lsp, probe};
+use crate::lsp_client::Client;
+
+const PACKAGES: usize = 500;
+const PAIRS_PER_PACKAGE: usize = 50;
+const FILES: usize = PACKAGES * PAIRS_PER_PACKAGE * 2;
+const EDITS: usize = 100;
+const LSP_LIMIT: u64 = 500_000_000;
+/// Allows for full transient analysis waves across the reference workspace.
+const BATCH_LIMIT: u64 = 1 << 30;
+const ANALYSIS_JOBS: &str = "2";
+const CHECKPOINT_TIMEOUT: Duration = Duration::from_secs(600);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const RANKED_QUERIES: usize = 10;
+
+/// Inputs for the reference memory check.
+#[derive(Args)]
+pub(super) struct MemoryArgs {
+    /// Path to the release-profile vlie binary to measure.
+    #[arg(long)]
+    binary: PathBuf,
+}
+
+/// Run both measurements even when one fails, and emit the report before
+/// returning the status so CI keeps it on a budget failure.
+pub(super) fn run(args: &MemoryArgs) -> Result<()> {
+    let binary = args.binary.canonicalize().context("locating vlie binary")?;
+    println!("## Memory budgets for the {FILES}-file reference workspace");
+    let server = server(&binary);
+    let batch = batch(&binary);
+    for (mode, outcome) in [("Language server", &server), ("Batch check", &batch)] {
+        if let Err(error) = outcome {
+            println!();
+            println!("**{mode} failed:** {error:#}");
+        }
+    }
+    server.and(batch)
+}
+
+fn generate(root: &Path) -> Result<()> {
+    for package in 0..PACKAGES {
+        let name = format!("bench.p{package:03}");
+        let dir = root.join(format!("src/main/java/bench/p{package:03}"));
+        fs::create_dir_all(&dir)?;
+        for index in 0..PAIRS_PER_PACKAGE {
+            fs::write(
+                dir.join(format!("Java{index:02}.java")),
+                format!(
+                    "package {name};\npublic class Java{index:02} {{\n    \
+                     public int value(int x) {{ return x + {index}; }}\n}}\n"
+                ),
+            )?;
+            fs::write(
+                dir.join(format!("Kotlin{index:02}.kt")),
+                format!(
+                    "package {name}\nclass Kotlin{index:02} {{\n    \
+                     fun value(x: Int): Int = Java{index:02}().value(x)\n}}\n"
+                ),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn server(binary: &Path) -> Result<()> {
+    let workspace = tempfile::tempdir()?;
+    let root = workspace.path();
+    generate(root).context("generating the LSP reference workspace")?;
+    let runtime = tempfile::tempdir()?;
+    let log = runtime.path().join("lsp.log");
+    let mut command = Command::new(binary);
+    command
+        .arg("lsp")
+        .current_dir(root)
+        .env("XDG_CACHE_HOME", runtime.path())
+        .env("VLIE_JOBS", ANALYSIS_JOBS);
+    let mut client = Client::spawn(command, Some(&log), Box::new(lsp::reply_to))?;
+    let measured = measure_server(&mut client, root).and_then(|within_budget| {
+        // Shutdown can persist indexes across the whole workspace.
+        client.finish_checked(CHECKPOINT_TIMEOUT)?;
+        ensure!(within_budget, "the server exceeded the RSS budget");
+        Ok(())
+    });
+    measured.with_context(|| {
+        let stderr = fs::read_to_string(&log).unwrap_or_default();
+        format!("measuring the language server\n{stderr}")
+    })
+}
+
+fn measure_server(client: &mut Client, root: &Path) -> Result<bool> {
+    request(
+        client,
+        "initialize",
+        json!({
+            "rootUri": lsp::file_uri(root),
+            "trace": "messages",
+            "capabilities": {"textDocument": {"diagnostic": {}}},
+            "initializationOptions": {"trusted": false}
+        }),
+    )?;
+    client.notify("initialized", json!({}))?;
+    let indexed = client
+        .wait_notification(CHECKPOINT_TIMEOUT, |event| {
+            event["method"] == "$/logTrace"
+                && event["params"]["message"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("indexed "))
+        })
+        .context("waiting for the LSP index")?;
+    let indexed = &indexed.value["params"]["message"];
+    ensure!(
+        indexed == &format!("indexed {FILES} files"),
+        "expected the index to contain {FILES} files, server reported {indexed}"
+    );
+    trace(client, "usage collection finished")?;
+    trace(client, "idle memory flushed")?;
+    let indexed = checkpoint(client, "After indexing", 0)?;
+
+    client.clear_notifications();
+    let documents = edit_documents(client, root)?;
+    let edited = checkpoint(client, "After 100 edits", documents.len())?;
+
+    client.clear_notifications();
+    for uri in documents {
+        client.close(&uri)?;
+    }
+    trace(client, "idle memory flushed")?;
+    let closed = checkpoint(client, "After closing documents", 0)?;
+    Ok(indexed && edited && closed)
+}
+
+fn edit_documents(client: &mut Client, root: &Path) -> Result<Vec<String>> {
+    let mut documents = Vec::new();
+    for (file, language, value) in [
+        ("Java00.java", "java", "return x + 0;"),
+        ("Kotlin00.kt", "kotlin", "Java00().value(x)"),
+    ] {
+        let path = root.join("src/main/java/bench/p000").join(file);
+        let text = fs::read_to_string(&path)?;
+        ensure!(
+            text.contains(value),
+            "the edit target is missing from {file}"
+        );
+        let uri = lsp::file_uri(&path);
+        client.open(&uri, language, &text)?;
+        for edit in 1..=EDITS / 2 {
+            let replacement = match language {
+                "java" => format!("return x + {edit};"),
+                _ => format!("Java00().value(x + {edit})"),
+            };
+            let changed = text.replacen(value, &replacement, 1);
+            client.change(&uri, json!([{"text": changed}]))?;
+            document_diagnostics(client, &uri)?;
+        }
+        documents.push(uri);
+    }
+    Ok(documents)
+}
+
+fn document_diagnostics(client: &mut Client, uri: &str) -> Result<()> {
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    loop {
+        let response = client.request(
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": uri}}),
+            deadline.saturating_duration_since(Instant::now()),
+        )?;
+        match response.result {
+            Ok(result) => {
+                ensure!(
+                    result["kind"] == "full",
+                    "unexpected diagnostic result: {result}"
+                );
+                return Ok(());
+            }
+            Err(error)
+                if matches!(error["code"].as_i64(), Some(-32801 | -32802))
+                    && Instant::now() < deadline => {}
+            Err(error) => bail!("textDocument/diagnostic: {error}"),
+        }
+    }
+}
+
+fn request(client: &mut Client, method: &str, params: Value) -> Result<Value> {
+    client
+        .request(method, params, REQUEST_TIMEOUT)?
+        .result
+        .map_err(|error| anyhow::anyhow!("{method}: {error}"))
+}
+
+fn trace(client: &mut Client, message: &str) -> Result<()> {
+    client
+        .wait_notification(CHECKPOINT_TIMEOUT, |event| {
+            event["method"] == "$/logTrace" && event["params"]["message"] == message
+        })
+        .with_context(|| format!("waiting for the LSP trace `{message}`"))?;
+    Ok(())
+}
+
+fn checkpoint(client: &mut Client, phase: &str, open_documents: usize) -> Result<bool> {
+    let memory = sample(client, phase, open_documents, REQUEST_TIMEOUT)?;
+    let (rendered, within_budget) = render_checkpoint(phase, &memory)?;
+    print!("{rendered}");
+    Ok(within_budget)
+}
+
+fn sample(
+    client: &mut Client,
+    phase: &str,
+    open_documents: usize,
+    timeout: Duration,
+) -> Result<Memory> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        ensure!(
+            !remaining.is_zero(),
+            "{phase}: no memory sample from server"
+        );
+        let result = client
+            .request("vlie/metrics", json!({"memory": true}), remaining)
+            .with_context(|| format!("{phase}: waiting for a memory sample"))?
+            .result
+            .map_err(|error| anyhow::anyhow!("{phase}: vlie/metrics: {error}"))?;
+        let metrics: Metrics = serde_json::from_value(result).context("reading LSP metrics")?;
+        ensure!(
+            metrics.availability == "FullSemantic"
+                && metrics.files == FILES
+                && metrics.open_documents == open_documents,
+            "{phase}: expected {FILES} files and {open_documents} open documents at FullSemantic, \
+             got {} files and {} open documents at {}",
+            metrics.files,
+            metrics.open_documents,
+            metrics.availability,
+        );
+        if let Some(memory) = metrics.memory {
+            return Ok(memory);
+        }
+        thread::sleep(
+            Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())),
+        );
+    }
+}
+
+fn render_checkpoint(phase: &str, report: &Memory) -> Result<(String, bool)> {
+    let mut output = format!("\n### {phase}\n\n");
+    let within_budget = budget(&mut output, "Server RSS", report.rss_bytes, LSP_LIMIT)?;
+    if let Some(peak) = report.peak_rss_bytes {
+        writeln!(output, "Server peak through this checkpoint: {peak} bytes.")?;
+    }
+    let attributed = report.queries.iter().map(|query| query.bytes as u64).sum();
+    let unattributed = report.rss_bytes.saturating_sub(attributed);
+    writeln!(
+        output,
+        "\nSalsa-reported query attribution (lower bound): {attributed} bytes. \
+         Unattributed RSS: {unattributed} bytes."
+    )?;
+    writeln!(output, "\nLargest retained query memos\n")?;
+    writeln!(output, "| Query | Memos | Bytes |")?;
+    writeln!(output, "| --- | ---: | ---: |")?;
+    for query in report.queries.iter().take(RANKED_QUERIES) {
+        writeln!(
+            output,
+            "| `{}` | {} | {} |",
+            query.query, query.memos, query.bytes
+        )?;
+    }
+    Ok((output, within_budget))
+}
+
+fn batch(binary: &Path) -> Result<()> {
+    let workspace = tempfile::tempdir()?;
+    generate(workspace.path()).context("generating the batch reference workspace")?;
+    let cache = tempfile::tempdir()?;
+    let output = vlie_corpus::rusage::command_reporting_peak_rss(binary)
+        .args(["check", "--no-sync", "--jobs", ANALYSIS_JOBS])
+        .arg(workspace.path())
+        .current_dir(workspace.path())
+        .env("XDG_CACHE_HOME", cache.path())
+        .env_remove("VLIE_STORE")
+        .env("LC_ALL", "C")
+        .output()
+        .context("running the batch check")?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    ensure!(
+        output.status.success(),
+        "vlie check exited with {}\n{stderr}",
+        output.status
+    );
+    let expected = format!("Analyzed {FILES} file(s),");
+    ensure!(
+        stderr.lines().any(|line| line.starts_with(&expected)),
+        "vlie check did not analyze all {FILES} files\n{stderr}"
+    );
+    let peak =
+        probe::parse_peak_rss(&stderr).context("missing batch peak RSS from external time")?;
+    let mut output = format!("\n### Cold batch check ({ANALYSIS_JOBS} workers)\n\n");
+    let within_budget = budget(&mut output, "Batch peak RSS", peak, BATCH_LIMIT)?;
+    print!("{output}");
+    ensure!(within_budget, "batch check exceeded the peak RSS budget");
+    Ok(())
+}
+
+fn budget(output: &mut impl std::fmt::Write, label: &str, bytes: u64, limit: u64) -> Result<bool> {
+    let pass = bytes > 0 && bytes < limit;
+    let status = if pass { "PASS" } else { "FAIL" };
+    writeln!(
+        output,
+        "**{status}** {label}: {bytes} bytes (limit < {limit} bytes)."
+    )?;
+    Ok(pass)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufReader, Write as _};
+    use std::net::Shutdown;
+
+    use vlie_lsp::debug::QueryMemory;
+
+    use super::*;
+    use crate::lsp_client::tests::{connected, frame, read_frame};
+
+    #[test]
+    fn both_memory_budgets_reject_the_limit_and_missing_readings() {
+        let output = &mut String::new();
+        for limit in [LSP_LIMIT, BATCH_LIMIT] {
+            assert!(budget(output, "reference", limit - 1, limit).unwrap());
+            assert!(!budget(output, "reference", limit, limit).unwrap());
+            assert!(!budget(output, "reference", limit + 1, limit).unwrap());
+            assert!(!budget(output, "reference", 0, limit).unwrap());
+        }
+    }
+
+    fn sample_with(
+        availability: &str,
+        files: usize,
+        open_documents: usize,
+        memory: Option<Memory>,
+        timeout: Duration,
+    ) -> Result<Memory> {
+        let (mut client, server) = connected();
+        let close = server.try_clone().unwrap();
+        let metrics = Metrics {
+            availability: availability.to_owned(),
+            files,
+            open_documents,
+            semantic_token_documents: 0,
+            library_documents: 0,
+            work_counts: Default::default(),
+            phase_times_ms: None,
+            memory,
+        };
+        let worker = thread::spawn(move || {
+            let mut input = BufReader::new(server);
+            while let Some(request) = read_frame(&mut input) {
+                assert_eq!(request["method"], "vlie/metrics");
+                assert_eq!(request["params"], json!({"memory": true}));
+                let response = json!({"jsonrpc": "2.0", "id": request["id"], "result": metrics});
+                input.get_mut().write_all(&frame(&response)).unwrap();
+                if metrics.memory.is_some() {
+                    break;
+                }
+            }
+        });
+        let result = sample(&mut client, "After edits", 2, timeout);
+        close.shutdown(Shutdown::Both).unwrap();
+        worker.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn checkpoint_rejects_each_incorrect_server_state() {
+        let memory = Memory {
+            rss_bytes: LSP_LIMIT - 1,
+            peak_rss_bytes: None,
+            queries: Vec::new(),
+        };
+        for (availability, files, open) in [
+            ("Parsed", FILES, 2),
+            ("FullSemantic", FILES - 1, 2),
+            ("FullSemantic", FILES, 1),
+        ] {
+            let error = sample_with(
+                availability,
+                files,
+                open,
+                Some(memory.clone()),
+                Duration::from_secs(2),
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "After edits: expected {FILES} files and 2 open documents at FullSemantic, \
+                     got {files} files and {open} open documents at {availability}"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn checkpoint_fails_when_valid_metrics_never_include_memory() {
+        let error =
+            sample_with("FullSemantic", FILES, 2, None, Duration::from_millis(180)).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "After edits: no memory sample from server"
+        );
+    }
+
+    #[test]
+    fn checkpoint_renders_budget_and_attribution_over_all_queries() {
+        let memory = Memory {
+            rss_bytes: LSP_LIMIT,
+            peak_rss_bytes: Some(LSP_LIMIT + 10),
+            queries: (0..=RANKED_QUERIES)
+                .map(|index| QueryMemory {
+                    query: format!("query_{index}"),
+                    memos: index + 1,
+                    bytes: 7,
+                })
+                .collect(),
+        };
+        let sample = sample_with(
+            "FullSemantic",
+            FILES,
+            2,
+            Some(memory),
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        let (rendered, passed) = render_checkpoint("After edits", &sample).unwrap();
+        assert!(!passed);
+        assert!(rendered.starts_with("\n### After edits\n\n**FAIL** Server RSS: 500000000 bytes"));
+        assert!(rendered.contains("Server peak through this checkpoint: 500000010 bytes."));
+        assert!(rendered.contains("77 bytes. Unattributed RSS: 499999923 bytes."));
+        assert!(rendered.contains("| Query | Memos | Bytes |\n| --- | ---: | ---: |"));
+        assert!(rendered.contains("| `query_9` | 10 | 7 |"));
+        assert!(!rendered.contains("`query_10`"));
+    }
+}

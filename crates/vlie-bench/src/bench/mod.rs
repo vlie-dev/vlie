@@ -3,9 +3,9 @@
 
 //! `cargo xtask bench`: the local performance measurements (ADR-0406).
 //!
-//! Time and memory aren't deterministic, so they're measured here, on the
-//! five-project probe set, and never in CI; counted work is compared in CI by
-//! `vlie-testsuite`'s counting test instead. `check` and `edit` write each
+//! The memory gate uses a fixed reference workspace in CI. The other
+//! benchmarks run locally, and `vlie-testsuite` checks deterministic work
+//! counts in CI. `check` and `edit` write each
 //! run's figures to `target/bench/<revision>-<label>.json`, and `compare`
 //! turns a base and a change into the table a pull request carries. `lsp`
 //! times each request class of the language server against its budget,
@@ -20,6 +20,7 @@ mod flow;
 mod format;
 mod keystroke;
 mod lsp;
+mod memory;
 mod parse;
 mod probe;
 mod record;
@@ -57,6 +58,8 @@ enum BenchCommand {
     /// Measure each LSP request class's latency against its budget, over
     /// stdio (ADR-0442).
     Lsp(lsp::LspArgs),
+    /// Check the LSP and batch memory budgets on the reference workspace.
+    Memory(memory::MemoryArgs),
     /// Time one keystroke's incremental reparse against a whole parse, in
     /// Java and Kotlin, for both trees (ADR-0431).
     Keystroke(keystroke::KeystrokeArgs),
@@ -75,6 +78,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<()> {
         BenchCommand::Compare(args) => compare::run(&args),
         BenchCommand::Workspace(args) => workspace::run(&args),
         BenchCommand::Lsp(args) => lsp::run(args),
+        BenchCommand::Memory(args) => memory::run(&args),
         BenchCommand::Keystroke(args) => keystroke::run(args),
         BenchCommand::Servers(args) => servers::run(&args),
     }

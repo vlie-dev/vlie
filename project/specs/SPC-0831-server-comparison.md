@@ -2,7 +2,7 @@
 id: SPC-0831
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states:
   [
     REQ-3930,
@@ -77,11 +77,11 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                      |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                            |
-| Owning crates / modules | `crates/vlie-bench/src/lsp_client.rs`, `crates/vlie-bench/src/servers.rs`, `crates/vlie-bench/src/install.rs`, `crates/vlie-bench/src/facts/`, `crates/vlie-bench/src/bench/servers/`, `crates/vlie-bench/servers/`, `tools/javac-oracle/JavacOracle.java` |
-| Governing ADRs          | —                                                                                                                                                                                                                                                          |
+| Field                   | Value                                                                                                                                                                                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                              |
+| Owning crates / modules | `crates/vlie-bench/src/lsp_client.rs` and `crates/vlie-bench/src/lsp_client/process.rs`, `crates/vlie-bench/src/servers.rs`, `crates/vlie-bench/src/install.rs`, `crates/vlie-bench/src/facts/`, `crates/vlie-bench/src/bench/servers/`, `crates/vlie-bench/servers/`, `tools/javac-oracle/JavacOracle.java` |
+| Governing ADRs          | —                                                                                                                                                                                                                                                                                                            |
 
 ## Scope
 
@@ -138,7 +138,7 @@ flowchart LR
 
 ### The LSP client
 
-`crates/vlie-bench/src/lsp_client.rs` is the sole LSP client in `vlie-bench`, shared by `bench servers` and `bench lsp`:
+`crates/vlie-bench/src/lsp_client.rs` and `crates/vlie-bench/src/lsp_client/process.rs` is the sole LSP client in `vlie-bench`, shared by `bench servers` and `bench lsp`:
 
 - **Byte-level clocks (`REQ-3930`, `REQ-3932`, `REQ-3977`):** Using a custom byte-clocked client rather than a third-party LSP library ensures timestamps are captured on raw bytes before JSON deserialization. The writer stamps `Instant::now` before writing the first byte of a framed message; the dedicated reader thread stamps each `read` return and records both the first-byte and last-byte instants of every framed message before JSON deserialization. Standard latency is `first - sent`; list-shaped responses also measure `last - sent`. Both `stdio` and TCP `socket` transports run through the same reader (`Client::over`). Client and clock overhead must stay under 1 ms at p50 on an echo server so it remains finer than the syntax latency budget.
 - **Concurrency and protocol handling:** Tracks arbitrarily many in-flight requests by JSON-RPC `id`, supports `$/cancelRequest`, replies to server-initiated requests (including `workspace/configuration`) via a closure backed by the server's description, buffers out-of-band notifications, and maintains monotonic document versions per open URI.

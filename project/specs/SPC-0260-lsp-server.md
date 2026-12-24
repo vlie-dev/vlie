@@ -16,6 +16,7 @@ states:
     REQ-1304,
     REQ-1305,
     REQ-1355,
+    REQ-1476,
     REQ-8260,
     REQ-8261,
     REQ-8262,
@@ -255,11 +256,12 @@ The server advertises `capabilities.experimental.vlie.requests = ["vlie/syntaxTr
 | ----------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
 | `vlie/syntaxTree` | `{ "textDocument": { "uri": ... } }` | Indented `Debug` dump of the document's full CST, or `null` if unknown (`REQ-9957`)   |
 | `vlie/itemTree`   | `{ "textDocument": { "uri": ... } }` | Indented `Debug` dump of the document's `ItemTree`, or `null` if unknown (`REQ-9957`) |
-| `vlie/metrics`    | Optional/none                        | JSON object with pipeline, cache, and counter metrics (`REQ-8260`, `REQ-8261`)        |
+| `vlie/metrics`    | Optional `{ "memory": true }`        | JSON object with pipeline, cache, and counter metrics (`REQ-8260`, `REQ-8261`)        |
 
 - `vlie/syntaxTree` and `vlie/itemTree` output human-readable text that plugins display rather than parse (format tracks internal tree `Debug` output), and resolve library documents through the same `document::locate` and `on_document` path.
 - `vlie/metrics` returns `availability`, `files`, `openDocuments`, `semanticTokenDocuments`, `libraryDocuments`, `workCounts` (relaxed atomic counters from `vlie_analysis::counters`), and `phaseTimesMs` (`null` unless `VLIE_PHASES` is set).
-- These three methods are public protocol surface.
+- With `memory: true`, `vlie/metrics` adds `memory` when RSS is available and the database has no snapshots, indexing, usage collection, or build sync in flight. Its `rssBytes` and optional `peakRssBytes` describe the process before the inspection. `queries` lists Salsa memo families as `{ query, memos, bytes }` ordered by descending bytes and then name. The ordinary metrics response omits `memory`. The inspection skips a busy database so it cannot cancel analysis.
+- These methods are public protocol surface.
 
 ### Performance budgets
 
@@ -273,7 +275,7 @@ This table is the single authoritative home for LSP latency budgets (other speci
 | Private references       | references on a private symbol within a single file                                                                                                               | under 20 ms at p95 (`REQ-3900`)                                                                         |
 | Workspace                | all other references, workspace symbol, call hierarchy, workspace diagnostic                                                                                      | streamed through partial results (`REQ-9827`)                                                           |
 
-### Idle memory reclamation (`REQ-4014`, `REQ-4016`)
+### Memory reclamation (`REQ-4014`, `REQ-4016`)
 
 The main loop reclaims analysis memory without extra cancellation whenever no snapshot is outstanding and no indexing, usage collection, or build sync is active:
 
@@ -288,7 +290,9 @@ The server loads per-folder persisted handles before reapplying open documents. 
 
 Background usage collection and `shutdown` both flush missing content indexes and missing or stale usage lists for saved files. The worker excludes unsaved editor text and checks each batch’s path and content hash keys before writing. After collection the main loop refreshes the persisted handles (`SPC-0175`). An unsaved declaration change prevents the worker from replacing saved usage lists with resolutions from the editor overlay.
 
-With all documents closed, the server checks resident memory after each idle flush or measurement. Above `[analysis] memory_limit` (MiB), the server asks the kernel to release clean pages from idle workspace mappings and samples RSS again. If RSS still exceeds the threshold, the server rebuilds the database, flushes bounded memos and purges the allocator. A rebuild preserves the inputs, including source text. If RSS remains above the threshold, another memory-triggered rebuild waits for growth of at least one eighth of the configured limit beyond the last post-rebuild reading. A reading at or below the threshold or a change to the limit resets this rule. Zero disables the RSS check. The separate memo and struct ceilings still apply. All reclamation waits for snapshots and background jobs to finish.
+The default `[analysis] memory_limit` is 476 MiB, the largest whole MiB below the 500 MB target. With a document open, the main loop checks RSS before handling client activity and on the idle ticker, once indexing and usage collection finish. At three quarters of the memory limit, it asks the kernel to release clean pages from idle workspace mappings so upcoming requests have room for their working sets. Each store skips this step while a transaction holds its mapping gate. If the attempt leaves RSS at or above its preceding reading, the server waits a second before trying again.
+
+With all documents closed, the server checks RSS after each idle flush or measurement. Above the memory limit, it releases clean pages from idle workspace mappings and samples RSS again. If RSS still exceeds the limit, the server rebuilds the database, flushes bounded memos and purges the allocator. A rebuild preserves the inputs, including source text. If RSS remains above the limit, another memory-triggered rebuild waits for growth of at least one eighth of the configured limit beyond the last post-rebuild reading. A reading at or below the limit or a change to the limit resets this rule. Zero disables both RSS checks. The separate memo and struct ceilings still apply. The server traces `idle memory flushed` once an idle flush and any resulting rebuild finish. The reference workload and RSS gate are specified in `SPC-0830`.
 
 Each idle action runs at most once per quiet period; background/housekeeping messages (`$/cancelRequest`, `$/setTrace`, `$/progress`, `window/workDoneProgress/cancel`, `workspace/didChangeWatchedFiles`) do not reset the quiet timer, whereas `workspace/diagnostic` pulls do. Soft flushes leave the asynchronous stub cache writer untouched; the server flushes the stub cache once at exit.
 

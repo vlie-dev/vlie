@@ -2,7 +2,7 @@
 id: SPC-0264
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-8796,
@@ -55,6 +55,10 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 | `telemetry/event`                          | `telemetry`, `TelemetryEvent`                  | Off by default; sent only when enabled via `initializationOptions.telemetry` or `vlie.telemetry` (`REQ-9828`, `REQ-9829`)                                                                                                                                  |
 
 The server logs each snapshot guard breach at `Warning` and limits editor warnings for repeated breaches to one every 60 seconds (`SPC-0260`). Recovered failures go to `window/logMessage`. Lost-feature notices use `window/showMessage` once per condition so editor users see why a feature is disabled.
+
+With client tracing enabled, `$/logTrace` carries the `idle memory flushed`
+message after the closed-document idle flush and any memory-triggered rebuild
+finish (`SPC-0260`).
 
 ### Logging and client trace pipeline
 

@@ -5993,6 +5993,70 @@ async fn debug_requests_show_the_trees_and_the_metrics() {
         Value::Null,
         "phase spans stay off by default: {metrics}"
     );
+    assert!(metrics.get("memory").is_none(), "{metrics}");
+}
+
+/// The memory snapshot is opt-in and ranks actual retained query memos.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn memory_metrics_rank_query_memos_after_background_work() {
+    let text = "class A { int f() { return 1; } }\n";
+    let workspace = tempfile::tempdir().unwrap();
+    let file = workspace.path().join("A.java");
+    std::fs::write(&file, text).unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path()).0;
+    let uri = vlie_lsp::uri::from_path(&file).0;
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "rootUri": root,
+                "trace": "messages",
+                "capabilities": {"textDocument": {"diagnostic": {}}}
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    usages_collected(&mut client).await;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": text}}),
+        )
+        .await;
+    client
+        .request(2, "vlie/syntaxTree", json!({"textDocument": {"uri": uri}}))
+        .await;
+    // The syntax response can arrive before other snapshots have drained.
+    let until = deadline();
+    let mut id = 3;
+    let metrics = loop {
+        let response = client
+            .request(id, "vlie/metrics", json!({"memory": true}))
+            .await;
+        if response["result"].get("memory").is_some() {
+            break response;
+        }
+        assert!(Instant::now() < until, "no memory snapshot: {response}");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        id += 1;
+    };
+    let memory = &metrics["result"]["memory"];
+    assert!(memory["rssBytes"].as_u64().unwrap() > 0, "{metrics}");
+    let queries = memory["queries"].as_array().unwrap();
+    assert!(
+        queries.iter().any(|row| row["query"] == "full_cst"
+            && row["memos"].as_u64().unwrap() > 0
+            && row["bytes"].as_u64().unwrap() > 0),
+        "{queries:?}"
+    );
+    assert!(
+        queries.windows(2).all(|pair| {
+            pair[0]["bytes"].as_u64().unwrap() >= pair[1]["bytes"].as_u64().unwrap()
+        })
+    );
 }
 
 /// REQ-9950: writing a `.vlie.toml` that turns a code off asks the client
