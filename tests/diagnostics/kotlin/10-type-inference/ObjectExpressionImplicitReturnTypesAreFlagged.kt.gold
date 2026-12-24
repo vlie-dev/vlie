@@ -1,0 +1,39 @@
+## Source
+// An object expression's functions take part in implicit return types as
+// declared functions do: a cycle among them is K10001, a `throw` body K10002,
+// and a call reads the type the callee's expression body gives it.
+fun cycles() {
+    val selfRecursive = object {
+        fun again() = again()
+                 // ^^^^^^^^^ K10001 object-self-recursion
+    }
+    val mutual = object {
+        fun ping() = pong()
+                // ^^^^^^^^ K10001 object-mutual-recursion
+        fun pong() = ping()
+                // ^^^^^^^^ K10001 object-mutual-recursion
+    }
+}
+
+fun throwing() {
+    val thrower = object {
+        fun fail() = throw RuntimeException()
+                // ^^^^^^^^^^^^^^^^^^^^^^^^^^ K10002 object-function-throw-body
+    }
+}
+
+fun reads() {
+    val numbers = object {
+        fun one() = 1
+    }
+    val text: String = numbers.one()
+                    // ^^^^^^^^^^^^^ K08001 object-function-implicit-return-type
+}
+
+## Diagnostics
+  (count: 5)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'again' depends on itself. Declare an explicit return type.  6:21..6:30    "= again()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'ping' depends on itself. Declare an explicit return type.  10:20..10:28  "= pong()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'pong' depends on itself. Declare an explicit return type.  12:20..12:28  "= ping()"
+K10002    KImplicitNothingType                 Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear.  19:20..19:46  "= throw RuntimeException()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  28:24..28:37  "numbers.one()"

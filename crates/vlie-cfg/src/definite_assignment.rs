@@ -58,6 +58,15 @@ fn definitely_assigned_step<'db>(op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<
                 state.remove(i);
             }
         }
+        // A lambda the call runs in place assigns, before the call
+        // completes, what its body assigns on every normal completion.
+        CfgOp::Nested(index) => {
+            let nested = &cfg.nested[*index as usize];
+            if nested.called_in_place {
+                let seeded = DefiniteAssignment::seeded(&nested.graph, state.clone());
+                state.union_with(&assigned_at_normal_completion(&nested.graph, &seeded));
+            }
+        }
         _ => {}
     }
 }
@@ -229,7 +238,19 @@ pub fn unassigned_at_normal_completion<'db>(
     cfg: &Cfg<'db>,
     candidates: &[BindingId<'db>],
 ) -> Vec<BindingId<'db>> {
-    let results = solve(&DefiniteAssignment::new(cfg), cfg);
+    let assigned = assigned_at_normal_completion(cfg, &DefiniteAssignment::new(cfg));
+    candidates
+        .iter()
+        .copied()
+        .filter(|b| cfg.local_idx(*b).is_some_and(|i| !assigned.contains(i)))
+        .collect()
+}
+
+/// The locals `analysis` finds definitely assigned on every normal completion
+/// of the graph: falling off its end or a `return`. A graph that never
+/// completes normally assigns every local.
+fn assigned_at_normal_completion<'db>(cfg: &Cfg<'db>, analysis: &DefiniteAssignment) -> BitSet {
+    let results = solve(analysis, cfg);
     let mut assigned = BitSet::new_full(cfg.num_locals());
     // Dead code completes no body, normally or otherwise.
     for &pred in cfg
@@ -247,11 +268,7 @@ pub fn unassigned_at_normal_completion<'db>(
             assigned.intersect_with(state);
         }
     }
-    candidates
-        .iter()
-        .copied()
-        .filter(|b| cfg.local_idx(*b).is_some_and(|i| !assigned.contains(i)))
-        .collect()
+    assigned
 }
 
 /// The set of local indices definitely assigned on every path reaching the CFG

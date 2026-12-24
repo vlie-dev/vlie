@@ -149,9 +149,9 @@ When a condition is an `is` check against type `T`, inference MUST narrow the bi
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt]
+- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt, tests/diagnostics/kotlin/17-smart-casts/CastStatementSmartCastsItsOperandIsClean.kt, tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberKeepsStableSmartCastsIsClean.kt, tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberSmartCastsAreFlagged.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with `!!`, inference MUST narrow it to non-null in the branch or continuation where the test guarantees a value. A smart cast established inside a lambda MUST stay local to its body, even when a contract guarantees that the lambda runs.
 
@@ -241,7 +241,7 @@ When a lambda has neither explicit parameter types nor an expected type that sup
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/10-type-inference/OperatorResultsAreTypedFromTheirFunctions.kt, tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/10-type-inference/OperatorResultsAreTypedFromTheirFunctions.kt, tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt, tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsClean.kt, tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsFlagged.kt]
 
 An index read `a[i]` MUST type as the return of the receiver's `get` operator, found through the receiver's supertypes, with the receiver's actual type arguments substituted.
 

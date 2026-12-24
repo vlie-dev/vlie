@@ -1,0 +1,11 @@
+## Source
+// The result of invoking a value is checked as the function type gives it.
+fun parameter(m: () -> String) { val x: Int = m() }
+                                           // ^^^ K08001 invoked-parameter-result
+class Holder(val p: () -> String) { fun read() { val e: Int = p() } }
+                                                           // ^^^ K08001 invoked-property-result
+
+## Diagnostics
+  (count: 2)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  2:47..2:50    "m()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  4:63..4:66    "p()"

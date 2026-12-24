@@ -277,6 +277,7 @@ mod tests {
             switch_no_result: Box::new([]),
             nested: Box::new([]),
             lambda_body: false,
+            nonlocal_returns: Box::new([]),
         }
     }
 

@@ -68,7 +68,7 @@ Each member-property code applies at both an unqualified read (`x`) and an expli
 
 #### K17001 MutablePropertySmartcastImpossible
 
-- **Trigger**: a member property read requires a smart cast on a source member property declared `var`. (REQ-6401)
+- **Trigger**: a member property read requires a smart cast on a source member property declared `var`. The K17001-K17004 reports wait for the read's use (`InProgressResult::unstable_smartcasts`): a use that takes the property's own nullable type drops it. That is a call argument whose parameter, in every candidate taking the call's argument count without a `vararg`, is nullable or of unknown nullability (`settle_unstable_smartcast_arguments`), such as `ExecutionException(error)`; the operand of `!!` or `?:`; or a safe call's receiver. A report no use drops is emitted when the body's inference finishes. (REQ-6401)
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the property-read expression.
 - **Message template**: `"Smart cast to '{0}' is impossible because '{1}' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that."`
 - **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE", "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]` in `kind.rs` (`MUTABLE_PROPERTY`).

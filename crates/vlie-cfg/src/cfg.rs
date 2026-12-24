@@ -78,6 +78,10 @@ pub struct Cfg<'db> {
     /// lambda is definitely unassigned before its body (JLS 16.1.10), so its
     /// graph starts with every local possibly assigned.
     pub lambda_body: bool,
+    /// The blocks of a Kotlin lambda body's graph that end in an unlabeled
+    /// `return`, which returns from the enclosing function: no completion of
+    /// the lambda itself.
+    pub nonlocal_returns: Box<[BasicBlockId<'db>]>,
 }
 
 /// The graph of a lambda body inside another graph. It shares the enclosing
@@ -88,6 +92,11 @@ pub struct NestedGraph<'db> {
     /// The lambda expression.
     pub lambda: ExprId<'db>,
     pub graph: Cfg<'db>,
+    /// Whether the call the lambda is passed to runs it at least once before
+    /// it completes, by a Kotlin `callsInPlace` contract of `EXACTLY_ONCE` or
+    /// `AT_LEAST_ONCE`: what its body definitely assigns where it completes
+    /// normally, the enclosing graph has assigned past the lambda.
+    pub called_in_place: bool,
 }
 
 /// A maximal straight-line sequence of operations ending in a [`Terminator`].
@@ -245,6 +254,18 @@ impl<'db> Cfg<'db> {
     /// The bit index assigned to `binding`, if it is a tracked local.
     pub fn local_idx(&self, binding: BindingId<'db>) -> Option<usize> {
         self.local_index.get(&binding).copied()
+    }
+
+    /// Whether the body can complete normally: a reachable block falls off
+    /// its end, or ends in a `return` that is not a lambda's non-local one.
+    pub fn completes_normally(&self) -> bool {
+        crate::reachable_blocks(self)
+            .iter()
+            .any(|&b| match self.blocks[b].terminator {
+                Terminator::Goto(t) => t == self.exit,
+                Terminator::Return { .. } => !self.nonlocal_returns.contains(&b),
+                _ => false,
+            })
     }
 
     /// Number of tracked locals (bit-vector width for dataflow).

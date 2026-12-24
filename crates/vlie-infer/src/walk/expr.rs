@@ -1136,7 +1136,9 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
 
-        Expr::SafeCall { call, .. } => {
+        Expr::SafeCall { receiver, call } => {
+            // `x?.f()` takes `x` as it is, nullable.
+            ctx.in_progress.unstable_smartcasts.remove(receiver);
             let inner = ctx.expr_ty(*call);
             let ty = match inner {
                 InferTy::Resolved(t) => InferTy::Resolved(crate::context::nullable_type(ctx.db, t)),
@@ -1149,6 +1151,8 @@ pub(super) fn post_expr<'db>(
             expr: lhs_e,
             fallback,
         } => {
+            // `x ?: y` takes `x` as it is, nullable.
+            ctx.in_progress.unstable_smartcasts.remove(lhs_e);
             let lhs = ctx.expr_ty(*lhs_e);
             let rhs = ctx.expr_ty(*fallback);
             let lhs_nonnull = strip_nullable_infer(ctx, lhs);
@@ -1157,6 +1161,9 @@ pub(super) fn post_expr<'db>(
         }
 
         Expr::NotNullAssert(inner) => {
+            // `x!!` takes `x` as it is, so a smart cast `x` can't keep isn't
+            // needed there.
+            ctx.in_progress.unstable_smartcasts.remove(inner);
             let ty = match ctx.expr_ty(*inner) {
                 InferTy::Resolved(t) => {
                     InferTy::Resolved(crate::kotlin_view::non_null(ctx.db, ctx.view, t))
@@ -1270,6 +1277,16 @@ pub(super) fn post_expr<'db>(
             };
             ctx.in_progress
                 .record_expr(expr_id, InferTy::Resolved(result));
+            // A Kotlin cast `x as T` that completes proves `x` a `T` for the
+            // code that follows it, as `x!!` proves it non-null.
+            if !*safe
+                && !super::flow::is_java(ctx)
+                && !ty.has_error(ctx.db)
+                && let Some(target) = super::resolve_narrow_target(ctx, *operand)
+            {
+                ctx.refinements
+                    .narrow_target(target, crate::refinements::Narrowing::IsType(ty));
+            }
         }
 
         Expr::TypeCheck {

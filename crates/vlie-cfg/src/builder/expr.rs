@@ -220,7 +220,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.lower_try(*body, catches, *finally, resource.is_some(), current);
             }
 
-            Expr::Return { value, .. } => self.schedule_jump(Jump::Return, *value),
+            Expr::Return { value, target } => {
+                let nonlocal = self.lambda_body && self.kotlin.is_some() && target.is_none();
+                self.schedule_jump(Jump::Return { nonlocal }, *value);
+            }
             Expr::Throw(operand) => self.schedule_jump(Jump::Throw, Some(*operand)),
             Expr::Break { label, value } => self.schedule_jump(Jump::Break(*label), *value),
             Expr::Continue { label } => self.schedule_jump(Jump::Continue(*label), None),

@@ -1,0 +1,14 @@
+## Source
+// An object expression's member reads its own parameters, and the enclosing
+// function's only where it declares none of that name.
+fun top(input: String) {
+    val o = object {
+        fun z(input: Int) { val y: String = input }
+                                         // ^^^^^ K08001 own-parameter-shadows-enclosing
+        fun w() { val y: String = input }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  5:45..5:50    "input"

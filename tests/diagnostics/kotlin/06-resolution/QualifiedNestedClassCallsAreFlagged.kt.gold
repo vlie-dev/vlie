@@ -1,0 +1,39 @@
+## Source
+class Callable {
+    class WithInvoke {
+        companion object {
+            operator fun invoke(): Int = 0
+        }
+    }
+
+    abstract class Abstract
+
+    class Plain(val x: Int)
+}
+
+fun constructorBeforeCompanionInvoke() {
+    val wrong: Int = Callable.WithInvoke()
+                  // ^^^^^^^^^^^^^^^^^^^^^ K08001 constructor-shadows-companion-invoke
+}
+
+fun abstractWithoutInvoke() {
+    Callable.Abstract()
+ // ^^^^^^^^^^^^^^^^^^^ K14031 qualified-abstract-construction
+}
+
+fun plain() {
+    val wrong: String = Callable.Plain(1)
+                     // ^^^^^^^^^^^^^^^^^ K08001 qualified-construction
+}
+
+fun packageQualified() {
+    val wrong: Int = java.util.UUID(1L, 2L)
+                  // ^^^^^^^^^^^^^^^^^^^^^^ K08001 package-qualified-construction
+}
+
+## Diagnostics
+  (count: 4)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'WithInvoke'. Convert the value, or change the declared type.  14:22..14:43  "Callable.WithInvoke()"
+K14031    KAbstractClassInstantiated           An abstract class cannot be instantiated directly. Instantiate one of its concrete subclasses instead.  19:5..19:24   "Callable.Abstract()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Plain'. Convert the value, or change the declared type.  24:25..24:42  "Callable.Plain(1)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'UUID'. Convert the value, or change the declared type.  29:22..29:44  "java.util.UUID(1L, 2L)"

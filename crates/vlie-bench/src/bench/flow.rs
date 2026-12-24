@@ -6,10 +6,9 @@
 //!
 //! `vlie check` times the whole flow phase, which hides a slow pass behind a
 //! fast one and a slow body behind a fast one. This loads each probe project
-//! in process, prepares the flow inputs of every function body flow analysis checks untimed
-//! (a declaration with no body is not one, and neither is a function of a
-//! nested Kotlin class, which the analysis lists with its owner), and times
-//! four passes over each body: building the control-flow graph, definite
+//! in process, prepares the flow inputs of every function body flow analysis
+//! checks untimed (a declaration with no body is not one), and times four
+//! passes over each body: building the control-flow graph, definite
 //! assignment, liveness and reachability. What a typical body is isn't
 //! settled, so each pass reports the median, the 95th and 99th percentile and
 //! the slowest body beside its budget. The budgets are targets: the figures

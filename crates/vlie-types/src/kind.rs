@@ -391,6 +391,15 @@ impl<'db> Type<'db> {
         )
     }
 
+    /// Whether this is Kotlin's non-null bottom type `Nothing`: `Never`, as a
+    /// `throw` has it, or the class `kotlin.Nothing` a declaration names,
+    /// `TODO()`'s return type. An expression of it never completes.
+    pub fn is_nothing(self, db: &'db dyn vlie_salsa::Db) -> bool {
+        self.nullability(db) == Nullability::NotNull
+            && (matches!(self.kind(db), TypeKind::Never)
+                || self.is_bare(db, vlie_salsa::WellKnownType::KotlinNothing))
+    }
+
     fn is_canonical(kind: &TypeKind<'db>, nullability: Nullability) -> bool {
         match kind {
             TypeKind::Error

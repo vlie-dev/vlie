@@ -175,7 +175,7 @@ Every descriptor in theme `14` has severity `Error`. The `Fixtures` column count
 
 ### Instantiation rules (inference)
 
-In `infer_call_combine`'s bare-call fallback (`infer_constructor_call`, `walk::call`), when value-namespace resolution finds nothing for a receiverless call, the callee re-resolves as a type with `resolve_name_as_type_id` and its `DeclKind` and `Modifiers` are checked (`SEALED` before `ABSTRACT`):
+`infer_constructor_call` (`walk::call`) checks the class a Kotlin call constructs by its `DeclKind` and `Modifiers` (`SEALED` before `ABSTRACT`). A receiverless call reaches it when value-namespace resolution finds nothing and the callee re-resolves as a type with `resolve_name_as_type_id`, a package-qualified call `a.b.C(x)` when `a` means no value or type at the call, and a call `Outer.Nested(x)` through a class name when `Outer` declares a nested class or object of that name that isn't `inner`. An object takes the call with its `operator fun invoke`, and a class that is sealed, an interface, or whose constructors don't take the arguments takes it with its companion's `invoke`; only a call no `invoke` takes reports:
 
 - **K14031 AbstractClassInstantiated:** The callee is an `abstract` `DeclKind::Class`. Message: `"An abstract class cannot be instantiated directly. Instantiate one of its concrete subclasses instead."` FIR: `CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS`. (REQ-6281)
 - **K14032 SealedClassInstantiated:** The callee is a `sealed` class. Message: `"A sealed class cannot be instantiated directly. Instantiate one of its permitted subclasses instead."` FIR: `SEALED_CLASS_CONSTRUCTOR_CALL`. (REQ-6282)

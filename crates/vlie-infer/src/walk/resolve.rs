@@ -1667,13 +1667,12 @@ fn member_smartcast<'db>(
     }
     if let Some(Err(kind)) = member_property_stability(ctx, owner, member_index) {
         let display = ctx.type_printer().display_type(narrowed);
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                kind,
-                ctx.expr_diagnostic_range(expr_id),
-                [smol_str::SmolStr::new(&display), name.clone()],
-            ));
+        let report = vlie_common::Diagnostic::with_args(
+            kind,
+            ctx.expr_diagnostic_range(expr_id),
+            [smol_str::SmolStr::new(&display), name.clone()],
+        );
+        ctx.in_progress.unstable_smartcasts.insert(expr_id, report);
     }
     InferTy::Resolved(narrowed)
 }
@@ -1885,10 +1884,17 @@ fn local_or_anon_member_type<'db>(
     member_index: u32,
 ) -> InferTy<'db> {
     if let Some(m) = vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index) {
-        return InferTy::Resolved(match &m.return_type {
-            Some(tr) => resolve_body_class_signature_type(ctx, owner, tr),
-            None => ctx.unit_type(),
-        });
+        return match &m.return_type {
+            Some(tr) => InferTy::Resolved(resolve_body_class_signature_type(ctx, owner, tr)),
+            // A Kotlin expression body gives its function its type; one that
+            // can't be inferred, as a recursive one, is unknown.
+            None if m.has_expression_body && !super::flow::is_java(ctx) => {
+                vlie_hir::inner_member_function(ctx.db, owner, member_index)
+                    .and_then(|callee| ctx.implicit_return_type(callee))
+                    .map_or_else(|| ctx.error_ty(), InferTy::Resolved)
+            }
+            None => InferTy::Resolved(ctx.unit_type()),
+        };
     }
     match vlie_hir::local_or_anon_member_field(ctx.db, owner, member_index) {
         Some(f) => InferTy::Resolved(resolve_body_class_signature_type(ctx, owner, &f.type_ref)),

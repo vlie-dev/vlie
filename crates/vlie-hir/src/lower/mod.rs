@@ -28,8 +28,8 @@ pub use entry::{
     java_local_class_field_inits, lower_function_body,
 };
 pub use inner::{
-    anonymous_method_item, declaring_function, inner_field_item, inner_member_item,
-    inner_method_info, inner_property_item, is_static_inner_member,
+    anonymous_method_item, declaring_function, function_declaration_node, inner_field_item,
+    inner_member_item, inner_method_info, inner_property_item, is_static_inner_member,
 };
 pub use lower_java::FieldInit;
 pub(crate) use util::{

@@ -1331,9 +1331,9 @@ javac reads those JVM types from the class file, so reading Kotlin's own types i
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt, tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt, tests/diagnostics/kotlin/06-resolution/InheritedJavaGetterByBareNameIsClean.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt, tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt, tests/diagnostics/kotlin/06-resolution/InheritedJavaGetterByBareNameIsClean.kt, tests/diagnostics/kotlin/06-resolution/MappedJavaPropertyOnSourceSubclassIsClean.kt]
 
 In a Kotlin file, a property read `r.name` through an instance receiver, or a bare `name` through an implicit one, MUST resolve to the Java getter Kotlin exposes as `name` when the type of `r` declares no member named `name` and a Java class declares the getter. Kotlin maps `getName()` to `name`, `getURL()` to `url`, `getHTMLText()` to `htmlText`, and `isOpen()` to `isOpen`, and treats only an instance method with no parameters, no type parameters of its own, and a non-`void` return type as a getter, so a type-qualified `J.name` with a static `getName()`, `m.orDefault` on a `HashMap`, and `b.generic` with `<T> T getGeneric()` stay unresolved. A getter that overrides a member of a mapped type whose Kotlin type declares it as a function, such as `ArrayList.isEmpty()` overriding `Collection.isEmpty()`, MUST NOT be exposed as a property, while a Kotlin override of a Java getter preserves the property.
 

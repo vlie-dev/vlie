@@ -452,11 +452,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 }
 
                 // K20001: a non-`Unit` block-body function that can fall off the
-                // end. This is the reachability-only twin of Java's J20003 — it
-                // needs the CFG fall-through fact, not the type model, so it is
-                // sound without Kotlin inference.
+                // end. This is the reachability twin of Java's J20003: the CFG
+                // fall-through fact, where a call of type `Nothing`, `TODO()`,
+                // ends its path as a `throw` does.
                 if let Some((name, ty)) = kotlin_function_returns_value(db, func)
-                    && body_completes_normally(&cfg)
+                    && falls_through(db, &cfg, &infer)
                 {
                     let range = bwsm
                         .body
@@ -514,22 +514,19 @@ pub(crate) fn is_kotlin_file<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bo
         .unwrap_or(false)
 }
 
-/// For a Kotlin top-level or member function with a **block** body and a declared
-/// return type that doesn't expand to `Unit` or `Nothing`, returns `(function name, return type name)`.
+/// For a Kotlin top-level or member function, or a function of a class declared
+/// inside a body, with a **block** body and a declared return type that doesn't
+/// expand to `Unit` or `Nothing`, returns `(function name, return type name)`.
 /// Returns `None` otherwise: an expression body (`= expr`), a missing or
-/// `Unit`/`Nothing` return type, a nested/anonymous function, or a non-function
-/// item. A missing return type on a block-body function defaults to `Unit`, so it
-/// is correctly excluded.
+/// `Unit`/`Nothing` return type, or a non-function item. A missing return type on
+/// a block-body function defaults to `Unit`, so it is correctly excluded.
 fn kotlin_function_returns_value<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
 ) -> Option<(String, String)> {
-    if func.inner_class(db).is_some() {
-        return None;
-    }
     let sf = db.lookup_file(func.file(db))?;
     let tree = item_tree(db, sf);
-    let f = func.function_item(db, tree)?;
+    let f = func.declaration(db, tree)?;
     if f.has_expression_body || !f.has_body {
         return None;
     }
@@ -573,8 +570,8 @@ fn is_java_file<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
 
 /// Whether `func` is a value-returning function or method (has a declared
 /// return type). Void methods and constructors carry no return-type node, so
-/// their `FunctionItem::return_type` is `None`. Anonymous- and nested-class
-/// members are conservatively excluded (not enumerated by `file_functions`).
+/// their `FunctionItem::return_type` is `None`. A member of a class declared
+/// inside a body reads its own declaration.
 fn function_returns_value<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
     use vlie_def::queries::item_tree;
     // An anonymous class's method is declared inside its creating method's
@@ -590,16 +587,47 @@ fn function_returns_value<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool 
         .is_some_and(|f| f.return_type.is_some())
 }
 
-/// Whether the body's control flow can fall off the end without returning or
-/// throwing. The builder wires the sole normal fall-through as a `Goto(exit)`
-/// (returns/throws use dedicated terminators), so a reachable block ending in
-/// `Goto(exit)` means the body may complete normally.
-fn body_completes_normally(cfg: &crate::Cfg<'_>) -> bool {
+/// Whether a Kotlin body's end is reachable from its entry along a path that
+/// meets no expression of type `Nothing`: kotlinc's data flow ends a path at
+/// a call that never returns, `TODO()` or `error(..)`, as at a `throw`. A
+/// block holding such an expression passes control on to no successor, nor
+/// does one holding a lambda the call runs in place that cannot complete,
+/// `with(b) { return build(b) }`. The builder wires the sole normal
+/// fall-through as a `Goto(exit)`; returns and throws use dedicated
+/// terminators.
+fn falls_through<'db>(
+    db: &'db dyn Db,
+    cfg: &crate::Cfg<'db>,
+    infer: &vlie_hir::InferenceResult<'db>,
+) -> bool {
     use crate::Terminator;
-    let reachable = crate::reachable_blocks(cfg);
-    reachable
-        .iter()
-        .any(|&b| matches!(cfg.blocks[b].terminator, Terminator::Goto(t) if t == cfg.exit))
+    let diverges = |block: crate::BasicBlockId<'db>| {
+        cfg.blocks[block].ops.iter().any(|op| match op {
+            crate::CfgOp::Expr(e) => infer.expr_types.get(*e).is_some_and(|ty| ty.is_nothing(db)),
+            crate::CfgOp::Nested(index) => {
+                let nested = &cfg.nested[*index as usize];
+                nested.called_in_place && !nested.graph.completes_normally()
+            }
+            _ => false,
+        })
+    };
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut stack = vec![cfg.entry];
+    seen.insert(cfg.entry);
+    while let Some(block) = stack.pop() {
+        if diverges(block) {
+            continue;
+        }
+        if matches!(cfg.blocks[block].terminator, Terminator::Goto(t) if t == cfg.exit) {
+            return true;
+        }
+        for next in cfg.successors(block) {
+            if seen.insert(next) {
+                stack.push(next);
+            }
+        }
+    }
+    false
 }
 
 /// File-level flow-analysis diagnostics (`E5xxx`), surfaced for aggregation by

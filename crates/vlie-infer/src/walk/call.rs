@@ -1118,6 +1118,7 @@ pub(super) fn infer_call_combine<'db>(
         ctx.targeted_calls.insert(expr_id);
     }
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
+    settle_unstable_smartcast_arguments(ctx, expr_id, method_name, args, &ty);
     if super::integer_literal::is_constant_call(ctx, receiver, method_name, args) {
         return InferTy::IntLiteral;
     }
@@ -1966,27 +1967,25 @@ pub(super) fn extension_constraint<'db>(
         _ if candidate.called_on.is_some() => None,
         _ => return None,
     };
+    // A source extension, top-level or a member one, reads its receiver in
+    // its own file's scope.
     let declaring;
-    let (receiver, imports) = match candidate.name {
-        ResolvedName::Member {
+    let (receiver, imports) =
+        if let Some((file, function)) = super::extension::source_function(ctx, &candidate.name) {
+            declaring = vlie_resolve::file_import_map(ctx.db, ctx.db.lookup_file(file)?);
+            (function.receiver_type.clone()?, &*declaring)
+        } else if let ResolvedName::Member {
             owner,
             member_index,
-        } => (
-            ctx.type_decl(owner).kotlin_receiver_type(member_index)?,
-            ctx.fim(),
-        ),
-        ResolvedName::TopLevelFn { file, item_index } => {
-            let file = ctx.db.lookup_file(file)?;
-            let vlie_def::Item::Function(function) =
-                ctx.declarations(file).items.get(item_index as usize)?
-            else {
-                return None;
-            };
-            declaring = vlie_resolve::file_import_map(ctx.db, file);
-            (function.receiver_type.clone()?, &*declaring)
-        }
-        _ => return None,
-    };
+        } = candidate.name
+        {
+            (
+                ctx.type_decl(owner).kotlin_receiver_type(member_index)?,
+                ctx.fim(),
+            )
+        } else {
+            return None;
+        };
     let own = candidate.type_params.as_ref()?;
     let actual = match (candidate.called_on, id) {
         (Some(actual), _) => actual,
@@ -2007,15 +2006,35 @@ pub(super) fn extension_constraint<'db>(
     Some((formal, actual))
 }
 
-/// The workspace's top-level functions named `method_name` in the package
-/// `receiver` spells, for a Kotlin call `a.b.f()`. Empty when the first name
-/// of `receiver` means a value or a type here, which hides a package.
-fn package_qualified_functions<'db>(
+/// The class `name` of the package `receiver` spells, for a Kotlin call
+/// `a.b.C()`. `None` when the first name of `receiver` means a value or a type
+/// here, which hides a package.
+fn package_qualified_class<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: ExprId<'db>,
-    method_name: &str,
-) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let segments = package_segments(ctx, receiver)?;
+    let package = segments.join(".");
+    // Only a package that exists can be hidden, so most calls through a
+    // value resolve no name here.
+    if !vlie_def::package_exists(ctx.db, &package) {
+        return None;
+    }
+    let head = segments.first()?;
+    if super::resolve::names_a_value_or_type(ctx, expr_id, head) {
+        return None;
+    }
+    let tid = vlie_def::resolve_type_id_from(ctx.db, ctx.file, &package, name)?;
+    Some(vlie_def::canonical_in_view(ctx.db, ctx.view, tid))
+}
+
+/// The segments of the dotted name `receiver` spells, `a.b`, if it is one.
+fn package_segments<'a, 'db>(
+    ctx: &'a InferenceContext<'db>,
+    receiver: ExprId<'db>,
+) -> Option<Vec<&'a str>> {
     let mut segments: Vec<&str> = Vec::new();
     let mut at = receiver;
     loop {
@@ -2028,10 +2047,25 @@ fn package_qualified_functions<'db>(
                 segments.push(name.as_str());
                 at = *receiver;
             }
-            _ => return smallvec::SmallVec::new(),
+            _ => return None,
         }
     }
     segments.reverse();
+    Some(segments)
+}
+
+/// The workspace's top-level functions named `method_name` in the package
+/// `receiver` spells, for a Kotlin call `a.b.f()`. Empty when the first name
+/// of `receiver` means a value or a type here, which hides a package.
+fn package_qualified_functions<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: ExprId<'db>,
+    method_name: &str,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    let Some(segments) = package_segments(ctx, receiver) else {
+        return smallvec::SmallVec::new();
+    };
     let Some(head) = segments.first() else {
         return smallvec::SmallVec::new();
     };
@@ -2326,6 +2360,14 @@ fn infer_call<'db>(
         arg_tys: &arg_tys,
         type_args,
     };
+    // `a.b.C(x)` through a package name constructs the class `a.b.C`.
+    if package_functions.is_empty()
+        && kotlin_caller
+        && let Some(tid) =
+            receiver.and_then(|r| package_qualified_class(ctx, expr_id, r, method_name))
+    {
+        return infer_constructor_call(ctx, &call, tid);
+    }
     if let Some(recv) = &receiver_ty
         && let InferTy::Resolved(recv_type) = recv
         && let Some(result) = if kotlin_caller {
@@ -7322,6 +7364,87 @@ pub(super) fn trailing_lambda_of<'db>(
         vlie_def::TrailingLambda::Present
     } else {
         vlie_def::TrailingLambda::Absent
+    }
+}
+
+/// Drop the pending impossible-smart-cast report of each argument of the
+/// Kotlin call `expr_id`, typed `ty`, that the parameter it is passed to
+/// takes unnarrowed: a nullable or platform-typed one of the class-file
+/// method the call resolved to, or of every class-file constructor of the
+/// arguments' count a construction may choose. A positional argument meets
+/// the parameter at its index; any other keeps its report.
+fn settle_unstable_smartcast_arguments<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+    ty: &InferTy<'db>,
+) {
+    if super::flow::is_java(ctx)
+        || call_arg_names(ctx, expr_id).iter().any(Option::is_some)
+        || !args
+            .iter()
+            .any(|arg| ctx.in_progress.unstable_smartcasts.contains_key(arg))
+    {
+        return;
+    }
+    let callees: Vec<(TypeId<'db>, u32)> = match ctx
+        .in_progress
+        .call_resolutions
+        .get(expr_id)
+        .copied()
+        .flatten()
+    {
+        Some(callee) => vec![callee],
+        None => match ty {
+            InferTy::Resolved(t) => match t.kind(ctx.db) {
+                TypeKind::Applied { base, .. }
+                    if base.fqn(ctx.db).class_path.last().map(|s| s.as_str())
+                        == Some(method_name) =>
+                {
+                    ctx.type_decl(*base)
+                        .members_by_name(ctx.db, &vlie_def::Name::new("<init>"))
+                        .iter()
+                        .map(|m| (*base, m.member_index))
+                        .collect()
+                }
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        },
+    };
+    // Each callee's parameter types, but of one with a `vararg` or of another
+    // count, which the arguments meet some other way.
+    let lists: Vec<Box<[vlie_def::TypeRef]>> = callees
+        .iter()
+        .filter_map(|&(owner, member_index)| {
+            let decl = ctx.type_decl(owner);
+            let fixed = decl.member(ctx.db, member_index).is_some_and(|member| {
+                matches!(
+                    member.kind,
+                    vlie_def::MemberDeclKind::Method { .. }
+                        | vlie_def::MemberDeclKind::Constructor { .. }
+                ) && !member.modifiers.contains(vlie_def::Modifiers::VARARG)
+            });
+            let params = decl.member_param_type_refs(ctx.db, member_index);
+            (fixed && params.len() == args.len()).then_some(params)
+        })
+        .collect();
+    if lists.is_empty() {
+        return;
+    }
+    let takes_nullable = |param: &vlie_def::TypeRef| match param {
+        vlie_def::TypeRef::Named { nullable, .. }
+        | vlie_def::TypeRef::TypeVariable { nullable, .. } => *nullable != Nullability::NotNull,
+        _ => false,
+    };
+    for (index, arg) in args.iter().enumerate() {
+        if lists
+            .iter()
+            .all(|params| params.get(index).is_some_and(takes_nullable))
+        {
+            ctx.in_progress.unstable_smartcasts.remove(arg);
+        }
     }
 }
 

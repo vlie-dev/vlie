@@ -1,0 +1,9 @@
+## Source
+// A literal that doesn't fit the parameter's integral type is still an `Int`.
+fun takeByte(b: Byte) {}
+fun tooBig() { takeByte(300) }
+            // ^^^^^^^^^^^^^ K11003 byte-literal-out-of-range
+
+## Diagnostics
+  (count: 1)
+K11003    KInapplicableCandidate               None of the candidates for 'takeByte' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  3:16..3:29    "takeByte(300)"

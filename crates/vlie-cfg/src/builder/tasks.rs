@@ -90,7 +90,12 @@ const _: () = assert!(size_of::<Task<'static, 'static>>() <= 64);
 
 #[derive(Clone, Copy)]
 pub(super) enum Jump {
-    Return,
+    Return {
+        /// An unlabeled `return` in a Kotlin lambda, which an inline one
+        /// allows, returns from the enclosing function
+        /// ([`Cfg::nonlocal_returns`]).
+        nonlocal: bool,
+    },
     Throw,
     Break(Option<LabelId>),
     Continue(Option<LabelId>),
@@ -296,6 +301,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         inner.kotlin = self.kotlin.as_ref().map(|flow| super::KotlinFlow {
             finallys: Vec::new(),
             compound_assign_rebinds: flow.compound_assign_rebinds,
+            called_in_place: flow.called_in_place,
         });
         // A local declared outside the lambda keeps how its declaration
         // assigned it, so assignment in the lambda can distinguish that case.
@@ -322,9 +328,14 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         let mut inner = std::mem::replace(self, parent);
         self.tasks = std::mem::take(&mut inner.tasks);
         let index = self.nested.len() as u32;
+        let called_in_place = self
+            .kotlin
+            .as_ref()
+            .is_some_and(|flow| (flow.called_in_place)(lambda));
         self.nested.push(NestedGraph {
             lambda,
             graph: inner.finish(),
+            called_in_place,
         });
         self.emit(block, CfgOp::Nested(index));
         self.current = Some(block);

@@ -1,0 +1,15 @@
+## Source
+// A use that needs the narrowed type still reports the impossible smart cast.
+class Task {
+    var s: String? = null
+    fun take(x: String) {}
+    fun pass() { if (s != null) take(s) }
+                                  // ^ K17001 non-null-parameter
+    fun member(): Int { if (s != null) return s.length; return 0 }
+                                           // ^ K17001 member-call-receiver
+}
+
+## Diagnostics
+  (count: 2)
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 's' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  5:38..5:39    "s"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 's' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  7:47..7:48    "s"
