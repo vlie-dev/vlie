@@ -398,6 +398,7 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 mod tests {
     use super::*;
     use std::cell::Cell;
+    use vlie_common::depth;
     use vlie_salsa::TestDb;
 
     /// A toy check that counts how many nodes the walk enters, proving the
@@ -463,12 +464,144 @@ mod tests {
         );
     }
 
-    /// The HIR diagnostics of `source` with J32002 turned on, so the
-    /// division check runs over every body.
-    fn with_division_check_on(source: &str) -> Arc<[Diagnostic]> {
-        let (mut db, sf) = TestDb::single_java(source);
-        db.seal_workspace();
-        let kind = DiagnosticKind::DivisionByConstantZero;
+    /// The stack the Rust runtime gives a spawned thread by default. The test
+    /// sets it outright, so `RUST_MIN_STACK` can't widen it.
+    const DEFAULT_THREAD_STACK: usize = 2 * 1024 * 1024;
+
+    #[test]
+    fn deep_analysis_of_nested_java_on_the_default_stack() {
+        // Each unbraced loop wraps its body in three HIR expressions.
+        let nesting = depth::MAX_DEPTH as usize * 3 / 4;
+        let prefix = format!(
+            "class C {{ void f(boolean c) {{ int unset; {}",
+            "while (c) ".repeat(nesting),
+        );
+        let source = format!("{prefix}{{ var v; Nope n = null; int d = 1 / 0; unset++; }} }} }}");
+        check_deep_analysis(
+            Language::Java,
+            &source,
+            prefix.len(),
+            [
+                (DiagnosticKind::JVarWithoutInitializer, "var v;"),
+                (DiagnosticKind::UnresolvedTypeRef, "Nope"),
+                (DiagnosticKind::DivisionByConstantZero, "0"),
+                (DiagnosticKind::VariableMightNotBeInitialized, "unset"),
+            ],
+        );
+    }
+
+    #[test]
+    fn deep_analysis_of_nested_kotlin_on_the_default_stack() {
+        let nesting = depth::MAX_DEPTH as usize * 3 / 4;
+        let prefix = format!(
+            "fun f(c: Boolean) {{ val unset: Int; {}",
+            "while (c) {".repeat(nesting),
+        );
+        let source = format!(
+            "{prefix}this; val d = 1 / 0; unset + 1; break@nope{} }}",
+            "}".repeat(nesting),
+        );
+        check_deep_analysis(
+            Language::Kotlin,
+            &source,
+            prefix.len(),
+            [
+                (DiagnosticKind::KUndefinedLabel, "@nope"),
+                (DiagnosticKind::KNoThis, "this"),
+                (DiagnosticKind::KDivisionByZero, "1 / 0"),
+                (DiagnosticKind::KUninitializedVariable, "unset"),
+            ],
+        );
+    }
+
+    /// Run the syntax, semantic, HIR and flow drivers over `source` on a
+    /// default-size stack. Each must report its `expected` kind once, at the
+    /// given text past `innermost`, the offset where the deepest block starts.
+    /// The syntax kind comes from a check that walks the tree, since a lexer
+    /// finding would survive a walk that stops short.
+    ///
+    /// The parser and HIR lowering recurse up to [`depth::MAX_DEPTH`] levels,
+    /// so the bodies are lowered first, on a stack of the analysis workers'
+    /// size. Every other query is first computed on the small stack.
+    fn check_deep_analysis(
+        language: Language,
+        source: &str,
+        innermost: usize,
+        expected: [(DiagnosticKind, &str); 4],
+    ) {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(depth::stack_size())
+                .spawn_scoped(scope, move || {
+                    let (mut db, file) = match language {
+                        Language::Java => TestDb::single_java(source),
+                        _ => TestDb::single_kotlin(source),
+                    };
+                    db.seal_workspace();
+                    enable(&mut db, DiagnosticKind::DivisionByConstantZero);
+                    assert_lowered_past_the_depth_limit(db.db(), file, innermost);
+                    std::thread::scope(|scope| {
+                        // The database moves by `&mut`: it is `Send`, not `Sync`.
+                        let db = &mut db;
+                        std::thread::Builder::new()
+                            .stack_size(DEFAULT_THREAD_STACK)
+                            .spawn_scoped(scope, move || {
+                                let db = db.db();
+                                let passes = [
+                                    vlie_parser::queries::syntax_diagnostics(db, file),
+                                    crate::semantic::semantic_diagnostics(db, file),
+                                    hir_diagnostics(db, file),
+                                    vlie_cfg::file_flow_diagnostics(db, file),
+                                ];
+                                for (reported, (kind, text)) in passes.iter().zip(expected) {
+                                    let found: Vec<_> = reported
+                                        .iter()
+                                        .filter(|d| d.kind == kind)
+                                        .map(|d| {
+                                            assert!(usize::from(d.range.start()) >= innermost);
+                                            source[d.range].trim()
+                                        })
+                                        .collect();
+                                    assert_eq!(found, [text], "{kind:?} in {reported:?}");
+                                }
+                            })
+                            .expect("spawn the default-stack thread")
+                            .join()
+                            .expect("the diagnostic drivers completed");
+                    });
+                })
+                .expect("spawn the lowering thread")
+                .join()
+                .expect("the deep analysis completed");
+        });
+    }
+
+    /// Lower every body of `file` and require that the code past `innermost`
+    /// sits deeper in the HIR than [`depth::MAX_DEPTH`], with no subtree
+    /// dropped for the depth limit.
+    fn assert_lowered_past_the_depth_limit(db: &dyn Db, file: SourceFile, innermost: usize) {
+        let mut deepest = 0;
+        for func in file_functions(db, file) {
+            let body = function_body(db, func);
+            assert!(body.source_map.diagnostics.is_empty());
+            let mut level = 0;
+            walk_body(&body.body, |step| match step {
+                WalkStep::Enter(node) => {
+                    level += u32::from(node.as_expr().is_some());
+                    if let Some(expr) = node.as_expr()
+                        && usize::from(body.source_map.expr_range(expr).start()) >= innermost
+                    {
+                        deepest = deepest.max(level);
+                    }
+                }
+                WalkStep::Exit(node) => level -= u32::from(node.as_expr().is_some()),
+            });
+        }
+        assert!(deepest > depth::MAX_DEPTH, "innermost code is at {deepest}");
+    }
+
+    /// Turn on `kind`, which is off by default.
+    fn enable(db: &mut TestDb, kind: DiagnosticKind) {
         let config = vlie_salsa::DiagnosticsConfig::new(
             db.db(),
             Default::default(),
@@ -480,6 +613,14 @@ mod tests {
             None,
         );
         db.db_mut().set_diagnostics_config(config);
+    }
+
+    /// The HIR diagnostics of `source` with J32002 turned on, so the
+    /// division check runs over every body.
+    fn with_division_check_on(source: &str) -> Arc<[Diagnostic]> {
+        let (mut db, sf) = TestDb::single_java(source);
+        db.seal_workspace();
+        enable(&mut db, DiagnosticKind::DivisionByConstantZero);
         hir_diagnostics(db.db(), sf)
     }
 
