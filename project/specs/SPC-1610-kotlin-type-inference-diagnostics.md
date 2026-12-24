@@ -182,8 +182,10 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
     include members reached through extension and function-literal
     receivers. A read that closes the cycle in a property's own value or
     getter also reports. A surrounding computation can supply a result
-    type to later reads, as in `val label = "p" + label`. A written
-    getter type supplies the result of a getter-only property directly.
+    type to later reads, as in `val label = "p" + label`. A value whose
+    type holds the property's own, as in `val label = { label }`,
+    supplies none, and the read inside it reports. A written getter type
+    supplies the result of a getter-only property directly.
   - A safe call `a?.f()` reports at the whole safe call.
   - A call of a local `fun` whose expression body is a recorded call,
     and whose return type is omitted, reports too, naming the local
@@ -400,6 +402,12 @@ Each condition each code's rule has, and so each fixture the theme needs
 | `K10001` | `poisoned-local-read`        | uses of a local whose initializer reaches a cycle, transitively                                          |
 | `K10001` | `initializer-into-cycle`     | calls in initializers, `init` blocks, accessors and default values that reach a cycle                    |
 | `K10001` | `recursive-initializer`      | a read in an initializer closes its property's implicit type cycle, directly or through another property |
+| `K10001` | `lambda`                     | a property whose value is a function literal that returns the property                                   |
+| `K10001` | `anonymous-function`         | a property whose value is an anonymous function that returns the property                                |
+| `K10001` | `mutual-first`               | a property whose function literal returns another property that returns it back                          |
+| `K10001` | `mutual-second`              | the other property of such a pair                                                                        |
+| `K10001` | `member`                     | a member property whose value is a function literal that returns the property                            |
+| `K10001` | `read`                       | a function literal that returns a property whose type nests itself                                       |
 | `K10001` | `recursive-getter`           | a member getter reads its own implicitly typed property                                                  |
 | `K10001` | `recursive-top-level-getter` | a top-level getter reads its own implicitly typed property                                               |
 | `K10001` | `read-of-recursive-property` | a qualified read of a member whose inferred type depends on a cycle                                      |

@@ -619,20 +619,71 @@ fn rename_updates_whole_words_in_doc_comments_and_strings() {
     assert_eq!(starts(&tx, id), [0, 1, 2].map(|i| at(text, "Box", i)));
 }
 
-/// REQ-9916: renaming a Kotlin operator function edits the calls that spell
-/// its name, and no operand of an operator that spells another declaration
-/// of the name.
+/// REQ-9929, REQ-9861, REQ-6047: an operator finds its function by its name,
+/// so a rename of one an operator calls is refused, for an extension and an
+/// override of the function too, and changes nothing. An editor learns so
+/// before it asks for a name, at each name of the function and at the
+/// operator.
 #[test]
-fn an_operator_function_renames_without_the_operands_of_its_operator() {
-    let kt = "class Money { operator fun plus(o: Money): Money = o }\n\
+fn a_function_an_operator_calls_keeps_its_name() {
+    let kt = "open class Money { open operator fun plus(o: Money): Money = o\n\
+              operator fun minus(o: Money): Money = o }\n\
+              class Coin : Money() { override operator fun plus(o: Money): Money = o }\n\
+              operator fun Money.get(i: Int): Money = this\n\
               class H(val plus: Money)\n\
-              fun f(a: Money, h: H) { a + h.plus\n a.plus(a) }\n\
-              fun g(plus: Money, a: Money) { a + plus }";
+              fun f(a: Money, h: H) { a + h.plus\n a.plus(a)\n a.minus(a)\n a[1] }";
     let mut db = TestDb::new();
     let (file, id) = db.add_file_at("src/Money.kt", kt, Language::Kotlin);
     db.seal_workspace();
-    let edit = rename(db.db(), file, at(kt, "plus", 0), "add").unwrap();
-    assert_eq!(starts(&edit, id), [at(kt, "plus", 0), at(kt, "plus(a)", 0)]);
+    for function in [
+        "plus(o",
+        "plus(o: Money): Money = o }",
+        "plus(a)",
+        "get(i",
+        "+ h.plus",
+        "1] }",
+    ] {
+        let offset = at(kt, function, 0);
+        let refused = rename(db.db(), file, offset, "add").unwrap_err();
+        assert!(
+            matches!(refused, RenameError::NotRenamable { reason } if reason.contains("operator")),
+            "{function}: {refused}"
+        );
+        assert_eq!(
+            prepare_rename(db.db(), file, offset),
+            Err(refused),
+            "{function}"
+        );
+    }
+    // One no operator calls is renamed at each call that spells it.
+    let edit = rename(db.db(), file, at(kt, "minus", 0), "less").unwrap();
+    assert_eq!(starts(&edit, id), [0, 1].map(|i| at(kt, "minus", i)));
+    let (_, name) = prepare_rename(db.db(), file, at(kt, "minus", 1)).unwrap();
+    assert_eq!(name, "minus");
+    // An operand that spells another declaration of the name follows that.
+    let edit = rename(db.db(), file, at(kt, "plus: Money", 0), "more").unwrap();
+    assert_eq!(
+        starts(&edit, id),
+        [at(kt, "plus: Money", 0), at(kt, "plus\n", 0)]
+    );
+}
+
+/// REQ-9861, REQ-9929: a name keeps its rename where an operator touches it:
+/// an editor that selects `a` in `a+b` or `a[1]` asks at the end of `a`.
+#[test]
+fn a_name_that_touches_an_operator_is_renamed() {
+    let kt = "class V { operator fun plus(o: V) = o\n operator fun get(i: Int) = this }\n\
+              fun f(left: V, right: V) { left+right\n left[1] }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/V.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    for touching in ["+right", "[1]"] {
+        let end = at(kt, touching, 0);
+        let (range, name) = prepare_rename(db.db(), file, end).unwrap();
+        assert_eq!((range.end(), name.as_str()), (end, "left"));
+        let edit = rename(db.db(), file, end, "first").unwrap();
+        assert_eq!(starts(&edit, id), [0, 1, 2].map(|i| at(kt, "left", i)));
+    }
 }
 
 #[test]

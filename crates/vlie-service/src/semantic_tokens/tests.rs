@@ -26,6 +26,19 @@ fn class_at(text: &str, tokens: &[SemanticToken], needle: &str, nth: usize) -> (
     (token.kind, token.modifiers)
 }
 
+/// An operator that calls a function keeps the class of its own token.
+#[test]
+fn an_operator_call_is_no_function_name() {
+    let text = "class V { operator fun plus(o: V) = o\n operator fun contains(o: V) = true }\n\
+                fun f(a: V) { a + a\n a in a }";
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
+    assert_eq!(class_at(text, &tokens, "in a", 0).0, TokenType::Keyword);
+    assert!(tokens.iter().all(|t| &text[t.range] != "+"));
+}
+
 #[test]
 fn lexical_tokens_gain_outline_then_references() {
     use AvailabilityLevel::*;

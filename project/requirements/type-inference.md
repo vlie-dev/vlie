@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-23
+revised: 2026-12-24
 ---
 
 # Type Inference requirements
@@ -280,6 +280,33 @@ After a call to `checkNotNull(x)`, `requireNotNull(x)`, or
 `requireNonNull(x)`, inference MUST narrow the first argument's binding
 to non-null in the continuation.
 
+## REQ-2258
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/AssignmentSmartCastsLocal.kt,
+  crates/vlie-infer/tests/refinements.rs]
+
+When Kotlin code writes a value of a known type to a local variable that
+no closure reassigns, by an assignment, a compound assignment that
+writes back, or an increment, inference MUST smart cast the variable to
+the type of that value until the next write.
+
+## REQ-2259
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests: [tests/layers/types/kotlin/OperatorSelection.kt]
+
+A member that the body of a Kotlin extension function names without a
+receiver MUST have its type with the type arguments of the extension's
+receiver type substituted.
+
 ## REQ-2260
 
 - class: functional
@@ -310,7 +337,8 @@ phase and re-analyze it if its variable is resolved by then.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [crates/vlie-infer/tests/kotlin_operators.rs,
+  crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/OperatorResultsAreTypedFromTheirFunctions.kt,
   tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt,
   tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsClean.kt,

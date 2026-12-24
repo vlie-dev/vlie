@@ -85,7 +85,7 @@ impl<'db> KotlinCandidate<'db> {
                     parameters,
                     arity,
                     &names,
-                    crate::walk::call::trailing_lambda_of(ctx, call),
+                    crate::walk::call::last_argument_of(ctx, call),
                 )
                 .is_some_and(|mapping| {
                     mapping.iter().zip(args).all(|(param, arg)| {

@@ -58,6 +58,10 @@ reason.
   message arguments. The trade-off is that this split breaks 1:1 mapping
   with `kotlinc`'s single `SMARTCAST_IMPOSSIBLE` factory and requires
   suppressing multiple codes to silence all smart-cast failures.
+- A write smart casts a local variable to the type of the value it
+  stores (`SPC-0560`), so a read after it needs no check. A variable
+  that a closure reassigns gets no such smart cast, and its reads report
+  no code of this theme for it.
 - An implicit invoke on a nullable local callee whose narrowing does not
   reach non-null reports `K12006` UnsafeImplicitInvokeCall (theme `12`)
   rather than `K17006`.

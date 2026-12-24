@@ -128,6 +128,18 @@ pub(super) fn lambda_receivers<'db>(
         .collect()
 }
 
+/// The class types whose members the body reads without a receiver, innermost
+/// first, the function literals' apart: those of the extension it belongs
+/// to, of the enclosing classes and of the receivers around them.
+pub(super) fn body_receivers<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
+    extension_type(ctx, None)
+        .into_iter()
+        .chain(implicit_receiver_candidates(ctx))
+        .chain(receivers_around_class(ctx))
+        .flat_map(|receiver| member_classes(ctx, receiver))
+        .collect()
+}
+
 /// The implicit receivers at `expr`, innermost first: those of the function
 /// literals around it, the extension's the body belongs to and those of the
 /// enclosing classes. Empty at a file's scope.
@@ -137,11 +149,7 @@ pub(super) fn implicit_receivers<'db>(
 ) -> Vec<Type<'db>> {
     let mut receivers = lambda_receivers(ctx, expr);
     receivers.extend(extension_type(ctx, None));
-    // At a file's scope the recovery type of `this` is `Object`, which is no
-    // receiver.
-    if ctx.func.inner_class(ctx.db).is_some()
-        || super::resolve::enclosing_owner_type_id(ctx).is_some()
-    {
+    if is_in_class(ctx) {
         for class in implicit_receiver_candidates(ctx) {
             receivers.push(class);
             receivers.extend(companions_of(ctx, class));
@@ -149,6 +157,12 @@ pub(super) fn implicit_receivers<'db>(
     }
     receivers.extend(receivers_around_class(ctx));
     receivers
+}
+
+/// Whether the body belongs to a class. At a file's scope no class gives
+/// `this`, and the type the enclosing one would have is `Object`.
+fn is_in_class(ctx: &InferenceContext<'_>) -> bool {
+    ctx.func.inner_class(ctx.db).is_some() || super::resolve::enclosing_owner_type_id(ctx).is_some()
 }
 
 /// The companion objects whose members the body of a class of type `class`
@@ -163,6 +177,50 @@ fn companions_of<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) -> Vec<Type
         })
         .map(|companion| super::resolve::identity_class_type(ctx, companion))
         .collect()
+}
+
+/// The extension functions named `name` that a receiver a function literal or
+/// an extension gives at `expr` has as members, as a DSL's
+/// `operator fun String.unaryPlus()` is one of its builder: those `accepts`
+/// takes of the nearest receiver with one.
+pub(super) fn member_extensions<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    let declared = |site: TypeId<'db>, class: Type<'db>| {
+        let TypeKind::Applied { base: owner, .. } = *class.kind(ctx.db) else {
+            return smallvec::SmallVec::new();
+        };
+        super::call::declared_methods_named(ctx, owner, name)
+            .into_iter()
+            .filter(|&index| !super::resolve::kotlin_member_hidden(ctx, site, owner, index))
+            .map(|member_index| ResolvedName::Member {
+                owner,
+                member_index,
+            })
+            .filter(|function| {
+                super::call::is_extension_function(ctx, function) && accepts(function)
+            })
+            .collect::<smallvec::SmallVec<[_; 1]>>()
+    };
+    lambda_receivers(ctx, expr)
+        .into_iter()
+        .chain(extension_type(ctx, None))
+        .chain(receivers_around_class(ctx))
+        .flat_map(|receiver| member_classes(ctx, receiver))
+        .find_map(|class| {
+            let TypeKind::Applied { base: site, .. } = *class.kind(ctx.db) else {
+                return None;
+            };
+            let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
+            std::iter::once(class)
+                .chain(super::call::overriders_first(ctx, &supers, name))
+                .map(|class| declared(site, class))
+                .find(|functions| !functions.is_empty())
+        })
+        .unwrap_or_default()
 }
 
 /// The class types whose members a receiver of type `ty` has: its own, or
@@ -255,7 +313,8 @@ pub(super) fn kotlin_this<'db>(
         return Some((ImplicitReceiverKind::Extension, ty));
     }
     let ty = match label {
-        None => enclosing_class_type_with_identity_args(ctx),
+        None if is_in_class(ctx) => enclosing_class_type_with_identity_args(ctx),
+        None => return None,
         Some(label) => labeled_class(ctx, label)?,
     };
     Some((ImplicitReceiverKind::Dispatch, ty))

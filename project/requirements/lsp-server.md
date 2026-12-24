@@ -1301,8 +1301,9 @@ rest of an unfinished edit where the user left them.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-service/src/rename/tests.rs]
 
 `textDocument/prepareRename` MUST return the identifier's range and
 current name for a symbol rename accepts, and an error stating the
@@ -2039,8 +2040,11 @@ dependent declarations change elsewhere in the workspace.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/rename/tests.rs,
+  crates/vlie-service/tests/sweep.rs]
 
 Definition, find references, document highlights, and rename MUST agree
 on which symbol a name in the source denotes: every name that find
@@ -2051,12 +2055,23 @@ For example, `Foo` in `new Foo()` MUST resolve to the same target across
 all four operations rather than treating it as the constructor in find
 references and as the type in go-to-definition.
 
+A Kotlin operator that calls a function by convention, such as the `+`
+of `a + b` for `plus`, is a use of that function at the operator:
+definition, find references and document highlights MUST agree on it,
+and rename MUST refuse the function, because the operator has no name to
+edit. The index of `a[i] += v` calls both `get` and `set`: find
+references counts it for each, and definition leads to `get`.
+
 ## REQ-9930
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/usages.rs,
+  crates/vlie-service/src/hierarchy.rs]
 
 Every language feature and code action the LSP server offers for Java
 MUST also be offered for Kotlin with the same behavior, and each MUST be

@@ -14,6 +14,7 @@ revised: 2026-12-19
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/SelfRecursiveImplicitReturnIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/PropertyTypeNestingItselfIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/SelfRecursiveMethodImplicitReturnIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt,

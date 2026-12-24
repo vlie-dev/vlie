@@ -24,6 +24,7 @@ use crate::spelling::Spellings;
 mod index;
 mod visibility;
 
+pub(crate) use index::ArchivedReferenceKind;
 #[cfg(test)]
 pub(crate) use index::CONTEXT_BODIES;
 pub use index::{FileReferences, ReferenceKind, UsageContext, file_references};
@@ -35,7 +36,7 @@ use visibility::candidate_files;
 pub struct Reference {
     /// The file that holds it.
     pub file: FileId,
-    /// The name as the file spells it.
+    /// The name as the file spells it, or the operator that calls the symbol.
     pub range: TextRange,
     /// How it uses the symbol.
     pub kind: ReferenceKind,
@@ -385,6 +386,189 @@ pub(crate) mod tests {
                 "{text}"
             );
         }
+    }
+
+    /// REQ-9930: a Kotlin operator calls a function without spelling its
+    /// name, so the operator is the reference, and an operand that spells the
+    /// name of another declaration isn't one.
+    #[test]
+    fn an_operator_and_no_operand_references_the_function_it_calls() {
+        let text = "class Money(val n: Int) { operator fun plus(o: Money): Money = o\n\
+                    operator fun get(i: Int): Money = this\n\
+                    operator fun contains(i: Int): Boolean = true\n\
+                    operator fun unaryMinus(): Money = this\n\
+                    operator fun invoke(): Money = this }\n\
+                    class H(val plus: Money, val get: Int, val contains: Money, \
+                    val unaryMinus: Money, val invoke: Money, val v: Money)\n\
+                    fun f(a: Money, h: H) { a + h.plus\n a[h.get]\n h.get in h.contains\n\
+                    -h.unaryMinus\n h.invoke.n\n\
+                    when (1) { in h.contains -> {} }\n\
+                    a.plus(a) }\n\
+                    fun g(plus: Money, a: Money) { a + plus }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(text);
+        db.seal_workspace();
+        assert_eq!(
+            refs(&db, file, text, "plus", 0, false),
+            [
+                (id, at(text, "+ h.plus", 0), ReferenceKind::Operator),
+                (id, at(text, "plus(a)", 0), ReferenceKind::Read),
+                (id, at(text, "+ plus", 0), ReferenceKind::Operator),
+            ]
+        );
+        for (name, operators) in [
+            ("get(i", &["[h.get]"][..]),
+            ("contains(i", &["in h.contains\n", "in h.contains ->"]),
+            ("unaryMinus()", &["-h.unaryMinus"]),
+            ("invoke()", &[]),
+        ] {
+            let expected: Vec<_> = operators
+                .iter()
+                .map(|operator| (id, at(text, operator, 0), ReferenceKind::Operator))
+                .collect();
+            assert_eq!(refs(&db, file, text, name, 0, false), expected, "{name}");
+        }
+        // The operand's name still leads to the property it reads.
+        assert_eq!(
+            refs(&db, file, text, "plus: Money, val", 0, false),
+            [(id, at(text, "plus\n", 0), ReferenceKind::Read)]
+        );
+        assert_eq!(
+            definition_at(&db, file, text, "plus }", 0),
+            Some(at(text, "plus: Money, a", 0))
+        );
+    }
+
+    /// REQ-9930, REQ-9929: each operator is a reference of the function it
+    /// calls, a member or an extension, and go to definition, references,
+    /// hover and highlights at the start of the range it reports lead to that
+    /// function, also where an operand touches the operator.
+    #[test]
+    fn every_operator_form_references_its_function() {
+        let functions = [
+            ("plus(o: V): V = this", &["+ b"][..]),
+            ("unaryMinus(): V = this", &["-a"]),
+            ("not(): V = this", &["!a"]),
+            ("contains(i: Int): Boolean = true", &["in a", "in b"]),
+            ("compareTo(o: V): Int = 0", &["< b", ">= b"]),
+            ("rangeTo(o: V): V = this", &[".. b"]),
+            ("rangeUntil(o: V): V = this", &["..< b"]),
+            ("inc(): V = this", &["++\n", "++v"]),
+            ("dec(): V = this", &["--\n"]),
+            ("timesAssign(o: V) {}", &["*= b"]),
+            ("minus(o: V): V = this", &["-= b"]),
+            ("get(i: Int): V = this", &["[1]\n"]),
+            ("set(i: Int, o: V) {}", &["[2] = b"]),
+        ];
+        let uses = "fun f(a: V, b: V) { var v = a\n a + b\n -a\n !a\n 1 in a\n 1 !in b\n \
+                    a < b\n a >= b\n a .. b\n a ..< b\n v++\n ++v\n v--\n v *= b\n v -= b\n \
+                    a[1]\n a[2] = b\n }\n";
+        let compact = "fun f(a: V, b: V) { var v = a\n a+b\n -a\n !a\n 1 in a\n 1 !in b\n \
+                       a<b\n a>=b\n a..b\n a..<b\n v++\n ++v\n v--\n v*=b\n v-=b\n \
+                       a[1]\n a[2]=b\n }\n";
+        for (member, spaced) in [(true, true), (true, false), (false, true), (false, false)] {
+            let uses = if spaced { uses } else { compact };
+            let declared: String = functions
+                .iter()
+                .map(|(function, _)| {
+                    let receiver = if member { "" } else { "V." };
+                    format!("operator fun {receiver}{function}\n")
+                })
+                .collect();
+            let text = if member {
+                format!("package p\nclass V {{\n{declared}}}\n{uses}")
+            } else {
+                format!("package p\nclass V\n{declared}{uses}")
+            };
+            let mut db = TestDb::new();
+            let (file, id) = db.add_kotlin(&text);
+            db.seal_workspace();
+            let body = text.find("fun f(").unwrap();
+            for (function, operators) in functions {
+                let expected: Vec<_> = operators
+                    .iter()
+                    .map(|operator| {
+                        let written = if spaced || operator.contains("in ") {
+                            (*operator).to_owned()
+                        } else {
+                            operator.replace(' ', "")
+                        };
+                        let start = body + text[body..].find(&written).unwrap();
+                        (id, TextSize::from(start as u32), ReferenceKind::Operator)
+                    })
+                    .collect();
+                assert_eq!(
+                    refs(&db, file, &text, function, 0, false),
+                    expected,
+                    "{function}"
+                );
+                let declaration = at(&text, function, 0);
+                for &(_, offset, _) in &expected {
+                    let symbol = symbol_at(db.db(), file, offset).unwrap();
+                    let from_operator: Vec<_> = find_references(db.db(), &symbol, false)
+                        .into_iter()
+                        .map(|r| (r.file, r.range.start(), r.kind))
+                        .collect();
+                    assert_eq!(from_operator, expected, "{function}");
+                    let found = crate::definition(db.db(), file, offset);
+                    let [crate::Destination::Workspace(target)] = &found[..] else {
+                        panic!("{function}: {found:?}");
+                    };
+                    assert_eq!(target.focus_range.start(), declaration, "{function}");
+                    assert!(crate::hover(db.db(), file, offset).is_some(), "{function}");
+                    let highlighted = crate::highlights(
+                        db.db(),
+                        &crate::document::SyntaxDocument::File(file),
+                        offset,
+                    );
+                    assert_eq!(highlighted.len(), operators.len() + 1, "{function}");
+                    assert!(highlighted.iter().any(|range| range.start() == offset));
+                }
+            }
+        }
+    }
+
+    /// REQ-9930: `a[i] += v` and `a[i]++` read by `get` and write by `set`,
+    /// so the bracket is a use of both, and a compound assignment that
+    /// changes the element in place calls no `set`.
+    #[test]
+    fn an_indexed_update_references_get_and_set() {
+        let text = "class V { operator fun plus(o: V) = o\n operator fun inc() = this\n operator fun minusAssign(o: V) {} }\n\
+                    class C { operator fun get(i: Int): V = V()\n operator fun set(i: Int, v: V) {}\n }\n\
+                    fun f(c: C, v: V) { c[1] += v\n c[2]++\n c[3] -= v }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(text);
+        db.seal_workspace();
+        let brackets = |needles: &[&str]| -> Vec<_> {
+            needles
+                .iter()
+                .map(|needle| (id, at(text, needle, 0), ReferenceKind::Operator))
+                .collect()
+        };
+        assert_eq!(
+            refs(&db, file, text, "get", 0, false),
+            brackets(&["[1]", "[2]", "[3]"])
+        );
+        assert_eq!(
+            refs(&db, file, text, "set", 0, false),
+            brackets(&["[1]", "[2]"])
+        );
+    }
+
+    /// REQ-1315: a file that calls a function only by its operator spells
+    /// the function nowhere, and a search still reads it.
+    #[test]
+    fn a_file_that_only_writes_the_operator_is_searched() {
+        let library = "package p\nclass V\noperator fun V.plus(o: V): V = o\n";
+        let user = "package q\nimport p.*\nfun f(a: V, b: V) = a + b\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_file_at("/w/p/V.kt", library, vlie_salsa::Language::Kotlin);
+        let (_, id) = db.add_file_at("/w/q/U.kt", user, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        assert_eq!(
+            refs(&db, file, library, "plus", 0, false),
+            [(id, at(user, "+", 0), ReferenceKind::Operator)]
+        );
     }
 
     /// REQ-7431: a search reads only the files whose word filter accepts

@@ -179,9 +179,11 @@ semantic facts refine identifiers after indexing.
   `Namespace`. It applies `DEFAULT_LIBRARY`, `STATIC`, `ABSTRACT`,
   `DEPRECATED`, `ASYNC`, and `READONLY` where applicable and adds
   `MODIFICATION` on writes. A reference range without `DECLARATION`
-  overwrites its lexical token (`REQ-1382`). Unresolved identifiers keep
-  their lexical classification or emit no token (`REQ-8809`). A Kotlin
-  `var` local also takes `MUTABLE` (a parameter does not).
+  overwrites its lexical token (`REQ-1382`). A `ReferenceKind::Operator`
+  reference is skipped, so an operator keeps its lexical classification.
+  Unresolved identifiers keep their lexical classification or emit no
+  token (`REQ-8809`). A Kotlin `var` local also takes `MUTABLE` (a
+  parameter does not).
 - **Smart casts**: at `FullSemantic`, adds `SMART_CAST` at each range in
   `FileReferences::smart_casts`, which `file_references` reads from
   `InferenceResult::smart_casts` (`SPC-0560`), so tokens and diagnostics

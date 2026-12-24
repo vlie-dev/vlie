@@ -135,7 +135,7 @@ flowchart TD
 
 1. **Bloom word-filter pre-screening (`REQ-7431`)**: For each candidate
    file, `word_filter::may_spell` probes the archived Bloom bits in
-   `Table::WordIndex` (format version 3) for the target spellings. On a
+   `Table::WordIndex` (format version 4) for the target spellings. On a
    miss it uses the tracked `file_word_filter` query. `WordFilter` is a
    Bloom filter (`MIN_BITS = 2048`, 4 hash positions via `xxh3_64`
    double hashing, sized at 10 bits per distinct word rounded up to a
@@ -143,7 +143,11 @@ flowchart TD
    identifier-like token (starting with a letter, `_`, or `$`, stripping
    Kotlin backticks, keywords included so soft keywords are never
    dropped). It also adds the name in each Kotlin short template entry,
-   without its dollar prefix or backticks.
+   without its dollar prefix or backticks, and the functions each Kotlin
+   operator token can call by convention
+   (`spelling::operator_functions`: `plus` and `unaryPlus` for `+`,
+   `get` and `set` for `[`, `contains` for `in`), because a file that
+   writes `a + b` never spells `plus`.
 2. **Semantic confirmation (`REQ-7433`)**:
 
 - For types and members, `usages::for_key` scans the validated archive
@@ -180,13 +184,15 @@ current archive or a fresh semantic query.
 - **Body references**: Walks every body in
   `navigation::file_bodies(db, file)` (including Java annotation
   element-value bodies per `REQ-1334`), reading `spelling::resolutions`
-  (path, field, method-ref, call, constructor, and type-name and
-  value-callee resolutions from `vlie_infer::inference`). Each reference
-  records `ReferenceKind::Write` if the CST expression is the LHS of an
-  assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the operand of
-  `++`/`--`, and `ReferenceKind::Read` otherwise. A property a Kotlin
-  class's `ClassInit` body declares as a binding, in the class body or
-  by a `val`/`var` primary-constructor parameter, is mapped by
+  (path, field, method-ref, call, operator, constructor, and type-name
+  and value-callee resolutions from `vlie_infer::inference`). Each
+  reference records `ReferenceKind::Write` if the CST expression is the
+  LHS of an assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the
+  operand of `++`/`--`, and `ReferenceKind::Read` otherwise. An operator
+  that calls a function by convention records `ReferenceKind::Operator`
+  at the operator token. A property a Kotlin class's `ClassInit` body
+  declares as a binding, in the class body or by a `val`/`var`
+  primary-constructor parameter, is mapped by
   `navigation::class_property` to the class's `DefKind::Property`, so
   its uses in other properties' initializers and `init` blocks are
   references of the property. A Kotlin assignment target is inferred
@@ -214,12 +220,14 @@ current archive or a fresh semantic query.
   non-local references into `FileUsages { stamp, usages }` keyed by
   `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`,
   plus `@<archive-hex>` for library owners). `UsageIndex` stores the
-  list in LMDB `Table::Usage` (format version 11), with separate keys
+  list in LMDB `Table::Usage` (format version 12), with separate keys
   for compilation views of a shared source.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
   because `DefKind` contains process-local Salsa interned IDs that do
   not survive restarts; locals are excluded from `Table::Usage` because
   only their declaring file can name them.
+- `usage_counts_for` leaves `ReferenceKind::Operator` out, because
+  completion ranks the names a project writes.
 - `for_key` and `usage_counts_for` read current `FileUsages` directly
   from the memory map. Callers that need an owned list use
   `file_usages`, which deserializes a matching archive without running
@@ -276,21 +284,32 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
   is the type a declarator must skip. `navigation::header_name`
   intentionally remains separate for outlines and library documents
   where no `DefKind` or `Spellings` exists.
+- **Operator selection (`spelling::use_token`)**: A use is the name
+  `name_token` finds (`UseToken::Name`) or, in a Kotlin operator
+  expression, the operator that calls the function
+  (`UseToken::Operator`). An operator is a use of the function when it
+  can call one of that name: the operator between two operands, a prefix
+  or postfix operator, the `in` of `in` and `!in` and of a `when`
+  condition, `..` and `..<`, the `[` of an index expression, and the
+  operator of a compound assignment, for the assignment or the value
+  function inference selects. The `[` of `a[i] += v` and `a[i]++` is a
+  use of `get` and `set`, and go to definition takes `get`. `==`, `!=`,
+  destructuring, `for` loops and property delegates record no use of the
+  functions they call.
 - **Shared resolution invariant (`REQ-9929`)**: For ordinary identifier
   tokens, both `navigation::symbol_at` (`in_body`) and
   `references::file_references` (`body_references`) share the inference
   resolution list in `spelling.rs` (including `constructor_resolution`
-  on `new` expressions), normalize its symbols to the declared view, and
-  match the token via `Spellings::of` and
-  `name_token(..., NameRole::Use)` so definition, find references,
-  highlights, and rename agree on what those expression names denote.
-  The matcher strips Kotlin identifier backticks before comparing a
-  token with a symbol’s spellings. A Kotlin operator, an index
-  expression and an `in` condition name their function with no
-  identifier, so `name_token` gives none for them and an operand spelled
-  like the function isn't a use of it. An infix call's name is its
-  middle identifier, and the call `v()` of a value names the value: a
-  member through `call_resolutions`, a local through
+  on `new` expressions and `operator_resolution` on Kotlin operators),
+  normalize its symbols to the declared view, and match the token via
+  `Spellings::of` and `use_token` so definition, find references,
+  highlights, and rename agree on what those expression names denote. A
+  Kotlin operator, an index expression and an `in` condition name their
+  function with no identifier, so the operator token is the use and an
+  operand spelled like the function isn't one. Rename refuses a function
+  an operator calls (`SPC-0360`). An infix call's name is its middle
+  identifier, and the call `v()` of a value names the value: a member
+  through `call_resolutions`, a local through
   `InferenceResult::value_callee`, as lowering gives the callee no
   expression of its own.
 - **Document highlights**: `vlie_service::highlights` marks the

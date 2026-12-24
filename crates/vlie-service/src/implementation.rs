@@ -19,8 +19,8 @@ use vlie_types::{Type, TypeKind};
 use crate::hierarchy::subtypes;
 use crate::moniker::{binary_name, param_erasures, param_type_refs, primitive_letter, resolve_in};
 use crate::navigation::{
-    Destination, NavTarget, def_location, def_target, destination, identifier_at, location_target,
-    symbol_at, symbol_view, type_decl,
+    Destination, NavTarget, def_location, def_target, destination, location_target, symbol_at,
+    symbol_view, type_decl, use_at,
 };
 
 /// The declaration of the type of the expression or declaration at
@@ -32,7 +32,7 @@ pub fn type_definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<D
     }
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let Some(token) = identifier_at(&root, offset) else {
+    let Some(token) = use_at(&root, offset) else {
         return Vec::new();
     };
     let tid = expression_type(db, file, token.text_range()).or_else(|| {

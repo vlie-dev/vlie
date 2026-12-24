@@ -1036,6 +1036,59 @@ async fn kotlin_references_cross_files() {
     );
 }
 
+/// REQ-9930: find references on a Kotlin operator function answers each
+/// operator that calls it, in a file that never spells its name too.
+#[tokio::test]
+async fn kotlin_references_find_operator_calls() {
+    let v_text = "package p\n\
+                  class V(val x: Int)\n\
+                  operator fun V.plus(o: V) = V(x + o.x)\n\
+                  operator fun V.get(i: Int) = x + i\n\
+                  operator fun V.contains(i: Int) = i == x\n\
+                  operator fun V.unaryMinus() = V(-x)\n";
+    let use_text = "package p\n\
+                    fun use(a: V, b: V) {\n    \
+                    val s = a + b\n    \
+                    val g = a[1]\n    \
+                    val c = 1 in a\n    \
+                    val n = -a\n\
+                    }\n";
+    let (mut client, _workspace, uris) =
+        session_on(&[("V.kt", v_text), ("Use.kt", use_text)], json!({})).await;
+    for (id, (function, operator)) in [
+        ("plus", "+ b"),
+        ("get", "[1]"),
+        ("contains", "in a"),
+        ("unaryMinus", "-a"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let found = client
+            .request(
+                id as i64 + 2,
+                "textDocument/references",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "position": position(v_text, function),
+                    "context": {"includeDeclaration": false}
+                }),
+            )
+            .await;
+        let locations: Vec<(&Value, &Value)> = found["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{function}: {found}"))
+            .iter()
+            .map(|l| (&l["uri"], &l["range"]["start"]))
+            .collect();
+        assert_eq!(
+            locations,
+            [(&json!(uris[1]), &position(use_text, operator))],
+            "{function}"
+        );
+    }
+}
+
 /// REQ-9930: the type and call hierarchies round-trip their items on a
 /// Kotlin document.
 #[tokio::test]

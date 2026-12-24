@@ -967,9 +967,9 @@ impl<'a, 'db> Walker<'a, 'db> {
             return Some(arg_index);
         };
         let trailing = if self.source_map.trailing_lambda_calls.contains(&call_expr) {
-            vlie_def::TrailingLambda::Present
+            vlie_def::LastArgument::ToLastParameter
         } else {
-            vlie_def::TrailingLambda::Absent
+            vlie_def::LastArgument::InOrder
         };
         vlie_def::map_kotlin_call_args(params, args.len(), arg_names, trailing)?
             .get(arg_index)

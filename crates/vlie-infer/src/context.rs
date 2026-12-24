@@ -501,6 +501,8 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) serializable_functions: FxHashSet<ExprId<'db>>,
     /// See [`vlie_hir::InferenceResult::compound_assign_operator`].
     pub(crate) compound_assign_operators: FxHashMap<ExprId<'db>, vlie_hir::CompoundAssignOperator>,
+    /// See [`vlie_hir::InferenceResult::operator_resolution`].
+    pub(crate) operator_resolutions: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
     /// The locals a processor plugin makes final (ADR-0688).
     pub(crate) final_bindings: FxHashSet<vlie_hir::BindingId<'db>>,
     /// The methods a lookup leaves out, while a call is resolved against a
@@ -989,6 +991,7 @@ impl<'db> InferenceContext<'db> {
             functional_targets: FxHashMap::default(),
             serializable_functions: FxHashSet::default(),
             compound_assign_operators: FxHashMap::default(),
+            operator_resolutions: FxHashMap::default(),
             final_bindings: FxHashSet::default(),
             hidden_members: FxHashSet::default(),
             implicit_returns_read: std::cell::RefCell::default(),
@@ -1314,6 +1317,17 @@ impl<'db> InferenceContext<'db> {
             .unwrap_or_else(|| self.expr_diagnostic_range(expr))
     }
 
+    /// Where a diagnostic about access to the declaration `expr` uses is
+    /// reported: the whole expression in Java and the name it selects in
+    /// Kotlin.
+    pub(crate) fn access_range(&self, expr: ExprId<'db>) -> rowan::TextRange {
+        if self.file_import_map.language.is_kotlin() {
+            self.selected_name_range(expr)
+        } else {
+            self.expr_diagnostic_range(expr)
+        }
+    }
+
     /// The syntax sites of the body, recorded on first use by
     /// [`vlie_hir::body_sites`].
     pub(crate) fn sites(&self) -> &Arc<vlie_hir::BodySites<'db>> {
@@ -1521,6 +1535,17 @@ impl<'db> InferenceContext<'db> {
                             member_def_id(db, self.file, &mut members, tid, idx, DefKind::Function),
                         )
                     })
+                })
+                .collect(),
+        );
+        let operator_resolutions = SparseMap::from_entries(
+            self.operator_resolutions
+                .into_iter()
+                .map(|(id, (tid, idx))| {
+                    (
+                        id,
+                        member_def_id(db, self.file, &mut members, tid, idx, DefKind::Function),
+                    )
                 })
                 .collect(),
         );
@@ -1801,6 +1826,7 @@ impl<'db> InferenceContext<'db> {
             compound_assign_operators: SparseMap::from_entries(
                 self.compound_assign_operators.into_iter().collect(),
             ),
+            operator_resolutions,
             lambda_receivers: SparseMap::from_entries(lambda_receivers),
             discarded_lambda_values: SparseSet::from_keys(discarded_lambda_values),
             converted_lambda_params,

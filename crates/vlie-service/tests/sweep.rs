@@ -460,7 +460,8 @@ fn name_ranges(db: &dyn vlie_salsa::Db, file: SourceFile, text: &str) -> Vec<Tex
 ///   is among the references of the symbol each definition names, so a link
 ///   never leads somewhere that doesn't know the symbol it was made for;
 /// - a rename that proceeds leaves no reference of the symbol unedited, and
-///   its prepare answer is the name itself;
+///   its prepare answer is the name itself, or the name that ends at an
+///   operator;
 /// - hover answers wherever definition does.
 ///
 /// A rename may edit more than the references: a type's constructors, and a
@@ -562,9 +563,15 @@ fn every_answer_agrees_with_the_others() {
             }
             if let Some(Ok((range, _))) = findings.run(&format!("{at} prepare rename"), || {
                 vlie_service::prepare_rename(db, file, offset)
-            }) && range != name
-            {
-                findings.add(format!("{at}: prepare rename answers {range:?}"));
+            }) {
+                // Of `a[1]` at its bracket, rename answers for `a`, which
+                // ends there, because the operator has no name to edit.
+                if range.end() == name.start() {
+                    continue;
+                }
+                if range != name {
+                    findings.add(format!("{at}: prepare rename answers {range:?}"));
+                }
             }
             if let Some(Ok(edit)) = findings.run(&format!("{at} rename"), || {
                 vlie_service::rename(db, file, offset, "renamedZ")

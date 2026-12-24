@@ -394,7 +394,10 @@ fn is_callable(symbol: &DefKind<'_>) -> bool {
 
 fn is_kotlin_use(db: &dyn Db, source: SourceFile, reference: &Reference) -> bool {
     source.language(db).is_kotlin()
-        && matches!(reference.kind, ReferenceKind::Read | ReferenceKind::Write)
+        && matches!(
+            reference.kind,
+            ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Operator
+        )
 }
 
 struct PackageQualifier {

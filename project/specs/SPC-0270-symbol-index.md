@@ -565,7 +565,11 @@ changes.
   lexer on a cache miss (starting with an alphabetic character, `_`, or
   `$`, trimming backticks so Kotlin soft keywords and backticked
   identifiers are included). A short Kotlin string-template token
-  contributes its identifier without the dollar prefix or backticks.
+  contributes its identifier without the dollar prefix or backticks. A
+  Kotlin operator token contributes the name of every function it can
+  call by convention (`spelling::operator_functions`): `+` contributes
+  `plus` and `unaryPlus`, `+=` contributes `plusAssign` and `plus`, `[`
+  contributes `get` and `set`, and `in` contributes `contains`.
 - **Sizing and probing**: Minimum `2048` bits, scaled at `10` bits per
   distinct identifier rounded up to a power of two, probed with `4`
   double-hashed bit positions derived from one 64-bit `xxh3_64` hash
@@ -584,10 +588,14 @@ changes.
   (`text_search.rs`) serve workspace regex search. Maintaining the word
   filter costs additional disk and memory and must stay synchronized
   with every file change.
-- **Contract**: The filter never omits an identifier spelled in the file
-  (`REQ-1315`), and an index match is never itself a result (`REQ-7433`,
-  `SPC-0290`). As a per-file tracked query, editing one file recomputes
-  only that file's filter (`REQ-1319`).
+- **Contract**: The filter never omits an identifier spelled in the
+  file, nor the convention name of an operator written there
+  (`REQ-1315`), so a search of `plus` reads a file that writes only
+  `a + b`. A token contributes the names whatever its operands are,
+  since the lexer doesn't know them: an operator on two numbers is a
+  false positive, never a missing file, and an index match is never
+  itself a result (`REQ-7433`, `SPC-0290`). As a per-file tracked query,
+  editing one file recomputes only that file's filter (`REQ-1319`).
 
 ### Trigram text search (`crates/vlie-service/src/text_search.rs`)
 

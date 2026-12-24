@@ -4668,14 +4668,23 @@ pub(super) fn maybe_emit_platform_coercion<'db>(
     expr: ExprId<'db>,
     ty: &InferTy<'db>,
 ) {
+    use vlie_hir::Expr;
     use vlie_types::Nullability;
     if super::flow::is_java(ctx) {
+        return;
+    }
+    // Only a member that the source names or indexes counts as a dispatch,
+    // and not the function an operator calls.
+    if matches!(
+        ctx.bwsm.body.exprs[expr],
+        Expr::BinaryOp { .. } | Expr::UnaryOp { .. } | Expr::WhenIn { .. }
+    ) {
         return;
     }
     // The iterator steps have no explicit receiver in source. Their shared
     // report site is for convention failures, not a second coercion on the
     // iterable that already receives the `iterator()` receiver check.
-    if let vlie_hir::Expr::Call {
+    if let Expr::Call {
         method_name, args, ..
     } = &ctx.bwsm.body.exprs[expr]
         && [

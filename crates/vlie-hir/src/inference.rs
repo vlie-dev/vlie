@@ -357,6 +357,13 @@ pub struct InferenceExtras<'db> {
     /// The operator each Kotlin compound assignment selects, keyed by the
     /// assignment, for one whose selection is decided.
     pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
+    /// The function each Kotlin operator calls whose result isn't the
+    /// expression's type: the `compareTo` of a comparison, the `inc` or `dec`
+    /// of an increment or a decrement, the function a compound assignment
+    /// selects, and the `set` of an indexed assignment, keyed by the indexed
+    /// target. An operator typed as the call it stands for is in
+    /// [`InferenceResult::call_resolutions`].
+    pub operator_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
     /// The Kotlin lambda arguments a `callsInPlace` contract of the chosen
     /// callee runs at least once, `EXACTLY_ONCE` or `AT_LEAST_ONCE`, before
     /// the call completes.
@@ -468,6 +475,7 @@ impl<'db> InferenceExtras<'db> {
             && self.implicit_returns_read.is_empty()
             && self.implicit_return_calls.is_empty()
             && self.compound_assign_operators.is_empty()
+            && self.operator_resolutions.is_empty()
             && self.lambdas_called_in_place.is_empty()
             && self.lambda_receivers.is_empty()
             && self.discarded_lambda_values.is_empty()
@@ -775,6 +783,23 @@ impl<'db> InferenceResult<'db> {
         }
         let extras = self.extras.as_deref()?;
         extras.converted_lambda_params.get(lambda).copied()
+    }
+
+    /// Returns the function the Kotlin operator `expr` calls when the
+    /// expression doesn't take its type from it (see
+    /// [`InferenceExtras::operator_resolutions`]), if any.
+    #[inline]
+    pub fn operator_resolution(&self, expr: ExprId<'db>) -> Option<&DefId<'db>> {
+        self.extras.as_deref()?.operator_resolutions.get(expr)
+    }
+
+    /// Returns every `(ExprId, DefId)` pair [`Self::operator_resolution`]
+    /// answers from, in ascending expression order.
+    #[inline]
+    pub fn operator_resolutions(&self) -> &[(ExprId<'db>, DefId<'db>)] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |e| e.operator_resolutions.as_slice())
     }
 
     /// The receiver of the function literal whose body's scope is `scope`

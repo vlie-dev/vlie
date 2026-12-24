@@ -145,6 +145,12 @@ carries `Counterpart::Kotlinc` in
   no extension in scope takes, where two or more extension functions of
   the name in scopes other than the default imports all take other
   receivers (`receiver_miss`, `SPC-1570`).
+- Trigger, operator form: several `operator` functions of the name take
+  the receiver, and none takes the operands. Functions that take another
+  number of arguments don't count beside one that takes this number. One
+  extension that takes the receiver and not the operand reports too, and
+  one member doesn't. (`operator_selection::report`, `SPC-0560`,
+  REQ-6456)
 - Message:
   `"None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload."`
 - Emission: inference

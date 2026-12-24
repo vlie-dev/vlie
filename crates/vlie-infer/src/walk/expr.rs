@@ -125,6 +125,16 @@ fn eval_one_counted<'db>(
                         sched_child(stack, *index);
                         sched_child(stack, *base);
                     }
+                    Expr::Call {
+                        receiver: Some(base),
+                        args,
+                        ..
+                    } if super::call::is_index_call(ctx, *target) => {
+                        for &index in args.iter().rev() {
+                            sched_child(stack, index);
+                        }
+                        sched_child(stack, *base);
+                    }
                     _ => sched_child(stack, *target),
                 }
             }
@@ -690,8 +700,12 @@ pub(super) fn post_expr<'db>(
                 let target_ty = ctx.expr_ty(target);
                 let value_ty = ctx.expr_ty(value);
                 super::flow::check_java_assignment(ctx, value, &value_ty, &target_ty);
+                clear_narrowings_for_target(ctx, target);
+            } else {
+                super::operator_call::record_indexed_assignment(ctx, target, value);
+                let stored = ctx.expr_ty(value);
+                super::flow::narrow_to_assigned(ctx, target, Some(stored));
             }
-            clear_narrowings_for_target(ctx, target);
             let ty = if java {
                 ctx.expr_ty(target)
             } else {
@@ -702,22 +716,6 @@ pub(super) fn post_expr<'db>(
 
         Expr::CompoundAssign { target, value, op } => {
             let target = *target;
-            if super::flow::is_java(ctx) {
-                check_java_compound_assignment(ctx, expr_id, target, *value, *op);
-            } else {
-                check_kotlin_compound_assignment(ctx, expr_id, target, *value, *op);
-                super::assign_operator::record_kotlin_compound_assignment(
-                    ctx, expr_id, target, *value, *op,
-                );
-                // `plusAssign` changes the value the property holds and
-                // leaves the property as it is.
-                if ctx.compound_assign_operators.get(&expr_id)
-                    != Some(&vlie_hir::CompoundAssignOperator::Assign)
-                {
-                    super::setter_access::check(ctx, target);
-                }
-            }
-            clear_narrowings_for_target(ctx, target);
             // JLS §15.26.2: a compound assignment's value — and thus its
             // type when used as an expression, not just a statement — is
             // the (possibly narrowed) result stored back into the
@@ -725,6 +723,23 @@ pub(super) fn post_expr<'db>(
             // is ordinary, valid Java; typing the right-hand side as
             // Unit read as a type mismatch against `n`'s declared type.
             let ty = ctx.expr_ty(target);
+            if super::flow::is_java(ctx) {
+                check_java_compound_assignment(ctx, expr_id, target, *value, *op);
+                clear_narrowings_for_target(ctx, target);
+            } else {
+                let reported = check_kotlin_compound_assignment(ctx, expr_id, target, *value, *op);
+                let stored = super::assign_operator::record_kotlin_compound_assignment(
+                    ctx, expr_id, target, *value, *op, reported,
+                );
+                // `plusAssign` changes the value the target holds and
+                // leaves the target as it is.
+                if ctx.compound_assign_operators.get(&expr_id)
+                    != Some(&vlie_hir::CompoundAssignOperator::Assign)
+                {
+                    super::setter_access::check(ctx, target);
+                    super::flow::narrow_to_assigned(ctx, target, stored);
+                }
+            }
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -758,7 +773,19 @@ pub(super) fn post_expr<'db>(
                 super::flow::report_operator_not_applicable(ctx, range, symbol, &[&ty]);
             }
             super::setter_access::check(ctx, target);
-            clear_narrowings_for_target(ctx, target);
+            // The variable keeps its type, which `inc` and `dec` return.
+            if super::flow::is_java(ctx) {
+                clear_narrowings_for_target(ctx, target);
+            } else {
+                let convention = if symbol == "++" {
+                    vlie_resolve::ConventionName::Inc
+                } else {
+                    vlie_resolve::ConventionName::Dec
+                };
+                let stored =
+                    super::operator_call::record_increment(ctx, expr_id, target, convention);
+                super::flow::narrow_to_assigned(ctx, target, stored);
+            }
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -1396,13 +1423,7 @@ pub(super) fn post_expr<'db>(
         Expr::WhenIn {
             subject, container, ..
         } => {
-            super::operator_call::infer_operator_call(
-                ctx,
-                expr_id,
-                *container,
-                vlie_resolve::ConventionName::Contains,
-                &[*subject],
-            );
+            super::operator_call::infer_when_in(ctx, expr_id, *subject, *container);
             let boolean = ctx.value_type(PrimitiveType::Boolean);
             ctx.in_progress
                 .record_expr(expr_id, InferTy::Resolved(boolean));
@@ -2215,19 +2236,20 @@ fn java_unary_type<'db>(
 /// a matching `*Assign` member or in-scope extension operator (e.g.
 /// `plusAssign`). When the target is a non-lvalue and provably lacks such an
 /// operator, report `K21003` (`KVariableExpected`) at the target expression.
+/// Whether it did.
 fn check_kotlin_compound_assignment<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     target: ExprId<'db>,
     value: ExprId<'db>,
     op: vlie_hir::BinaryOp,
-) {
+) -> bool {
     use vlie_hir::BinaryOp;
     use vlie_resolve::ConventionName;
 
     // Parenthesized LHS is already reported by `KWrappedLhsInAssignment` (K01066).
     if ctx.bwsm.source_map.parenthesized.contains_key(&target) {
-        return;
+        return false;
     }
     let conventions: &[ConventionName] = match op {
         BinaryOp::Add => &[ConventionName::PlusAssign],
@@ -2235,7 +2257,7 @@ fn check_kotlin_compound_assignment<'db>(
         BinaryOp::Mul => &[ConventionName::TimesAssign],
         BinaryOp::Div => &[ConventionName::DivAssign],
         BinaryOp::Mod => &[ConventionName::RemAssign, ConventionName::ModAssign],
-        _ => return,
+        _ => return false,
     };
     let mut inner = target;
     while let Expr::Annotated { expr, .. } = &ctx.bwsm.body.exprs[inner] {
@@ -2266,9 +2288,10 @@ fn check_kotlin_compound_assignment<'db>(
             | Expr::ArrayInit { .. }
     );
     if !definitely_not_lvalue {
-        return;
+        return false;
     }
-    if super::call::value_lacks_operators(ctx, expr_id, target, value, conventions) {
+    let reported = super::call::value_lacks_operators(ctx, expr_id, target, value, conventions);
+    if reported {
         ctx.in_progress
             .diagnostics
             .push(vlie_common::Diagnostic::new(
@@ -2276,6 +2299,7 @@ fn check_kotlin_compound_assignment<'db>(
                 ctx.expr_diagnostic_range(target),
             ));
     }
+    reported
 }
 
 /// A Java compound assignment `t op= v` is `t = (T) (t op v)` (JLS

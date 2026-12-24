@@ -104,7 +104,7 @@ variant.
 
 ```mermaid
 flowchart LR
- A["renamable (symbol_at + guards)"] --> B["is_identifier (declaring language)"]
+ A["renamable (named_symbol_at + guards)"] --> B["is_identifier (declaring language)"]
  B --> C["conflict (declaration scope)"]
  C --> D["Collect ranges (refs + record/override/ctor + file rename)"]
  D --> E["shadowing (reference scopes)"]
@@ -114,10 +114,12 @@ flowchart LR
 
 1. **Resolve and check eligibility (`renamable`)**:
 
-- Resolves the symbol at `offset` via `symbol_at` (`SPC-0280`). Only
-  `DefKind::Local`, `Type`, `Function`, `Field`, `Property`, and
-  `Constructor` are accepted; other kinds (such as packages) return
-  `RenameError::NoSymbol`.
+- Resolves the symbol of the name at `offset` via
+  `navigation::named_symbol_at` (`SPC-0280`), so the end of `a` in `a+b`
+  renames `a`. An operator that touches no name has none to edit, and is
+  refused as the function it calls is. Only `DefKind::Local`, `Type`,
+  `Function`, `Field`, `Property`, and `Constructor` are accepted; other
+  kinds (such as packages) return `RenameError::NoSymbol`.
 - Rejects library declarations, members and nested types synthesized by
   Java plugins, and declarations (including locals) in generated source
   with `NotRenamable` (`REQ-1450`). Source is generated as
@@ -133,6 +135,13 @@ flowchart LR
 - Checks every member of `references::override_family` for eligibility,
   including library declarations, sibling overrides and methods in other
   compilations.
+- Refuses a function that a Kotlin operator calls
+  (`ReferenceKind::Operator`) with `NotRenamable`, at its declaration,
+  at a use that spells it and at the operator, because the operator
+  finds it by that name (`REQ-6047`, `REQ-9929`). Only a function with
+  the name of a convention (`vlie_resolve::ConventionName`) is searched
+  for such uses, so `prepareRename` of any other symbol searches no
+  references.
 - Normalizes a `DefKind::Constructor` to its enclosing `DefKind::Type`,
   so renaming a constructor renames its class and all constructors.
 
@@ -245,7 +254,8 @@ flowchart LR
   (library/decompiled) document fail immediately with
   `ErrorCode::REQUEST_FAILED` (`"can't rename a library declaration"`).
 - **`textDocument/prepareRename`** (`REQ-9861`): Calls
-  `vlie_service::prepare_rename`.
+  `vlie_service::prepare_rename`, which refuses what `rename` refuses
+  for the symbol itself, through the same `renamable`.
 - Returns `PrepareRenamePlaceholder { range, placeholder }` using the
   identifier token's range at the cursor and the symbol's declaration
   name (`def_name`).
@@ -263,13 +273,13 @@ flowchart LR
 
 ## Failure paths
 
-| `RenameError` variant           | Condition                                                                                                                                                                                                                                                                                                |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NoSymbol`                      | No renamable symbol (or unsupported `DefKind` such as a package) at the cursor                                                                                                                                                                                                                           |
-| `NotRenamable { reason }`       | Library declaration (`REQ-1450`), reserved `main` / `toString` method (`REQ-1454`), member overriding a library member, Java getter read by Kotlin as a property renamed to a non-getter name, or mixed-family accessor renamed to a name that does not project back from a Kotlin property (`REQ-9916`) |
-| `InvalidName(SmolStr)`          | `new_name` is not a valid unquoted identifier or is a hard keyword in the declaring language (`REQ-1451`)                                                                                                                                                                                                |
-| `Conflict { conflicting_with }` | Colliding declaration in the target scope or shadowing collision at a reference site (`REQ-1452`)                                                                                                                                                                                                        |
-| `Edit(TransactionError)`        | Missing file during edit assembly or transaction validation failure (`SPC-0350`)                                                                                                                                                                                                                         |
+| `RenameError` variant           | Condition                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NoSymbol`                      | No renamable symbol (or unsupported `DefKind` such as a package) at the cursor                                                                                                                                                                                                                                                                          |
+| `NotRenamable { reason }`       | Library declaration (`REQ-1450`), reserved `main` / `toString` method (`REQ-1454`), member overriding a library member, function a Kotlin operator calls (`REQ-9929`), Java getter read by Kotlin as a property renamed to a non-getter name, or mixed-family accessor renamed to a name that does not project back from a Kotlin property (`REQ-9916`) |
+| `InvalidName(SmolStr)`          | `new_name` is not a valid unquoted identifier or is a hard keyword in the declaring language (`REQ-1451`)                                                                                                                                                                                                                                               |
+| `Conflict { conflicting_with }` | Colliding declaration in the target scope or shadowing collision at a reference site (`REQ-1452`)                                                                                                                                                                                                                                                       |
+| `Edit(TransactionError)`        | Missing file during edit assembly or transaction validation failure (`SPC-0350`)                                                                                                                                                                                                                                                                        |
 
 Salsa cancellation unwinds out of `prepare_rename` and `rename` to the
 LSP executor and is not represented in `RenameError`.

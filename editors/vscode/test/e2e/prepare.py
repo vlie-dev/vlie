@@ -11,12 +11,37 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 
+GOALS = ("help:effective-pom", "dependency:tree", "dependency:list", "install")
+
+# Maven Central rate-limits shared runner addresses. The mirror keeps Central's
+# repository id, so later offline runs accept the artifacts it served.
+MIRROR_SETTINGS = """<settings>
+  <mirrors>
+    <mirror>
+      <id>central</id>
+      <mirrorOf>central</mirrorOf>
+      <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+    </mirror>
+  </mirrors>
+</settings>
+"""
+
 
 def run_maven(project, *args):
     executable = shutil.which("mvn")
     if executable is None:
         raise RuntimeError("Maven must be installed via mise")
     subprocess.run([executable, "-B", *args], cwd=project, check=True)
+
+
+def warm_cache(project):
+    try:
+        run_maven(project, *GOALS)
+    except subprocess.CalledProcessError:
+        settings = project.parent / "mirror-settings.xml"
+        settings.write_text(MIRROR_SETTINGS, encoding="utf-8")
+        # -U retries the downloads whose failure Maven has cached.
+        run_maven(project, "-s", str(settings), "-U", *GOALS)
 
 
 def main():
@@ -26,9 +51,9 @@ def main():
         source = project / "src/main/java/example/App.java"
         source.write_text(source.read_text().replace('int broken = "wrong";', "int broken = 1;"))
         if os.environ.get("VLIE_E2E_CACHE_HIT") != "true":
-            run_maven(project, "help:effective-pom", "dependency:tree", "dependency:list", "install")
+            warm_cache(project)
         # Prove the warmed cache can do the same operations without a network.
-        run_maven(project, "-o", "help:effective-pom", "dependency:tree", "dependency:list", "install")
+        run_maven(project, "-o", *GOALS)
     # MAVEN_ARGS applies to the server's own Maven subprocesses as well.
     if "GITHUB_ENV" in os.environ:
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:

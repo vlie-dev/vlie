@@ -18,6 +18,8 @@ use vlie_def::persist::PerFileIndex;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
+use crate::spelling::operator_functions;
+
 impl ArchivedWordFilter {
     fn may_contain(&self, word: &str) -> bool {
         !self.bits.len().is_power_of_two()
@@ -108,7 +110,9 @@ fn positions(word: &str, len: usize) -> impl Iterator<Item = usize> {
 ///
 /// Every token spelled like an identifier goes in, keywords included, so a
 /// Kotlin soft keyword used as a name, such as `value`, is never omitted.
-/// A short Kotlin string-template token contributes its identifier.
+/// A short Kotlin string-template token contributes its identifier, and a
+/// Kotlin operator the names of the functions it can call by convention
+/// ([`operator_functions`]).
 #[salsa::tracked(returns(clone))]
 pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
     if let Some(filter) = vlie_def::persist::stored::<WordFilterIndex>(db, file) {
@@ -118,11 +122,15 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
 }
 
 /// Every name `content` spells in `language`, repeats included, without its
-/// backticks, and no name for a language Vlie doesn't analyze.
+/// backticks, the functions each Kotlin operator can call by convention, and
+/// no name for a language Vlie doesn't analyze.
 fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
     let mut words = Vec::new();
     for_each_token(content, language, |kind, text| {
         words.extend(spelled_name(kind, text));
+        if language.is_kotlin() {
+            words.extend(operator_functions(kind).iter().map(|name| name.as_str()));
+        }
     });
     words
 }
@@ -177,8 +185,9 @@ pub struct WordFilterIndex;
 
 impl PerFileIndex for WordFilterIndex {
     const TABLE: Table = Table::WordIndex;
-    /// Includes the identifiers of short Kotlin string-template entries.
-    const FORMAT_VERSION: u32 = 3;
+    /// 3 includes the identifiers of short Kotlin string-template entries.
+    /// 4 includes the functions Kotlin operators call by convention.
+    const FORMAT_VERSION: u32 = 4;
     type Value = WordFilter;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
@@ -202,6 +211,20 @@ mod tests {
         for word in ["A", "value", "Int", "odd name", "class", "fun"] {
             assert!(filter.may_contain(word), "{word} must be accepted");
         }
+    }
+
+    /// REQ-1315: a Kotlin file refers to a function through its operator, so
+    /// the filter accepts the function's name, and a Java file doesn't.
+    #[test]
+    fn a_kotlin_operator_spells_the_functions_it_calls() {
+        let (db, file) = TestDb::single_kotlin("fun f(a: A, b: A) { a += b; a[1]; a !in b }");
+        let filter = file_word_filter(db.db(), file);
+        for word in ["plus", "plusAssign", "get", "set", "contains"] {
+            assert!(filter.may_contain(word), "{word} must be accepted");
+        }
+        let java = "class A { int f(int[] a) { a[0] += 1; return a[1]; } }";
+        let (db, file) = TestDb::single_java(java);
+        assert!(!file_word_filter(db.db(), file).may_contain("plusAssign"));
     }
 
     /// A filter of a few hundred words rejects all but about one in a

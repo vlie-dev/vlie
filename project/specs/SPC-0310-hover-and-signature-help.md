@@ -115,20 +115,21 @@ full behavior below applies at `FullSemantic`.
 
 1. **Resolution and hover range**:
 
-- In workspace files, `hover` locates the identifier token at `offset`
-  (`identifier_at`) and resolves it via `symbol_at(db, file, offset)`
-  (`SPC-0280`, including annotation element values).
+- In workspace files, `hover` locates the identifier or Kotlin operator
+  token at `offset` (`navigation::use_at`) and resolves it via
+  `symbol_at(db, file, offset)` (`SPC-0280`, including annotation
+  element values).
 - In read-only library documents (`Document::Library`), `library_hover`
   resolves declared names and type references in headers or imports
   through `library_symbol_at` (`crates/vlie-service/src/library.rs`) and
   renders via `declaration_hover` against `ClassViewKey::POOL`.
 - Both `hover` and `library_symbol_at` always set `HoverResult.range` to
-  the single hovered identifier token's range (`REQ-1368`) — never
-  `None` and never the enclosing qualified expression. Clients highlight
-  `Hover.range`: omitting it forces client heuristics, while
-  highlighting an entire qualified chain such as `a.b.c` misleads
-  readers when only `c` is described. The trade-off is that receiver and
-  qualifier context is not highlighted.
+  the range of the single hovered token, an identifier or a Kotlin
+  operator (`REQ-1368`) — never `None` and never the enclosing qualified
+  expression. Clients highlight `Hover.range`: omitting it forces client
+  heuristics, while highlighting an entire qualified chain such as
+  `a.b.c` misleads readers when only `c` is described. The trade-off is
+  that receiver and qualifier context is not highlighted.
 
 1. **Supported symbol kinds and signature formatting**:
 

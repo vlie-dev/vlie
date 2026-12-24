@@ -880,7 +880,7 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
   `final_bindings`, `record_component_types`,
   `anonymous_creation_throws`, `anonymous_supertypes`,
   `serializable_functions`, `compound_assign_operators`,
-  `lambdas_called_in_place`, `lambda_receivers`,
+  `operator_resolutions`, `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params`, `class_facts`,
   `class_implicit_params`, `smart_casts`, `value_callees`,
   `implicit_return_calls`, the sparse map from a Kotlin expression to

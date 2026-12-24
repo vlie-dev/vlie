@@ -1,0 +1,62 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=32c11bed3f0d7200 UNRESOLVED_REFERENCE@11:7 UNRESOLVED_REFERENCE@12:7 UNRESOLVED_REFERENCE@13:7 UNRESOLVED_REFERENCE@14:7 UNRESOLVED_REFERENCE@15:7 UNRESOLVED_REFERENCE_WRONG_RECEIVER@16:6 UNRESOLVED_REFERENCE_WRONG_RECEIVER@17:6 UNRESOLVED_REFERENCE@18:7 NONE_APPLICABLE@19:7 NONE_APPLICABLE@20:7 UNRESOLVED_REFERENCE@20:7 UNRESOLVED_REFERENCE@21:5 UNRESOLVED_REFERENCE@22:5 UNRESOLVED_REFERENCE@23:5 UNRESOLVED_REFERENCE@24:6 UNRESOLVED_REFERENCE@25:5 UNRESOLVED_REFERENCE@26:7 NO_GET_METHOD@27:6 NO_GET_METHOD@28:6 NO_SET_METHOD@29:6 NO_SET_METHOD@30:6 NO_SET_METHOD@31:6 NONE_APPLICABLE@33:9
+// kotlinc reports an operator that no function declares at its token, a
+// prefix one at the whole expression, and a missing `get` or `set` at the
+// brackets. The library's `rangeTo` and `contains` extensions take other
+// receivers.
+class V
+class ReadOnly { operator fun get(i: Int): V = V() }
+
+fun missing(a: V, b: V, r: ReadOnly) {
+    var v = a
+    a + b //~ K06004 plus
+    a - b //~ K06004 minus
+    a * b //~ K06004 times
+    a / b //~ K06004 div
+    a % b //~ K06004 rem
+    a..b //~ K06011 range-to
+    a..<b //~ K06011 range-until
+    a < b //~ K06004 compare-to
+    a in b //~ K11003 contains
+    a !in b //~ K11003 not-contains
+    -a //~ K06004 unary-minus
+    +a //~ K06004 unary-plus
+    !a //~ K06004 not
+    v++ //~ K06004 postfix-inc
+    --v //~ K06004 prefix-dec
+    v += b //~ K06004 plus-assign-and-plus
+    a[1] //~ K06004 get
+    a[1, 2] //~ K06004 get-of-two-indices
+    a[1] = b //~ K06004 set
+    r[1] = b //~ K06004 set-beside-get
+    r[1, 2] = b //~ K06004 set-of-two-indices
+    when (a) {
+        in b -> {} //~ K11003 when-condition
+        else -> {}
+    }
+}
+
+## Diagnostics
+  (count: 22)
+K06004    KUnresolvedReference                 Unresolved reference 'plus'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  11:7..11:8    "+"
+K06004    KUnresolvedReference                 Unresolved reference 'minus'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  12:7..12:8    "-"
+K06004    KUnresolvedReference                 Unresolved reference 'times'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  13:7..13:8    "*"
+K06004    KUnresolvedReference                 Unresolved reference 'div'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  14:7..14:8    "/"
+K06004    KUnresolvedReference                 Unresolved reference 'rem'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  15:7..15:8    "%"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'rangeTo' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  16:6..16:8    ".."
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'rangeUntil' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  17:6..17:9    "..<"
+K06004    KUnresolvedReference                 Unresolved reference 'compareTo'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  18:7..18:8    "<"
+K11003    KInapplicableCandidate               None of the candidates for 'contains' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  19:7..19:9    "in"
+K11003    KInapplicableCandidate               None of the candidates for 'contains' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  20:7..20:10   "!in"
+K06004    KUnresolvedReference                 Unresolved reference 'unaryMinus'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  21:5..21:7    "-a"
+K06004    KUnresolvedReference                 Unresolved reference 'unaryPlus'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  22:5..22:7    "+a"
+K06004    KUnresolvedReference                 Unresolved reference 'not'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  23:5..23:7    "!a"
+K06004    KUnresolvedReference                 Unresolved reference 'inc'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  24:6..24:8    "++"
+K06004    KUnresolvedReference                 Unresolved reference 'dec'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  25:5..25:8    "--v"
+K06004    KUnresolvedReference                 Unresolved reference 'plusAssign'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  26:7..26:9    "+="
+K06004    KUnresolvedReference                 Unresolved reference 'get'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  27:6..27:9    "[1]"
+K06004    KUnresolvedReference                 Unresolved reference 'get'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  28:6..28:12   "[1, 2]"
+K06004    KUnresolvedReference                 Unresolved reference 'set'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  29:6..29:9    "[1]"
+K06004    KUnresolvedReference                 Unresolved reference 'set'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  30:6..30:9    "[1]"
+K06004    KUnresolvedReference                 Unresolved reference 'set'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  31:6..31:12   "[1, 2]"
+K11003    KInapplicableCandidate               None of the candidates for 'contains' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  33:9..33:11   "in"
