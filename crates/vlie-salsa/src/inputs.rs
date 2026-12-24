@@ -523,9 +523,8 @@ impl FileCompilations {
 }
 
 /// How often the workspace's code uses each symbol, by typed context, for
-/// completion ranking (SPC-0300). Every key is a symbol's index key: its
-/// moniker identifier, and for a library symbol its archive after an `@`
-/// (ADR-0455).
+/// completion ranking (SPC-0300). Every key is a symbol's usage identity
+/// (SPC-0270).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UsageCounts {
     /// Member uses by the receiver's class and the member.

@@ -42,6 +42,7 @@
 //! | In one database, a remote declaration edit reaches a two-level subtype, and a body edit no other file. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::an_edit_in_one_database_answers_as_a_cold_start` |
 //! | Validating a workspace's stored usage lists stays within its time budget. | incremental recomputation | REQ-8305 | `tests/scale.rs::stored_usages_are_validated_without_a_walk_per_file` |
 //! | A type with an implicit workspace supertype is its subtype, cold and warm. | incremental recomputation | REQ-9850 | `hierarchy::tests::an_implicit_supertype_in_the_workspace_has_its_subtypes` |
+//! | JVM-signature usage keys distinguish overloads and match across library copies. | a pure data structure or algorithm | REQ-9920 | `symbol::tests::library_usage_keys_distinguish_jvm_and_metadata_overloads` |
 
 mod access;
 mod add_override;
@@ -176,7 +177,7 @@ pub use moniker::{MONIKER_SCHEME, Moniker, MonikerKind, MonikerUnique, moniker};
 pub use navigation::{Destination, NavTarget, definition, name_at, symbol_at};
 pub use references::{
     FileReferences, Reference, ReferenceKind, file_references, find_references,
-    find_references_by_file,
+    find_references_by_file_in,
 };
 pub use text_search::{TextMatch, TextSearch, TextSearchError, text_search};
 /// The symbol a name declares or names, which the request families start

@@ -127,13 +127,7 @@ fn library_implementations(
     document: &vlie_service::library::LibraryDocument,
     offset: rowan::TextSize,
 ) -> Vec<Destination> {
-    vlie_service::library::library_symbol_at(db, document, offset)
-        // A library document belongs to no compilation.
-        .map(|(symbol, _)| vlie_service::implementations(db, vlie_def::ClassViewKey::POOL, &symbol))
-        .unwrap_or_default()
-        .into_iter()
-        .map(Destination::Workspace)
-        .collect()
+    vlie_service::library::library_implementations(db, document, offset)
 }
 
 /// Where a references request's locations go: into its result, or, when
@@ -296,13 +290,14 @@ pub fn register(router: &mut Router<ServerState>) {
                 let offset = text.offset(at.position);
                 let mut out =
                     ReferenceSink::new(Converter::new(db, &uris, text.encoding), partial.clone());
-                let symbol = match document {
+                let (symbol, view) = match document {
                     Document::Workspace(file) => {
                         let Some(symbol) = vlie_service::symbol_at(db, *file, offset) else {
                             return Ok(None);
                         };
-                        vlie_service::find_references_by_file(
+                        vlie_service::references::find_references_by_file_in(
                             db,
+                            vlie_service::navigation::symbol_view(db, *file),
                             &symbol,
                             include_declaration,
                             &mut |batch| out.workspace(batch),
@@ -315,20 +310,28 @@ pub fn register(router: &mut Router<ServerState>) {
                         else {
                             return Ok(None);
                         };
-                        symbol
+                        let Some(view) = vlie_service::library::document_view(db, library) else {
+                            return Ok(None);
+                        };
+                        if include_declaration {
+                            for location in
+                                vlie_service::library::library_definition(db, library, offset)
+                            {
+                                out.library(&location);
+                            }
+                        }
+                        (symbol, view)
                     }
                 };
-                // The declaration is in a library document, which find
-                // references doesn't search.
-                if include_declaration
-                    && let Some(location) =
-                        vlie_service::library::library_location(db, None, &symbol)
-                {
-                    out.library(&Destination::Library(location));
-                }
-                vlie_service::find_references_by_file(db, &symbol, false, &mut |batch| {
-                    out.workspace(batch);
-                });
+                vlie_service::references::find_references_by_file_in(
+                    db,
+                    view,
+                    &symbol,
+                    false,
+                    &mut |batch| {
+                        out.workspace(batch);
+                    },
+                );
                 out.finish().map(Some)
             },
         );

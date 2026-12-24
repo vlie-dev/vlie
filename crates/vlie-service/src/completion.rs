@@ -502,10 +502,10 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         Context::MemberTypes { owner } => Some(*owner),
         _ => None,
     }
-    .and_then(|owner| crate::symbol::type_index_key(db, owner));
+    .and_then(|owner| crate::symbol::type_index_key(db, site.access.view.declared(), owner));
     let expected_symbol = expected
         .and_then(|ty| class_of(db, ty))
-        .and_then(|tid| SymbolId::of(db, &DefKind::Type(tid)));
+        .and_then(|tid| SymbolId::of_in(db, site.access.view.declared(), &DefKind::Type(tid)));
     let expected_key = expected_symbol.as_ref().map(SymbolId::index_key);
     for item in &mut gathered {
         item.score += name_score(&item.label, &prefix, &lowered).unwrap_or(0);
@@ -1184,7 +1184,7 @@ fn member_types<'db>(access: &Access<'db>, owner: TypeId<'db>) -> Vec<Completion
             out.push(CompletionItem {
                 detail: Some(dotted),
                 target: def_target(db, &symbol),
-                symbol: SymbolId::of(db, &symbol),
+                symbol: SymbolId::of_in(db, view.declared(), &symbol),
                 score: if depth == 0 { 40 } else { 35 },
                 ..simple_item(name.to_string(), kind)
             });
@@ -1314,7 +1314,7 @@ fn member_item<'db>(
         &crate::symbol::member_symbol(member.owner, &found),
     );
     let target = def_target(db, &symbol);
-    let id = SymbolId::of(db, &symbol);
+    let id = SymbolId::of_in(db, view.declared(), &symbol);
     Some(CompletionItem {
         label: found.name.as_str().into(),
         kind,
@@ -1476,6 +1476,7 @@ fn types(
             symbol: Some(SymbolId {
                 key: type_key(&symbol_package, &fqn),
                 archive: None,
+                usage: None,
             }),
             remove: None,
             stub: None,
@@ -1505,7 +1506,11 @@ fn types(
             insert,
             deprecated: false,
             target: None,
-            symbol: SymbolId::of_classpath_name(db, fqn),
+            symbol: SymbolId::of_classpath_name_in(
+                db,
+                crate::navigation::symbol_view(db, file),
+                fqn,
+            ),
             remove: None,
             stub: None,
             score,

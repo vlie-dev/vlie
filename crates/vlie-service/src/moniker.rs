@@ -89,8 +89,8 @@ pub fn library_moniker(
     offset: TextSize,
 ) -> Option<Moniker> {
     let (symbol, _) = crate::library::library_symbol_at(db, document, offset)?;
-    // A library document belongs to no compilation.
-    let (identifier, visibility) = identity(db, vlie_def::ClassViewKey::POOL, &symbol)?;
+    let view = crate::library::document_view(db, document)?;
+    let (identifier, visibility) = identity(db, view, &symbol)?;
     Some(Moniker {
         identifier,
         unique: match visibility {

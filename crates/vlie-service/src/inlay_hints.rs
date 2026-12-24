@@ -123,26 +123,23 @@ pub struct ResolvedHint {
 
 /// Resolve a hint whose parts name `parts`, for a document in `language`.
 pub fn resolve_hint(db: &dyn Db, parts: &[Option<SymbolId>], language: Language) -> ResolvedHint {
-    let symbols: Vec<Option<DefKind<'_>>> = parts
+    let symbols: Vec<_> = parts
         .iter()
-        .map(|part| part.as_ref().and_then(|symbol| symbol.resolve(db)))
+        .map(|part| {
+            let id = part.as_ref()?;
+            Some((id.view(db)?, id.resolve(db)?))
+        })
         .collect();
     let destinations = symbols
         .iter()
         .map(|symbol| {
-            symbol
-                .as_ref()
-                .and_then(|s| crate::navigation::destination(db, None, s))
+            let (view, symbol) = symbol.as_ref()?;
+            crate::navigation::destination_in(db, *view, symbol)
         })
         .collect();
-    let tooltip = symbols
-        .iter()
-        .flatten()
-        .next()
-        // A symbol id resolves among the pool's copies, so its member index
-        // counts theirs.
-        .and_then(|symbol| {
-            crate::hover::symbol_documentation(db, vlie_def::ClassViewKey::POOL, symbol, language)
+    let tooltip =
+        symbols.iter().flatten().next().and_then(|(view, symbol)| {
+            crate::hover::symbol_documentation(db, *view, symbol, language)
         });
     ResolvedHint {
         destinations,
@@ -396,9 +393,13 @@ impl<'db> Hinter<'_, 'db> {
             names: None,
         }];
         for part in printer.display_parts(ty) {
-            let names = part
-                .names
-                .and_then(|tid| SymbolId::of(self.db, &DefKind::Type(tid)));
+            let names = part.names.and_then(|tid| {
+                SymbolId::of_in(
+                    self.db,
+                    vlie_def::ClassViewKey::of_file(self.db, self.func.file(self.db)).declared(),
+                    &DefKind::Type(tid),
+                )
+            });
             match (parts.last_mut(), names) {
                 (Some(last), None) if last.names.is_none() => last.text.push_str(&part.text),
                 (_, names) => parts.push(HintPart {
@@ -435,8 +436,9 @@ impl<'db> Hinter<'_, 'db> {
             };
             let params = crate::render::parameters(self.db, view, member);
             let kind = crate::symbol::member_symbol(member.owner, &found);
-            let callee = SymbolId::of(
+            let callee = SymbolId::of_in(
                 self.db,
+                view.declared(),
                 &crate::symbol::declared_symbol(self.db, view, &kind),
             );
             // Count from the end because a Kotlin facade can prepend an extension receiver.

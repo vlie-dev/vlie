@@ -252,7 +252,7 @@ fn item<'db>(
             .iter()
             .any(|a| a.simple_name_is("Deprecated")),
         target: def_target(db, &symbol),
-        symbol: SymbolId::of(db, &symbol),
+        symbol: SymbolId::of_in(db, view.declared(), &symbol),
         remove: None,
         stub: None,
         score: 0,

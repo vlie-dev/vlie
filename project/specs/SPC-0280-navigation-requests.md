@@ -67,7 +67,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | Go to definition      | `textDocument/definition`                                                                         | `FullyParsed`      | `vlie_service::definition`, `library::library_definition`          |
 | Go to declaration     | `textDocument/declaration`                                                                        | `FullyParsed`      | `vlie_service::declaration`, `library::library_definition`         |
 | Go to type definition | `textDocument/typeDefinition`                                                                     | `FullSemantic`     | `vlie_service::type_definition`, `library_type_definition`         |
-| Go to implementation  | `textDocument/implementation`                                                                     | `FullyParsed`      | `vlie_service::implementation`, `vlie_service::implementations`    |
+| Go to implementation  | `textDocument/implementation`                                                                     | `FullyParsed`      | `vlie_service::implementation`, `library::library_implementations` |
 | Document symbols      | `textDocument/documentSymbol`                                                                     | `FullyParsed`      | `vlie_service::document_symbols` (`SPC-0282`)                      |
 | Workspace symbols     | `workspace/symbol`, `workspaceSymbol/resolve`                                                     | `FullyParsed`      | `vlie_service::workspace_symbols` (`SPC-0270`)                     |
 | Type hierarchy        | `textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`, `typeHierarchy/subtypes`         | `FullyParsed`      | `type_at`, `type_item`, `supertypes`, `subtypes`                   |
@@ -155,7 +155,10 @@ candidates:
   focus. A request at that name, including its end beside the opening
   parenthesis, resolves to the class. The explicit constructor keyword
   is a navigation anchor for the overload. An implicit default
-  construction resolves to the class declaration.
+  construction resolves to the class declaration. Library overload
+  locations compare normalized erased parameter types. When no types
+  match, navigation uses the first declaration of the same name and
+  arity; an ambiguous type match has no location.
 
 ### Go to definition, declaration, type definition, and implementation
 
@@ -192,13 +195,16 @@ candidates:
   expressions.
 - For methods: returns all overriding members in workspace subtypes
   (`overriders`), including Kotlin properties overriding Java getters or
-  setters. A non-static, non-private subtype method overrides a
-  non-static, non-private supertype method of the same name when
-  parameter counts and erasures match; for a supertype class type
-  variable, `substituted_erasure` substitutes the subtype's
-  `parameterized_supertypes` argument, matching any type when left open.
-  Anonymous methods resolve parameter erasures through imports and the
-  enclosing class path and substitute supertype arguments.
+  setters. Library documents select their own archive view; equivalent
+  members are matched by usage identity in each subtype's declaring
+  compilation before testing the override. A non-static, non-private
+  subtype method overrides a non-static, non-private supertype method of
+  the same name when parameter counts and erasures match; for a
+  supertype class type variable, `substituted_erasure` substitutes the
+  subtype's `parameterized_supertypes` argument, matching any type when
+  left open. Anonymous methods resolve parameter erasures through
+  imports and the enclosing class path and substitute supertype
+  arguments.
 - For Kotlin properties: returns overriding properties with the same
   name and extension receiver type, if any, including properties of
   Kotlin object expressions. Non-extension properties share an override
@@ -260,18 +266,21 @@ candidates:
   `typealias` of it are lowered.
 - **`textDocument/prepareCallHierarchy`**: Uses `callable_at` (filtering
   to `DefKind::Function | DefKind::Constructor | DefKind::Property`) on
-  workspace files and `library_symbol_at` on library documents.
+  workspace files and `library_symbol_at` on library documents. The
+  hierarchy item retains the file's compilation-selected copy or the
+  document's archive view.
 - **`callHierarchy/incomingCalls` (`REQ-9847`)**: Runs
-  `find_references(db, symbol, false)`, keeps `ReferenceKind::Read` hits
-  (including method and callable references) and
-  `ReferenceKind::Operator` hits, groups them by closest
+  `find_references_in` with the view named by the item's `SymbolId` and
+  includes references through every archive holding the same JVM member
+  signature. It keeps `ReferenceKind::Read` hits (including method and
+  callable references), `ReferenceKind::Operator` hits, and
+  `ReferenceKind::Write` hits for properties. It groups them by closest
   `enclosing_declaration` (methods, constructors, fields, properties, or
   classes with initializers), and streams via `partialResultToken` when
-  provided. Backing `incomingCalls` with `find_references` rather than a
-  dedicated reverse call-graph index avoids duplicating the word index
-  plus confirmation pass and prevents a second index from drifting. A
-  call inside a Kotlin property accessor body is not found, because
-  accessor bodies are not lowered as bodies.
+  provided. Backing `incomingCalls` with `find_references_in` avoids
+  duplicating the word index plus confirmation pass and prevents a
+  second index from drifting. A call inside a Kotlin property accessor
+  body is not found, because accessor bodies are not lowered as bodies.
 - **`callHierarchy/outgoingCalls` (`REQ-9848`)**: The service reads
   `file_references(db, source)` within the callable's `full_range`. It
   includes reads of functions, constructors, and properties, the
@@ -313,18 +322,18 @@ candidates:
   document opens again by its path. It accepts the empty authority
   written or omitted (`vlie-lib:/<archive-hash>/...`) as the same
   document and refuses a nonempty authority, a relative path, another
-  scheme, or a malformed escape. A `SymbolId` names the archive by its
-  content hash, as the pool's first copy holds the class, with
-  `.<source-set>` for a source set of a composite metadata archive,
-  whose entries share the archive's hash but not its classes. When the
-  client declares `workspace.textDocumentContent`, `vlie-lsp` advertises
-  the `vlie-lib` scheme and serves read-only text from
-  `workspace/textDocumentContent`. Serving `vlie-lib:` rather than
-  always-extracted `file:` copies ensures editors treat library views as
-  read-only instead of letting users make ineffective edits to cached
-  files; clients without `workspace.textDocumentContent` receive a
-  fallback `file:` URI pointing to a read-only copy extracted atomically
-  via temporary file + rename under `$XDG_CACHE_HOME/vlie/library` (or
+  scheme, or a malformed escape. A `SymbolId` names the exact archive
+  view by its content hash, optional `-<release>` and optional
+  `.<source-set>` so resolving the payload recovers the member index of
+  the selected copy. When the client declares
+  `workspace.textDocumentContent`, `vlie-lsp` advertises the `vlie-lib`
+  scheme and serves read-only text from `workspace/textDocumentContent`.
+  Serving `vlie-lib:` rather than always-extracted `file:` copies
+  ensures editors treat library views as read-only instead of letting
+  users make ineffective edits to cached files; clients without
+  `workspace.textDocumentContent` receive a fallback `file:` URI
+  pointing to a read-only copy extracted atomically via temporary file +
+  rename under `$XDG_CACHE_HOME/vlie/library` (or
   `~/.cache/vlie/library`). `parse_document_path` rejects non-hex
   archive hashes, a release suffix that isn't a number, a source set
   suffix that is empty or holds characters other than ASCII letters,

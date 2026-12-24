@@ -60,6 +60,10 @@ When an editor requests a Kotlin file move across packages, Vlie updates
 imports and package-qualified references to top-level functions and
 properties.
 
+Find references, reference code lenses, and incoming call hierarchy
+include Java and Kotlin uses of the same JVM library member across
+compilation-specific archive copies.
+
 While editing Java, the document outline retains later class members
 when a missing closing brace leaves a body open before a member with an
 access modifier.

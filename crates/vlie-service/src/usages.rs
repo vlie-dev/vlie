@@ -123,12 +123,13 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
         return Arc::new(stored);
     }
     let (references, contexts) = file_references_with_contexts(db, file);
+    let view = crate::navigation::symbol_view(db, file);
     let mut usages: Vec<Usage> = Vec::new();
     for (symbol, uses) in references.iter() {
         if matches!(symbol, DefKind::Local { .. }) {
             continue;
         }
-        let Some(key) = index_key(db, symbol) else {
+        let Some(key) = index_key(db, view, symbol) else {
             continue;
         };
         for &(range, kind) in uses {
@@ -137,8 +138,12 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
                 key: key.clone(),
                 range,
                 kind,
-                receiver: context.receiver.and_then(|tid| type_index_key(db, tid)),
-                expected: context.expected.and_then(|tid| type_index_key(db, tid)),
+                receiver: context
+                    .receiver
+                    .and_then(|tid| type_index_key(db, view, tid)),
+                expected: context
+                    .expected
+                    .and_then(|tid| type_index_key(db, view, tid)),
             });
         }
     }
@@ -239,7 +244,8 @@ impl PerFileIndex for UsageIndex {
     /// 12 includes the Kotlin operators that call a function by convention.
     /// 13 includes the calls of `for`, `by`, destructuring and `invoke`.
     /// 14 includes resolved Kotlin constructor calls, including implicit calls.
-    const FORMAT_VERSION: u32 = 14;
+    /// 15 uses canonical JVM and metadata usage keys.
+    const FORMAT_VERSION: u32 = 15;
     const NEEDS_CURRENT_CHECK: bool = true;
     /// Each compilation resolves a shared source against its own classpath.
     const PER_COMPILATION: bool = true;

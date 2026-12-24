@@ -261,16 +261,17 @@ pub fn register(router: &mut Router<ServerState>) {
                     };
                     let documentation = if let Some(symbol) = symbol {
                         // A symbol resolves on any text, until it's gone.
-                        // A symbol id resolves among the pool's copies, so
-                        // its member index counts theirs.
-                        symbol.resolve(db).and_then(|symbol| {
-                            vlie_service::hover::symbol_documentation(
-                                db,
-                                vlie_def::ClassViewKey::POOL,
-                                &symbol,
-                                file.language(db),
-                            )
-                        })
+                        symbol
+                            .view(db)
+                            .zip(symbol.resolve(db))
+                            .and_then(|(view, symbol)| {
+                                vlie_service::hover::symbol_documentation(
+                                    db,
+                                    view,
+                                    &symbol,
+                                    file.language(db),
+                                )
+                            })
                     } else {
                         // A local's offset means nothing on a changed text.
                         local

@@ -187,7 +187,9 @@ its getter name, and its setter name.
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs,
   crates/vlie-service/src/references.rs,
-  crates/vlie-service/src/rename/tests.rs]
+  crates/vlie-service/src/rename/tests.rs,
+  crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/library/copy_tests.rs]
 
 Find references on an overridable member MUST include, recursively,
 references to its overrides and implementations.
@@ -596,7 +598,9 @@ restart, so that a warm start does not rebuild them.
 - verification: behavioural
 - tests: [crates/vlie-service/src/references.rs,
   crates/vlie-service/src/text_search.rs,
-  crates/vlie-service/src/usages.rs]
+  crates/vlie-service/src/usages.rs,
+  crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/library/copy_tests.rs]
 
 Every result of find-references and go-to-definition MUST be confirmed
 by semantic resolution. Each package segment in a qualified name MUST
@@ -646,7 +650,9 @@ rebuilt, leaving library symbol indexes untouched.
 - tests: [crates/vlie-service/tests/sweep.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-service/src/implementation.rs]
+  crates/vlie-service/src/implementation.rs,
+  crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/library/copy_tests.rs]
 
 Find references and rename on a method or Kotlin property MUST include
 the members it overrides and the members that override it, including
@@ -683,7 +689,8 @@ type of the expression at the cursor.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/implementation.rs,
+- tests: [crates/vlie-service/src/library/copy_tests.rs,
+  crates/vlie-service/src/implementation.rs,
   crates/vlie-service/src/multiplatform_tests.rs]
 
 Go-to-implementation MUST return every implementing type of an interface

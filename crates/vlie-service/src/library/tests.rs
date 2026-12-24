@@ -217,7 +217,7 @@ fn a_library_hierarchy_item_names_its_symbol_again() {
     let id = value_of.symbol.clone().unwrap();
     let symbol = id.resolve(db.db()).unwrap();
     assert_eq!(
-        library_location(db.db(), None, &symbol),
+        library_location_in(db.db(), vlie_def::ClassViewKey::POOL, &symbol),
         Some(value_of.clone())
     );
     let gone = crate::symbol::SymbolId {
@@ -251,7 +251,7 @@ fn a_library_document_answers_from_the_library() {
     let (symbol, range) = library_symbol_at(db.db(), document, format.focus_range.start()).unwrap();
     assert_eq!(range, format.focus_range);
     assert_eq!(
-        library_location(db.db(), None, &symbol),
+        library_location_in(db.db(), vlie_def::ClassViewKey::POOL, &symbol),
         Some(format.clone())
     );
     let hover = library_hover(db.db(), document, format.focus_range.start()).unwrap();
@@ -682,7 +682,8 @@ fn matched_names(text: &str, name: &str, params: Vec<TypeRef>) -> Option<String>
     let parsed = Parsed::of(&doc);
     let fqn = FqName::new("p".into(), Box::new(["Box".into()]));
     let class = vlie_def::class_item_for_fqn(&parsed.tree, &fqn).unwrap();
-    matching_parameter_names(class, &method(name, params, None)).map(|names| names.join(","))
+    matching_parameter_names(class, &method(name, params, None), Language::Java)
+        .map(|names| names.join(","))
 }
 
 /// REQ-8706: overloads are told apart by their parameter types, a type
@@ -985,4 +986,73 @@ fn kotlin_facade_overloads_and_function_types_keep_their_source_shape() {
     let hovered = crate::hover(db.db(), java_file, at).unwrap();
     assert!(hovered.markdown.contains("int[]"), "{}", hovered.markdown);
     assert!(!hovered.markdown.contains("..."), "{}", hovered.markdown);
+}
+
+/// The selected overload's range is recovered from Kotlin and annotated Java source.
+#[test]
+fn library_overloads_match_kotlin_and_annotated_java_parameters() {
+    let kotlin = concat!(
+        "package p\nclass Box {\n",
+        "fun nextBytes(n: Int): Int = 0\n",
+        "fun nextBytes(buffer: ByteArray): Int = 0\n",
+        "fun put(value: Any) {}\n",
+        "fun put(value: Array<String>) {}\n",
+        "fun apply(value: (Int) -> String) {}\n",
+        "fun apply(value: Int) {}\n}"
+    );
+    let java = concat!(
+        "package p; class Box { void put(String args) {} ",
+        "void put(@Nullable Object @Nullable ... args) {} }"
+    );
+    let fqn = FqName::new("p".into(), Box::new(["Box".into()]));
+    let mut doc = document(kotlin.into(), Language::Kotlin);
+    doc.from_source = true;
+    for (name, ty, header) in [
+        ("nextBytes", TypeRef::simple("int"), "nextBytes(n: Int)"),
+        (
+            "nextBytes",
+            TypeRef::array(TypeRef::simple("byte"), 1),
+            "nextBytes(buffer: ByteArray)",
+        ),
+        (
+            "put",
+            TypeRef::simple("java.lang.Object"),
+            "put(value: Any)",
+        ),
+        (
+            "put",
+            TypeRef::array(TypeRef::simple("java.lang.String"), 1),
+            "put(value: Array<String>)",
+        ),
+        (
+            "apply",
+            TypeRef::simple("kotlin.jvm.functions.Function1"),
+            "apply(value: (Int) -> String)",
+        ),
+    ] {
+        let (_, focus) = locate(&doc, &fqn, Some(&method(name, vec![ty], None)))
+            .unwrap_or_else(|| panic!("{header}"));
+        assert_eq!(
+            usize::from(focus.start()),
+            kotlin.find(header).unwrap(),
+            "{header}"
+        );
+    }
+    let unmatched = method("nextBytes", vec![TypeRef::simple("long")], None);
+    assert!(locate(&doc, &fqn, Some(&unmatched)).is_none());
+    let doc = document(java.into(), Language::Java);
+    let (_, focus) = locate(
+        &doc,
+        &fqn,
+        Some(&method(
+            "put",
+            vec![TypeRef::array(TypeRef::simple("java.lang.Object"), 1)],
+            None,
+        )),
+    )
+    .unwrap();
+    assert_eq!(
+        usize::from(focus.start()),
+        java.find("put(@Nullable").unwrap()
+    );
 }

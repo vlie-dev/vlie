@@ -15,8 +15,9 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::FileId;
+use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
-use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use crate::navigation::def_target;
 use crate::spelling::Spellings;
@@ -93,25 +94,33 @@ pub fn find_references(
     symbol: &DefKind<'_>,
     include_declaration: bool,
 ) -> Vec<Reference> {
+    find_references_in(db, ClassViewKey::POOL, symbol, include_declaration)
+}
+
+/// Find references to a symbol supplied by the specified class view.
+pub fn find_references_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+    include_declaration: bool,
+) -> Vec<Reference> {
     let mut references = Vec::new();
-    find_references_with_members(db, symbol, include_declaration, &mut |batch| {
-        references.extend(batch.iter().map(|(reference, _)| reference.clone()));
+    find_references_by_file_in(db, view, symbol, include_declaration, &mut |batch| {
+        references.extend_from_slice(batch);
     });
     references
 }
 
-/// [`find_references`] one file at a time: `found` takes each file's
-/// references, in source order, as soon as that file is read, so a caller
-/// can report the first results before the last file is searched. The
-/// batches together are [`find_references`]'s answer, in its order.
-pub fn find_references_by_file(
-    db: &dyn Db,
-    symbol: &DefKind<'_>,
+/// Stream references to a symbol in its reader's class view.
+pub fn find_references_by_file_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
     include_declaration: bool,
     found: &mut dyn FnMut(&[Reference]),
 ) {
     let mut references = Vec::new();
-    find_references_with_members(db, symbol, include_declaration, &mut |batch| {
+    find_references_with_members_in(db, view, symbol, include_declaration, &mut |batch| {
         references.clear();
         references.extend(batch.iter().map(|(reference, _)| reference.clone()));
         found(&references);
@@ -130,10 +139,20 @@ pub(crate) fn find_references_with_members<'db>(
     include_declaration: bool,
     found: &mut dyn FnMut(&[ResolvedReference<'db>]),
 ) {
+    find_references_with_members_in(db, ClassViewKey::POOL, symbol, include_declaration, found);
+}
+
+fn find_references_with_members_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+    include_declaration: bool,
+    found: &mut dyn FnMut(&[ResolvedReference<'db>]),
+) {
     if !crate::semantic(db) {
         return;
     }
-    if Spellings::of(db, symbol).is_none() {
+    if Spellings::of_in(db, view, symbol).is_none() {
         return;
     }
     let declaration = include_declaration
@@ -149,17 +168,20 @@ pub(crate) fn find_references_with_members<'db>(
     // inference, or for a local, which has no key, from the file's own
     // references. Each member is spelled its own way: a Kotlin override of
     // a Java getter is read as a property.
-    let searches: Vec<_> = override_family(db, symbol)
-        .into_iter()
-        .chain(class_constructors(db, symbol))
-        .map(|member| {
-            // The persisted property key has no extension receiver. When
-            // declarations share a name, use the semantic per-file identity.
-            let key = match member {
-                DefKind::Property(m)
-                    if crate::navigation::def_name(db, vlie_def::ClassViewKey::POOL, &member)
-                        .is_some_and(|name| {
-                            crate::navigation::type_decl(db, vlie_def::ClassViewKey::POOL, m.owner)
+    let mut searches = Vec::new();
+    for (member_view, member) in reference_family(db, view, symbol).into_iter().chain(
+        class_constructors(db, symbol)
+            .into_iter()
+            .map(|member| (view, member)),
+    ) {
+        let id = crate::symbol::SymbolId::of_in(db, member_view, &member);
+        // Source properties sharing a name need semantic identity to distinguish receivers.
+        let key = match member {
+            DefKind::Property(m)
+                if !matches!(m.owner.origin(db), DeclOrigin::Bytecode)
+                    && crate::navigation::def_name(db, member_view, &member).is_some_and(
+                        |name| {
+                            crate::navigation::type_decl(db, member_view, m.owner)
                                 .members_by_name(db, &vlie_def::Name::new(name.as_str()))
                                 .iter()
                                 .filter(|d| {
@@ -167,18 +189,38 @@ pub(crate) fn find_references_with_members<'db>(
                                 })
                                 .count()
                                 > 1
-                        }) =>
-                {
-                    None
-                }
-                _ => crate::symbol::index_key(db, &member),
-            };
-            let names = Spellings::of(db, &member)
-                .map(|spellings| spellings.names())
-                .unwrap_or_default();
-            (member, key, names)
-        })
-        .collect();
+                        },
+                    ) =>
+            {
+                None
+            }
+            _ => id.as_ref().map(crate::symbol::SymbolId::index_key),
+        };
+        let mut names = Spellings::of_in(db, member_view, &member)
+            .map(|spellings| spellings.names())
+            .unwrap_or_default();
+        if let Some(name) = id
+            .as_ref()
+            .and_then(|id| id.usage.as_ref())
+            .and_then(|usage| usage.split_once('#'))
+            .and_then(|(_, member)| member.split_once(':'))
+            .map(|(name, _)| SmolStr::new(name))
+            && !names.contains(&name)
+        {
+            names.push(name);
+        }
+        let library = key.is_some()
+            && crate::symbol::owner_of(&member)
+                .is_some_and(|owner| matches!(owner.origin(db), DeclOrigin::Bytecode));
+        if !searches
+            .iter()
+            .any(|(previous, previous_key, previous_names)| {
+                previous_key == &key && previous_names == &names && (library || previous == &member)
+            })
+        {
+            searches.push((member, key, names));
+        }
+    }
     let mut files: Vec<(FileId, usize)> = searches
         .iter()
         .enumerate()
@@ -274,7 +316,7 @@ pub(crate) fn find_references_with_members<'db>(
 /// The views an override family is read in: each compilation's, where the
 /// workspace has compilations, because a library supertype can differ
 /// between them, and the pool's first copies.
-fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
+pub(crate) fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
     let mut views = vec![vlie_def::ClassViewKey::POOL];
     if let Some(compilations) = db.file_compilations() {
         for id in compilations.compilations(db).keys() {
@@ -290,24 +332,122 @@ fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
 /// The connected override family of an overridable member (REQ-8604,
 /// REQ-1337), including sibling overrides and Java/Kotlin accessors.
 pub(crate) fn override_family<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Vec<DefKind<'db>> {
-    if !matches!(symbol, DefKind::Function(_) | DefKind::Property(_)) {
-        return vec![*symbol];
+    let mut family = Vec::new();
+    for (_, member) in reference_family(db, ClassViewKey::POOL, symbol) {
+        if !family.contains(&member) {
+            family.push(member);
+        }
     }
-    let views = family_views(db);
-    let mut family = vec![*symbol];
+    family
+}
+
+/// A workspace declaration's class view, including anonymous and local
+/// classes. Override edges must be read in the subtype's own compilation.
+pub(crate) fn declaring_view<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+) -> Option<ClassViewKey<'db>> {
+    let (DeclOrigin::Source(file)
+    | DeclOrigin::Anonymous { file, .. }
+    | DeclOrigin::Local { file, .. }) = owner.origin(db)
+    else {
+        return None;
+    };
+    if db.file_compilations().is_none() {
+        return Some(ClassViewKey::POOL);
+    }
+    Some(ClassViewKey::of_file(db, file).declared())
+}
+
+/// The equivalent declaration in each reader's view. A library member's
+/// index belongs to its copy, so match the usage key before walking edges.
+pub(crate) fn members_in_views<'db>(
+    db: &'db dyn Db,
+    views: &[ClassViewKey<'db>],
+    view: ClassViewKey<'db>,
+    symbol: DefKind<'db>,
+) -> Vec<(ClassViewKey<'db>, DefKind<'db>)> {
+    if let Some(owner) = crate::symbol::owner_of(&symbol)
+        && matches!(owner.origin(db), DeclOrigin::Bytecode)
+    {
+        let Some(id) = crate::symbol::SymbolId::of_in(db, view, &symbol) else {
+            return vec![(view, symbol)];
+        };
+        let owners = crate::symbol::equivalent_owners(db, owner);
+        return views
+            .iter()
+            .flat_map(|&reader| {
+                owners
+                    .iter()
+                    .filter_map(|&owner| {
+                        id.in_owner(db, reader, owner)
+                            .map(|member| (reader, member))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+    }
+    views.iter().map(|&reader| (reader, symbol)).collect()
+}
+
+/// Traverse the connected override family in the views that name its members.
+fn reference_family<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+) -> Vec<(ClassViewKey<'db>, DefKind<'db>)> {
+    let Some(owner) = crate::symbol::owner_of(symbol) else {
+        return vec![(view, *symbol)];
+    };
+    let library = matches!(owner.origin(db), DeclOrigin::Bytecode);
+    if matches!(symbol, DefKind::Type(_))
+        || !library && !matches!(symbol, DefKind::Function(_) | DefKind::Property(_))
+    {
+        return vec![(view, *symbol)];
+    }
+    let mut views = family_views(db);
+    if !views.contains(&view) {
+        views.push(view);
+    }
+    let mut family = vec![(declaring_view(db, owner).unwrap_or(view), *symbol)];
     let mut seen = FxHashSet::default();
-    seen.insert(*symbol);
+    seen.insert(family[0]);
+    let mut expanded = FxHashSet::default();
     let mut next = 0;
     while next < family.len() {
-        let member = family[next];
+        let (member_view, member) = family[next];
         next += 1;
-        for &view in &views {
-            for related in crate::implementation::overridden(db, view, member)
-                .into_iter()
-                .chain(crate::implementation::overriders(db, view, member))
-            {
-                if seen.insert(related) {
-                    family.push(related);
+        let equivalents = members_in_views(db, &views, member_view, member);
+        for (reader, equivalent) in equivalents {
+            if !expanded.insert((reader, equivalent)) {
+                continue;
+            }
+            let Some(equivalent_owner) = crate::symbol::owner_of(&equivalent) else {
+                continue;
+            };
+            let actual = declaring_view(db, equivalent_owner);
+            if actual.is_none() && seen.insert((reader, equivalent)) {
+                family.push((reader, equivalent));
+            }
+            if actual.is_none_or(|actual| actual == reader) {
+                for ancestor in crate::implementation::overridden(db, reader, equivalent) {
+                    if seen.insert((reader, ancestor)) {
+                        family.push((reader, ancestor));
+                    }
+                }
+            }
+            for candidate in crate::implementation::overriders(db, reader, equivalent) {
+                let Some(sub) = crate::symbol::owner_of(&candidate) else {
+                    continue;
+                };
+                if declaring_view(db, sub).is_some_and(|actual| actual != reader)
+                    || !crate::implementation::all_supertypes(db, reader, sub)
+                        .contains(&equivalent_owner)
+                {
+                    continue;
+                }
+                if seen.insert((reader, candidate)) {
+                    family.push((reader, candidate));
                 }
             }
         }
