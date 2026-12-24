@@ -350,8 +350,8 @@ pub(crate) struct InProgressResult<'db> {
     pub field_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
     /// Method reference expression → (owner TypeId, member_index).
     pub method_ref_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
-    /// Java class instance creation → the constructor it invokes, as
-    /// (owner TypeId, member_index), when overload selection picks one.
+    /// Constructor invocation in Java or Kotlin → the selected constructor,
+    /// as (owner TypeId, member_index).
     pub constructor_resolutions: FxHashMap<ExprId<'db>, (vlie_salsa::TypeId<'db>, u32)>,
     /// Java method invocation, class instance creation or explicit
     /// constructor invocation → what overload selection decided about the

@@ -260,11 +260,28 @@ types, and a `Double` beats a `Float`
   does, and for an interface or an object, the `invoke` operator of the
   class's companion or of the object answers. A SAM conversion
   constructs a `fun interface` or a Java functional interface.
-- **Constructor calls (`infer_constructor_call`)**: The class's type
-  parameters are inferred from the arguments and the expected type as a
-  function's are. A constructor that would take the arguments but isn't
-  visible reports `K04002`, in a call, a supertype's constructor call
-  and `super(...)` alike.
+- **Constructor calls (`infer_constructor_call`)**: The accessible
+  primary and secondary constructors compete using the mapped argument
+  types. `map_kotlin_call_args` handles named arguments, omitted
+  defaults, varargs and trailing lambdas for Kotlin declarations with
+  known parameters. Local Kotlin classes read their constructor
+  declarations from the enclosing body. Kotlin annotation classes supply
+  their primary constructor. Java source and class-file constructors
+  without Kotlin parameter metadata take positional arguments, including
+  Java record constructors. A Kotlin class file supplies the
+  constructors its metadata declares. Each supplied vararg element is
+  checked against its element type, including elements supplied by
+  spreads. Specificity chooses among applicable candidates and prefers
+  fixed arity and fewer omitted defaults when the types are equally
+  specific. A unique winning constructor member supplies its owner and
+  member index to `constructor_resolutions`. Calls without a unique
+  applicable constructor member supply no constructor target. An
+  implicit default construction of a source class records the class as
+  the callee in `path_resolutions` and supplies the class type. The
+  class's type parameters are inferred from the arguments and the
+  expected type as a function's are. A constructor that would take the
+  arguments but isn't visible reports `K04002`, in a call, a supertype's
+  constructor call and `super(...)` alike.
 
 ### Package-qualified calls
 

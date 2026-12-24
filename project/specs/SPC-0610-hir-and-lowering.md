@@ -901,6 +901,10 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
   `InferenceResult::new`), so a body that reads one implicit return type
   keeps the allocation alive on that table alone.
 
+The `constructor_resolutions` table holds the selected constructor's
+`DefId` for Java and Kotlin constructor invocations. Kotlin implicit
+default constructions record the class's `DefId` in `path_resolutions`.
+
 ### HIR diagnostics
 
 HIR lowering owns no structural or language-rule diagnostics

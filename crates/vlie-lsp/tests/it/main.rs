@@ -5,6 +5,7 @@
 //! change relinks one executable instead of one per file.
 
 mod conformance;
+mod constructor_calls;
 mod delivery;
 mod invalidation;
 mod lifecycle;
