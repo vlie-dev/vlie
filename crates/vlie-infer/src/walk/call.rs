@@ -3716,6 +3716,7 @@ fn infer_constructor_call<'db>(
             ));
         return ctx.error_ty();
     }
+    record_constructor_call(ctx, expr_id, tid, call.args.len());
     let Some(constructors) = constructors else {
         return class;
     };
@@ -3724,6 +3725,44 @@ fn infer_constructor_call<'db>(
     }
     report_hidden_constructors(ctx, call, tid, &constructors);
     class
+}
+
+/// Records the constructor of the Kotlin library class `tid` that the
+/// construction `expr_id` with `arg_count` arguments calls, when exactly one
+/// constructor takes that many arguments. A class with several constructors
+/// of that arity records none. A source class records none: its uses stay
+/// references to the class.
+fn record_constructor_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    tid: TypeId<'db>,
+    arg_count: usize,
+) {
+    if matches!(tid.origin(ctx.db), DeclOrigin::Source(_)) {
+        return;
+    }
+    let decl = ctx.type_decl(tid);
+    let members = decl.members(ctx.db);
+    let mut taking = members
+        .iter()
+        .filter_map(|member| match &member.kind {
+            vlie_def::MemberDeclKind::Constructor { params, .. } => Some((member, params)),
+            _ => None,
+        })
+        .filter(|(_, params)| {
+            let required = params
+                .iter()
+                .filter(|param| !param.has_default && !param.is_vararg)
+                .count();
+            let variadic = params.iter().any(|param| param.is_vararg);
+            arg_count >= required && (variadic || arg_count <= params.len())
+        })
+        .map(|(member, _)| member.member_index);
+    if let (Some(index), None) = (taking.next(), taking.next()) {
+        ctx.in_progress
+            .constructor_resolutions
+            .insert(expr_id, (tid, index));
+    }
 }
 
 /// The type of the Kotlin constructor call `call` of the generic class
