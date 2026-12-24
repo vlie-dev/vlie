@@ -21,6 +21,9 @@
 //! locals, at positions taken from the facts javac derives for the project,
 //! against the private-symbol budget (REQ-3900). One lookup that fails leaves
 //! that file with no private-references figure.
+//!
+//! A second file of each language, the one nearest 1,000 lines, gets the
+//! semantic-tokens requests, cold and warm ([`tokens`]).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,6 +42,7 @@ use crate::lsp_client::Client;
 
 mod report;
 mod sample;
+mod tokens;
 
 use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
 
@@ -180,9 +184,26 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                 );
                 Vec::new()
             };
+            let tokens_file = tokens::tokens_file(&dir, language);
+            match &tokens_file {
+                Some(file) => eprintln!(
+                    "  semantic tokens on {}",
+                    file.strip_prefix(&dir).unwrap_or(file).display()
+                ),
+                None => eprintln!(
+                    "  no semantic-tokens figure for {name}: no {language} file has about 1,000 lines"
+                ),
+            }
             let mut runs = Vec::new();
             for _ in 0..args.runs {
-                runs.push(session(&binary, &dir, &file, args.positions, &private)?);
+                runs.push(session(
+                    &binary,
+                    &dir,
+                    &file,
+                    tokens_file.as_deref(),
+                    args.positions,
+                    &private,
+                )?);
             }
             projects.push(ProjectRecord {
                 name: format!("{name} ({language})"),
@@ -230,7 +251,17 @@ fn private_positions(
 /// The largest source file of `language` under `dir` with at most 5,000
 /// lines, ties broken by path, so two runs measure the same file.
 pub(crate) fn measured_file(dir: &Path, language: &str) -> Option<PathBuf> {
-    let mut found: Vec<(usize, PathBuf)> = walkdir::WalkDir::new(dir)
+    source_files(dir, language)
+        .into_iter()
+        .filter(|(lines, _)| *lines <= 5000)
+        .max()
+        .map(|(_, path)| path)
+}
+
+/// Each source file of `language` under `dir`, outside its `build`
+/// directories, with its line count.
+fn source_files(dir: &Path, language: &str) -> Vec<(usize, PathBuf)> {
+    walkdir::WalkDir::new(dir)
         .into_iter()
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_type().is_file())
@@ -241,12 +272,9 @@ pub(crate) fn measured_file(dir: &Path, language: &str) -> Option<PathBuf> {
         })
         .filter_map(|entry| {
             let text = std::fs::read_to_string(entry.path()).ok()?;
-            let lines = text.lines().count();
-            (lines <= 5000).then(|| (lines, entry.into_path()))
+            Some((text.lines().count(), entry.into_path()))
         })
-        .collect();
-    found.sort();
-    found.pop().map(|(_, path)| path)
+        .collect()
 }
 
 /// One run's latencies: each method's samples and the cold start's.
@@ -260,6 +288,8 @@ struct Run {
     index: f64,
     /// One keystroke's edit and the syntax answer that needs the new tree.
     keystrokes: Vec<f64>,
+    /// The semantic-tokens requests, none when no file has the size.
+    tokens: tokens::Samples,
 }
 
 /// One whole session on `file` of the project at `dir`, asking for references
@@ -268,6 +298,7 @@ fn session(
     binary: &Path,
     dir: &Path,
     file: &Path,
+    tokens_file: Option<&Path>,
     positions: usize,
     private: &[Pos],
 ) -> Result<Run> {
@@ -336,6 +367,10 @@ fn session(
     let warm_up = seconds(collected.first, collecting);
     let sampled = sample::sample(&mut client, &uri, &text, positions, private)?;
     let keystrokes = keystrokes(&mut client, &uri, &text)?;
+    let tokens = match tokens_file {
+        Some(file) => tokens::sample(&mut client, file, &uri, positions)?,
+        None => Vec::new(),
+    };
     client.finish();
     Ok(Run {
         sampled,
@@ -343,6 +378,7 @@ fn session(
         warm_up,
         index,
         keystrokes,
+        tokens,
     })
 }
 
@@ -427,6 +463,28 @@ fn figures(runs: &[Run]) -> Vec<Figure> {
                 Unit::Seconds,
                 per_run,
             ));
+        }
+    }
+    for &(row, _) in tokens::ROWS {
+        for (label, quantile) in [("p50", 0.50), ("p95", 0.95)] {
+            let per_run: Vec<f64> = runs
+                .iter()
+                .filter_map(|r| {
+                    let samples: Vec<f64> = r
+                        .tokens
+                        .iter()
+                        .filter_map(|&(name, took)| (name == row).then_some(took))
+                        .collect();
+                    (!samples.is_empty()).then(|| percentile(&samples, quantile))
+                })
+                .collect();
+            if !per_run.is_empty() {
+                figures.push(Figure::new(
+                    format!("{label} {row}"),
+                    Unit::Seconds,
+                    per_run,
+                ));
+            }
         }
     }
     for &(method, _) in report::HARD_LIMITS {
