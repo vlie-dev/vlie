@@ -110,11 +110,13 @@ fn diagnostics(root: &Path) -> Vec<Value> {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
-    let (mut probes, mut found) = (Vec::new(), Vec::new());
+    let (mut probes, mut found, mut platform) = (Vec::new(), Vec::new(), Vec::new());
     for line in String::from_utf8(output.stdout).unwrap().lines() {
         let d: Value = serde_json::from_str(line).unwrap();
         let (file, code) = (d["file"].as_str().unwrap(), d["code"].as_str().unwrap());
-        if let Some(root) = file.strip_suffix(&format!("/{PROBE}")) {
+        if code == "J33062" {
+            platform.push(d);
+        } else if let Some(root) = file.strip_suffix(&format!("/{PROBE}")) {
             let message = d["message"].as_str().unwrap();
             assert!(!message.contains("[only in"), "{message}");
             probes.push(format!("{root} {code}"));
@@ -131,6 +133,13 @@ fn diagnostics(root: &Path) -> Vec<Value> {
     expected.sort();
     probes.sort();
     assert_eq!(probes, expected);
+    assert_eq!(platform.len(), 1, "{platform:?}");
+    assert!(
+        platform[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Kotlin stdlib")
+    );
     found
 }
 

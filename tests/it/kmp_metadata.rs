@@ -98,18 +98,30 @@ fn diagnostics(root: &Path) -> Vec<(String, String)> {
         .output()
         .expect("failed to run vlie binary");
     let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut platform = Vec::new();
     let mut found: Vec<(String, String)> = stdout
         .lines()
-        .map(|line| {
+        .filter_map(|line| {
             let value: serde_json::Value = serde_json::from_str(line).expect("valid JSON");
+            if value["code"] == "J33062" {
+                platform.push(value);
+                return None;
+            }
             let file = value["file"].as_str().unwrap();
             let name = Path::new(file).file_name().unwrap().to_string_lossy();
-            (
+            Some((
                 name.into_owned(),
                 value["code"].as_str().unwrap().to_owned(),
-            )
+            ))
         })
         .collect();
+    assert_eq!(platform.len(), 1, "{platform:?}");
+    assert!(
+        platform[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Kotlin stdlib")
+    );
     found.sort();
     found
 }

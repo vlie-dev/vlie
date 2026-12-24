@@ -41,9 +41,48 @@ fn an_out_of_range_stack_size_is_ignored_with_a_warning() {
     }
 }
 
+/// A synced Java project whose source layout has a complete classpath.
+fn configured_java_project() -> tempfile::TempDir {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let model = serde_json::json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".", "source_roots": [{"path": ".", "kind": "source", "language": "java"}], "dependencies": []
+    }]});
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    tmp
+}
+
+/// REQ-7514: unknown dependencies are reported once at the workspace level.
+#[test]
+fn check_reports_incomplete_classpath_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("A.java"), "class A { Dependency a; }").unwrap();
+    std::fs::write(tmp.path().join("B.java"), "class B { Dependency b; }").unwrap();
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--no-sync", "--format", "json"])
+        .arg(tmp.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let findings: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(findings.len(), 1, "{stdout}");
+    assert_eq!(findings[0]["code"], "J33061");
+    assert!(
+        findings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("affected file count 2")
+    );
+}
+
 #[test]
 fn check_exits_0_and_prints_nothing_on_stdout_for_a_clean_project() {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
 
     let output = Command::new(crate::vlie_bin())
@@ -290,7 +329,7 @@ fn check_warns_of_a_missing_archive_on_stderr_apart_from_json() {
 /// stderr beside the phase totals, and leaves stdout to the diagnostics.
 #[test]
 fn check_reports_the_forcing_pass_under_vlie_phases() {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     std::fs::write(
         tmp.path().join("A.java"),
         "class A { int a() { return 1; } int b() { return a(); } }\n",
@@ -409,7 +448,7 @@ fn check_reports_whether_it_joined_the_classpath_prefetch() {
 
 #[test]
 fn check_format_json_emits_one_valid_ndjson_object_per_diagnostic() {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = Command::new(crate::vlie_bin())
@@ -832,7 +871,7 @@ fn check_format_sarif_emits_a_valid_sarif_log() {
 /// it selects carries the agent-only fields `format_agent` already produces.
 #[test]
 fn check_format_agent_emits_one_valid_object_per_diagnostic() {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = Command::new(crate::vlie_bin())
@@ -1356,7 +1395,7 @@ fn fmt_changed_since_only_formats_files_changed_since_ref() {
 /// diagnostic with no ANSI sequences.
 #[test]
 fn check_format_compact_emits_one_indexed_plain_lines() {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = Command::new(crate::vlie_bin())
@@ -1494,7 +1533,7 @@ fn global_flags_work_before_and_after_subcommand() {
 /// written.
 #[test]
 fn check_output_flag_writes_file_and_exits_2_on_unwritable_path() {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
     let report_path = tmp.path().join("report.compact");
 
@@ -1700,7 +1739,7 @@ fn check_watch_honors_min_severity() {
 /// to that file, however many others change.
 #[test]
 fn check_watch_honors_file() {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     let (a, b) = (tmp.path().join("A.java"), tmp.path().join("B.java"));
     std::fs::write(&a, "class A { boolean x = 1; }\n").unwrap();
     std::fs::write(&b, "class B { boolean y = 1; }\n").unwrap();
@@ -2204,7 +2243,7 @@ fn check_watch_reports_full_and_dependent_diagnostics_and_exits_on_interrupt() {
         }
     }
 
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     let dep = tmp.path().join("Dep.java");
     let use_file = tmp.path().join("Use.java");
     std::fs::write(&dep, "class Dep {\n  static int value() { return 1; }\n}\n").unwrap();

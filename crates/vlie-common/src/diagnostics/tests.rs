@@ -497,17 +497,22 @@ fn every_descriptor_sits_in_a_theme_of_its_language() {
 }
 
 /// The counterpart decides the theme kind: a compiler mirror sits below
-/// theme 40 and a diagnostic no compiler reports sits at 40 or above. The one
-/// exception is `J33058`, the warning that a processor extension failed: no
-/// compiler reports it, and it sits in the compilation theme beside the
-/// processor diagnostics javac reports, because it describes the same
-/// compilation step (REQ-1448).
+/// theme 40 and a diagnostic no compiler reports sits at 40 or above. The
+/// exceptions are the compilation advisories: extension failure and missing
+/// classpath or platform configuration (REQ-1448, REQ-7514).
 #[test]
 fn the_counterpart_decides_the_theme_kind() {
     for &kind in DiagnosticKind::ALL
         .iter()
         .filter(|k| k.category() != Category::Internal)
-        .filter(|&&k| k != DiagnosticKind::ExtensionFailed)
+        .filter(|&&k| {
+            !matches!(
+                k,
+                DiagnosticKind::ExtensionFailed
+                    | DiagnosticKind::IncompleteClasspath
+                    | DiagnosticKind::MissingPlatformLibrary
+            )
+        })
     {
         let expected = match kind.counterpart() {
             Counterpart::Javac(_) | Counterpart::Kotlinc(_) => ThemeKind::CompilerRule,

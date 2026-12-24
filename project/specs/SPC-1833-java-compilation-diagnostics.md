@@ -62,6 +62,7 @@ states:
     REQ-6950,
     REQ-6951,
     REQ-6962,
+    REQ-7514,
   ]
 ---
 
@@ -69,9 +70,10 @@ states:
 
 ## Status
 
-- **Implemented codes:** 60 (`J33001`–`J33060`) — 26 `Error` codes and 34 `Warning` codes (7 `options`, 14 `always`, 9 `processing`, 1 `classfile`, 1 `preview`, 1 `path`, and 1 `vlie_only` extension warning `J33058`).
+- **Implemented codes:** 62 (`J33001`–`J33062`) — 26 `Error` codes and 36 `Warning` codes (7 `options`, 14 `always`, 9 `processing`, 1 `classfile`, 1 `preview`, 1 `path`, and 3 `vlie_only` warnings `J33058`, `J33061`, and `J33062`).
 - **Reserved codes:** 0.
 - **Emitting crate (`vlie-analysis`):**
+- `crates/vlie-analysis/src/configuration.rs` (`J33061`–`J33062`).
 - `crates/vlie-analysis/src/compilation.rs` (`J33001`–`J33024`, `J33036`–`J33042`, `J33044`–`J33047`, `J33053`–`J33055`).
 - `crates/vlie-analysis/src/external.rs` (`J33025`–`J33035`, `J33039`–`J33043`).
 - `crates/vlie-analysis/src/processing.rs` (`J33036`–`J33042`, `J33044`–`J33046`, `J33053`).
@@ -80,13 +82,13 @@ states:
 
 ## Scope
 
-Theme `33` holds the Java diagnostics (`J33001`–`J33060`) that javac reports about a compilation as a whole — options, platform classes, `-Werror`, patched modules, obsolete language levels, option validation, annotation processor discovery and captured processor messages, completed class files, and bundled processor plugins. `J33025`–`J33035` and `J33043` come from the build's javac capture during `vlie sync`; `J33039`–`J33042` are computed live from processor class files where possible and fall back to the capture otherwise; `J33048`–`J33052`, `J33056`, and `J33057` come from completed class files; and `J33058`–`J33060` come from bundled processor plugins. The whole-catalog contract is defined in `SPC-1000`.
+Theme `33` holds the Java diagnostics (`J33001`–`J33060`) that javac reports about a compilation as a whole — options, platform classes, `-Werror`, patched modules, obsolete language levels, option validation, annotation processor discovery and captured processor messages, completed class files, and bundled processor plugins. `J33025`–`J33035` and `J33043` come from the build's javac capture during `vlie sync`; `J33039`–`J33042` are computed live from processor class files where possible and fall back to the capture otherwise; `J33048`–`J33052`, `J33056`, and `J33057` come from completed class files; and `J33058`–`J33060` come from bundled processor plugins. The Vlie configuration advisories `J33061` and `J33062` also cover Kotlin sources. The whole-catalog contract is defined in `SPC-1000`.
 
 ## Boundary
 
-- **Ownership and reporting surface:** Positionless compilation diagnostics (`J33001`–`J33024`, `J33036`–`J33057`, and positionless captured diagnostics) belong to the build module whose compilation javac runs (and its build descriptor) rather than being duplicated onto every source file or attached to an arbitrary first file, because the build descriptor is where options such as `-encoding` and `-Werror` are fixed. `vlie check` prints them against the module's build descriptor with no line (`SPC-0760`), the language server publishes them on that descriptor (`SPC-0262`), and the oracle pairs them with javac's positionless diagnostics (`SPC-0815`). A positionless javac diagnostic scoped finer than a compilation (such as a single source root) would require finer ownership than the build module. A convention-detected module without synced options produces no option-based compilation diagnostics. Captured processor diagnostics with a source position (`vlie_analysis::external::file_diagnostics`) and processor-plugin diagnostics (`J33058`–`J33060` in `vlie-analysis`) attach to their source positions.
+- **Ownership and reporting surface:** Positionless compiler diagnostics (`J33001`–`J33024`, `J33036`–`J33057`, and positionless captured diagnostics) belong to the build module whose compilation javac runs (and its build descriptor) rather than being duplicated onto every source file or attached to an arbitrary first file, because the build descriptor is where options such as `-encoding` and `-Werror` are fixed. `vlie check` prints them against the module's build descriptor with no line (`SPC-0760`), the language server publishes them on that descriptor (`SPC-0262`), and the oracle pairs them with javac's positionless diagnostics (`SPC-0815`). Configuration diagnostics `J33061` and `J33062` are positionless and belong to the workspace root and workspace respectively. A positionless javac diagnostic scoped finer than a compilation (such as a single source root) would require finer ownership than the build module. A convention-detected module without synced options produces no option-based compilation diagnostics. Captured processor diagnostics with a source position (`vlie_analysis::external::file_diagnostics`) and processor-plugin diagnostics (`J33058`–`J33060` in `vlie-analysis`) attach to their source positions.
 - **Entry points:**
-- `vlie_analysis::compilation_diagnostics` reports option, level, discovery, and generated-class-file diagnostics from Salsa inputs (`CompilerOptions`, `ModuleAssignments`, and related inputs) without reading source file text (other than `module-info.java` via `module_graph`), so source edits never invalidate it.
+- `vlie_analysis::compilation_diagnostics` reports configuration, option, level, discovery, and generated-class-file diagnostics from Salsa inputs (`CompilerOptions`, `ModuleAssignments`, and related inputs) without reading source file text (other than `module-info.java` via `module_graph`), so ordinary source text edits never invalidate it. Configuration checks also read workspace membership and installed classpath archives.
 - `vlie_analysis::werror_diagnostic` stays a plain function over caller-collected findings and reports `J33002` from the diagnostics collected across a compilation's files, so the language server (which analyzes open files only) is never forced to analyze unopened files in `-Werror` modules. In single-file `vlie check --file`, `werror_diagnostic` runs over that file's findings alone.
 - `vlie_analysis::class_file_diagnostics` reports `J33048`–`J33052`, `J33056`, and `J33057` over the union of `class_files_completed` across all files of a compilation, so only `vlie check` and the gold suite run it.
 - **Gold fixtures:** A gold fixture declares compilation-level codes in its `//! compilation:` header, passes triggering javac arguments in `//! options:`, and records results under `## Compilation diagnostics`.
@@ -95,7 +97,7 @@ Theme `33` holds the Java diagnostics (`J33001`–`J33060`) that javac reports a
 
 ### Kind
 
-Compiler rule (`SPC-1000`). Across the 60 descriptors:
+Compiler rule (`SPC-1000`). Across the 62 descriptors:
 
 - **Errors (26):** `J33001`–`J33004`, `J33010`–`J33015`, `J33017`, `J33019`, `J33020`, `J33022`–`J33025`, `J33036`, `J33037`, `J33044`, `J33045`, `J33047`, `J33051`, `J33053`, `J33054`, and `J33059`.
 - **Warnings in `options` (7, on by default, off under `-Xlint:-options` or `-Xlint:none`):** `J33005`–`J33009`, `J33016`, and `J33021`.
@@ -104,7 +106,7 @@ Compiler rule (`SPC-1000`). Across the 60 descriptors:
 - **Warnings in `classfile` (1, off by default):** `J33049`.
 - **Warnings in `preview` (1, `default = off`, mandatory):** `J33052`.
 - **Warnings in `path` (1, off by default):** `J33055`.
-- **Extension failure warning (1, on by default, `Counterpart::VlieOnly`):** `J33058`.
+- **Vlie advisories (3, on by default, `Counterpart::VlieOnly`):** `J33058`, `J33061`, and `J33062`.
 
 ### J33001 UnsupportedEncoding
 
@@ -383,6 +385,14 @@ A bundled processor plugin reports a processor warning through `report(message, 
 | `J33060` | lombok-flag-usage-at-each-use         | `ExtensionWarning_lombok_flag_usage_everywhere.java`                                                    | warns            |
 | `J33060` | lombok-call-super-and-with-warnings   | `ExtensionWarning_lombok_call_super_and_with.java`, `ExtensionWarning_lombok_to_string_call_super.java` | warns            |
 | `J33060` | lombok-jacksonized-asks-for-a-version | `ExtensionWarning_lombok_jacksonized_version.java`                                                      | warns            |
+
+### J33061 IncompleteClasspath
+
+One warning per workspace root counts distinct source paths marked incomplete by `ClasspathCompleteness`. The message names the root and affected file count and asks the user to sync or use a supported source layout. Unresolved-symbol suppression remains active for these files (SPC-0150). Level: Warning. Counterpart: Vlie-only. Fixture: `IncompleteClasspath.java` (`unknown-dependencies`).
+
+### J33062 MissingPlatformLibrary
+
+One warning per workspace names an absent JDK for a JVM target or Kotlin standard library for Kotlin sources, aggregating faults across all nonempty compilations including the default compilation. A compilation whose recorded classpath excludes the stdlib contributes to the same workspace advisory. When both libraries are absent, one warning names both. The check reads installed archives visible to the compilations and skips the check entirely when disabled. It uses the root build descriptor of a single-root workspace when available; a multi-root workspace receives one descriptorless advisory. Level: Warning. Counterpart: Vlie-only. Fixtures: `MissingPlatformLibrary.java` (`missing-jdk`) and `MissingKotlinStdlib.kt` (`missing-kotlin-stdlib`). In a compilation whose classpath is otherwise complete, a missing JDK also leaves `String` unresolved (`J06007`), as the missing-JDK fixture records. The configuration warning identifies the cause; the use-site finding follows the resolution rules (SPC-1140). Both advisories have no compiler counterpart and no source position. The CLI reports them with its compilation diagnostics and the LSP delivers them on the build descriptor or through a once-per-active-fault notification when no descriptor is available.
 
 ## Failure paths
 

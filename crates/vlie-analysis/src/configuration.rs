@@ -1,0 +1,224 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Positionless advisories about the workspace's installed classpath.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind, Language};
+use vlie_salsa::{CompilationId, Db};
+
+use crate::CompilationDiagnostic;
+
+/// Configuration advisories derived from workspace membership and installed archives.
+#[salsa::tracked(returns(clone))]
+pub fn configuration_diagnostics(db: &dyn Db) -> Vec<CompilationDiagnostic> {
+    let mut out = Vec::new();
+    if vlie_salsa::check_enabled_by(db, DiagnosticKind::IncompleteClasspath, || true) {
+        incomplete_classpath(db, &mut out);
+    }
+    if vlie_salsa::check_enabled_by(db, DiagnosticKind::MissingPlatformLibrary, || true) {
+        missing_platform(db, &mut out);
+    }
+    out
+}
+
+fn incomplete_classpath(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
+    let (Some(workspace), Some(completeness), Some(_)) =
+        (db.workspace(), db.classpath_completeness(), db.classpath())
+    else {
+        return;
+    };
+    vlie_common::counters::record_check(DiagnosticKind::IncompleteClasspath);
+    let mut roots = BTreeMap::<SmolStr, BTreeSet<SmolStr>>::new();
+    for &id in workspace.files(db).iter() {
+        if !completeness.is_incomplete(db, id) {
+            continue;
+        }
+        let Some(file) = db.lookup_file(id) else {
+            continue;
+        };
+        let path = file.path(db);
+        let root = db
+            .module_assignments()
+            .and_then(|ma| {
+                ma.workspace_roots(db)
+                    .iter()
+                    .filter(|root| Path::new(path.as_str()).starts_with(root.as_str()))
+                    .max_by_key(|root| root.len())
+                    .cloned()
+            })
+            .unwrap_or_else(|| SmolStr::new("."));
+        roots.entry(root).or_default().insert(path.clone());
+    }
+    for (root, files) in roots {
+        out.push(CompilationDiagnostic {
+            module: descriptor_module(db, &root),
+            diagnostic: Diagnostic::of_compilation(
+                DiagnosticKind::IncompleteClasspath,
+                [root, smol_str::format_smolstr!("{}", files.len())],
+            ),
+        });
+    }
+}
+
+fn missing_platform(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
+    // Bootstrap installs both inputs, including an empty archive pool if no
+    // platform is found. Synthetic databases without a workspace classpath
+    // configuration have no installation to diagnose.
+    let (Some(workspace), Some(_), Some(classpath)) =
+        (db.workspace(), db.classpath_completeness(), db.classpath())
+    else {
+        return;
+    };
+    vlie_common::counters::record_check(DiagnosticKind::MissingPlatformLibrary);
+    let mut compilations = BTreeMap::<Option<CompilationId>, bool>::new();
+    for &id in workspace.files(db).iter() {
+        let Some(file) = db.lookup_file(id) else {
+            continue;
+        };
+        let kotlin = matches!(file.language(db), Language::Kotlin | Language::KotlinScript);
+        let compilation = db
+            .file_compilations()
+            .and_then(|fc| fc.compilation_of(db, id));
+        *compilations.entry(compilation).or_default() |= kotlin;
+    }
+    let mut missing_jdk = false;
+    let mut missing_stdlib = false;
+    for (id, kotlin) in compilations {
+        let compilation = id
+            .as_ref()
+            .and_then(|id| db.file_compilations()?.compilations(db).get(id));
+        let view = id.map_or(vlie_def::ClassViewKey::POOL, |id| {
+            vlie_def::ClassViewKey::of_compilation(db, id)
+        });
+        if !missing_jdk && compilation.is_none_or(|c| c.target_platform.uses_jvm()) {
+            missing_jdk = !vlie_def::archives_in(db, view)
+                .into_iter()
+                .any(|index| classpath.jars(db)[index as usize].jdk_platform);
+        }
+        // Unit identifies the stdlib independently of the archive's file name.
+        if kotlin && !missing_stdlib {
+            missing_stdlib = vlie_def::class_copy_named(db, view, "kotlin.Unit").is_none();
+        }
+    }
+    let missing = match (missing_jdk, missing_stdlib) {
+        (true, true) => "JDK and Kotlin stdlib",
+        (true, false) => "JDK",
+        (false, true) => "Kotlin stdlib",
+        (false, false) => return,
+    };
+    // One workspace configuration cause can affect every compilation. Use
+    // the root descriptor when the workspace has one root; a multi-root
+    // workspace has no single descriptor owning the shared fault.
+    let root = db.module_assignments().and_then(|ma| {
+        let roots = ma.workspace_roots(db);
+        (roots.len() == 1).then(|| roots.first()).flatten()
+    });
+    let label = root.cloned().unwrap_or_else(|| SmolStr::new("default"));
+    out.push(CompilationDiagnostic {
+        module: root.and_then(|root| descriptor_module(db, root)),
+        diagnostic: Diagnostic::of_compilation(
+            DiagnosticKind::MissingPlatformLibrary,
+            [label, SmolStr::new(missing)],
+        ),
+    });
+}
+
+fn descriptor_module(db: &dyn Db, root: &SmolStr) -> Option<SmolStr> {
+    let descriptors = db.compiler_options()?.descriptors(db);
+    if descriptors.contains_key(root) {
+        return Some(root.clone());
+    }
+    let root = Path::new(root.as_str());
+    descriptors
+        .iter()
+        .find(|(_, descriptor)| {
+            descriptor.parent() == Some(root) || **descriptor == root.join(".vlie/project.json")
+        })
+        .map(|(module, _)| module.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use salsa::Setter;
+    use vlie_salsa::{ClasspathCompleteness, ClasspathInput, ModuleAssignments, TestDb};
+
+    use super::*;
+
+    #[test]
+    fn root_counts_follow_membership_and_completeness() {
+        let mut fixture = TestDb::new();
+        let (_, first) = fixture.add_file_at("/one/A.java", "class A {}", Language::Java);
+        let (_, second) = fixture.add_file_at("/two/B.java", "class B {}", Language::Java);
+        fixture.seal_workspace();
+        let db = fixture.db_mut();
+        let modules = ModuleAssignments::new(db, Default::default(), Default::default());
+        modules
+            .set_workspace_roots(db)
+            .to(BTreeSet::from(["/one".into(), "/two".into()]));
+        db.set_module_assignments(modules);
+        let completeness = ClasspathCompleteness::new(db, BTreeSet::from([first, second]));
+        db.set_classpath_completeness(completeness);
+        let classpath = ClasspathInput::new(db, Vec::new().into());
+        db.set_classpath(classpath);
+        let found = configuration_diagnostics(db);
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[0].diagnostic.args[0], "/one");
+        assert_eq!(found[1].diagnostic.args[0], "/two");
+        assert_eq!(
+            found[2].diagnostic.kind,
+            DiagnosticKind::MissingPlatformLibrary
+        );
+        completeness.set_incomplete(db).to(BTreeSet::from([second]));
+        let found = configuration_diagnostics(db);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].diagnostic.args[0], "/two");
+    }
+    #[test]
+    fn platform_faults_follow_archives_and_workspace_membership() {
+        let mut fixture = TestDb::new();
+        let (_, java) = fixture.add_file_at("A.java", "class A {}", Language::Java);
+        let (_, kotlin) = fixture.add_file_at("B.kt", "class B", Language::Kotlin);
+        fixture.seal_workspace();
+        let db = fixture.db_mut();
+        let completeness = ClasspathCompleteness::new(db, BTreeSet::new());
+        db.set_classpath_completeness(completeness);
+        let classpath = ClasspathInput::new(db, Vec::new().into());
+        db.set_classpath(classpath);
+        let findings = configuration_diagnostics(db);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].diagnostic.args[1], "JDK and Kotlin stdlib");
+        let compilation = CompilationId {
+            module: "app".into(),
+            name: "commonMain".into(),
+        };
+        let comp = vlie_salsa::Compilation {
+            target_platform: vlie_common::TargetPlatform::Common,
+            ..Default::default()
+        };
+        let compilation_input = vlie_salsa::FileCompilations::builder(
+            BTreeMap::from([(kotlin, compilation.clone())]),
+            BTreeMap::from([(compilation, comp)]),
+        )
+        .new(db);
+        db.set_file_compilations(compilation_input);
+        let workspace = db.workspace().unwrap();
+        workspace.set_files(db).to(vec![kotlin].into());
+        let findings = configuration_diagnostics(db);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].diagnostic.args[1], "Kotlin stdlib");
+        workspace.set_files(db).to(vec![java].into());
+        assert_eq!(configuration_diagnostics(db)[0].diagnostic.args[1], "JDK");
+        classpath
+            .set_jars(db)
+            .to(vec![vlie_salsa::JarEntry::jdk_companion(
+                "fake.jar".into(),
+                [1; 16],
+            )]
+            .into());
+        assert!(configuration_diagnostics(db).is_empty());
+    }
+}
