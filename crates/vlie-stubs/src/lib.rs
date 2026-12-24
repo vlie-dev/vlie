@@ -10,6 +10,7 @@
 mod automatic_module;
 mod cache_writer;
 mod class_parser;
+mod class_references;
 mod class_stub;
 mod disk_cache;
 mod jar;
@@ -43,6 +44,9 @@ pub use class_stub::{
     ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeKind, TypeParam, TypeRef,
     Visibility, is_signature_polymorphic,
 };
+
+/// The outside classes an archive's class files name.
+pub use class_references::{ClassReferences, top_level_class_key};
 
 /// The Kotlin declaration model decoded from metadata, and the Kotlin
 /// library formats read for it.
@@ -103,9 +107,9 @@ pub use library_symbols::{
 };
 pub use queries::{
     ClassLocation, IndexBuilds, MergedClassIndex, StubDb, archive_service_providers,
-    classpath_class_index, classpath_jar_indexes, index_builds, jar_callable_index,
-    jar_class_index, jar_module, jar_module_name, jar_services, jar_symbol_index,
-    lookup_class_stub, service_providers, set_memo_capacity,
+    classpath_class_index, classpath_class_references, classpath_jar_indexes, index_builds,
+    jar_callable_index, jar_class_index, jar_class_references, jar_module, jar_module_name,
+    jar_services, jar_symbol_index, lookup_class_stub, service_providers, set_memo_capacity,
 };
 
 /// Disk cache for parsed stubs.

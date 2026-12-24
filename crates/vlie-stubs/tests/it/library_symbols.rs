@@ -310,3 +310,21 @@ fn a_renamed_facade_without_a_module_file_is_found() {
     assert_eq!(on("java.io.Serializable"), ["saved"]);
     assert_eq!(on("java.lang.Integer"), [""; 0]);
 }
+
+/// A real archive's class files name the platform classes they use and not
+/// the archive's own classes, and a second database reads the stored set.
+#[test]
+fn an_archives_class_files_name_outside_classes() {
+    let entry = entry_of("java-fixtures.jar");
+    let read = || {
+        let db = VlieDatabase::new();
+        vlie_stubs::jar_class_references(&db, entry.jar_id(&db))
+    };
+    let references = read();
+    let names = |binary| references.may_name(vlie_stubs::top_level_class_key(binary));
+    assert!(names("java/lang/Object"));
+    assert!(!names("com/example/Box"));
+    assert!(!names("com/example/Absent"));
+    vlie_stubs::flush_stub_cache();
+    assert_eq!(read(), references);
+}
