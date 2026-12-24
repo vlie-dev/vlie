@@ -10,8 +10,9 @@ revised: 2026-12-20
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/lsp/tests.rs]
 
 Find references on a private symbol within a single file MUST answer in under 20 ms.
 

@@ -9,6 +9,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use super::{Class, REQUEST_TIMEOUT, report};
+use crate::facts::schema::Pos;
 use crate::lsp_client::Client;
 
 /// How one method's request is built.
@@ -22,9 +23,19 @@ pub(super) enum Shape {
     WholeRange,
     /// The document and the range of one position.
     Range,
+    /// A references request at a private member or local of the document,
+    /// which the project's facts choose.
+    PrivateSymbol,
 }
 
-/// Every method measured, with its class and request shape.
+/// The name of the references request on a private symbol in the figures.
+pub(super) const PRIVATE_REFERENCES: &str = "textDocument/references (private)";
+
+/// The figure counting, over all runs, the private-references requests that
+/// got no valid answer.
+pub(super) const FAILED_LOOKUPS: &str = "failed lookups textDocument/references (private)";
+
+/// Every request measured, named by its method, with its class and shape.
 pub(super) const METHODS: &[(&str, Class, Shape)] = &[
     (
         "textDocument/documentSymbol",
@@ -85,6 +96,13 @@ pub(super) const METHODS: &[(&str, Class, Shape)] = &[
     ("textDocument/diagnostic", Class::Semantics, Shape::Document),
     ("textDocument/completion", Class::Typing, Shape::Position),
     ("textDocument/signatureHelp", Class::Typing, Shape::Position),
+    // Ahead of the workspace request, whose positions could otherwise
+    // compute a private symbol's answer first.
+    (
+        PRIVATE_REFERENCES,
+        Class::PrivateReferences,
+        Shape::PrivateSymbol,
+    ),
     ("textDocument/references", Class::Workspace, Shape::Position),
     ("workspace/symbol", Class::Workspace, Shape::Position),
 ];
@@ -97,25 +115,82 @@ pub(super) struct Sampled {
     /// The error replies of each method with a hard limit, which are left
     /// out of its latencies: a fast error isn't a fast answer.
     pub errors: BTreeMap<&'static str, usize>,
+    /// The private-references requests that got no valid answer.
+    pub failed_lookups: usize,
 }
 
-/// Send every method's requests for the open document `uri`.
+impl Sampled {
+    /// Keeps one request's latency. A private-references answer must also be
+    /// a list of places in the asked document, `uri`, that holds `here`: javac
+    /// resolved a use there, so any other answer is wrong, however fast.
+    pub(super) fn keep(
+        &mut self,
+        (name, class): (&'static str, Class),
+        took: f64,
+        answer: &std::result::Result<Value, Value>,
+        uri: &str,
+        here: &Value,
+    ) {
+        if class == Class::PrivateReferences && !answers_at(answer, uri, here) {
+            self.failed_lookups += 1;
+        }
+        self.samples.entry(name).or_default().push(took);
+    }
+}
+
+/// Whether a references answer lists only places in `uri`, one of which holds
+/// the position `here`.
+fn answers_at(answer: &std::result::Result<Value, Value>, uri: &str, here: &Value) -> bool {
+    let at = |position: &Value| Some((position["line"].as_u64()?, position["character"].as_u64()?));
+    let Ok(Value::Array(found)) = answer else {
+        return false;
+    };
+    let holds = |location: &Value| {
+        let range = &location["range"];
+        match (at(&range["start"]), at(here), at(&range["end"])) {
+            (Some(start), Some(here), Some(end)) => start <= here && here < end,
+            _ => false,
+        }
+    };
+    found.iter().all(|location| location["uri"] == uri) && found.iter().any(holds)
+}
+
+/// Send every method's requests for the open document `uri`, asking for
+/// references to a private symbol at each of `private`.
 pub(super) fn sample(
     client: &mut Client,
     uri: &str,
     text: &str,
     positions: usize,
+    private: &[Pos],
 ) -> Result<Sampled> {
     let at = identifiers(text, positions);
     let whole = json!({"start": {"line": 0, "character": 0}, "end": position(text, text.len())});
     let mut sampled = Sampled::default();
-    for &(method, class, shape) in METHODS {
-        let points: Vec<usize> = match shape {
-            Shape::Document | Shape::WholeRange => vec![0; positions.clamp(1, 5)],
-            Shape::Position | Shape::Range => at.clone(),
+    for &(name, class, shape) in METHODS {
+        // Each point's byte offset, for the request that names a word, and
+        // its protocol position.
+        let points: Vec<(usize, Value)> = match shape {
+            Shape::Document | Shape::WholeRange => {
+                vec![(0, position(text, 0)); positions.clamp(1, 5)]
+            }
+            Shape::Position | Shape::Range => at
+                .iter()
+                .map(|&offset| (offset, position(text, offset)))
+                .collect(),
+            Shape::PrivateSymbol => private
+                .iter()
+                .map(|at| {
+                    let here = json!({"line": at.line(), "character": at.character()});
+                    (0, here)
+                })
+                .collect(),
         };
-        for offset in points {
-            let here = position(text, offset);
+        let method = match shape {
+            Shape::PrivateSymbol => "textDocument/references",
+            _ => name,
+        };
+        for (offset, here) in points {
             let document = json!({"uri": uri});
             let params = match (method, shape) {
                 ("workspace/symbol", _) => {
@@ -138,7 +213,7 @@ pub(super) fn sample(
                 }
                 (_, Shape::Document) => json!({"textDocument": document}),
                 (_, Shape::WholeRange) => json!({"textDocument": document, "range": whole}),
-                (_, Shape::Position | Shape::Range) => {
+                (_, Shape::Position | Shape::Range | Shape::PrivateSymbol) => {
                     json!({"textDocument": document, "position": here})
                 }
             };
@@ -156,14 +231,16 @@ pub(super) fn sample(
             // A workspace answer is a list a user waits on whole, so it's
             // timed to its last byte (REQ-3932).
             let took = match class {
-                Class::Workspace => response.to_last_byte(),
+                Class::PrivateReferences | Class::Workspace => response.to_last_byte(),
                 _ => response.latency(),
             };
-            sampled
-                .samples
-                .entry(method)
-                .or_default()
-                .push(took.as_secs_f64());
+            sampled.keep(
+                (name, class),
+                took.as_secs_f64(),
+                &response.result,
+                uri,
+                &here,
+            );
         }
     }
     Ok(sampled)
@@ -303,11 +380,11 @@ mod tests {
             ("file:///Crate.kt", "class Crate { val weight = 1 }"),
         ] {
             let asked = identifiers(text, 20).len();
-            let answered = sample(&mut server(false), uri, text, 20).unwrap();
+            let answered = sample(&mut server(false), uri, text, 20, &[]).unwrap();
             assert_eq!(answered.samples["textDocument/hover"].len(), asked, "{uri}");
             assert!(answered.errors.is_empty(), "{uri}");
 
-            let failed = sample(&mut server(true), uri, text, 20).unwrap();
+            let failed = sample(&mut server(true), uri, text, 20, &[]).unwrap();
             assert!(!failed.samples.contains_key("textDocument/hover"), "{uri}");
             assert_eq!(failed.errors["textDocument/hover"], asked, "{uri}");
             assert_eq!(
