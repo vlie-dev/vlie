@@ -84,7 +84,38 @@ pub fn to_workspace_edit(
     transaction: &RefactoringTransaction,
     cx: &EditContext,
 ) -> Result<WorkspaceEdit, ResponseError> {
-    let mut convert = Converter::new(db, &cx.uris, cx.encoding);
+    WorkspaceEditConverter::new(db, cx).convert(transaction)
+}
+
+/// Converts related transactions using one URI and line index per file.
+pub struct WorkspaceEditConverter<'a> {
+    convert: Converter<'a>,
+    context: &'a EditContext,
+}
+
+impl<'a> WorkspaceEditConverter<'a> {
+    /// Use the same client capabilities and document snapshot for a batch.
+    pub fn new(db: &'a VlieDatabase, context: &'a EditContext) -> Self {
+        Self {
+            convert: Converter::new(db, &context.uris, context.encoding),
+            context,
+        }
+    }
+
+    /// Convert one validated transaction in the batch.
+    pub fn convert(
+        &mut self,
+        transaction: &RefactoringTransaction,
+    ) -> Result<WorkspaceEdit, ResponseError> {
+        workspace_edit(&mut self.convert, transaction, self.context)
+    }
+}
+
+fn workspace_edit(
+    convert: &mut Converter<'_>,
+    transaction: &RefactoringTransaction,
+    cx: &EditContext,
+) -> Result<WorkspaceEdit, ResponseError> {
     if !transaction.creates.is_empty() && !cx.takes("create") {
         return Err(failed("the editor can't create the files this edit needs"));
     }
@@ -121,7 +152,7 @@ pub fn to_workspace_edit(
             continue;
         }
         let uri = convert.file(file_edit.file)?.0.clone();
-        let edits = text_edits(&mut convert, file_edit)?;
+        let edits = text_edits(convert, file_edit)?;
         if let Some(changes) = &mut changes {
             changes.insert(uri, edits);
         } else {

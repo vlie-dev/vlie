@@ -22,6 +22,7 @@ use vlie_formatter::imports::{ImportKey, ImportLayout};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 
+use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
 /// One import declaration.
@@ -185,14 +186,58 @@ impl ImportBlock {
     /// The index of the import whose declaration `range` touches, as an
     /// unused-import diagnostic reports it.
     pub fn at(&self, range: TextRange) -> Option<usize> {
-        self.imports.iter().position(|import| {
-            import
-                .statement
-                .intersect(range)
-                .is_some_and(|i| !i.is_empty())
-                || import.statement.contains_range(range)
-                || range.contains_range(import.statement)
-        })
+        let start = self
+            .imports
+            .partition_point(|import| import.statement.end() < range.start());
+        self.imports[start..]
+            .iter()
+            .take_while(|import| import.statement.start() <= range.end())
+            .position(|import| {
+                import
+                    .statement
+                    .intersect(range)
+                    .is_some_and(|i| !i.is_empty())
+                    || import.statement.contains_range(range)
+                    || range.contains_range(import.statement)
+            })
+            .map(|i| start + i)
+    }
+
+    /// The deletion for one unused-import fix, including its line and a
+    /// trailing blank line if the deletion empties the block.
+    pub(crate) fn remove_one(&self, text: &str, range: TextRange) -> Option<TextRange> {
+        let index = self.at(range)?;
+        Some(self.removal_range(text, index, self.imports.len() == 1))
+    }
+
+    fn removal_range(&self, text: &str, index: usize, emptied: bool) -> TextRange {
+        let line = self.imports[index].line;
+        if emptied && index + 1 == self.imports.len() {
+            let rest = &text[usize::from(line.end())..];
+            if let Some(blank) = ["\r\n", "\n"].into_iter().find(|nl| rest.starts_with(nl)) {
+                return TextRange::new(line.start(), line.end() + TextSize::of(blank));
+            }
+        }
+        line
+    }
+
+    /// The formatted insertion of one type import into this block.
+    pub(crate) fn add_one(
+        &self,
+        text: &str,
+        fqn: &SmolStr,
+        options: &FormatOptions,
+    ) -> Option<(TextRange, String)> {
+        self.edit(text, &[], std::slice::from_ref(fqn), options.imports)
+            .map(|(range, insert)| {
+                crate::formatting::normalize_generated_edit(
+                    text,
+                    range,
+                    insert,
+                    self.language,
+                    options,
+                )
+            })
     }
 
     /// The one edit that removes the imports at the indices `remove`, each
@@ -236,22 +281,11 @@ impl ImportBlock {
         // A block that empties takes the blank line after it along, so the
         // header isn't left with two.
         let emptied = kept.is_empty() && add.is_empty() && repathed.is_empty();
-        let last = self.imports.len().checked_sub(1);
         let mut ops: Vec<(TextRange, String)> = removed
             .iter()
-            .filter_map(|&i| Some((i, self.imports.get(i)?)))
-            .map(|(i, import)| {
-                let mut line = import.line;
-                let rest = &text[usize::from(line.end())..];
-                let blank = ["\r\n", "\n"].into_iter().find(|nl| rest.starts_with(nl));
-                if emptied
-                    && Some(i) == last
-                    && let Some(blank) = blank
-                {
-                    line = TextRange::new(line.start(), line.end() + TextSize::of(blank));
-                }
-                (line, String::new())
-            })
+            .copied()
+            .filter(|&i| i < self.imports.len())
+            .map(|i| (self.removal_range(text, i, emptied), String::new()))
             .collect();
         let mut adds: Vec<_> = add
             .iter()
@@ -487,20 +521,11 @@ pub fn import_transaction(
     db: &dyn Db,
     file: SourceFile,
     fqn: &str,
-    options: &crate::formatting::FormatOptions,
+    options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     let block = ImportBlock::of(db, file);
     let mut transaction = RefactoringTransaction::new(format!("Import '{fqn}'"));
-    if let Some((range, text)) =
-        block.edit(file.content(db), &[], &[SmolStr::new(fqn)], options.imports)
-    {
-        let (range, text) = crate::formatting::normalize_generated_edit(
-            file.content(db),
-            range,
-            text,
-            file.language(db),
-            options,
-        );
+    if let Some((range, text)) = block.add_one(file.content(db), &SmolStr::new(fqn), options) {
         transaction.edit(db, file.file_id(db), range, text)?;
     }
     transaction.validate(db)

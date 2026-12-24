@@ -29,9 +29,12 @@ use crate::library::{
     LibraryDocument, extracted_document_path, extracted_root, library_document_at,
 };
 
+mod validation;
+pub(crate) use validation::FileValidator;
+
 /// One replacement of the text at `range`, in the file's text as it was
 /// when the edit was computed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TextEdit {
     /// The range replaced.
     pub range: TextRange,
@@ -327,36 +330,11 @@ impl RefactoringTransaction {
     /// had.
     pub fn validate(mut self, db: &dyn Db) -> Result<Self, TransactionError> {
         for file_edit in &mut self.file_edits {
-            let file = file_edit.file;
-            let source = db
-                .lookup_file(file)
-                .ok_or(TransactionError::MissingFile(file))?;
-            let text = source.content(db);
-            if ContentHash::of(text) != file_edit.content_hash {
-                return Err(TransactionError::StaleContent(file));
+            let source = FileValidator::new(db, file_edit.file)?;
+            if source.content_hash() != file_edit.content_hash {
+                return Err(TransactionError::StaleContent(file_edit.file));
             }
-            file_edit
-                .edits
-                .sort_by_key(|e| (e.range.start(), e.range.end()));
-            file_edit.edits.dedup();
-            for pair in file_edit.edits.windows(2) {
-                let (first, second) = (pair[0].range, pair[1].range);
-                if pair[0].overlaps(&pair[1]) {
-                    return Err(TransactionError::Overlap {
-                        file,
-                        first,
-                        second,
-                    });
-                }
-            }
-            let patched = checked_apply(text, &file_edit.edits)
-                .ok_or(TransactionError::StaleContent(file))?;
-            let language = source.language(db);
-            if syntax_errors(source.path(db), &patched, language)
-                > vlie_parser::queries::full_cst(db, source).errors.len()
-            {
-                return Err(TransactionError::BreaksSyntax(file));
-            }
+            source.validate(&mut file_edit.edits)?;
         }
         for &file in &self.deletes {
             if db.lookup_file(file).is_none() {

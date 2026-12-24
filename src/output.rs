@@ -11,7 +11,6 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use rustc_hash::FxHashMap;
 use vlie_common::{DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
 
@@ -299,47 +298,26 @@ impl OutputFormat {
     }
 }
 
-/// Resolve each diagnostic action before the check releases its database.
-/// The default edit context uses canonical file URIs and UTF-16 positions,
-/// and `options` are the format settings of `file`. Reuse validated import
-/// edits across diagnostics in this file view through `import_edits`.
-pub(crate) fn quick_fixes(
+/// Resolve the diagnostic actions together before the check releases its database.
+pub(crate) fn quick_fixes<'a>(
     db: &vlie_salsa::VlieDatabase,
     file: vlie_salsa::SourceFile,
-    diagnostic: &vlie_common::Diagnostic,
+    diagnostics: impl ExactSizeIterator<Item = &'a vlie_common::Diagnostic>,
     options: &vlie_formatter::FormatOptions,
-    import_edits: &mut FxHashMap<String, Option<serde_json::Value>>,
-) -> Vec<serde_json::Value> {
-    use vlie_service::fixes::{ActionKind, FixData, code_actions, compute_fix};
-    let actions = code_actions(
-        db,
-        file,
-        None,
-        std::slice::from_ref(diagnostic),
-        &[],
-        &|kind| kind == ActionKind::QuickFix,
-        &|| options.imports,
-    );
+) -> Vec<Vec<serde_json::Value>> {
     let context = vlie_lsp::edits::EditContext::default();
-    let resolve = |data: &FixData| {
-        let tx = compute_fix(db, file, data, options).ok()?;
-        let edit = vlie_lsp::edits::to_workspace_edit(db, &tx, &context).ok()?;
-        Some(serde_json::json!(edit))
-    };
-    actions
-        .into_iter()
-        .filter_map(|action| {
-            let edit = if let FixData::AddImport { fqn } = &action.data {
-                import_edits
-                    .entry(fqn.to_string())
-                    .or_insert_with(|| resolve(&action.data))
-                    .clone()
-            } else {
-                resolve(&action.data)
-            }?;
-            Some(serde_json::json!({"title":action.title, "edit":edit}))
-        })
-        .collect()
+    let mut converter = vlie_lsp::edits::WorkspaceEditConverter::new(db, &context);
+    vlie_service::fixes::resolve_quick_fixes(db, file, diagnostics, options, |tx| {
+        serde_json::to_value(converter.convert(tx).ok()?).ok()
+    })
+    .into_iter()
+    .map(|fixes| {
+        fixes
+            .into_iter()
+            .map(|(title, edit)| serde_json::json!({"title": title, "edit": edit}))
+            .collect()
+    })
+    .collect()
 }
 
 /// Render one JSON object per diagnostic, including validated fixes (REQ-9801).

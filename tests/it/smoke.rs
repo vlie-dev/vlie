@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::process::Command;
 
 /// REQ-9962: `vlie`, `vlie version` and `vlie --version` print the one line
@@ -495,36 +496,60 @@ fn check_json_fixes_follow_the_projects_format_settings() {
     assert!(text.contains(r"import p.Single;\n\n"), "{text}");
 }
 
-/// REQ-9801: repeated occurrences of one missing import share the work of
-/// preparing its edit, while each diagnostic carries the edit.
+/// REQ-9801: repeated imports share an edit, with separate edits per type and candidate.
 #[test]
 fn check_json_reuses_identical_import_fixes() {
+    check_json_import_work(false);
+}
+
+/// REQ-9801: alternative qualifications share validation across independent sites.
+#[test]
+fn check_json_batches_qualification_fixes() {
+    check_json_import_work(true);
+}
+
+fn check_json_import_work(qualify: bool) {
     use std::fmt::Write as _;
 
     const OCCURRENCES: usize = 24;
-    for (extension, language, declaration, package) in [
-        (
-            "java",
-            "java",
-            "package p;\npublic class Single {}\n",
-            "package q;\n",
-        ),
-        ("kt", "kotlin", "package p\nclass Single\n", "package q\n"),
-    ] {
+    let candidates: &[_] = if qualify {
+        &["p", "r", "s"]
+    } else {
+        &["p", "r"]
+    };
+    for (extension, language, terminator) in [("java", "java", ";"), ("kt", "kotlin", "")] {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
-        std::fs::create_dir(root.join("p")).unwrap();
-        std::fs::write(root.join(format!("p/Single.{extension}")), declaration).unwrap();
-        let mut source = format!("{package}class A {{\n");
+        let mut source = format!("package q{terminator}\n");
+        for &package in candidates {
+            std::fs::create_dir(root.join(package)).unwrap();
+            for name in ["Single", "Other"] {
+                let visibility = if language == "java" { "public " } else { "" };
+                std::fs::write(
+                    root.join(format!("{package}/{name}.{extension}")),
+                    format!("package {package}{terminator}\n{visibility}class {name} {{}}\n"),
+                )
+                .unwrap();
+            }
+        }
+        if qualify {
+            source.push_str(&format!(
+                "import missing.Single{terminator}\nimport missing.Other{terminator}\n"
+            ));
+        }
+        source.push_str("class A {\n");
+        let first_use = source.lines().count();
         for index in 0..OCCURRENCES {
-            if language == "java" {
-                writeln!(source, "  Object use{index}() {{ return new Single(); }}").unwrap();
-            } else {
-                writeln!(source, "  fun use{index}() = Single()").unwrap();
+            for name in ["Single", "Other"] {
+                if language == "java" {
+                    writeln!(source, "  void use{name}{index}() {{ new {name}(); }}").unwrap();
+                } else {
+                    writeln!(source, "  fun use{name}{index}(value: {name}) {{}}").unwrap();
+                }
             }
         }
         source.push_str("}\n");
-        std::fs::write(root.join(format!("A.{extension}")), source).unwrap();
+        std::fs::write(root.join(format!("A.{extension}")), &source).unwrap();
         let model = serde_json::json!({"version": 2, "modules": [{
             "id": ":app", "path": ".",
             "source_roots": [{"path": ".", "kind": "source", "language": language}],
@@ -533,43 +558,184 @@ fn check_json_reuses_identical_import_fixes() {
         std::fs::create_dir(root.join(".vlie")).unwrap();
         std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
 
-        let check = |format| {
-            let output = Command::new(crate::vlie_bin())
-                .args(["check", "--no-sync", "--jobs", "1", "--format", format])
-                .arg(root)
-                .env("VLIE_PHASES", "1")
-                .env("VLIE_STORE", "0")
-                .output()
-                .expect("run vlie check");
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert_eq!(output.status.code(), Some(1), "{language}: {stderr}");
-            let lexed = stderr
-                .split_whitespace()
-                .find_map(|field| field.strip_prefix("files_lexed="))
-                .expect("lexing work count")
-                .parse::<usize>()
-                .unwrap();
-            (output.stdout, lexed)
-        };
-        let (_, diagnostics_lexed) = check("compact");
-        let (json, with_fixes_lexed) = check("json");
-        let diagnostics: Vec<serde_json::Value> = std::str::from_utf8(&json)
-            .unwrap()
+        let (_, diagnostics_lexed) = check_fix_work(root, "compact");
+        let (json, with_fixes_lexed) = check_fix_work(root, "json");
+        let mut uses = 0;
+        for diagnostic in json
             .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(diagnostics.len(), OCCURRENCES, "{language}");
-        let first = &diagnostics[0]["fixes"];
-        assert_eq!(first.as_array().unwrap().len(), 1);
-        assert_eq!(first[0]["title"], "Import 'p.Single'");
-        assert!(first[0]["edit"]["changes"].is_object());
-        assert!(diagnostics.iter().all(|d| d["fixes"] == *first));
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        {
+            let range = &diagnostic["range"];
+            let line = range["start"]["line"].as_u64().unwrap() as usize;
+            if line < first_use {
+                continue;
+            }
+            uses += 1;
+            let start = range["start"]["character"].as_u64().unwrap() as usize;
+            let end = range["end"]["character"].as_u64().unwrap() as usize;
+            let name = &source.lines().nth(line).unwrap()[start..end];
+            assert!(
+                ["Single", "Other"].contains(&name),
+                "{language}: {diagnostic}"
+            );
+            let fixes = diagnostic["fixes"].as_array().unwrap();
+            assert_eq!(fixes.len(), candidates.len(), "{language}: {diagnostic}");
+            for (fix, package) in fixes.iter().zip(candidates) {
+                let fqn = format!("{package}.{name}");
+                let changes = fix["edit"]["changes"].as_object().unwrap();
+                assert_eq!(changes.len(), 1);
+                let edits = changes.values().next().unwrap().as_array().unwrap();
+                assert_eq!(edits.len(), 1);
+                if qualify {
+                    assert_eq!(fix["title"], format!("Qualify as '{fqn}'"));
+                    assert_eq!(edits[0]["range"], *range);
+                    assert_eq!(edits[0]["newText"], fqn);
+                } else {
+                    assert_eq!(fix["title"], format!("Import '{fqn}'"));
+                    assert_eq!(
+                        edits[0]["newText"].as_str().unwrap().trim(),
+                        format!("import {fqn}{terminator}")
+                    );
+                }
+            }
+        }
+        assert_eq!(uses, 2 * OCCURRENCES, "{language}");
+        // Four distinct imports each need formatting and validation. The
+        // three qualification candidates per site share three validation passes.
+        let expected = if qualify { 3 } else { 8 };
+        let extra = with_fixes_lexed.saturating_sub(diagnostics_lexed);
         assert!(
-            with_fixes_lexed <= diagnostics_lexed + 2,
-            "{language} import fixes lexed the file {} extra times",
-            with_fixes_lexed.saturating_sub(diagnostics_lexed),
+            extra <= expected,
+            "{language} fixes lexed the file {extra} extra times"
         );
     }
+}
+
+fn check_fix_work(root: &Path, format: &str) -> (String, usize) {
+    let output = Command::new(crate::vlie_bin())
+        .args([
+            "check",
+            "--no-sync",
+            "--jobs",
+            "1",
+            "--min-severity",
+            "error",
+            "--format",
+            format,
+        ])
+        .arg(root)
+        .env_remove("JAVA_HOME")
+        .env("VLIE_PHASES", "1")
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("run vlie check");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    let lexed = stderr
+        .split_whitespace()
+        .find_map(|field| field.strip_prefix("files_lexed="))
+        .expect("lexing work count")
+        .parse::<usize>()
+        .unwrap();
+    (String::from_utf8(output.stdout).unwrap(), lexed)
+}
+
+/// REQ-9801: imports can be removed and library calls rewritten at many
+/// independent sites without lexing the whole file per diagnostic.
+#[test]
+fn check_json_batches_removals_and_replacements() {
+    use std::fmt::Write as _;
+
+    const OCCURRENCES: usize = 24;
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    write_source(
+        root,
+        ".vlie.toml",
+        "[lint.rules]\nJ50001 = \"error\"\nJ54001 = \"error\"\n",
+    );
+    write_source(
+        root,
+        "java/lang/Object.java",
+        "package java.lang; public class Object {}",
+    );
+    write_source(
+        root,
+        "java/lang/String.java",
+        "package java.lang; public class String {}",
+    );
+    write_source(
+        root,
+        "java/lang/Integer.java",
+        "package java.lang; public class Integer {
+            public static Integer valueOf(String value) { return null; }
+            public static int parseInt(String value) { return 0; }
+            public int intValue() { return 0; }
+        }",
+    );
+    let mut source = String::new();
+    for index in 0..OCCURRENCES {
+        write_source(
+            root,
+            &format!("p/Unused{index}.java"),
+            &format!("package p; public class Unused{index} {{}}\n"),
+        );
+        writeln!(source, "import p.Unused{index};").unwrap();
+    }
+    source.push_str("class A {\n");
+    for index in 0..OCCURRENCES {
+        writeln!(
+            source,
+            "  int f{index}(String value) {{ return Integer.valueOf(value).intValue(); }}"
+        )
+        .unwrap();
+    }
+    source.push_str("}\n");
+    write_source(root, "A.java", &source);
+
+    let (_, compact_lexed) = check_fix_work(root, "compact");
+    let (json, json_lexed) = check_fix_work(root, "json");
+    let mut removals = 0;
+    let mut replacements = 0;
+    for line in json.lines() {
+        let diagnostic: serde_json::Value = serde_json::from_str(line).unwrap();
+        let fixes = diagnostic["fixes"].as_array().unwrap();
+        assert_eq!(fixes.len(), 1, "{diagnostic}");
+        let files = fixes[0]["edit"]["changes"].as_object().unwrap();
+        assert_eq!(files.len(), 1);
+        let edits = files.values().next().unwrap().as_array().unwrap();
+        assert_eq!(edits.len(), 1);
+        let edit = &edits[0];
+        match diagnostic["code"].as_str().unwrap() {
+            "J50001" => {
+                removals += 1;
+                let start = diagnostic["range"]["start"]["line"].as_u64().unwrap();
+                assert_eq!(
+                    edit["range"]["start"],
+                    serde_json::json!({"line": start, "character": 0})
+                );
+                assert_eq!(
+                    edit["range"]["end"],
+                    serde_json::json!({"line": start + 1, "character": 0})
+                );
+                assert_eq!(edit["newText"], "");
+            }
+            "J54001" => {
+                replacements += 1;
+                assert_eq!(edit["range"], diagnostic["range"]);
+                assert_eq!(edit["newText"], "Integer.parseInt(value)");
+            }
+            _ => panic!("unexpected diagnostic: {diagnostic}"),
+        }
+    }
+    assert_eq!(removals, OCCURRENCES);
+    assert_eq!(replacements, OCCURRENCES);
+    let extra = json_lexed.saturating_sub(compact_lexed);
+    // Consecutive import lines touch, so they use two disjoint groups.
+    assert!(
+        extra <= 2,
+        "removals and replacements lexed the file {extra} extra times"
+    );
 }
 
 /// REQ-3313: the import fix of `vlie check --format json` places the import

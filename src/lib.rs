@@ -1277,7 +1277,7 @@ impl Reporter<'_> {
         let path = relativize(self.vfs.file_path(file_id), self.project_root);
         let source = sf.content(self.db).clone();
         let language = sf.language(self.db);
-        let mut import_edits = rustc_hash::FxHashMap::default();
+        let start = out.len();
         for diagnostic in report.diagnostics.iter().cloned() {
             let base = vlie_salsa::diagnostic_level(self.db, file_id, diagnostic.kind);
             let Some(severity) = reported_severity(
@@ -1294,16 +1294,7 @@ impl Reporter<'_> {
                 source: source.clone(),
                 language,
                 related: resolve_related(self.db, self.vfs, self.project_root, &diagnostic),
-                fixes: if self.fixes && !report.partial {
-                    let options = fmt::options_or_default(
-                        self.formats,
-                        self.vfs.file_path(file_id),
-                        language,
-                    );
-                    output::quick_fixes(self.db, sf, &diagnostic, &options, &mut import_edits)
-                } else {
-                    Vec::new()
-                },
+                fixes: Vec::new(),
                 diagnostic,
                 partial: report.partial,
                 severity,
@@ -1311,6 +1302,20 @@ impl Reporter<'_> {
                 module: None,
             };
             out.push((file_id, reported));
+        }
+        let shown = &mut out[start..];
+        if self.fixes && !report.partial && !shown.is_empty() {
+            let options =
+                fmt::options_or_default(self.formats, self.vfs.file_path(file_id), language);
+            let fixes = output::quick_fixes(
+                self.db,
+                sf,
+                shown.iter().map(|(_, d)| &d.diagnostic),
+                &options,
+            );
+            for ((_, diagnostic), fixes) in shown.iter_mut().zip(fixes) {
+                diagnostic.fixes = fixes;
+            }
         }
     }
 }

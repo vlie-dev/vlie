@@ -565,7 +565,7 @@ impl FixProvider for Panicking {
         &[Language::Java]
     }
 
-    fn offer(&self, _: &dyn Db, _: SourceFile, _: &Diagnostic) -> Vec<(String, FixData)> {
+    fn offer(&self, _: &mut QuickFixContext<'_>, _: &Diagnostic) -> Vec<(String, FixData)> {
         panic!("a broken provider")
     }
 
@@ -743,7 +743,7 @@ impl FixProvider for InsertMember {
         &[Language::Java]
     }
 
-    fn offer(&self, _: &dyn Db, _: SourceFile, _: &Diagnostic) -> Vec<(String, FixData)> {
+    fn offer(&self, _: &mut QuickFixContext<'_>, _: &Diagnostic) -> Vec<(String, FixData)> {
         Vec::new()
     }
 
@@ -932,6 +932,57 @@ fn replace_text_offers_only_the_rewrite_a_diagnostic_carries() {
         crate::transaction::apply(text, &tx.file_edits[0].edits),
         "class A { int f(String s) { return Integer.parseInt(s); } }"
     );
+}
+
+#[test]
+fn eager_fixes_share_an_import_and_isolate_invalid_sites() {
+    let text = "class A { int a() { return 0; } int b() { return 1; } int c() { return 2; } }";
+    let (db, file) = TestDb::single_java(text);
+    let diagnostic = |old: &str, replacement: &str| {
+        let start = text.find(old).unwrap();
+        let range = TextRange::new(
+            TextSize::of(&text[..start]),
+            TextSize::of(&text[..start + old.len()]),
+        );
+        Diagnostic::new(DiagnosticKind::ManualHashCombination, range).with_replacement(
+            vlie_common::TextReplacement {
+                range,
+                text: replacement.into(),
+                title: "Rewrite".into(),
+                names: Box::new([vlie_common::TypeName {
+                    at: 0,
+                    fqn: "java.util.Objects".into(),
+                    import: true,
+                }]),
+            },
+        )
+    };
+    let shown = [
+        diagnostic("0", "Objects.hash(0)"),
+        diagnostic("1", "Objects.hash("),
+        diagnostic("2", "Objects.hash(2)"),
+    ];
+    let edits = resolve_quick_fixes(
+        db.db(),
+        file,
+        shown.iter(),
+        &FormatOptions::default(),
+        |tx| Some(crate::transaction::apply(text, &tx.file_edits[0].edits)),
+    );
+    for (index, original, replacement) in [(0, "0", "Objects.hash(0)"), (2, "2", "Objects.hash(2)")]
+    {
+        assert_eq!(
+            edits[index],
+            [(
+                "Rewrite".to_owned(),
+                format!(
+                    "import java.util.Objects;\n\n{}",
+                    text.replacen(original, replacement, 1)
+                )
+            )],
+        );
+    }
+    assert!(edits[1].is_empty());
 }
 
 #[test]

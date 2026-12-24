@@ -16,13 +16,15 @@ use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{Db, SourceFile};
 
 mod organize;
+mod quick;
 
 pub use organize::organized_text;
 use organize::removable_imports;
+pub use quick::{QuickFixContext, resolve_quick_fixes};
 
 use crate::formatting::{FormatOptions, ImportLayout};
 use crate::importable;
-use crate::imports::{ImportBlock, declares_top_level};
+use crate::imports::ImportBlock;
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
@@ -62,7 +64,7 @@ impl ActionKind {
 }
 
 /// The fix an action applies, as the editor hands it back to resolve.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "fix", rename_all = "camelCase")]
 pub enum FixData {
     /// Import the type `fqn`.
@@ -199,8 +201,7 @@ pub trait FixProvider: Sync {
     /// title and its data.
     fn offer(
         &self,
-        _db: &dyn Db,
-        _file: SourceFile,
+        _context: &mut QuickFixContext<'_>,
         _diagnostic: &Diagnostic,
     ) -> Vec<(String, FixData)> {
         Vec::new()
@@ -230,15 +231,17 @@ pub trait FixProvider: Sync {
         Vec::new()
     }
 
-    /// The transaction applying `data` to `file`, or `None` for data
-    /// another provider offered.
+    /// The transaction for a source action or refactoring, or `None`
+    /// for data another provider offered.
     fn compute(
         &self,
-        db: &dyn Db,
-        file: SourceFile,
-        data: &FixData,
-        options: &FormatOptions,
-    ) -> Option<Result<RefactoringTransaction, TransactionError>>;
+        _db: &dyn Db,
+        _file: SourceFile,
+        _data: &FixData,
+        _options: &FormatOptions,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        None
+    }
 }
 
 /// Every fix the server offers. Adding a fix adds one provider here.
@@ -308,28 +311,8 @@ fn actions_of(
     let serves = |provider: &&&dyn FixProvider| {
         wanted(provider.kind()) && provider.languages().contains(&language)
     };
-    let mut actions = Vec::new();
-    for (index, diagnostic) in diagnostics.iter().enumerate() {
-        let start = actions.len();
-        let providers = registry.iter().filter(serves).filter(|provider| {
-            provider.kind() == ActionKind::QuickFix && provider.codes().contains(&diagnostic.kind)
-        });
-        for provider in providers {
-            let offer = || provider.offer(db, file, diagnostic);
-            for (title, data) in offered(offer, diagnostic.code()) {
-                actions.push(CodeAction {
-                    title,
-                    kind: ActionKind::QuickFix,
-                    diagnostic: Some(index),
-                    preferred: false,
-                    data,
-                });
-            }
-        }
-        if actions.len() == start + 1 {
-            actions[start].preferred = true;
-        }
-    }
+    let mut context = QuickFixContext::new(db, file);
+    let mut actions = quick_actions(registry, &mut context, diagnostics.iter(), &serves);
     let sources = registry
         .iter()
         .filter(serves)
@@ -364,6 +347,37 @@ fn actions_of(
                 preferred: false,
                 data,
             });
+        }
+    }
+    actions
+}
+
+fn quick_actions<'a>(
+    registry: &[&dyn FixProvider],
+    context: &mut QuickFixContext<'_>,
+    diagnostics: impl Iterator<Item = &'a Diagnostic>,
+    serves: &dyn Fn(&&&dyn FixProvider) -> bool,
+) -> Vec<CodeAction> {
+    let mut actions = Vec::new();
+    for (index, diagnostic) in diagnostics.enumerate() {
+        let start = actions.len();
+        let providers = registry.iter().filter(serves).filter(|provider| {
+            provider.kind() == ActionKind::QuickFix && provider.codes().contains(&diagnostic.kind)
+        });
+        for provider in providers {
+            let offer = || provider.offer(context, diagnostic);
+            for (title, data) in offered(offer, diagnostic.code()) {
+                actions.push(CodeAction {
+                    title,
+                    kind: ActionKind::QuickFix,
+                    diagnostic: Some(index),
+                    preferred: false,
+                    data,
+                });
+            }
+        }
+        if actions.len() == start + 1 {
+            actions[start].preferred = true;
         }
     }
     actions
@@ -451,7 +465,11 @@ pub fn compute_fix(
     data: &FixData,
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
-    compute_with(PROVIDERS, db, file, data, options)
+    if data.kind() == ActionKind::QuickFix {
+        quick::compute(db, file, data, options)
+    } else {
+        compute_with(PROVIDERS, db, file, data, options)
+    }
 }
 
 /// [`compute_fix`] over `providers`.
@@ -488,8 +506,7 @@ impl FixProvider for AddImport {
 
     fn offer(
         &self,
-        db: &dyn Db,
-        file: SourceFile,
+        context: &mut QuickFixContext<'_>,
         diagnostic: &Diagnostic,
     ) -> Vec<(String, FixData)> {
         // An unresolved qualifier such as `Paths` in `Paths.get()` names a
@@ -497,53 +514,26 @@ impl FixProvider for AddImport {
         let Some(name) = diagnostic.args.first().filter(|name| !name.contains('.')) else {
             return Vec::new();
         };
-        let candidates = import_candidates(db, file, name);
-        if candidates.is_empty() {
-            return Vec::new();
-        }
-        let block = ImportBlock::of(db, file);
-        let local = declares_top_level(db, file, name);
-        candidates
-            .into_iter()
-            .map(|fqn| {
-                if local || block.conflicting(name, &fqn).is_some() {
+        context
+            .choices(name)
+            .iter()
+            .map(|(fqn, qualify)| {
+                if *qualify {
                     let title = format!("Qualify as '{fqn}'");
                     let fix = FixData::QualifyName {
-                        fqn,
+                        fqn: fqn.clone(),
                         start: diagnostic.range.start().into(),
                         end: diagnostic.range.end().into(),
                     };
                     (title, fix)
                 } else {
-                    (format!("Import '{fqn}'"), FixData::AddImport { fqn })
+                    (
+                        format!("Import '{fqn}'"),
+                        FixData::AddImport { fqn: fqn.clone() },
+                    )
                 }
             })
             .collect()
-    }
-
-    fn compute(
-        &self,
-        db: &dyn Db,
-        file: SourceFile,
-        data: &FixData,
-        options: &FormatOptions,
-    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        match data {
-            FixData::AddImport { fqn } => Some(crate::import_transaction(db, file, fqn, options)),
-            FixData::QualifyName { fqn, start, end } => {
-                let edit = fqn.rsplit_once('.').and_then(|(_, name)| {
-                    let site = file.content(db).get(*start as usize..*end as usize)?;
-                    (site == name && !site.is_empty()).then(|| {
-                        (
-                            TextRange::new((*start).into(), (*end).into()),
-                            fqn.to_string(),
-                        )
-                    })
-                });
-                Some(transaction_of(db, file, "Qualify name", edit, options))
-            }
-            _ => None,
-        }
     }
 }
 
@@ -560,7 +550,11 @@ impl FixProvider for RemoveImport {
         &[Language::Java]
     }
 
-    fn offer(&self, _: &dyn Db, _: SourceFile, diagnostic: &Diagnostic) -> Vec<(String, FixData)> {
+    fn offer(
+        &self,
+        _: &mut QuickFixContext<'_>,
+        diagnostic: &Diagnostic,
+    ) -> Vec<(String, FixData)> {
         let path = diagnostic.args.first().cloned().unwrap_or_default();
         vec![(
             format!("Remove unused import '{path}'"),
@@ -569,30 +563,6 @@ impl FixProvider for RemoveImport {
                 end: diagnostic.range.end().into(),
             },
         )]
-    }
-
-    fn compute(
-        &self,
-        db: &dyn Db,
-        file: SourceFile,
-        data: &FixData,
-        options: &FormatOptions,
-    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::RemoveImport { start, end } = data else {
-            return None;
-        };
-        let block = ImportBlock::of(db, file);
-        let edit = (*start <= *end)
-            .then(|| TextRange::new((*start).into(), (*end).into()))
-            .and_then(|range| block.at(range))
-            .and_then(|i| block.edit(file.content(db), &[i], &[], options.imports));
-        Some(transaction_of(
-            db,
-            file,
-            "Remove unused import",
-            edit,
-            options,
-        ))
     }
 }
 
