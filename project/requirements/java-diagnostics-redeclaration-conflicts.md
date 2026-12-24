@@ -12,7 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass.java, tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_002.java, tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_003.java]
+- tests: [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass.java, tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_002.java, tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_003.java, tests/it/smoke.rs]
 
 When two or more distinct source files in the same compilation declare a top-level type with the same package and simple name, the semantic analysis MUST report J05001 DuplicateClass at each copy except the first in the workspace's file order, because javac 25's `Enter.visitClassDef` reports `compiler.err.duplicate.class` at each copy it enters after the first in command-line order.
 

@@ -274,41 +274,30 @@ fn all_diagnostics_inner(
         });
     }
 
-    // A file discovered only by `bootstrap_workspace`'s workspace-root
-    // catch-all (no synced or convention module claimed it) has no resolved
-    // classpath beyond the JDK/Kotlin stdlib — every third-party reference is
-    // guaranteed unresolved. Suppress exactly the diagnostic families whose
-    // entire premise is a complete classpath; syntax, structural, and other
-    // semantic diagnostics stay. See
-    // `project/specs/SPC-0150-workspace-bootstrap.md`.
+    // Catch-all files and convention sources in unsynced builds lack a
+    // resolved dependency classpath. Keep reports that source can prove.
     let classpath_incomplete = db
         .classpath_completeness()
         .is_some_and(|cc| cc.is_incomplete(db, file.file_id(db)));
     if classpath_incomplete {
         use vlie_common::DiagnosticKind::*;
         out.retain(|d| {
-            !matches!(
-                d.kind,
-                UnresolvedImport
-                    | UnresolvedQualifierSegment
-                    | UnresolvedName
-                    | UnresolvedMethod
-                    | UnresolvedField
-                    | UnresolvedTypeRef
-                    | KUnresolvedImport
-                    | KUnresolvedTypeRef
-                    | KUnresolvedReference
-                    | KUnresolvedReferenceWrongReceiver
-            )
+            !reports_missing_import_target(d.kind)
+                && !matches!(
+                    d.kind,
+                    UnresolvedQualifierSegment
+                        | UnresolvedName
+                        | UnresolvedMethod
+                        | UnresolvedField
+                        | UnresolvedTypeRef
+                        | KUnresolvedTypeRef
+                        | KUnresolvedReference
+                        | KUnresolvedReferenceWrongReceiver
+                )
         });
-    }
-
-    // Before `FullSemantic` no classpath is installed, so an import that names
-    // a JDK, Kotlin stdlib or dependency declaration finds no target. Only a
-    // finding that the target is missing depends on that absence; an import
-    // error source declarations prove, such as a clash with the file's own
-    // type, stays.
-    if level < AvailabilityLevel::FullSemantic {
+    } else if level < AvailabilityLevel::FullSemantic {
+        // Until a classpath is installed, an absent import target may come
+        // from the JDK, Kotlin stdlib, or a dependency.
         out.retain(|d| !reports_missing_import_target(d.kind));
     }
 

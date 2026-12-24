@@ -207,6 +207,16 @@ mod tests {
             "No build-system invocation."
         );
         assert_eq!(
+            sync_timing_note(&ModelSyncOutcome::UntrustedUnsynced {
+                build_tool: "Maven",
+            }),
+            "No build-system invocation."
+        );
+        assert_eq!(
+            sync_timing_note(&ModelSyncOutcome::FirstSynced { modules: 2 }),
+            "Synced build model before check."
+        );
+        assert_eq!(
             sync_timing_note(&ModelSyncOutcome::Current),
             "No build-system invocation."
         );

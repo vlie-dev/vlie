@@ -52,7 +52,7 @@ When a file's owning module was discovered only by the workspace-root catch-all 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/lib.rs, crates/vlie-def/src/decl_queries.rs, tests/it/smoke.rs]
 
 For a file marked classpath-incomplete, the analyzer MUST still report syntax, structural, and non-classpath semantic diagnostics.
 
