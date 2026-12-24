@@ -85,12 +85,20 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
         p.depth_exceeded(DiagnosticKind::JInternalLimit);
         return None;
     };
+    let start = p.current_pos();
     let mut lhs = parse_prefix(p)?;
 
     loop {
         lhs = match parse_postfix_or_infix(p, lhs, min_bp) {
             PostfixResult::Continue(cm) => cm,
-            PostfixResult::Done(cm) => return Some(cm),
+            PostfixResult::Done(cm) => {
+                // Completing an expression that consumed tokens is progress,
+                // even while unwinding many frames at the same delimiter.
+                if p.current_pos() > start {
+                    p.refuel();
+                }
+                return Some(cm);
+            }
         };
     }
 }
