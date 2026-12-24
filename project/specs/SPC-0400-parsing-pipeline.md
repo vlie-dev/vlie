@@ -28,7 +28,7 @@ This is the parent specification for the syntax layer of `vlie-parser`: how Java
 | `SPC-0430` | Event-based parser, grammar, diet mode, reparse | `crates/vlie-parser/src/parser/`                                             |
 | `SPC-0440` | Parser error recovery and budgets               | `crates/vlie-parser/src/parser/core.rs`, `parser/java/recovery.rs`           |
 | `SPC-0450` | `TreeSink` and lossless Rowan CST               | `crates/vlie-parser/src/parser/tree_sink.rs`, `vlie-common/src/syntax_kind/` |
-| `SPC-0460` | Generated typed AST wrappers                    | `crates/vlie-parser/src/ast/`                                                |
+| `SPC-0460` | Typed AST wrappers and Kotlin CST construction  | `crates/vlie-parser/src/ast/`                                                |
 | `SPC-0470` | Salsa parse and syntax-diagnostic queries       | `crates/vlie-parser/src/queries.rs`                                          |
 | `SPC-0480` | CST validator (syntax analysis)                 | `crates/vlie-parser/src/analysis/`                                           |
 | `SPC-0490` | Language-version gates in the CST validator     | `crates/vlie-parser/src/analysis/{java,kotlin}/version_gates.rs`             |

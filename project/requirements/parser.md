@@ -848,7 +848,7 @@ The Kotlin parser MUST parse `!!` as a postfix operator and never as a `!` prefi
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, tests/layers/cst/kotlin/ConstructedFragments.kt, tests/diagnostics/kotlin/01-syntax/ConstructedBranchBoundaries.kt, tests/layers/cst/kotlin/ConstructedBranchBoundaries.kt]
 
 The Kotlin parser MUST parse `when` with and without a subject, with guard clauses, and with every entry form.
 
@@ -908,7 +908,7 @@ The Kotlin parser MUST parse classes, interfaces, objects, companion objects, da
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs, tests/layers/cst/kotlin/NullableExtensionReceiver.kt, tests/diagnostics/kotlin/01-syntax/NullableExtensionReceiver.kt]
+- tests: [crates/vlie-parser/tests/it/main.rs, tests/layers/cst/kotlin/NullableExtensionReceiver.kt, tests/diagnostics/kotlin/01-syntax/NullableExtensionReceiver.kt, tests/layers/cst/kotlin/ConstructedFragments.kt, tests/diagnostics/kotlin/01-syntax/ConstructedBranchBoundaries.kt, tests/layers/cst/kotlin/ConstructedBranchBoundaries.kt]
 
 The Kotlin parser MUST parse functions and properties with an optional extension receiver type and keep the receiver type separate from the member name. For a nullable named receiver, the question mark MUST belong to the receiver type and the dot MUST separate it from the member name.
 

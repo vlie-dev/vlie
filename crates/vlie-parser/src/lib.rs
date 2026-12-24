@@ -20,6 +20,7 @@
 //! | Repeated inspection without consuming a token exhausts parser fuel and returns EOF. | error path that no source file can reach | REQ-1744 | `parser::tests::fuel_exhaustion_returns_eof` |
 //! | A missing Kotlin token produces a point without consuming the next token. | pure data structure or algorithm | REQ-1191 | `parser::tests::kotlin_missing_token_is_a_point_before_the_unconsumed_token` |
 //! | An unset Kotlin expectation context asserts in debug and reports a catch-all in release. | error path that no source file can reach | REQ-7600 | `parser::tests::kotlin_missing_context_asserts_in_debug_and_reports_a_catch_all_in_release` |
+//! | Constructed Kotlin fragments preserve their green trees in full source and script parses. | pure data structure or algorithm | REQ-8359 | `tests/it/kotlin_make.rs::expressions_preserve_labels_calls_when_entries_and_template_escapes` |
 
 pub mod analysis;
 pub mod ast;

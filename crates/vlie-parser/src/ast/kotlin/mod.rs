@@ -5,6 +5,7 @@
 
 pub mod generated;
 pub mod labels;
+pub mod make;
 
 pub use generated::*;
 

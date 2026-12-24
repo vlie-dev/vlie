@@ -17,7 +17,19 @@ pub(crate) enum InfixKind {
 
 /// Return (left_bp, right_bp, kind) for the current infix operator, if any.
 pub(crate) fn infix_binding_power(p: &mut Parser) -> Option<(u8, u8, InfixKind)> {
-    let result = match p.current() {
+    let operator = match p.current() {
+        SyntaxKind::IDENT if !is_infix_call(p) => return None,
+        SyntaxKind::BANG if matches!(p.nth(1), SyntaxKind::KT_IS_KW | SyntaxKind::KT_IN_KW) => {
+            p.nth(1)
+        }
+        kind => kind,
+    };
+    operator_binding_power(operator)
+}
+
+/// Binding powers for an infix token after contextual lookahead has classified it.
+pub(crate) fn operator_binding_power(operator: SyntaxKind) -> Option<(u8, u8, InfixKind)> {
+    let result = match operator {
         // Disjunction: ||
         SyntaxKind::PIPE_PIPE => (6, 7, InfixKind::Regular),
         // Conjunction: &&
@@ -31,10 +43,8 @@ pub(crate) fn infix_binding_power(p: &mut Parser) -> Option<(u8, u8, InfixKind)>
         }
         // Named checks: is, !is
         SyntaxKind::KT_IS_KW => (14, 15, InfixKind::TypeOp),
-        SyntaxKind::BANG if p.nth(1) == SyntaxKind::KT_IS_KW => (14, 15, InfixKind::TypeOp),
         // Named checks: in, !in
         SyntaxKind::KT_IN_KW => (14, 15, InfixKind::InCheck),
-        SyntaxKind::BANG if p.nth(1) == SyntaxKind::KT_IN_KW => (14, 15, InfixKind::InCheck),
         // Elvis: ?:
         SyntaxKind::ELVIS => (16, 17, InfixKind::Elvis),
         // Range: .. ..<
@@ -46,7 +56,7 @@ pub(crate) fn infix_binding_power(p: &mut Parser) -> Option<(u8, u8, InfixKind)>
         // Type cast: as, as?
         SyntaxKind::KT_AS_KW | SyntaxKind::KT_AS_SAFE_KW => (26, 27, InfixKind::TypeOp),
         // Infix function call: `a foo b` where foo is IDENT
-        SyntaxKind::IDENT if is_infix_call(p) => (18, 19, InfixKind::InfixCall),
+        SyntaxKind::IDENT => (18, 19, InfixKind::InfixCall),
         _ => return None,
     };
     Some(result)

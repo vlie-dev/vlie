@@ -276,7 +276,7 @@ pub(crate) fn parse_lambda(p: &mut Parser) -> CompletedMarker {
     p.kt_expect(SyntaxKind::L_BRACE);
 
     // Check if this lambda has parameters (look for `->` before any `{` or `}`)
-    if has_lambda_params(p) {
+    if has_lambda_params(p, 0) {
         parse_lambda_param_list(p);
         p.kt_expect_in(SyntaxKind::ARROW, DiagnosticKind::KExpectedArrow);
         p.context_error_code = None;
@@ -311,8 +311,7 @@ pub(crate) fn parse_lambda(p: &mut Parser) -> CompletedMarker {
 /// of a function type out of it: `{ check(a < b); a as? (Int) -> Int }` has
 /// none. No expression has a comma after its first name, so a list that is
 /// malformed after a comma only needs an `->` further on.
-pub(crate) fn has_lambda_params(p: &Parser) -> bool {
-    let mut offset = 0;
+pub(crate) fn has_lambda_params(p: &Parser, mut offset: usize) -> bool {
     let mut after_comma = false;
     loop {
         offset = crate::parser::kotlin::statements::skip_annotations(p, offset);

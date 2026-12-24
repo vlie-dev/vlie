@@ -47,21 +47,12 @@ fn parse_label_ref(p: &mut Parser) {
     p.context_error_code = saved;
 }
 
-/// Parse a control structure body (expression or block).
-/// Parse the body of a when entry after `->`.
-/// In Kotlin, the when entry body is an expression (which may be a lambda `{ ... }`).
-/// Unlike if/for/while bodies, `{` here is NOT a plain block — it's always parsed as
-/// an expression (lambda). Multi-statement bodies like `{ a(); b() }` are lambdas
-/// that return Unit. Loop statements (for/while/do) are also allowed.
+/// Parse the body of a when entry after the arrow.
 pub(crate) fn parse_when_entry_body(p: &mut Parser) {
     if p.at(SyntaxKind::SEMICOLON) {
-        // Empty body
         p.bump();
     } else if p.at(SyntaxKind::L_BRACE) {
-        // `{ ... }` after `->`: PSI treats as BLOCK if it looks like statements,
-        // but as a lambda if it contains `param ->`. We parse as block only when
-        // the braces do NOT contain a lambda arrow pattern.
-        if looks_like_lambda(p) {
+        if has_lambda_params(p, 1) {
             parse_expr(p);
         } else {
             crate::parser::kotlin::statements::parse_block(p);
@@ -85,32 +76,6 @@ pub(crate) fn parse_when_entry_body(p: &mut Parser) {
         // `->`) already left the cursor sitting on the entry's closing token.
         let em = p.start();
         em.complete(p, SyntaxKind::ERROR);
-    }
-}
-
-/// Check if the current `{` starts a lambda (has `->` at depth 0) rather than a block.
-pub(crate) fn looks_like_lambda(p: &mut Parser) -> bool {
-    // Scan tokens after the opening `{` looking for `->` at nesting depth 0
-    let mut depth = 0i32;
-    let mut i = 1; // start after `{`
-    loop {
-        let tok = p.nth(i);
-        match tok {
-            SyntaxKind::EOF => return false,
-            SyntaxKind::L_BRACE | SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => depth += 1,
-            SyntaxKind::R_BRACE => {
-                if depth == 0 {
-                    return false; // reached closing brace without finding ->
-                }
-                depth -= 1;
-            }
-            SyntaxKind::R_PAREN | SyntaxKind::R_BRACKET => depth -= 1,
-            SyntaxKind::ARROW if depth == 0 => {
-                return true;
-            }
-            _ => {}
-        }
-        i += 1;
     }
 }
 
