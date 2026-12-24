@@ -188,7 +188,10 @@ impl WorkspaceGraph {
 
     /// Map a workspace-relative path to its owning crate, if it belongs to one.
     fn crate_for_path(&self, rel_path: &str) -> Option<&str> {
-        if rel_path.starts_with("src/") || rel_path.starts_with("tests/it/") {
+        if ["src/", "tests/it/", "skills/", "tests/fixtures/skills/"]
+            .iter()
+            .any(|prefix| rel_path.starts_with(prefix))
+        {
             return self.all_packages.contains("vlie").then_some("vlie");
         }
         for (prefix, pkg) in &self.crate_dirs {
@@ -1174,6 +1177,11 @@ mod tests {
         let meta = CargoMetadata {
             packages: vec![
                 MetaPackage {
+                    name: "vlie".into(),
+                    manifest_path: root.join("Cargo.toml"),
+                    dependencies: vec![],
+                },
+                MetaPackage {
                     name: "vlie-common".into(),
                     manifest_path: root.join("crates/vlie-common/Cargo.toml"),
                     dependencies: vec![],
@@ -1298,6 +1306,24 @@ mod tests {
         assert!(scope.gold_filters.is_empty());
         assert!(!scope.run_layers);
         assert!(!scope.run_meta_testsuite);
+    }
+
+    #[test]
+    fn maps_skill_and_fixture_edits_to_vlie_tests() {
+        let graph = sample_graph();
+        for path in [
+            "skills/vlie-cli/SKILL.md",
+            "skills/vlie-cli/references/check.md",
+            "tests/fixtures/skills/valid/example/SKILL.md",
+            "src/main.rs",
+        ] {
+            let scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
+            let packages = BTreeSet::from(["vlie".to_owned()]);
+            assert_eq!(scope.changed_crates, packages, "{path}");
+            assert_eq!(scope.affected_crates, packages, "{path}");
+            assert!(!scope.run_all_crates);
+            assert!(scope.diagnostic_runs(Tier::Commit).is_empty());
+        }
     }
 
     #[test]

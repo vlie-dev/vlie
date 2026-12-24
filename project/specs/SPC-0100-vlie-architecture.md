@@ -279,6 +279,13 @@ The JDK pin (`temurin-25.0.5+8.0.LTS`) matches the `javac` version recorded in `
 
 Local verification runs through tiered `mise` tasks backed by `cargo xtask verify` (`mise run verify-fast` for inner-loop crate and affected gold checks, `mise run verify` before commits, and `mise run verify-push` for full CI-parity local checks), alongside `mise run gate` (formatting, Clippy, `cargo xtask codegen --check`, rustdoc, build, and Markdown checks), `mise run test` (full workspace tests, doctests, layer tests, and the diagnostics gold suite, `SPC-0790`), and `mise run worktree-seed` (copy-on-write `target/debug` seeding across parallel worktrees). `verify` and `verify-push` fail before any step when `PATH` lacks a tool that an applicable check needs, and skip only checks that do not apply. The tiers scope their checks to the worktree's uncommitted paths and the commits `HEAD` adds to the main line, measured from the newer of its merge bases with `main` and `origin/main` (`crates/vlie-xtask/src/verify/changes.rs`), so work merged into `origin/main` after the local `main` was last updated never counts as the branch's change; `--base <rev>` measures from `rev` instead, and without git or a main line every check runs.
 
+Changes under `skills/` and `tests/fixtures/skills/` select the root `vlie`
+package in the fast and commit verification tiers, as do edits under `src/`.
+Its binary tests validate Agent Skill documents and their command examples
+(`SPC-0750`). The push tier and CI include these tests in their workspace
+runs. The commit tier checks changed skill Markdown with Markdownlint and
+Prettier.
+
 Root `Cargo.toml` bounds disk usage during development builds: `[profile.dev]` sets `debug = "line-tables-only"` for workspace crates (preserving `file:line` backtraces) and `[profile.dev.package."*"]` sets `debug = false` for dependencies (preventing ~120 MiB test binaries and runner disk exhaustion), while `[profile.debugging]` provides full debug info in its own target directory when a debugger needs local variables. `cargo xtask sweep` (`mise run sweep`, `crates/vlie-xtask/src/sweep.rs`) prunes Cargo 1.100 `target/<profile>/build/<crate>/<hash>/` variants unused for `--days` (default `1`, by fingerprint access time) and incremental caches (by modification time), always retaining the newest variant of each crate and unit kind, skipping locked profiles, and deleting `fingerprint/` before outputs so an interrupted sweep stays rebuildable.
 
 ## Failure paths

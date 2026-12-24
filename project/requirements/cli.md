@@ -754,8 +754,9 @@ Vlie MUST provide `vlie agent setup`, `update`, `status`, and `uninstall` comman
 
 - class: usability
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
+- tests: [src/skills_check.rs, crates/vlie-xtask/src/verify.rs]
 
 Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`, `vlie-mcp`, and `vlie-starlark`) teaching agents exact CLI flags, single-tool Starlark MCP idioms, and transactional editing workflows.
 
