@@ -41,6 +41,7 @@ Formatting a 1000-line file MUST complete in under 100 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
+- tests: [src/bench.rs]
 
 Cold startup on a 50,000-file project with no cache MUST complete in under 10 s.
 
@@ -50,6 +51,7 @@ Cold startup on a 50,000-file project with no cache MUST complete in under 10 s.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
+- tests: [src/bench.rs]
 
 Warm startup on a 50,000-file project with a populated cache MUST complete in under 2 s.
 

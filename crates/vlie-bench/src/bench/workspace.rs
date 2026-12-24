@@ -4,13 +4,12 @@
 //! `cargo xtask bench workspace`: the memory and latency goals measured on a
 //! workspace the size they're stated for (ADR-0435).
 //!
-//! The record states its memory and latency goals for workspaces of 100,000
-//! files, and no corpus project comes near that. This command assembles one
-//! from the synced corpus: it links whole copies of every project into one
-//! tree until the tree holds the requested number of source files, and writes
-//! one `.vlie/project.json` that names each copy's modules under an id of its
-//! own. It then runs `vlie bench workspace` on the tree, which measures itself
-//! in-process and reports the minimum and spread of repeated runs.
+//! The 100,000-file default measures the memory goal. Pass `--files 50000`
+//! to measure the cold and warm startup targets (REQ-3903 and REQ-3904).
+//! Use a separate `--out` for each size when reusing assembled workspaces.
+//! Assembly links files from the synced corpus up to the requested count and
+//! writes one `.vlie/project.json` with prefixed module IDs. It then runs
+//! `vlie bench workspace` to measure startup and memory in fresh processes.
 //!
 //! Copies are hard links where the filesystem allows, so a 100,000-file tree
 //! costs directory entries and no file data. Each copy is a module of its own,
@@ -23,12 +22,15 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use vlie_project::{ModuleConfig, ProjectConfig};
+use vlie_project::sync::{PROJECT_CONFIG_VERSION, SourceRootConfig};
+use vlie_project::{ClasspathItem, ModuleConfig, ProjectConfig};
+
+use super::record::Conditions;
 
 /// Arguments of `cargo xtask bench workspace`.
 #[derive(Args)]
 pub(crate) struct WorkspaceBenchArgs {
-    /// Source files the assembled workspace holds at least.
+    /// Source files to link when assembling a new workspace.
     #[arg(long, default_value = "100000")]
     pub files: usize,
     /// Where the workspace is assembled; reused when it already holds one.
@@ -49,10 +51,10 @@ pub(crate) struct WorkspaceBenchArgs {
 pub(crate) fn run(args: &WorkspaceBenchArgs) -> Result<()> {
     let root = super::probe::workspace_root()?;
     let corpus = root.join("tests/.cache/check-corpus");
-    let out = args
-        .out
-        .clone()
-        .unwrap_or_else(|| root.join("tests/.cache/workspace-bench"));
+    let out = match &args.out {
+        Some(path) => std::path::absolute(path)?,
+        None => root.join("tests/.cache/workspace-bench"),
+    };
 
     let marker = out.join(".vlie/project.json");
     if marker.exists() {
@@ -65,7 +67,12 @@ pub(crate) fn run(args: &WorkspaceBenchArgs) -> Result<()> {
         return Ok(());
     }
 
-    let (binary, _profile) = super::probe::benchmark_binary(&root)?;
+    let (binary, profile) = super::probe::benchmark_binary(&root)?;
+    let mut conditions = Conditions::current(profile, Some(1), true);
+    if args.runs > 1 {
+        conditions.cache = "cold-then-warm".to_owned();
+    }
+    eprintln!("{}", conditions.describe());
     let status = Command::new(&binary)
         .args(["bench", "workspace"])
         .arg(&out)
@@ -86,26 +93,27 @@ struct Template {
     files: usize,
 }
 
-/// Link copies of every synced corpus project under `out` until it holds at
-/// least `target` source files, and write the combined project model.
+/// Link `target` source files under `out` and write the combined project model.
 fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
     let templates = templates(corpus)?;
     let per_copy: usize = templates.iter().map(|t| t.files).sum();
     if per_copy == 0 {
         bail!(
-            "no synced corpus project under {}; run `mise run check-corpus` once to fetch and sync them",
+            "no synced corpus sources under {}; run `mise run corpus-prepare` first",
             corpus.display()
         );
     }
 
     let mut combined = ProjectConfig {
-        version: 2,
+        version: PROJECT_CONFIG_VERSION,
         synced_at: None,
         build_system: Some("workspace-bench".to_owned()),
         modules: Vec::new(),
         jar_pool: Vec::new(),
         working_set: Vec::new(),
-        module_edges_complete: None,
+        // The copied edges describe the synthetic graph. Unrelated copies
+        // must keep their own sources, even when the file contents match.
+        module_edges_complete: Some(true),
         included_builds: Vec::new(),
         failed_builds: Vec::new(),
         build_files: None,
@@ -124,9 +132,13 @@ fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
     let mut copy = 0;
     while files < target {
         for (template, &offset) in templates.iter().zip(&pool_offsets) {
+            if files == target {
+                break;
+            }
             let prefix = format!("c{copy}/{}", template.name);
             for module in &template.config.modules {
-                let (module, linked) = copy_module(module, &out.join(&prefix), &prefix, offset)?;
+                let (module, linked) =
+                    copy_module(module, &out.join(&prefix), &prefix, offset, target - files)?;
                 files += linked;
                 combined.modules.push(module);
             }
@@ -134,10 +146,8 @@ fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
         copy += 1;
     }
 
-    let model = out.join(".vlie/project.json");
-    std::fs::create_dir_all(model.parent().context("model path has a parent")?)?;
-    std::fs::write(&model, serde_json::to_vec_pretty(&combined)?)
-        .with_context(|| format!("writing {}", model.display()))?;
+    vlie_project::write_project_config(out, &combined)
+        .with_context(|| format!("writing workspace model under {}", out.display()))?;
     Ok(files)
 }
 
@@ -152,13 +162,27 @@ fn templates(corpus: &Path) -> Result<Vec<Template>> {
         if !model.exists() {
             continue;
         }
-        let config: ProjectConfig = serde_json::from_slice(&std::fs::read(&model)?)
-            .with_context(|| format!("reading {}", model.display()))?;
+        let Some(mut config) = vlie_project::load_project_config(&dir)
+            .with_context(|| format!("reading {}", model.display()))?
+        else {
+            continue;
+        };
+        // The model reader makes source roots relative to their original project.
+        for module in &mut config.modules {
+            let roots = module.source_roots.iter_mut().map(|root| &mut root.path);
+            let compilation_roots = module
+                .compilations
+                .iter_mut()
+                .flat_map(|compilation| &mut compilation.source_roots);
+            for path in roots.chain(compilation_roots) {
+                *path = dir.join(&*path).to_string_lossy().into_owned();
+            }
+        }
         let files = config
             .modules
             .iter()
             .flat_map(|m| &m.source_roots)
-            .map(|r| source_files(Path::new(&r.path)).count())
+            .map(|root| root_files(root).count())
             .sum();
         let name = dir
             .file_name()
@@ -177,6 +201,7 @@ fn templates(corpus: &Path) -> Result<Vec<Template>> {
 /// The `.java` and `.kt` files under `root`.
 fn source_files(root: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
     walkdir::WalkDir::new(root)
+        .sort_by_file_name()
         .into_iter()
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
@@ -187,6 +212,18 @@ fn source_files(root: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
         })
 }
 
+fn root_files(root: &SourceRootConfig) -> impl Iterator<Item = walkdir::DirEntry> {
+    let path = Path::new(&root.path);
+    root.language
+        .iter()
+        .flat_map(move |_| source_files(path))
+        .filter(move |file| {
+            file.path()
+                .strip_prefix(path)
+                .is_ok_and(|relative| !root.excludes_path(relative))
+        })
+}
+
 /// `module` with its source roots linked under `dest` and its ids prefixed,
 /// and the number of files linked.
 fn copy_module(
@@ -194,6 +231,7 @@ fn copy_module(
     dest: &Path,
     prefix: &str,
     pool_offset: usize,
+    limit: usize,
 ) -> Result<(ModuleConfig, usize)> {
     let module_dir = dest.join(sanitize(&module.id));
     let mut linked = 0;
@@ -201,7 +239,8 @@ fn copy_module(
     for (index, source_root) in module.source_roots.iter().enumerate() {
         let from = Path::new(&source_root.path);
         let to = module_dir.join(format!("r{index}"));
-        for file in source_files(from) {
+        let before = linked;
+        for file in root_files(source_root).take(limit - linked) {
             let relative = file.path().strip_prefix(from)?;
             let target = to.join(relative);
             if let Some(parent) = target.parent() {
@@ -213,16 +252,44 @@ fn copy_module(
             }
             linked += 1;
         }
-        let mut root = source_root.clone();
-        root.path = to.to_string_lossy().into_owned();
-        source_roots.push(root);
+        if linked > before {
+            let mut root = source_root.clone();
+            root.path = to.to_string_lossy().into_owned();
+            source_roots.push((source_root.path.as_str(), root));
+        }
     }
 
     let mut copied = module.clone();
     copied.id = format!("{prefix}:{}", module.id);
     copied.display_name = Some(copied.id.clone());
     copied.path = Some(module_dir.to_string_lossy().into_owned());
-    copied.source_roots = source_roots;
+    for compilation in &mut copied.compilations {
+        compilation.source_roots.retain_mut(|path| {
+            let Some((_, root)) = source_roots.iter().find(|(original, _)| *original == path)
+            else {
+                return false;
+            };
+            path.clone_from(&root.path);
+            true
+        });
+    }
+    let compilation_classpaths = copied
+        .compilations
+        .iter_mut()
+        .flat_map(|compilation| &mut compilation.classpath);
+    for item in copied
+        .exported_classpath
+        .iter_mut()
+        .chain(compilation_classpaths)
+    {
+        match item {
+            ClasspathItem::Archive { index } => *index += pool_offset,
+            ClasspathItem::Compilation { module, .. } => {
+                *module = format!("{prefix}:{module}");
+            }
+        }
+    }
+    copied.source_roots = source_roots.into_iter().map(|(_, root)| root).collect();
     for dependency_ref in &mut copied.dependency_refs {
         dependency_ref.index += pool_offset;
     }
@@ -260,6 +327,50 @@ fn sanitize(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assembly_stops_at_the_requested_file_count() {
+        let temp = tempfile::tempdir().unwrap();
+        let corpus = temp.path().join("corpus");
+        let project = corpus.join("project");
+        let model = project.join(".vlie");
+        std::fs::create_dir_all(&model).unwrap();
+        let sources = project.join("src");
+        std::fs::create_dir(&sources).unwrap();
+        for (name, source) in [
+            ("A.java", "class A {}"),
+            ("B.kt", "class B"),
+            ("C.java", "class C {}"),
+            ("Ignored.java", "class Ignored {}"),
+        ] {
+            std::fs::write(sources.join(name), source).unwrap();
+        }
+        let config = serde_json::json!({
+            "version": 3,
+            "modules": [{
+                "id": "main",
+                "source_roots": [{
+                    "path": "src", "kind": "main", "language": "java", "excludes": ["Ignored.java"]
+                }],
+                "compilations": [{"name": "main", "source_roots": ["src"], "scopes": []}]
+            }]
+        });
+        std::fs::write(model.join("project.json"), config.to_string()).unwrap();
+
+        let out = temp.path().join("out");
+        assert_eq!(assemble(&corpus, &out, 5).unwrap(), 5);
+        assert_eq!(source_files(&out).count(), 5);
+        assert!(source_files(&out).all(|file| file.file_name() != "Ignored.java"));
+        let combined = vlie_project::load_project_config(&out).unwrap().unwrap();
+        for module in combined.modules {
+            let root = &module.source_roots[0].path;
+            assert!(Path::new(root).is_relative());
+            assert!(out.join(root).is_dir());
+            assert_eq!(module.compilations[0].source_roots, [root.as_str()]);
+        }
+        let session = vlie::Session::open(&out, None, Some(1), |_| {}).unwrap();
+        assert_eq!(session.files().len(), 5);
+    }
 
     #[test]
     fn a_module_id_becomes_one_path_segment() {
