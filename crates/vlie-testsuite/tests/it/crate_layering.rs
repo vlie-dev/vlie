@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Inference runs before flow diagnostics and cannot depend on the CFG, and
-//! the parser depends on no crate that builds a model.
+//! Inference runs before flow diagnostics and cannot depend on the CFG, the
+//! parser depends on no crate that builds a model, and the extension data
+//! model depends on no runtime.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 fn check_dependencies(table: &toml::Table) {
     for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
@@ -72,5 +75,44 @@ fn the_parser_depends_on_no_model_builder() {
                 "vlie-parser [dependencies] contains {name}, a crate a syntax check may not read"
             );
         }
+    }
+}
+
+/// Every extension runtime reads the data model, so `vlie-ext-abi` brings in
+/// neither one of them nor the engine's database or syntax tree, directly or
+/// through another crate. `Cargo.lock` names the whole tree.
+#[test]
+fn the_extension_data_model_depends_on_no_runtime() {
+    let lock = include_str!("../../../../Cargo.lock")
+        .parse::<toml::Table>()
+        .expect("Cargo.lock must be valid TOML");
+    let mut graph: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for package in lock["package"].as_array().expect("packages are an array") {
+        let name = package["name"].as_str().expect("a package has a name");
+        let dependencies = package
+            .get("dependencies")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            // An entry is `name`, or `name version` where versions differ.
+            .filter_map(|d| d.as_str()?.split(' ').next());
+        graph.entry(name).or_default().extend(dependencies);
+    }
+    assert!(
+        graph.contains_key("vlie-ext-abi"),
+        "the lock names the crate"
+    );
+    let mut reached = BTreeSet::new();
+    let mut pending = vec!["vlie-ext-abi"];
+    while let Some(krate) = pending.pop() {
+        if reached.insert(krate) {
+            pending.extend(graph.get(krate).into_iter().flatten());
+        }
+    }
+    for banned in ["starlark", "wasmtime", "salsa", "rowan"] {
+        assert!(
+            !reached.contains(banned),
+            "vlie-ext-abi depends on {banned}: {reached:?}"
+        );
     }
 }

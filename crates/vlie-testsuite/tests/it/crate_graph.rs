@@ -12,13 +12,14 @@ use std::path::{Path, PathBuf};
 /// `[build-dependencies]` name only crates of a lower layer.
 const LAYERS: &[(&str, u8)] = &[
     ("vlie-common", 0),
+    ("vlie-ext-abi", 0),
     ("vlie-ipc", 0),
-    ("vlie-starlark", 0),
     ("vlie-xtask", 0),
     ("vlie-salsa", 1),
     ("vlie-vfs", 1),
     ("vlie-project", 1),
     ("vlie-store", 1),
+    ("vlie-starlark", 1),
     ("vlie-parser", 2),
     ("vlie-types", 2),
     ("vlie-stubs", 2),

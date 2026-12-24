@@ -2,7 +2,7 @@
 id: SPC-0331
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-24
 states: [REQ-1443, REQ-1446, REQ-1449, REQ-5869, REQ-6218]
 ---
 
@@ -12,7 +12,7 @@ states: [REQ-1443, REQ-1446, REQ-1449, REQ-5869, REQ-6218]
 
 | Aspect         | Current state                                                                                                                                                                       |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — Bundled in `vlie-starlark::BUNDLED` at version `1.4.0` (extension API `>=1.4, <2.0`), running on Java compilations where Lombok's annotation processor is active. |
+| Implementation | **Implemented** — Bundled in `vlie-starlark::BUNDLED` at version `1.5.0` (extension API `>=1.5, <2.0`), running on Java compilations where Lombok's annotation processor is active. |
 | Owning files   | `extensions/lombok/vlie-extension.toml`, `extensions/lombok/lombok.star`; loaded by `crates/vlie-starlark/src/lib.rs` and evaluated via `crates/vlie-def/src/extensions.rs`         |
 
 ## Scope
@@ -27,7 +27,7 @@ This specification defines the bundled Lombok 1.18 processor plugin: what synthe
 
 The extension lives in `extensions/lombok/` and is compiled into the `vlie` binary via `vlie_starlark::BUNDLED`. Its manifest (`extensions/lombok/vlie-extension.toml`) declares:
 
-- `id = "lombok"`, `version = "1.4.0"`, `api = ">=1.4, <2.0"`, `kinds = ["plugin"]`
+- `id = "lombok"`, `version = "1.5.0"`, `api = ">=1.5, <2.0"`, `kinds = ["plugin"]`
 - `entry = "lombok.star"`, `config = ["lombok.config"]`, `config_import = "import"`
 - `processor = "lombok.launch.AnnotationProcessorHider$AnnotationProcessor"`
 - `library = "org.projectlombok:lombok"`, `library_versions = ">=1.18.0, <1.19.0"` (parsed and validated by `Manifest::parse`; activation checks `processor`)
