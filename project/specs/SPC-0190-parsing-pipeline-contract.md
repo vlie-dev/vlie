@@ -2,7 +2,7 @@
 id: SPC-0190
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states: [REQ-1185, REQ-1186, REQ-1187, REQ-1188, REQ-1189, REQ-1190, REQ-1191]
 ---
 
@@ -83,7 +83,7 @@ flowchart LR
 | `TreeSink`      | `parser/tree_sink.rs`                              | `Vec<Event>` + second `TokenSource` | `(GreenNode, Vec<Diagnostic>)`                                    | Direct `GreenNode::new`/`GreenToken::new` construction, trivia re-attachment, `forward_parent` resolution, split tokens (`>>`/`>>>`), error span materialization |
 | Syntax analysis | `analysis/`, `queries::syntax_check_diagnostics`   | Full `SyntaxNode` + target versions | `Vec<Diagnostic>`                                                 | Single-pass pre-order `SyntaxCheck` traversal, structural checks, and language-version gates                                                                     |
 
-The first four stages run synchronously inside `parse_java`, `parse_java_at`, `parse_java_module`, and `parse_kotlin`; `TreeSink` constructs a second `TokenSource` over the same `&lex_output.tokens` slice to re-attach trivia in source order. Diet parse is a `ParseMode`, not a separate stage. For single edits inside an open document's body (`BLOCK`/`KT_BLOCK` in full mode, `BLOCK_STUB` or inline `KT_BLOCK` in diet mode), `queries::edit_open_document` and `parser/reparse.rs` re-lex and reparse only that body and splice it into the previous `GreenNode`, falling back to a full parse whenever the boundary check declines.
+The first four stages run synchronously inside `parse_java`, `parse_java_at`, `parse_java_module`, and `parse_kotlin`; `TreeSink` constructs a second `TokenSource` over the same `&lex_output.tokens` slice to re-attach trivia in source order. Diet parse is a `ParseMode`, not a separate stage. For one edit inside an open document's body (the language server coalesces the ranged changes of a notification into one, `SPC-0260`) (`BLOCK`/`KT_BLOCK` in full mode, `BLOCK_STUB` or inline `KT_BLOCK` in diet mode), `queries::edit_open_document` and `parser/reparse.rs` re-lex and reparse only that body and splice it into the previous `GreenNode`, falling back to a full parse whenever the boundary check declines.
 
 Stage separation holds across the pipeline: lexers classify bytes without consulting grammar; the parser emits flat events without allocating CST nodes; typed AST wrappers in `ast/` are zero-cost views over `SyntaxNode`; and syntax analysis walks the finished full CST before any name resolution or type inference runs.
 

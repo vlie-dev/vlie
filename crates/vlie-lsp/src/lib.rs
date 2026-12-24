@@ -16,6 +16,9 @@
 //! | Partial push diagnostic reports carry the marker on their items. | an error path that no source file can reach | REQ-1228 | `delivery::push::tests::partial_diagnostic_delivery_marks_published_items` |
 //! | Partial pull reports differ from complete reports even when their findings agree. | an error path that no source file can reach | REQ-1228 | `delivery::tests::partial_diagnostic_delivery_marks_each_item_and_changes_result_identity` |
 //! | A partial view marks the combined file report. | an error path that no source file can reach | REQ-1228 | `diagnostics::tests::one_partial_view_marks_the_entire_file_report` |
+//! | The one edit a notification's changes reduce to gives the text they give one by one. | a pure data structure or algorithm | REQ-8019 | `document::tests::a_batch_of_changes_reduces_to_one_edit` |
+//! | That edit runs from the first changed byte to the last. | a pure data structure or algorithm | REQ-8019 | `document::tests::the_coalesced_edit_spans_only_changed_bytes` |
+//! | An unchanged or empty change batch writes no input. | incremental recomputation | REQ-8796 | `document::tests::an_unchanged_or_empty_batch_writes_nothing` |
 //! | An incomplete report prevents import removal on offer and resolve. | an error path that no source file can reach | REQ-9931 | `actions::tests::partial_reports_refuse_import_removal_at_offer_and_resolve` |
 
 pub mod actions;

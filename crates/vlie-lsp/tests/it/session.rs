@@ -15,6 +15,7 @@ use tokio::time::Instant;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use vlie_common::testing::lacks;
 
+mod changes;
 mod diagnostics;
 mod middleware;
 
