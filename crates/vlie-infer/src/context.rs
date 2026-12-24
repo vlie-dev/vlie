@@ -1579,17 +1579,14 @@ impl<'db> InferenceContext<'db> {
             .collect();
         type_ref_resolutions.sort_by_key(|(k, _)| k.sort_key());
 
-        let declares_classes = !self.bwsm.body.anonymous_classes.is_empty()
-            || !self.bwsm.body.local_classes.is_empty();
-        let lambda_receivers = if declares_classes {
-            self.lambda_receiver_scopes
-                .iter()
-                .filter(|(_, literal)| !literal.ty.has_solver_state(db))
-                .map(|(scope, literal)| (*scope, literal.ty))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let lambda_receivers: Vec<_> = self
+            .lambda_receiver_scopes
+            .iter()
+            .filter_map(|(scope, literal)| {
+                let ty = substitute_solved_infer_vars(db, literal.ty, &solved_postponed);
+                (!ty.has_solver_state(db)).then_some((*scope, ty))
+            })
+            .collect();
         let method_type_args = SparseMap::from_entries(
             self.in_progress
                 .method_type_args
