@@ -25,13 +25,12 @@ emacs = "editors/emacs"
 helix = "editors/helix"
 sublime = "editors/sublime"
 
-# Rust comes from `rust-toolchain.toml`, the one place its release and
-# components are pinned, so mise, rustup and CI never disagree on a compiler.
+# The stable Rust release and components come from `rust-toolchain.toml`.
+# The manifest fuzz job pins its additional nightly in ci.yml.
 [settings]
 idiomatic_version_file_enable_tools = ["rust"]
 
-# Every tool CI or the gate runs is pinned here, and CI installs it from here,
-# so a new release can't fail the gate on `main` with no commit to blame.
+# CI installs these gate and workflow tools at the versions pinned here.
 # Move a pin in its own commit. The VS Code extension's workflow
 # names the Node.js release itself, because it runs without mise.
 [tools]
@@ -65,11 +64,12 @@ maven = "3.10.2"
 # CI's Markdown lint job installs the same two versions.
 "npm:markdownlint-cli2" = "0.24.2"
 "npm:prettier" = "3.10.2"
+# The manifest fuzz job and local reproduction use this release.
+"cargo:cargo-fuzz" = "0.13.1"
 
 # Development helpers no check depends on, so they follow their latest
 # release.
 gh = "latest"
-"cargo:cargo-fuzz" = "latest"
 "cargo:cargo-watch" = "latest"
 "cargo:flamegraph" = "latest"
 "cargo:cargo-machete" = "latest"

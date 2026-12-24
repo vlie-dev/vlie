@@ -162,6 +162,18 @@ versions such as `1.0.0` have no suffix. VS Code uses the numeric version in
 its registry and shows the full version in its description, output log,
 and **Vlie: Show Version** command.
 
+To run the extension manifest fuzz check locally, install the pinned nightly and
+`cargo-fuzz`, then run the same 30-second check as CI.
+
+```bash
+rustup toolchain install nightly-2026-12-23 --profile minimal
+mise install rust cargo:cargo-fuzz
+mkdir -p fuzz/corpus/extension_manifest
+mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
+  extension_manifest --no-default-features \
+  fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30
+```
+
 Release maintainers can preview patch, minor, or major releases with
 `python3 tools/release-notes.py prepare` and select a specific version with
 `--version 0.1.0-alpha`. See [the release workflow](WORKFLOW.md#releases) for channel
