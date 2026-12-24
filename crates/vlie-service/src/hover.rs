@@ -1150,9 +1150,31 @@ pub(crate) fn declaration_text(name: Option<&str>, ty: String, kotlin: bool) -> 
     }
 }
 
+/// A type that stands for a type parameter, as written.
+pub(crate) struct TypeArgument {
+    pub(crate) text: String,
+    /// A function or intersection type, which takes parentheses before a `?`.
+    pub(crate) compound: bool,
+}
+
+impl TypeArgument {
+    pub(crate) fn written(ty: &TypeRef, kotlin: bool) -> TypeArgument {
+        TypeArgument {
+            text: type_ref_text(ty, kotlin),
+            compound: matches!(
+                ty.unannotated(),
+                TypeRef::Function {
+                    nullable: vlie_types::Nullability::NotNull,
+                    ..
+                }
+            ),
+        }
+    }
+}
+
 /// The type arguments that stand for type parameters, by the parameter's
 /// name.
-pub(crate) type TypeArguments = FxHashMap<String, String>;
+pub(crate) type TypeArguments = FxHashMap<String, TypeArgument>;
 
 /// A declared type as the language writes it, with short names.
 pub(crate) fn type_ref_text(ty: &TypeRef, kotlin: bool) -> String {
@@ -1165,11 +1187,14 @@ pub(crate) fn instantiated_text(ty: &TypeRef, kotlin: bool, arguments: &TypeArgu
     let text = |ty: &TypeRef| instantiated_text(ty, kotlin, arguments);
     let argument = |name: &str, nullable: vlie_types::Nullability| {
         arguments.get(name).map(|argument| {
-            let mut out = argument.clone();
-            if kotlin && nullable == vlie_types::Nullability::Nullable && !out.ends_with('?') {
-                out.push('?');
+            let out = &argument.text;
+            if !kotlin || nullable != vlie_types::Nullability::Nullable || out.ends_with('?') {
+                out.clone()
+            } else if argument.compound {
+                format!("({out})?")
+            } else {
+                format!("{out}?")
             }
-            out
         })
     };
     match ty {
@@ -1177,9 +1202,12 @@ pub(crate) fn instantiated_text(ty: &TypeRef, kotlin: bool, arguments: &TypeArgu
             name,
             type_args,
             nullable,
+            qualifier,
             ..
         } => {
+            // A qualified name is a class, whatever its last segment.
             if type_args.is_empty()
+                && qualifier.is_empty()
                 && let Some(argument) = argument(name.as_str(), *nullable)
             {
                 return argument;
@@ -1223,6 +1251,7 @@ pub(crate) fn instantiated_text(ty: &TypeRef, kotlin: bool, arguments: &TypeArgu
             receiver,
             params,
             ret,
+            nullable,
             ..
         } => {
             let params: Vec<String> = params.iter().map(&text).collect();
@@ -1230,7 +1259,13 @@ pub(crate) fn instantiated_text(ty: &TypeRef, kotlin: bool, arguments: &TypeArgu
                 .as_ref()
                 .map(|r| format!("{}.", text(r)))
                 .unwrap_or_default();
-            format!("{receiver}({}) -> {}", params.join(", "), text(ret))
+            let out = format!("{receiver}({}) -> {}", params.join(", "), text(ret));
+            // `(A) -> B?` returns a nullable type; the function takes parentheses.
+            if kotlin && *nullable == vlie_types::Nullability::Nullable {
+                format!("({out})?")
+            } else {
+                out
+            }
         }
         TypeRef::Wildcard { bound } => match (bound, kotlin) {
             (None, true) => "*".to_owned(),

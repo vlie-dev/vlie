@@ -6,13 +6,14 @@
 //! call's written or inferred ones for the method's own. A parameter nothing
 //! decides keeps its declared name.
 
+use std::sync::Arc;
+
 use vlie_def::{ClassViewKey, TypeRef};
-use vlie_hir::MemberId;
+use vlie_hir::{ExprId, InferenceResult, MemberId};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
-use crate::hover::{TypeArguments, type_ref_text};
-use crate::navigation::type_decl;
+use crate::hover::{TypeArgument, TypeArguments};
 
 /// What the call at the cursor says about its callee's type parameters.
 #[derive(Default)]
@@ -21,10 +22,12 @@ pub(super) struct Instantiation<'db> {
     pub(super) receiver: Option<Type<'db>>,
     /// The type arguments the call writes, `Box.<String>of(x)`.
     pub(super) written: Box<[TypeRef]>,
-    /// The type arguments inference solved for the method it chose.
-    pub(super) inferred: Option<Box<[Type<'db>]>>,
-    /// The file the call is written in.
-    pub(super) file: Option<SourceFile>,
+    /// The call, and the file it is written in.
+    pub(super) call: Option<(SourceFile, ExprId<'db>)>,
+    /// What inference found in the body of the call.
+    pub(super) inference: Option<Arc<InferenceResult<'db>>>,
+    /// What the receiver decides for each extension's type parameters.
+    pub(super) extensions: Vec<(MemberId<'db>, Box<[Option<Type<'db>>]>)>,
 }
 
 impl<'db> Instantiation<'db> {
@@ -52,60 +55,38 @@ impl<'db> Instantiation<'db> {
         }
         if self.written.len() == names.len() {
             for (name, written) in names.into_iter().zip(&self.written) {
-                out.insert(name, type_ref_text(written, kotlin));
+                out.insert(name, TypeArgument::written(written, kotlin));
             }
             return out;
         }
         if chosen
-            && let Some(inferred) = self.inferred.as_deref()
-            && inferred.len() == names.len()
+            && let Some(inference) = &self.inference
+            && let Some((file, call)) = self.call
+            && let Some(solved) = vlie_infer::solved_method_type_args(
+                db,
+                file.file_id(db),
+                inference,
+                call,
+                member.owner,
+                member.index,
+            )
         {
-            for (name, &ty) in names.iter().zip(inferred) {
-                if let Some(text) = text(db, ty, kotlin) {
-                    out.insert(name.clone(), text);
+            for (name, &ty) in names.iter().zip(solved) {
+                if let Some(argument) = argument(db, ty, kotlin) {
+                    out.insert(name.clone(), argument);
                 }
             }
         }
         // Inference solves nothing for a call still missing arguments; an
         // extension's receiver is known already.
-        let from_receiver = self.extension_arguments(db, view, member, &names);
-        for (name, ty) in names.into_iter().zip(from_receiver) {
-            if let Some(text) = ty.and_then(|ty| text(db, ty, kotlin)) {
-                out.entry(name).or_insert(text);
+        if let Some((_, decided)) = self.extensions.iter().find(|(id, _)| *id == member) {
+            for (name, ty) in names.into_iter().zip(decided) {
+                if let Some(argument) = ty.and_then(|ty| argument(db, ty, kotlin)) {
+                    out.entry(name).or_insert(argument);
+                }
             }
         }
         out
-    }
-
-    fn extension_arguments(
-        &self,
-        db: &'db dyn Db,
-        view: ClassViewKey<'db>,
-        member: MemberId<'db>,
-        names: &[String],
-    ) -> Vec<Option<Type<'db>>> {
-        let (Some(receiver), Some(file)) = (self.receiver, self.file) else {
-            return Vec::new();
-        };
-        let (declaring, declared) = match super::extension_receiver(db, member) {
-            Some((declaring, declared, _)) => (declaring, declared),
-            None => {
-                let decl = type_decl(db, view, member.owner);
-                let Some(declared) = decl.kotlin_receiver_type(member.index) else {
-                    return Vec::new();
-                };
-                (file, declared)
-            }
-        };
-        vlie_infer::receiver_type_arguments(
-            db,
-            &vlie_resolve::file_import_map(db, declaring),
-            &declared,
-            receiver,
-            member.owner,
-            member.index,
-            names,
-        )
     }
 }
 
@@ -139,9 +120,9 @@ fn class_arguments<'db>(
         {
             // A wildcard or projection names no type to show.
             if let TypeArg::Invariant(arg) = arg
-                && let Some(text) = text(db, *arg, kotlin)
+                && let Some(argument) = argument(db, *arg, kotlin)
             {
-                out.entry(param.name.to_string()).or_insert(text);
+                out.entry(param.name.to_string()).or_insert(argument);
             }
         }
         level = *outer;
@@ -150,7 +131,7 @@ fn class_arguments<'db>(
 
 /// `ty` as signature help writes a type, or `None` for one inference doesn't
 /// know.
-fn text<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> Option<String> {
+fn argument<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> Option<TypeArgument> {
     if ty.has_error(db) || matches!(ty.kind(db), TypeKind::Never) {
         return None;
     }
@@ -158,12 +139,12 @@ fn text<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> Option<String> {
         .with_kotlin_style(kotlin)
         .with_max_depth(16)
         .display_type(ty);
-    // Declared types show no platform marker either.
-    Some(
-        if ty.nullability(db) == Nullability::Unknown || text.contains('!') {
-            text.replace('!', "")
-        } else {
-            text
-        },
-    )
+    Some(TypeArgument {
+        // Declared types show no platform marker either.
+        text: text.replace('!', ""),
+        compound: matches!(
+            ty.kind(db),
+            TypeKind::Function { .. } | TypeKind::Intersection(_)
+        ) && ty.nullability(db) != Nullability::Nullable,
+    })
 }

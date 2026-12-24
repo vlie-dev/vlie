@@ -7,7 +7,7 @@
 use rowan::{TextRange, TextSize};
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::{MemberDeclKind, TypeRef};
-use vlie_hir::{DefKind, MemberId};
+use vlie_hir::{DefKind, ExprId, FunctionLoc, MemberId};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
@@ -81,25 +81,7 @@ pub fn signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option
         resolved,
         overloads,
         instantiation,
-    } = match call_resolution(&access, call.text_range()) {
-        Some(call) => call,
-        // A `new` expression inference couldn't resolve, such as one still
-        // being typed, lists the created class's constructors.
-        None => {
-            let created = created_type(db, file, call.text_range())?;
-            let TypeKind::Applied { base, .. } = created.kind(db) else {
-                return None;
-            };
-            Call {
-                resolved: None,
-                overloads: constructors(&access, *base),
-                instantiation: Instantiation {
-                    receiver: Some(created),
-                    ..Instantiation::default()
-                },
-            }
-        }
-    };
+    } = call_resolution(&access, call.text_range())?;
     if overloads.is_empty() {
         return None;
     }
@@ -237,98 +219,147 @@ fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Option<Call<'
             continue;
         };
         let inference = vlie_infer::inference(db, func);
+        // `a?.f()` wraps the call it makes.
+        let expr = match body.body.exprs[expr] {
+            vlie_hir::Expr::SafeCall { call, .. } => call,
+            _ => expr,
+        };
         let data = &body.body.exprs[expr];
         let resolved = call_member(db, file, &inference, expr, data);
-        let (receiver_expr, method_name, args, type_args) = match data {
+        let mut instantiation = Instantiation {
+            call: Some((file, expr)),
+            inference: Some(inference.clone()),
+            ..Instantiation::default()
+        };
+        match data {
             vlie_hir::Expr::Call {
                 receiver,
                 method_name,
-                args,
                 type_args,
                 ..
-            } => (
-                *receiver,
-                Some(method_name),
-                args.as_ref(),
-                type_args.clone(),
-            ),
-            _ => (None, None, [].as_slice(), Box::default()),
-        };
-        let receiver = receiver_expr.and_then(|id| inference.expr_types.get(id));
-        let inferred = inference.method_type_args(expr).map(Box::from);
-        let call = |resolved: Option<MemberId<'db>>, overloads: Vec<MemberId<'db>>| {
-            let constructs = overloads
-                .first()
-                .is_some_and(|&m| is_constructor(access, m));
-            let receiver = if constructs {
-                inference.expr_types.get(expr)
-            } else {
-                receiver.or_else(|| implicit_receiver(access, *overloads.first()?))
-            };
-            Some(Call {
-                resolved,
-                overloads,
-                instantiation: Instantiation {
-                    receiver,
-                    written: type_args.clone(),
-                    inferred: inferred.clone(),
-                    file: Some(file),
-                },
-            })
-        };
-        if let Some(member) = resolved {
-            return call(resolved, overloads(access, member, receiver));
+            } => {
+                instantiation.written = type_args.clone();
+                let site = CallSite {
+                    func,
+                    expr,
+                    receiver: *receiver,
+                    name: method_name,
+                };
+                return method_call(access, &inference, &site, resolved, instantiation);
+            }
+            // A creation inference couldn't resolve, such as one still being
+            // typed, lists the created class's constructors.
+            vlie_hir::Expr::New { type_args, .. }
+            | vlie_hir::Expr::NewAnonymous { type_args, .. } => {
+                instantiation.written = type_args.clone();
+                let mut created = inference.expr_types.get(expr)?;
+                if matches!(data, vlie_hir::Expr::NewAnonymous { .. }) {
+                    created = vlie_infer::parameterized_supertypes(db, access.view, created)
+                        .first()
+                        .copied()?;
+                }
+                instantiation.receiver = Some(created);
+            }
+            // Such as a Kotlin `this(...)` delegation.
+            _ => instantiation.receiver = inference.expr_types.get(expr),
         }
-        let method_name = method_name?;
-        // A call no overload applies to yet, as one still being typed, lists
-        // the methods of its name.
-        let java = file.language(db) == Language::Java;
-        let receiver_or_named = receiver.or_else(|| {
-            let named = inference.named_type(receiver_expr?)?;
-            java.then(|| applied(db, named, Vec::new()))
+        let overloads = match resolved {
+            Some(member) => overloads(access, member, None),
+            None => {
+                let TypeKind::Applied { base, .. } = instantiation.receiver?.kind(db) else {
+                    return None;
+                };
+                constructors(access, *base)
+            }
+        };
+        return Some(Call {
+            resolved,
+            overloads,
+            instantiation,
         });
-        let classes = match receiver_expr {
-            Some(_) => receiver_or_named
-                .and_then(|ty| class_of(db, ty))
+    }
+    None
+}
+
+/// Where a method call is written.
+struct CallSite<'a, 'db> {
+    func: FunctionLoc<'db>,
+    expr: ExprId<'db>,
+    receiver: Option<ExprId<'db>>,
+    name: &'a str,
+}
+
+/// The overloads of the method call at `site`, `resolved` the one inference
+/// chose.
+fn method_call<'db>(
+    access: &Access<'db>,
+    inference: &vlie_hir::InferenceResult<'db>,
+    site: &CallSite<'_, 'db>,
+    resolved: Option<MemberId<'db>>,
+    mut instantiation: Instantiation<'db>,
+) -> Option<Call<'db>> {
+    let db = access.db;
+    let java = access.file.language(db) == Language::Java;
+    let value = site.receiver.and_then(|id| inference.expr_types.get(id));
+    // A Java type name before the dot takes static methods only.
+    let named = site
+        .receiver
+        .and_then(|id| inference.named_type(id))
+        .filter(|_| java);
+    let receiver = match named {
+        Some(class) => Some(applied(db, class, Vec::new())),
+        None => value,
+    };
+    let extensions = match value {
+        Some(value) if !java && !value.has_error(db) => {
+            vlie_infer::extension_overloads(db, site.func, site.expr, site.name, value)
+        }
+        _ => Vec::new(),
+    };
+    // A call no overload applies to yet, as one still being typed, lists the
+    // methods of its name.
+    let member = resolved.filter(|&m| !is_extension(access, m)).or_else(|| {
+        let classes = match site.receiver {
+            Some(_) => receiver
+                .and_then(|ty| receiver_class(access, ty))
                 .into_iter()
                 .collect(),
             None => access.classes.to_vec(),
         };
-        if let Some(member) = classes
+        classes
             .into_iter()
-            .find_map(|class| method_named(access, class, method_name))
-        {
-            return call(None, overloads(access, member, receiver_or_named));
-        }
-        // A qualified extension call may lack a member resolution, including
-        // while the argument list is still incomplete.
-        if !java && let Some(receiver) = receiver {
-            let mut candidates = Vec::new();
-            extensions(access, receiver, method_name, &mut candidates);
-            let resolved = candidates.iter().copied().find(|id| {
-                let params = value_parameters(db, access.view, *id);
-                let mut checker = vlie_infer::SubtypeChecker::new(db, access.view);
-                let vlie_salsa::DeclOrigin::Source(source) = id.owner.origin(db) else {
-                    return false;
-                };
-                let Some(source) = db.lookup_file(source) else {
-                    return false;
-                };
-                let imports = vlie_resolve::file_import_map(db, source);
-                params.len() == args.len()
-                    && params.iter().zip(args.iter()).all(|((_, ty), &arg)| {
-                        let ty = vlie_infer::resolve_type_ref_with_owner(db, &imports, ty, None);
-                        !ty.has_error(db)
-                            && inference.expr_types.get(arg).is_some_and(|actual| {
-                                !actual.has_error(db) && checker.is_subtype(actual, ty)
-                            })
-                    })
-            });
-            return call(resolved, candidates);
-        }
-        return None;
+            .find_map(|class| method_named(access, class, site.name, named.is_some()))
+    });
+    let mut found = match member {
+        Some(member) => overloads(access, member, receiver),
+        None => Vec::new(),
+    };
+    if named.is_some() {
+        found.retain(|&m| is_static(access, m));
     }
-    None
+    for extension in extensions {
+        let id = MemberId::new(extension.owner, extension.member_index);
+        instantiation
+            .extensions
+            .push((id, extension.receiver_type_args));
+        if !found.contains(&id) {
+            found.push(id);
+        }
+    }
+    // Through an implicit receiver there is no value to look extensions up by.
+    if let Some(resolved) = resolved
+        && site.receiver.is_none()
+        && is_extension(access, resolved)
+        && !found.contains(&resolved)
+    {
+        found.push(resolved);
+    }
+    instantiation.receiver = value.or_else(|| implicit_receiver(access, *found.first()?));
+    Some(Call {
+        resolved,
+        overloads: found,
+        instantiation,
+    })
 }
 
 fn applied<'db>(db: &'db dyn Db, class: TypeId<'db>, args: Vec<TypeArg<'db>>) -> Type<'db> {
@@ -343,10 +374,44 @@ fn applied<'db>(db: &'db dyn Db, class: TypeId<'db>, args: Vec<TypeArg<'db>>) ->
     )
 }
 
-fn is_constructor<'db>(access: &Access<'db>, member: MemberId<'db>) -> bool {
+/// The class whose members a value of type `ty` has. An array has those of
+/// the array class, not of its element.
+fn receiver_class<'db>(access: &Access<'db>, ty: Type<'db>) -> Option<TypeId<'db>> {
+    let db = access.db;
+    if !matches!(ty.kind(db), TypeKind::Array(_)) {
+        return class_of(db, ty);
+    }
+    let (package, name) = if access.file.language(db) == Language::Java {
+        ("java.lang", "Object")
+    } else {
+        ("kotlin", "Array")
+    };
+    vlie_def::resolve_type_id_from(db, access.file.file_id(db), package, name)
+}
+
+fn is_static<'db>(access: &Access<'db>, member: MemberId<'db>) -> bool {
     type_decl(access.db, access.view, member.owner)
         .member(access.db, member.index)
-        .is_some_and(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))
+        .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC))
+}
+
+/// Whether `member` is a top-level extension of a Kotlin file.
+fn is_extension<'db>(access: &Access<'db>, member: MemberId<'db>) -> bool {
+    let db = access.db;
+    let decl = type_decl(db, access.view, member.owner);
+    if !decl.is_kotlin_file_facade(db) {
+        return false;
+    }
+    let vlie_salsa::DeclOrigin::Source(source) = member.owner.origin(db) else {
+        return decl.kotlin_receiver_type(member.index).is_some();
+    };
+    db.lookup_file(source).is_some_and(|file| {
+        let tree = vlie_def::queries::item_tree(db, file);
+        matches!(
+            tree.items.get(member.index as usize),
+            Some(vlie_def::Item::Function(f)) if f.receiver_type.is_some()
+        )
+    })
 }
 
 /// The class around an unqualified call that inherits `member` from a
@@ -375,11 +440,13 @@ fn implicit_receiver<'db>(access: &Access<'db>, member: MemberId<'db>) -> Option
     Some(applied(db, class, args))
 }
 
-/// An accessible method `name` of `class` or of one of its supertypes.
+/// An accessible method `name` of `class` or of one of its supertypes, a
+/// static one when `static_only`.
 fn method_named<'db>(
     access: &Access<'db>,
     class: TypeId<'db>,
     name: &str,
+    static_only: bool,
 ) -> Option<MemberId<'db>> {
     let db = access.db;
     let view = access.view;
@@ -389,14 +456,13 @@ fn method_named<'db>(
             let decl = type_decl(db, view, owner);
             decl.members_by_name(db, &vlie_def::Name::new(name))
                 .iter()
-                .find(|m| {
+                .filter(|m| {
                     matches!(m.kind, MemberDeclKind::Method { .. })
                         && access.member(class, owner, m)
-                        // A facade's extensions are matched by receiver.
-                        && !(decl.is_kotlin_file_facade(db)
-                            && extension_type(db, MemberId::new(owner, m.member_index)).is_some())
+                        && (!static_only || m.modifiers.contains(vlie_def::Modifiers::STATIC))
                 })
                 .map(|m| MemberId::new(owner, m.member_index))
+                .find(|&id| !is_extension(access, id))
         })
 }
 
@@ -448,27 +514,6 @@ pub(crate) fn call_member<'db>(
         .then(|| MemberId::new(owner, member.member_index))
 }
 
-/// The type inference gave the `new` expression at `range`.
-fn created_type<'db>(db: &'db dyn Db, file: SourceFile, range: TextRange) -> Option<Type<'db>> {
-    for func in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        let Some((_, &expr)) = body
-            .source_map
-            .expr_map
-            .iter()
-            .find(|(p, _)| p.range == range)
-        else {
-            continue;
-        };
-        if !matches!(body.body.exprs[expr], vlie_hir::Expr::New { .. }) {
-            return None;
-        }
-        let inference = vlie_infer::inference(db, func);
-        return inference.expr_types.get(expr);
-    }
-    None
-}
-
 /// The constructors `owner` declares.
 fn constructors<'db>(access: &Access<'db>, owner: TypeId<'db>) -> Vec<MemberId<'db>> {
     let db = access.db;
@@ -496,7 +541,7 @@ fn overloads<'db>(
     if matches!(target.kind, MemberDeclKind::Constructor { .. }) {
         return constructors(access, member.owner);
     }
-    let receiver_id = receiver.and_then(|ty| class_of(db, ty));
+    let receiver_id = receiver.and_then(|ty| receiver_class(access, ty));
     let root = receiver_id
         .or_else(|| {
             access.classes.iter().copied().find(|&id| {
@@ -513,7 +558,7 @@ fn overloads<'db>(
                 continue;
             }
             let id = MemberId::new(owner, m.member_index);
-            if owner_decl.is_kotlin_file_facade(db) && extension_type(db, id).is_some() {
+            if is_extension(access, id) {
                 continue;
             }
             // Erase in the receiver's view, after substituting inherited type
@@ -527,168 +572,7 @@ fn overloads<'db>(
             out.push(id);
         }
     }
-    if access.file.language(db) != Language::Java
-        && let Some(receiver) = receiver
-    {
-        // A library extension belongs to a facade the receiver's hierarchy
-        // never reaches.
-        if decl.is_kotlin_file_facade(db) && decl.kotlin_receiver_type(member.index).is_some() {
-            let mut checker = vlie_infer::SubtypeChecker::new(db, view);
-            for m in decl.members_by_name(db, &target.name).iter() {
-                let id = MemberId::new(member.owner, m.member_index);
-                if !out.contains(&id)
-                    && (id == member
-                        || access.member(id.owner, id.owner, m)
-                            && extends(access, id, receiver, &mut checker))
-                {
-                    out.push(id);
-                }
-            }
-        }
-        extensions(access, receiver, target.name.as_str(), &mut out);
-    }
     out
-}
-
-fn extension_type<'db>(db: &'db dyn Db, id: MemberId<'db>) -> Option<Type<'db>> {
-    let (file, receiver, _) = extension_receiver(db, id)?;
-    Some(vlie_infer::resolve_type_ref_with_owner(
-        db,
-        &vlie_resolve::file_import_map(db, file),
-        &receiver,
-        None,
-    ))
-}
-
-/// A source extension's file, declared receiver and own type parameters.
-fn extension_receiver(db: &dyn Db, id: MemberId<'_>) -> Option<(SourceFile, TypeRef, Vec<String>)> {
-    let vlie_salsa::DeclOrigin::Source(source) = id.owner.origin(db) else {
-        return None;
-    };
-    let file = db.lookup_file(source)?;
-    let tree = vlie_def::queries::item_tree(db, file);
-    let vlie_def::Item::Function(function) = tree.items.get(id.index as usize)? else {
-        return None;
-    };
-    let params = function
-        .type_params
-        .iter()
-        .map(|p| p.name.to_string())
-        .collect();
-    Some((file, function.receiver_type.clone()?, params))
-}
-
-/// Whether the extension `id` accepts `receiver`. Each of its own type
-/// parameters in the declared receiver stands for any type.
-fn extends<'db>(
-    access: &Access<'db>,
-    id: MemberId<'db>,
-    receiver: Type<'db>,
-    checker: &mut vlie_infer::SubtypeChecker<'db>,
-) -> bool {
-    let db = access.db;
-    let (file, declared, params) = match extension_receiver(db, id) {
-        Some(source) => source,
-        None => {
-            let decl = type_decl(db, access.view, id.owner);
-            let Some(declared) = decl.kotlin_receiver_type(id.index) else {
-                return false;
-            };
-            let params = vlie_infer::method_type_param_names(db, access.view, id.owner, id.index);
-            (access.file, declared, params.unwrap_or_default())
-        }
-    };
-    if is_parameter(&declared, &params) {
-        return true;
-    }
-    let expected = vlie_infer::resolve_type_ref_with_owner(
-        db,
-        &vlie_resolve::file_import_map(db, file),
-        &any_arguments(declared, &params),
-        None,
-    );
-    !expected.has_error(db) && checker.is_subtype(receiver, expected)
-}
-
-fn is_parameter(ty: &TypeRef, params: &[String]) -> bool {
-    match ty {
-        TypeRef::Named {
-            name, type_args, ..
-        } => type_args.is_empty() && params.iter().any(|p| p == name.as_str()),
-        TypeRef::TypeVariable { .. } => true,
-        _ => false,
-    }
-}
-
-/// `ty` with each type argument that names one of `params` as a wildcard.
-fn any_arguments(mut ty: TypeRef, params: &[String]) -> TypeRef {
-    if let TypeRef::Named { type_args, .. } = &mut ty {
-        for argument in type_args.iter_mut() {
-            *argument = if is_parameter(argument, params) {
-                TypeRef::Wildcard { bound: None }
-            } else {
-                any_arguments(argument.clone(), params)
-            };
-        }
-    }
-    ty
-}
-
-/// Probe only the current package and packages imported at the call site.
-fn extensions<'db>(
-    access: &Access<'db>,
-    receiver: Type<'db>,
-    name: &str,
-    out: &mut Vec<MemberId<'db>>,
-) {
-    let db = access.db;
-    let file = access.file;
-    let tree = vlie_def::queries::item_tree(db, file);
-    let mut lookups = vec![(crate::navigation::file_package(db, file).to_string(), name)];
-    for import in &tree.imports {
-        let (package, declared) = match import {
-            vlie_def::ImportItem::Named { path, alias, .. } => {
-                let Some((declared, package)) = path.split_last() else {
-                    continue;
-                };
-                if alias.as_ref().unwrap_or(declared).as_str() != name {
-                    continue;
-                }
-                (package, declared.as_str())
-            }
-            vlie_def::ImportItem::Star { path, .. } => (path.as_ref(), name),
-            _ => continue,
-        };
-        lookups.push((
-            package
-                .iter()
-                .map(|n| n.as_str())
-                .collect::<Vec<_>>()
-                .join("."),
-            declared,
-        ));
-    }
-    let mut checker = vlie_infer::SubtypeChecker::new(db, access.view);
-    let from = file.file_id(db);
-    for (package, declared) in lookups {
-        for candidate in vlie_def::source_package_members(db, from, &package, declared)
-            .into_iter()
-            .filter(|m| m.is_extension && m.is_function)
-        {
-            let id = MemberId::new(candidate.facade, candidate.item_index);
-            if out.contains(&id) {
-                continue;
-            }
-            let decl = type_decl(db, access.view, id.owner);
-            if let Some(method) = decl.member(db, id.index)
-                && access.member(id.owner, id.owner, &method)
-                && !receiver.has_error(db)
-                && extends(access, id, receiver, &mut checker)
-            {
-                out.push(id);
-            }
-        }
-    }
 }
 
 /// The parameters a call passes arguments to. A Kotlin caller reads a
@@ -787,6 +671,386 @@ fn render_signature(
 }
 
 #[cfg(test)]
-mod instantiate_tests;
-#[cfg(test)]
-mod tests;
+mod tests {
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    fn at(text: &str, needle: &str) -> TextSize {
+        TextSize::from((text.find(needle).unwrap() + needle.len()) as u32)
+    }
+
+    /// The labels of the signature help at `needle`'s end in `text`, over the
+    /// nameless jar, beside a source archive when `source` is given.
+    fn nameless_labels(text: &str, needle: &str, source: Option<&str>) -> Vec<String> {
+        let (db, file, _dir) = crate::test_jar::nameless_box(text, source);
+        let help = signature_help(db.db(), file, at(text, needle)).unwrap();
+        let mut labels: Vec<String> = help.signatures.into_iter().map(|s| s.label).collect();
+        labels.sort();
+        labels
+    }
+
+    /// REQ-8706: signature help names a library method's or constructor's
+    /// parameters from the class's source archive, and shows their types
+    /// where it has none, never `argN`.
+    #[test]
+    fn a_library_signature_shows_source_names_or_else_types() {
+        let method = "import p.Box;\nclass U { void f(Box box) { box.put(\"k\", 1); } }";
+        let constructor = "import p.Box;\nclass U { void f() { new Box(\"a\", 1); } }";
+        assert_eq!(
+            nameless_labels(method, "box.put(", None),
+            ["put(String, int)"]
+        );
+        assert_eq!(
+            nameless_labels(constructor, "new Box(", None),
+            ["Box(String, int)"]
+        );
+        let source = Some(crate::test_jar::BOX_SOURCE);
+        assert_eq!(
+            nameless_labels(method, "box.put(", source),
+            ["put(String key, int count)"]
+        );
+        assert_eq!(
+            nameless_labels(constructor, "new Box(", source),
+            ["Box(String label, int size)"]
+        );
+    }
+
+    #[test]
+    fn early_signatures_use_source_overloads_and_named_arguments() {
+        use vlie_salsa::AvailabilityLevel::*;
+        for (language, source, caller, needle, index) in [
+            (
+                Language::Java,
+                "class Pair { Pair(int a) {} Pair(int a, int b) {} }",
+                "class Use { Pair f() { return new Pair(1, 2); } }",
+                "Pair(1, ",
+                1,
+            ),
+            (
+                Language::Java,
+                "class Pair<T> { Pair(int a, int b) {} }",
+                "class Use { Pair<Integer> f() { return new Pair<Integer>(1, 2); } }",
+                "Pair<Integer>(1, ",
+                0,
+            ),
+            (
+                Language::Kotlin,
+                "fun pair(a: Int, b: Int) {}",
+                "fun f() { pair(b = 2, a = 1) }",
+                "pair(b = ",
+                0,
+            ),
+        ] {
+            for same_file in [true, false] {
+                let logs = std::sync::Arc::new(parking_lot::Mutex::new(None));
+                let mut db = TestDb::with_logs_at(logs.clone(), Lexical);
+                let text = if same_file {
+                    format!("{source}\n{caller}")
+                } else {
+                    db.add_file_lang(source, language);
+                    caller.to_owned()
+                };
+                let file = db.add_file_lang(&text, language).0;
+                db.seal_workspace();
+                let help = |db: &TestDb| signature_help(db.db(), file, at(&text, needle));
+                assert!(help(&db).is_none());
+                *logs.lock() = Some(Vec::new());
+                db.set_availability(OpenFilesParsed);
+                assert_eq!(help(&db).is_some(), same_file, "{text}");
+                db.set_availability(FullyParsed);
+                let found = help(&db).unwrap();
+                assert_eq!((found.active_signature, found.active_parameter), (index, 1));
+                let queries = logs.lock().take().unwrap().join("");
+                assert!(!queries.contains("inference("), "{queries}");
+            }
+        }
+    }
+
+    /// REQ-1369, REQ-8777: before inference a qualified call lists the
+    /// overloads of the class its qualifier names, never a same-named
+    /// method of the class around the call, an unqualified one those of the
+    /// classes around it, and the overload whose arity is exact is active
+    /// whatever the order they are declared in, at both levels before
+    /// `FullSemantic`, in Java and Kotlin.
+    #[test]
+    fn early_signatures_list_the_callee_overloads_and_rank_exact_arity() {
+        use vlie_salsa::AvailabilityLevel::*;
+        let java_lib = "class Lib { static void f(int n) {} }";
+        let kotlin_lib = "object Lib { fun f(n: Int) {} }";
+        // (language, the file declaring the callee, the caller, the call,
+        // the expected labels and active signature)
+        let cases = [
+            (
+                Language::Java,
+                java_lib,
+                "class Use { void f(String s) {} void g() { Lib.f(1); } }",
+                "Lib.f(",
+                vec!["f(int n)"],
+                0,
+            ),
+            (
+                Language::Kotlin,
+                kotlin_lib,
+                "class Use { fun f(s: String) {}\n fun g() { Lib.f(1) } }",
+                "Lib.f(",
+                vec!["f(n: Int)"],
+                0,
+            ),
+            (
+                Language::Java,
+                "",
+                "class A { void f(int a, int b) {} void f(int a) {} void g() { f(1); } }",
+                "f(1",
+                vec!["f(int a, int b)", "f(int a)"],
+                1,
+            ),
+            (
+                Language::Kotlin,
+                "",
+                "class A { fun f(a: Int, b: Int) {}\n fun f(a: Int) {}\n fun g() { f(1) } }",
+                "f(1",
+                vec!["f(a: Int, b: Int)", "f(a: Int)"],
+                1,
+            ),
+            (
+                Language::Java,
+                "",
+                "class Other { void f(int a) {} }\nclass A { void g() { f(1); } }",
+                "f(1",
+                vec![],
+                0,
+            ),
+        ];
+        for (language, declaring, caller, needle, labels, active) in cases {
+            for same_file in [true, false] {
+                if declaring.is_empty() && !same_file {
+                    continue;
+                }
+                for level in [OpenFilesParsed, FullyParsed] {
+                    let logs = std::sync::Arc::new(parking_lot::Mutex::new(None));
+                    let mut db = TestDb::with_logs_at(logs.clone(), level);
+                    let text = if same_file {
+                        format!("{declaring}\n{caller}")
+                    } else {
+                        db.add_file_lang(declaring, language);
+                        caller.to_owned()
+                    };
+                    let file = db.add_file_lang(&text, language).0;
+                    db.seal_workspace();
+                    *logs.lock() = Some(Vec::new());
+                    let help = signature_help(db.db(), file, at(&text, needle));
+                    let queries = logs.lock().take().unwrap().join("");
+                    assert!(!queries.contains("inference("), "{queries}");
+                    // Another file's class is found from `FullyParsed` on.
+                    let expected = if same_file || level == FullyParsed {
+                        labels.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    let found: Vec<String> = help
+                        .iter()
+                        .flat_map(|h| h.signatures.iter().map(|s| s.label.clone()))
+                        .collect();
+                    assert_eq!(found, expected, "{level:?}: {text}");
+                    if let Some(help) = help {
+                        assert_eq!(help.active_signature, active, "{level:?}: {text}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A file two compilations compile has a view in each one's module.
+    /// Before inference its overloads still come once each, not once a
+    /// view, in Java and Kotlin.
+    #[test]
+    fn a_file_two_modules_compile_gives_each_overload_once() {
+        use std::collections::BTreeMap;
+
+        use smol_str::SmolStr;
+
+        for (language, path, source, caller, needle, labels) in [
+            (
+                Language::Java,
+                "shared/Pair.java",
+                "class Pair { Pair(int a) {} Pair(int a, int b) {} }",
+                "class Use { Pair f() { return new Pair(1, 2); } }",
+                "Pair(1, ",
+                ["Pair(int a)", "Pair(int a, int b)"],
+            ),
+            (
+                Language::Kotlin,
+                "shared/pair.kt",
+                "fun pair(a: Int) {}\nfun pair(a: Int, b: Int) {}",
+                "fun f() { pair(1, 2) }",
+                "pair(1, ",
+                ["pair(a: Int)", "pair(a: Int, b: Int)"],
+            ),
+        ] {
+            let mut db = TestDb::at_availability(vlie_salsa::AvailabilityLevel::FullyParsed);
+            let first = db.add_file_at(path, source, language).1;
+            let (file, user) = db.add_file_lang(caller, language);
+            let second = db.add_file_at(path, source, language).1;
+            db.seal_workspace();
+            // The user's module sits between the two views' modules, so the
+            // views aren't neighbors in the declaring files.
+            let by_file = BTreeMap::from([
+                (first, SmolStr::new("a")),
+                (user, SmolStr::new("b")),
+                (second, SmolStr::new("c")),
+            ]);
+            let assignments = vlie_salsa::ModuleAssignments::new(db.db(), by_file, BTreeMap::new());
+            db.db_mut().set_module_assignments(assignments);
+            let help = signature_help(db.db(), file, at(caller, needle)).unwrap();
+            let found: Vec<&str> = help.signatures.iter().map(|s| s.label.as_str()).collect();
+            assert_eq!(found, labels, "{path}");
+        }
+    }
+
+    /// An extension of a common file comes once to a call from a source set
+    /// that refines the common one and so reads the file as well.
+    #[test]
+    fn an_extension_of_a_common_file_comes_once_to_a_refining_source_set() {
+        use std::collections::BTreeMap;
+
+        use smol_str::SmolStr;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let source = "package p\nfun Box.pad(a: Int) {}\nfun Box.pad(a: Int, b: Int) {}";
+        let caller = "package p\nfun f(box: Box) { box.pad(1, 2) }";
+        let mut db = TestDb::new();
+        let class = db
+            .add_file_at("lib/Box.kt", "package p\nclass Box", Language::Kotlin)
+            .1;
+        let common = db.add_file_at("common/pad.kt", source, Language::Kotlin).1;
+        let platform = db.add_file_at("common/pad.kt", source, Language::Kotlin).1;
+        let (file, user) = db.add_file_lang(caller, Language::Kotlin);
+        db.seal_workspace();
+        let id = |name: &str| CompilationId {
+            module: SmolStr::new(":app"),
+            name: name.into(),
+        };
+        let common_set = Compilation {
+            depends_on: vec![id("lib")],
+            ..Compilation::default()
+        };
+        let refining = Compilation {
+            kmp_depends_on: vec![id("commonMain")],
+            ..Compilation::default()
+        };
+        let by_file = BTreeMap::from([
+            (class, id("lib")),
+            (common, id("commonMain")),
+            (platform, id("jvmMain")),
+            (user, id("jvmMain")),
+        ]);
+        let compilations = BTreeMap::from([
+            (id("lib"), Compilation::default()),
+            (id("commonMain"), common_set),
+            (id("jvmMain"), refining),
+        ]);
+        let table = FileCompilations::new(db.db(), by_file, compilations);
+        db.db_mut().set_file_compilations(table);
+        let help = signature_help(db.db(), file, at(caller, "pad(1, ")).unwrap();
+        let found: Vec<&str> = help.signatures.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(found, ["pad(a: Int)", "pad(a: Int, b: Int)"]);
+    }
+
+    /// BUG-0928: a Kotlin named argument marks the parameter it names
+    /// (REQ-8777).
+    #[test]
+    fn a_named_argument_marks_the_parameter_it_names() {
+        let text = "fun greet(greeting: String, name: String, times: Int) {}\n\
+                    fun f() { greet(\"hi\", times = 2, name = \"x\") }";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let help = signature_help(db.db(), file, at(text, "times = ")).unwrap();
+        assert_eq!(help.active_parameter, 2);
+        let help = signature_help(db.db(), file, at(text, "name = ")).unwrap();
+        assert_eq!(help.active_parameter, 1);
+        let help = signature_help(db.db(), file, at(text, "greet(\"h")).unwrap();
+        assert_eq!(help.active_parameter, 0);
+    }
+
+    #[test]
+    fn the_innermost_call_and_the_argument_at_the_cursor_are_active() {
+        let text = "class A { int pick(int a) { return a; } int pick(int a, int b) { return b; } \
+                    int wrap(int x) { return x; } int f() { return wrap(pick(1, 2)); } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let help = signature_help(db.db(), file, at(text, "pick(1, ")).unwrap();
+        let labels: Vec<&str> = help.signatures.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, ["pick(int a)", "pick(int a, int b)"]);
+        assert_eq!((help.active_signature, help.active_parameter), (1, 1));
+        let (start, end) = help.signatures[1].parameters[1];
+        assert_eq!(
+            &help.signatures[1].label[start as usize..end as usize],
+            "int b"
+        );
+
+        let outer = signature_help(db.db(), file, at(text, "return wrap(")).unwrap();
+        assert_eq!(outer.signatures[0].label, "wrap(int x)");
+    }
+
+    #[test]
+    fn a_constructor_call_lists_the_constructors() {
+        let text =
+            "class P { P(int x) {} P(int x, int y) {} }\nclass A { P f() { return new P(1, 2); } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let help = signature_help(db.db(), file, at(text, "new P(")).unwrap();
+        let labels: Vec<&str> = help.signatures.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, ["P(int x)", "P(int x, int y)"]);
+        assert_eq!(help.active_signature, 1);
+    }
+
+    /// #757: of two constructors with one parameter each, the active one is
+    /// the one inference chose for the argument, not the first that takes
+    /// one argument.
+    #[test]
+    fn a_constructor_call_marks_the_constructor_inference_chose() {
+        let text =
+            "class P { P(int x) {} P(String s) {} }\nclass A { P f() { return new P(\"a\"); } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let help = signature_help(db.db(), file, at(text, "new P(")).unwrap();
+        assert_eq!(help.signatures[help.active_signature].label, "P(String s)");
+    }
+
+    #[test]
+    fn documented_overloads_carry_their_commonmark_documentation() {
+        for (language, text, needle, expected) in [
+            (
+                Language::Java,
+                "class A {\n  /** Adds {@code a}. */\n  int add(int a) { return a; }\n  /// Adds **both**.\n  int add(int a, int b) { return a; }\n  int f() { return add(1, 2); }\n}\n",
+                "add(1, ",
+                ["Adds `a`.", "Adds **both**."],
+            ),
+            (
+                Language::Kotlin,
+                "/** Adds [a]. */\nfun add(a: Int): Int = a\n/**\n * Adds both.\n */\nfun add(a: Int, b: Int): Int = a\nfun f() = add(1, 2)\n",
+                "add(1, ",
+                ["Adds [a].", "Adds both."],
+            ),
+        ] {
+            let mut db = TestDb::new();
+            let file = db.add_file_lang(text, language).0;
+            db.seal_workspace();
+            let help = signature_help(db.db(), file, at(text, needle)).unwrap();
+            let docs: Vec<_> = help
+                .signatures
+                .iter()
+                .map(|signature| signature.documentation.as_deref())
+                .collect();
+            assert_eq!(docs.len(), 2, "{language:?}: {docs:?}");
+            for expected in expected {
+                assert!(docs.contains(&Some(expected)), "{language:?}: {docs:?}");
+            }
+        }
+    }
+}

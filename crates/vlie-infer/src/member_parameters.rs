@@ -15,13 +15,49 @@ use vlie_types::{Nullability, Type, TypeArg, TypeFlags, TypeKind};
 use crate::context::{resolve_type_ref_with_type_params, substitute_owner_type_params};
 use crate::subtype_checker::SubtypeChecker;
 
-mod instantiation;
 mod java_enhancements;
 mod overrides;
 mod signatures;
-pub use instantiation::{method_type_param_names, receiver_type_arguments};
 pub(crate) use overrides::inherited_returns_compatible;
 pub use overrides::{implementation_return_substitutable, member_throws};
+
+/// The names of the own type parameters of the method, constructor or
+/// Kotlin top-level function at `member_index` of `owner`, in declaration
+/// order, or `None` for a member that is none of them.
+pub fn method_type_param_names<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<Vec<String>> {
+    if let Some(signature) = declared_signature(db, view, owner, member_index) {
+        return Some(
+            signature
+                .type_params
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect(),
+        );
+    }
+    // A member of a source file's facade is the file's item at its index.
+    let DeclOrigin::Source(file) = owner.origin(db) else {
+        return None;
+    };
+    if !vlie_def::type_decl_in(db, view, owner).is_kotlin_file_facade(db) {
+        return None;
+    }
+    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
+    let vlie_def::Item::Function(function) = tree.items.get(member_index as usize)? else {
+        return None;
+    };
+    Some(
+        function
+            .type_params
+            .iter()
+            .map(|p| p.name.to_string())
+            .collect(),
+    )
+}
 
 /// The parameter types of one method, read as a member of some class.
 #[derive(Clone, Debug, PartialEq, Eq)]

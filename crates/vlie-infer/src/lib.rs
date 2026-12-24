@@ -39,7 +39,7 @@ pub use member_parameters::{
     MemberParameters, clash_parameters, erased_parameter_names, erased_parameter_names_given,
     implementation_return_substitutable, kotlin_member_type, member_field_type, member_parameters,
     member_throws, method_type_param_names, parameter_erasure, potentially_ambiguous,
-    receiver_type_arguments, same_parameter_erasures,
+    same_parameter_erasures,
 };
 pub use override_return::ReturnSubstitution;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface};
@@ -47,6 +47,43 @@ pub use supertypes::{
     InferredSupertypes, direct_supertypes, is_raw_class_type, parameterized_supertypes,
 };
 pub use type_printer::{TypePart, TypePrinter};
+pub use walk::{ExtensionOverload, extension_overloads};
+
+/// The type arguments inference solved for the own type parameters of the
+/// method or constructor `member_index` of `owner`, which the call `expr` in
+/// a body of the file `from` selected. `None` where the call solved none for
+/// them.
+pub fn solved_method_type_args<'a, 'db>(
+    db: &'db dyn Db,
+    from: vlie_common::FileId,
+    inference: &'a vlie_hir::InferenceResult<'db>,
+    expr: vlie_hir::ExprId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<&'a [vlie_types::Type<'db>]> {
+    let solved = inference.method_type_args(expr)?;
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let decl = vlie_def::type_decl_in(db, view, owner);
+    let member = decl.member(db, member_index)?;
+    let name = match member.kind {
+        vlie_def::MemberDeclKind::Constructor { .. } => vlie_def::CONSTRUCTOR_NAME,
+        _ => member.name.as_str(),
+    };
+    let own = match owner.origin(db) {
+        // A source file's facade numbers its members as the file's items.
+        vlie_salsa::DeclOrigin::Source(file) if decl.is_kotlin_file_facade(db) => {
+            vlie_def::source_method_type_param_owner(
+                db,
+                file,
+                &vlie_def::ItemLoc::top_level(member_index),
+                0,
+                name,
+            )
+        }
+        _ => vlie_def::method_type_param_owner(db, from, owner, member_index, name),
+    };
+    (solved.owner == own).then_some(&*solved.args)
+}
 
 /// The class a Java class type written in the body of `lexical` names, and
 /// whether the type it denotes is raw (JLS 4.8): a generic class named
@@ -77,7 +114,7 @@ use std::sync::Arc;
 use vlie_common::Diagnostic;
 use vlie_hir::{FunctionLoc, InferenceResult, file_functions, function_body};
 use vlie_resolve::import_map::file_import_map;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, TypeId};
 
 use context::InferenceContext;
 
