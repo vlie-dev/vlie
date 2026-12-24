@@ -165,6 +165,11 @@ rules apply to the stages that remain available.
   diagnostics, trading extra Salsa query edges and separate walks;
   reverse only if profiling shows that boundary dominates `vlie check`
   and no IDE feature queries resolution without inference.
+- **Extension recomputation**: Java declaration augmentation reads
+  per-extension output memos. Updating an extension’s content
+  invalidates its own output queries, while equal per-file outputs
+  preserve the augmented declaration memo (`SPC-0330`). Kotlin files
+  bypass declaration augmentation.
 - **Shared memoized reads**: `SemanticContext`
   (`crates/vlie-analysis/src/semantic.rs`) exposes memoized
   `import_map`, `type_decl`, `functions`, and `db` queries so semantic

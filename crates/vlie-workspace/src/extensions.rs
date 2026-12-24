@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Builds the [`ExtensionSet`] input a project loads (ADR-0686, REQ-1457).
+//! Builds the extension host a project loads (ADR-0686, REQ-1457).
 //!
 //! The bundled extensions and each directory under the project's
 //! `.vlie/extensions/` that holds a `vlie-extension.toml` are read here, the
@@ -18,10 +18,11 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use std::io::Read as _;
 use vlie_project::Config;
-use vlie_salsa::{
-    Db, ExtensionConfigFile, ExtensionConfigFiles, ExtensionOrigin, ExtensionSet, ExtensionSource,
+use vlie_salsa::{Db, ExtensionConfigFile, ExtensionConfigFiles, VlieDatabase};
+use vlie_starlark::{
+    ExtensionOrigin, ExtensionSource, MANIFEST_FILE, Manifest, StarlarkHost,
+    manifest::MAX_SOURCE_BYTES,
 };
-use vlie_starlark::{BUNDLED, Extension, MANIFEST_FILE, Manifest, manifest::MAX_SOURCE_BYTES};
 
 /// The directory, under a project's root, that holds its own extensions.
 pub const PROJECT_EXTENSIONS_DIR: &str = ".vlie/extensions";
@@ -111,7 +112,7 @@ fn project_extension_dirs(root: &Path) -> Vec<PathBuf> {
 /// ones, each replaced by an in-project extension of the same id, and the
 /// other in-project ones. Two in-project extensions with one id are both
 /// refused, because neither is the project's evident choice.
-pub fn collect_extensions(project_root: &Path) -> (Vec<ExtensionSource>, Vec<RefusedExtension>) {
+pub fn collect_extensions(project_root: &Path) -> (StarlarkHost, Vec<RefusedExtension>) {
     let mut refused = Vec::new();
     let mut by_id: BTreeMap<SmolStr, Vec<ExtensionSource>> = BTreeMap::new();
     for dir in project_extension_dirs(project_root) {
@@ -123,9 +124,9 @@ pub fn collect_extensions(project_root: &Path) -> (Vec<ExtensionSource>, Vec<Ref
             }),
         }
     }
-    let mut sources = Vec::new();
-    for bundled in BUNDLED {
-        let id = match Manifest::parse(bundled.manifest) {
+    let mut host = StarlarkHost::default();
+    for bundled in StarlarkHost::bundled_sources() {
+        let id = match Manifest::parse(&bundled.manifest) {
             Ok(m) => m.id,
             Err(e) => {
                 refused.push(RefusedExtension {
@@ -138,18 +139,13 @@ pub fn collect_extensions(project_root: &Path) -> (Vec<ExtensionSource>, Vec<Ref
         if by_id.contains_key(&id) {
             continue;
         }
-        if let Err(e) = Extension::from_files(bundled.manifest, bundled.entry) {
+        if let Err(e) = host.load_source(&bundled) {
             refused.push(RefusedExtension {
                 location: id.to_string(),
                 reason: e.to_string(),
             });
             continue;
         }
-        sources.push(ExtensionSource {
-            origin: ExtensionOrigin::Bundled,
-            manifest: Arc::from(bundled.manifest),
-            entry: Arc::from(bundled.entry),
-        });
     }
     for (id, mut found) in by_id {
         if found.len() == 1 {
@@ -157,8 +153,8 @@ pub fn collect_extensions(project_root: &Path) -> (Vec<ExtensionSource>, Vec<Ref
             // `load`, or a budget overrun, so a refusal reaches the user
             // here, once, rather than a log line per analysis.
             let Some(source) = found.pop() else { continue };
-            match Extension::from_files(&source.manifest, &source.entry) {
-                Ok(_) => sources.push(source),
+            match host.load_source(&source) {
+                Ok(()) => {}
                 Err(e) => refused.push(RefusedExtension {
                     location: match &source.origin {
                         ExtensionOrigin::Project(dir) => dir.display().to_string(),
@@ -180,26 +176,25 @@ pub fn collect_extensions(project_root: &Path) -> (Vec<ExtensionSource>, Vec<Ref
             });
         }
     }
-    (sources, refused)
+    (host, refused)
 }
 
-/// Sets `db`'s [`ExtensionSet`] from the extensions `project_root` loads and
+/// Sets `db`'s extension host from the extensions `project_root` loads and
 /// `config`'s `[extensions]` table, and returns the extensions refused, each
 /// also logged, for the caller to show (REQ-1459).
-pub fn apply_extensions<D: Db>(
-    db: &mut D,
+pub fn apply_extensions(
+    db: &mut VlieDatabase,
     config: &Config,
     project_root: &Path,
 ) -> Vec<RefusedExtension> {
-    let (sources, refused) = collect_extensions(project_root);
+    let (host, refused) = collect_extensions(project_root);
     for r in &refused {
         tracing::warn!(reason = %r, "extension refused");
     }
     let enable: BTreeSet<SmolStr> = config.extensions.enable.iter().map(SmolStr::new).collect();
     let disable: BTreeSet<SmolStr> = config.extensions.disable.iter().map(SmolStr::new).collect();
-    let config_names = ConfigNames::of(&sources);
-    let set = ExtensionSet::new(db, Arc::from(sources), enable, disable);
-    db.set_extension_set(set);
+    db.set_extension_host(Arc::new(host), enable, disable);
+    let config_names = ConfigNames::of_db(db);
     let config = read_extension_config(project_root, &config_names);
     let input = ExtensionConfigFiles::new(db, config.root, config.files, config.imported);
     db.set_extension_config_files(input);
@@ -214,27 +209,29 @@ pub struct ConfigNames {
 }
 
 impl ConfigNames {
-    /// The names the manifests of `sources` give.
-    pub fn of(sources: &[ExtensionSource]) -> ConfigNames {
+    /// Configuration names of bundled manifests, before workspace discovery
+    /// installs a host. Startup watchers use these to cover early changes.
+    pub fn bundled() -> Self {
         let mut keywords = BTreeMap::new();
-        for manifest in sources
-            .iter()
-            .filter_map(|s| Manifest::parse(&s.manifest).ok())
-        {
-            for name in manifest.config {
-                keywords.insert(name, manifest.config_import.clone());
+        for source in StarlarkHost::bundled_sources() {
+            if let Ok(manifest) = Manifest::parse(&source.manifest) {
+                for name in manifest.config {
+                    keywords.insert(name, manifest.config_import.clone());
+                }
+            }
+        }
+        Self { keywords }
+    }
+
+    /// The names of the database's loaded extensions.
+    pub fn of_db(db: &dyn Db) -> ConfigNames {
+        let mut keywords = BTreeMap::new();
+        for extension in &*db.active_extensions().extensions {
+            for name in &extension.config_files {
+                keywords.insert(name.clone(), extension.config_import.clone());
             }
         }
         ConfigNames { keywords }
-    }
-
-    /// The names of the database's loaded extensions, the bundled ones when
-    /// it holds no set.
-    pub fn of_db(db: &dyn Db) -> ConfigNames {
-        match db.extension_set() {
-            Some(set) => ConfigNames::of(set.sources(db)),
-            None => ConfigNames::of(&bundled_sources()),
-        }
     }
 
     /// Whether a file of this name is a configuration file.
@@ -290,19 +287,6 @@ pub fn read_extension_config(project_root: &Path, names: &ConfigNames) -> Extens
         files: Arc::from(files),
         imported: Arc::from(imported),
     }
-}
-
-/// The bundled extensions' sources, which a database without an
-/// [`ExtensionSet`] runs.
-fn bundled_sources() -> Vec<ExtensionSource> {
-    BUNDLED
-        .iter()
-        .map(|b| ExtensionSource {
-            origin: ExtensionOrigin::Bundled,
-            manifest: b.manifest.into(),
-            entry: b.entry.into(),
-        })
-        .collect()
 }
 
 /// The path an import line of `keyword` names, or `None` for any other
@@ -618,6 +602,7 @@ fn read_config_file(path: &Path, kind: std::fs::FileType) -> Result<String, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vlie_salsa::ExtensionHost;
 
     const MANIFEST: &str = r#"
 [extension]
@@ -684,23 +669,24 @@ always = true
     #[test]
     fn a_project_without_extensions_loads_the_bundled_ones() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let (sources, refused) = collect_extensions(tmp.path());
+        let (host, refused) = collect_extensions(tmp.path());
         assert!(refused.is_empty());
-        assert_eq!(sources.len(), BUNDLED.len());
-        assert!(sources.iter().all(|s| s.origin == ExtensionOrigin::Bundled));
+        assert_eq!(host.extensions().len(), vlie_starlark::BUNDLED.len());
+        let bundled = StarlarkHost::from_sources(&StarlarkHost::bundled_sources()).unwrap();
+        assert_eq!(host.extensions(), bundled.extensions());
     }
 
     #[test]
     fn an_in_project_extension_replaces_the_bundled_one_of_its_id() {
         let tmp = tempfile::TempDir::new().unwrap();
         write_extension(tmp.path(), "my-lombok", MANIFEST);
-        let (sources, refused) = collect_extensions(tmp.path());
+        let (host, refused) = collect_extensions(tmp.path());
         assert!(refused.is_empty(), "{refused:?}");
-        assert_eq!(sources.len(), BUNDLED.len());
+        assert_eq!(host.extensions().len(), vlie_starlark::BUNDLED.len());
         assert!(
-            sources
+            host.extensions()
                 .iter()
-                .any(|s| matches!(&s.origin, ExtensionOrigin::Project(_)))
+                .any(|info| info.id == "lombok" && info.processor.is_none())
         );
     }
 
@@ -710,8 +696,8 @@ always = true
         write_extension(tmp.path(), "a", &MANIFEST.replace("lombok", "dup"));
         write_extension(tmp.path(), "b", &MANIFEST.replace("lombok", "dup"));
         write_extension(tmp.path(), "c", &MANIFEST.replace(">=1.0, <2.0", ">=9.0"));
-        let (sources, refused) = collect_extensions(tmp.path());
-        assert_eq!(sources.len(), BUNDLED.len());
+        let (host, refused) = collect_extensions(tmp.path());
+        assert_eq!(host.extensions().len(), vlie_starlark::BUNDLED.len());
         assert_eq!(refused.len(), 3, "{refused:?}");
         assert!(refused.iter().any(|r| r.reason.contains("API")));
     }
@@ -737,8 +723,12 @@ always = true
             ),
         ] {
             std::fs::write(dir.join("main.star"), entry).unwrap();
-            let (sources, refused) = collect_extensions(tmp.path());
-            assert_eq!(sources.len(), BUNDLED.len(), "{reason}");
+            let (host, refused) = collect_extensions(tmp.path());
+            assert_eq!(
+                host.extensions().len(),
+                vlie_starlark::BUNDLED.len(),
+                "{reason}"
+            );
             assert_eq!(refused.len(), 1, "{reason}: {refused:?}");
             assert!(refused[0].location.ends_with("hostile"), "{refused:?}");
         }

@@ -122,41 +122,43 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   Creating, editing or deleting a configuration updates the affected
   folder's settings in the existing database
   (`ServerState::apply_project_config`); deleting it selects the next
-  applicable ancestor or defaults. When applicable settings change, the
-  server schedules push diagnostics (unchanged result IDs suppress
-  publications) and sends `Cause::ConfigurationChanged` refreshes for
-  diagnostics, semantic tokens, inlay hints, inline values and code
-  lenses. A workspace reload clears the cached folder configurations.
-  Indexing installs each workspace folder's configuration in client
-  folder order, including when a canceled source scan installs no
-  sources. A failed scan that leaves an unconfigured database installs
-  every folder's configuration before replaying watcher events. A
-  configuration event that reaches a folder before indexing installs
-  settings initializes every folder in the same order. Format requests
-  read the `[format]` tables of each document's nearest `.vlie.toml` on
-  demand (`FormatConfigs`, `SPC-0770`). A malformed `.vlie.toml` is
-  shown once per configuration file via `window/showMessage`, including
-  when several folders share it. Defaults apply to the affected folders
-  and a successful load clears the notice. Changing an extension config
-  file (such as `lombok.config` or its imported paths) reloads
-  `ExtensionConfigFiles`, updates watchers if imports changed, and
-  refreshes diagnostics.
+  applicable ancestor or defaults. When the first folder’s
+  workspace-wide settings change, the server installs the extension host
+  and its structural `ActiveExtensions` input together. When applicable
+  settings change, the server schedules push diagnostics (unchanged
+  result IDs suppress publications) and sends
+  `Cause::ConfigurationChanged` refreshes for diagnostics, semantic
+  tokens, inlay hints, inline values and code lenses. A workspace reload
+  clears the cached folder configurations. Indexing installs each
+  workspace folder's configuration in client folder order, including
+  when a canceled source scan installs no sources. A failed scan that
+  leaves an unconfigured database installs every folder's configuration
+  before replaying watcher events. A configuration event that reaches a
+  folder before indexing installs settings initializes every folder in
+  the same order. Format requests read the `[format]` tables of each
+  document's nearest `.vlie.toml` on demand (`FormatConfigs`,
+  `SPC-0770`). A malformed `.vlie.toml` is shown once per configuration
+  file via `window/showMessage`, including when several folders share
+  it. Defaults apply to the affected folders and a successful load
+  clears the notice. Changing an extension config file (such as
+  `lombok.config` or its imported paths) reloads `ExtensionConfigFiles`,
+  updates watchers if imports changed, and refreshes diagnostics.
 
 ### File watchers (`watch.rs::begin`, `watch_natively`, `spawn_background_scanner`)
 
 - **Configuration coverage (`REQ-1497`, `REQ-9950`)**: Watchers start
-  before indexing loads extensions, so they cover the bundled extension
-  configuration names at first. `refresh_config_watch` runs when
-  indexing ends, when an interrupted first scan installs settings, when
-  an extension configuration import changes, and on `.vlie.toml` events.
-  It compares the extension configuration names and files and the active
-  external project configuration files with the shared watch coverage.
-  Folder globs cover project configuration files inside workspace
-  folders. A newly active external project configuration gains explicit
-  coverage that persists for the watch generation, including when the
-  file is deleted or shadowed. Clients register again when the covered
-  set changes, and native watchers add newly covered external files in
-  place.
+  before indexing loads extensions, so they cover the configuration
+  names listed by the bundled host manifests at first.
+  `refresh_config_watch` runs when indexing ends, when an interrupted
+  first scan installs settings, when an extension configuration import
+  changes, and on `.vlie.toml` events. It compares the extension
+  configuration names and files and the active external project
+  configuration files with the shared watch coverage. Folder globs cover
+  project configuration files inside workspace folders. A newly active
+  external project configuration gains explicit coverage that persists
+  for the watch generation, including when the file is deleted or
+  shadowed. Clients register again when the covered set changes, and
+  native watchers add newly covered external files in place.
 - **Client dynamic watchers**: When the client declares
   `workspace.didChangeWatchedFiles.dynamicRegistration`, the server
   registers watchers (replacing any prior registration under

@@ -96,17 +96,18 @@ implements `Deref` and `DerefMut` to it for tests.
 
 ### Dependencies
 
-`vlie-salsa` depends only on `salsa` (`0.28`), `vlie-common`, `rowan`,
-`dashmap`, `parking_lot`, `rustc-hash`, `smol_str`, and `tracing`
-(`crates/vlie-salsa/Cargo.toml`). It depends on no parser, HIR, or
-semantic crate (`REQ-9101`). Domain tracked queries (`diet_cst`,
-`full_cst`, `expanded_cst` in `vlie-parser`, `item_tree` in `vlie-def`,
-and later-stage queries in their owning crates) live outside
-`vlie-salsa` to prevent upward dependencies from the database crate onto
-domain types. The trade-off is that `vlie-parser` depends directly on
-`vlie-salsa` and `salsa`, so the parser cannot be built or reused
-without Salsa and callers needing database-backed parses must depend on
-`vlie-parser` rather than `vlie-salsa` alone.
+`vlie-salsa` depends only on `salsa` (`0.28`), `vlie-common`,
+`vlie-ext-abi`, `rowan`, `dashmap`, `parking_lot`, `rustc-hash`,
+`smol_str`, and `tracing` (`crates/vlie-salsa/Cargo.toml`). It depends
+on no parser, HIR, or semantic crate (`REQ-9101`). Domain tracked
+queries (`diet_cst`, `full_cst`, `expanded_cst` in `vlie-parser`,
+`item_tree` in `vlie-def`, and later-stage queries in their owning
+crates) live outside `vlie-salsa` to prevent upward dependencies from
+the database crate onto domain types. The trade-off is that
+`vlie-parser` depends directly on `vlie-salsa` and `salsa`, so the
+parser cannot be built or reused without Salsa and callers needing
+database-backed parses must depend on `vlie-parser` rather than
+`vlie-salsa` alone.
 
 ### Inputs and interned types
 
@@ -134,9 +135,9 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   `CompilerOptions`, the ordered folder `DiagnosticsConfig` handles,
   `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`,
   `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`,
-  `ExtensionSet`, `ExtensionConfigFiles`, and `ProjectConfig` (defined
-  in `inputs.rs` without a production populator). `SourceRoot` is also
-  defined in `inputs.rs` without a production populator.
+  `ActiveExtensions`, `ExtensionConfigFiles`, and `ProjectConfig`
+  (defined in `inputs.rs` without a production populator). `SourceRoot`
+  is also defined in `inputs.rs` without a production populator.
 - **Folder diagnostic configuration**: `Handles` stores an ordered list
   of canonical slash-separated workspace folder paths and
   `DiagnosticsConfig` handles. `source_diagnostics_config` is a tracked
@@ -254,6 +255,22 @@ is already empty. Salsa reports each write at the field's old
 durability, so readers can observe the transition before taking the fast
 path at the new durability (`REQ-8388`, `REQ-8389`).
 
+### Extension host
+
+`VlieDatabase` holds an immutable `Arc<dyn ExtensionHost>` outside
+Salsa. `Db::extension_host` exposes the runtime-neutral interface, and
+`Db::active_extensions` reads an `ActiveExtensions` value in the
+high-durability `Handles` input. The value carries each loaded
+extension's id, content hash, qualified-name candidates and
+declaration-stage options, with the project enable and disable lists. It
+derives structural equality. `set_extension_host` derives the input from
+the supplied host and writes it through Salsa before replacing the host
+when identities or options change. The write cancels and waits for
+snapshots, which each hold their own reference to the matching immutable
+host. A database rebuilt from inputs retains that host; a new database
+starts with an empty host. The workspace installs the Starlark host
+during extension discovery (`SPC-0330`).
+
 ### Stored values and equality
 
 - **Dependency tracking**: Every query records every input and tracked
@@ -325,12 +342,11 @@ path at the new durability (`REQ-8388`, `REQ-8389`).
   `crates/vlie-salsa/tests/it/partial_eq_guard.rs` enforces this across
   all workspace crates, failing on any hand-written `impl PartialEq`
   missing from its `REVIEWED` table (`REQ-1038`) or any stale entry
-  (`REQ-1048`). Seven hand-written impls are reviewed:
-  `LoadedExtensions`, `TypeDecl`, `Constant`, `FieldConstant`,
-  `Persisted`, `UnitIndex`, and `BitSet`. `BitSet`, the dataflow state
-  of `vlie-cfg`, compares its width and its whole canonical tree, as a
-  derive would, and is hand-written only to count the nodes a comparison
-  visits in `flow_state_words`.
+  (`REQ-1048`). Six hand-written impls are reviewed: `TypeDecl`,
+  `Constant`, `FieldConstant`, `Persisted`, `UnitIndex`, and `BitSet`.
+  `BitSet`, the dataflow state of `vlie-cfg`, compares its width and its
+  whole canonical tree, as a derive would, and is hand-written only to
+  count the nodes a comparison visits in `flow_state_words`.
 - **Declaration equality.** `TypeDecl` compares `type_index` and the
   declaration kind structurally, including the reading compilation for
   view-dependent declarations. Only the derived member cache is

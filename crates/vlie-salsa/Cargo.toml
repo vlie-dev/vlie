@@ -11,6 +11,7 @@ description = "Salsa database, Db trait, and inputs for the Vlie platform"
 workspace = true
 
 [dependencies]
+vlie-ext-abi = { path = "../vlie-ext-abi" }
 salsa = "0.28"
 dashmap = "6"
 parking_lot = { workspace = true }

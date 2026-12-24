@@ -11,6 +11,7 @@ description = "Sandboxed Starlark runtime for the processor plugins of the Vlie 
 workspace = true
 
 [dependencies]
+blake3 = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 smol_str = { workspace = true }

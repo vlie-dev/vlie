@@ -18,14 +18,17 @@
 
 mod convert;
 mod engine;
+mod host;
 pub mod manifest;
 
 use std::sync::OnceLock;
 
 use vlie_ext_abi as api;
 
-pub use engine::{Budget, CallError, Extension, LoadError, PluginFailure};
+pub use engine::{Budget, Extension, LoadError};
+pub use host::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 pub use manifest::{MANIFEST_FILE, Manifest, ManifestError};
+pub use vlie_ext_abi::{CallError, PluginFailure};
 
 /// One bundled extension's manifest and entry file.
 #[derive(Copy, Clone, Debug)]

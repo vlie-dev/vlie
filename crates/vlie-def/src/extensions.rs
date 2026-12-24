@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The adapter between the item tree and the Starlark extensions' processor
-//! plugins (ADR-0686, SPC-0330).
+//! The adapter between the item tree and extension hosts (SPC-0330).
 //!
 //! [`java_declarations`] gives a Java file's item tree with the members each
 //! enabled plugin adds appended to each class after its own, nested classes
@@ -15,11 +14,11 @@
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 pub use vlie_ext_abi::LocalKind;
 use vlie_ext_abi::{self as api, Member};
-use vlie_salsa::{Db, ExtensionSource, SourceFile};
-use vlie_starlark::{Budget, CallError, Extension};
+use vlie_salsa::{Db, SourceFile};
 use vlie_types::constant::Constant;
 
 use crate::decl_provider::ItemLoc;
@@ -34,76 +33,15 @@ use crate::queries::item_tree;
 /// The service a processor provides.
 const PROCESSOR_SERVICE: &str = "javax.annotation.processing.Processor";
 
-/// A loaded extension: a bundled one lives for the process.
-enum Loaded {
-    Bundled(&'static Extension),
-    Owned(Arc<Extension>),
-}
-
-impl std::ops::Deref for Loaded {
-    type Target = Extension;
-    fn deref(&self) -> &Extension {
-        match self {
-            Loaded::Bundled(e) => e,
-            Loaded::Owned(e) => e,
-        }
-    }
-}
-
-/// The extensions the database's [`vlie_salsa::ExtensionSet`] holds,
-/// compiled once per revision of their sources.
-struct LoadedExtensions {
-    /// The sources they were compiled from, `None` for the bundled set an
-    /// unset input stands for. Equality compares these alone, which is
-    /// exact: the same text compiles to the same plugin.
-    sources: Option<Arc<[ExtensionSource]>>,
-    extensions: Vec<Loaded>,
-}
-
-impl PartialEq for LoadedExtensions {
-    fn eq(&self, other: &Self) -> bool {
-        self.sources == other.sources
-    }
-}
-
-impl Eq for LoadedExtensions {}
-
-impl std::fmt::Debug for LoadedExtensions {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list()
-            .entries(self.extensions.iter().map(|e| e.name()))
-            .finish()
-    }
-}
-
+/// The structural description of one extension. This query backdates when
+/// another extension's identity changes.
 #[salsa::tracked(returns(ref))]
-fn loaded_extensions(db: &dyn Db) -> LoadedExtensions {
-    let Some(set) = db.extension_set() else {
-        return LoadedExtensions {
-            sources: None,
-            extensions: vlie_starlark::bundled()
-                .iter()
-                .map(Loaded::Bundled)
-                .collect(),
-        };
-    };
-    let sources = set.sources(db).clone();
-    let extensions = sources
+fn loaded_extension<'db>(db: &'db dyn Db, id: vlie_salsa::Name<'db>) -> Option<api::ExtensionInfo> {
+    db.active_extensions()
+        .extensions
         .iter()
-        .filter_map(
-            |source| match Extension::from_files(&source.manifest, &source.entry) {
-                Ok(extension) => Some(Loaded::Owned(Arc::new(extension))),
-                Err(e) => {
-                    tracing::warn!("extension {:?} wasn't loaded: {e}", source.origin);
-                    None
-                }
-            },
-        )
-        .collect();
-    LoadedExtensions {
-        sources: Some(sources),
-        extensions,
-    }
+        .find(|extension| extension.id == id.text(db))
+        .cloned()
 }
 
 /// Whether `file`'s compilation runs the annotation processor `processor`:
@@ -149,42 +87,90 @@ fn processor_runs(db: &dyn Db, file: SourceFile, processor: &str) -> bool {
         .any(|entry| lists_it(entry.jar_id(db)))
 }
 
-/// The indices, into the loaded extensions, of those that run on `file`.
+/// The identities of the extensions enabled in this file, in host order.
+/// Content changes do not change this list; each plugin output tracks its
+/// own descriptor independently.
 #[salsa::tracked(returns(ref))]
-fn enabled_extensions(db: &dyn Db, file: SourceFile) -> Box<[u32]> {
+fn enabled_extensions(db: &dyn Db, file: SourceFile) -> Box<[SmolStr]> {
     if file.language(db) != vlie_salsa::Language::Java {
         return Box::default();
     }
-    let set = db.extension_set();
-    let listed = |id: &str, enable: bool| {
-        set.is_some_and(|set| {
-            let list = if enable {
-                set.enable(db)
-            } else {
-                set.disable(db)
-            };
-            list.iter().any(|n| n == id)
-        })
-    };
-    loaded_extensions(db)
+    let active = db.active_extensions();
+    active
         .extensions
         .iter()
-        .enumerate()
-        .filter(|(_, ext)| {
-            let id = ext.name();
-            if listed(id, false) {
+        .filter(|extension| {
+            if active.disable.contains(&extension.id) {
                 return false;
             }
-            if listed(id, true) {
+            if active.enable.contains(&extension.id) {
                 return true;
             }
-            match ext.processor() {
+            match &extension.processor {
                 Some(processor) => processor_runs(db, file, processor),
                 None => true,
             }
         })
-        .map(|(index, _)| index as u32)
+        .map(|extension| extension.id.clone())
         .collect()
+}
+
+type PluginOutputs = FxHashMap<ItemLoc, Result<api::PluginOutput, api::PluginFailure>>;
+
+/// The outputs of one enabled plugin on a file's raw declarations. Equal
+/// outputs backdate even when the plugin's executable content changes.
+#[salsa::tracked(returns(ref))]
+fn plugin_outputs<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    id: vlie_salsa::Name<'db>,
+) -> PluginOutputs {
+    let Some(extension) = loaded_extension(db, id) else {
+        return PluginOutputs::default();
+    };
+    let base = item_tree(db, file);
+    let context = FileContext::new(db, file, base);
+    let config = context.config_for(extension);
+    let mut outputs = PluginOutputs::default();
+    let mut pending = Vec::new();
+    for (index, item) in base.items.iter().enumerate() {
+        if let Item::Class(class) = item {
+            pending.push((class.as_ref(), ItemLoc::top_level(index as u32), Vec::new()));
+        }
+    }
+    while let Some((class, loc, enclosing)) = pending.pop() {
+        let Some(name) = &class.name else { continue };
+        let mut decl = class_decl(class, name.as_str(), &enclosing, &context);
+        decl.config.clone_from(&config);
+        if decl.mentions_any(&extension.annotations) || !decl.config.is_empty() {
+            db.unwind_if_revision_cancelled();
+            let result = db
+                .extension_host()
+                .evaluate(&id.text(db), &decl, &|| revision_cancelled(db));
+            // The evaluator has returned, so Salsa can unwind safely.
+            db.unwind_if_revision_cancelled();
+            let result = match result {
+                Ok(output) => Ok(output),
+                Err(api::CallError::Failed(failure)) => Err(failure),
+                Err(api::CallError::Cancelled) => {
+                    panic!("host cancelled without a cancelled revision")
+                }
+            };
+            outputs.insert(loc.clone(), result);
+        }
+        let mut inner = enclosing;
+        inner.push(name.as_str().into());
+        for (index, member) in class.members.iter().enumerate() {
+            if let MemberItem::Nested(nested) = member {
+                pending.push((
+                    nested.as_ref(),
+                    loc.clone().nested(index as u32),
+                    inner.clone(),
+                ));
+            }
+        }
+    }
+    outputs
 }
 
 /// A member a plugin appended, with what made it.
@@ -399,11 +385,14 @@ pub fn java_declarations(db: &dyn Db, file: SourceFile) -> JavaDeclarations {
     if enabled.is_empty() {
         return unchanged();
     }
-    let loaded = loaded_extensions(db);
-    let extensions: Vec<&Extension> = enabled
+    let extensions: Vec<_> = enabled
         .iter()
-        .filter_map(|i| loaded.extensions.get(*i as usize))
-        .map(|e| &**e)
+        .map(|id| {
+            (
+                id,
+                plugin_outputs(db, file, vlie_salsa::Name::new(db, id.clone())),
+            )
+        })
         .collect();
     let file_context = FileContext::new(db, file, base);
     let mut tree = (**base).clone();
@@ -414,7 +403,6 @@ pub fn java_declarations(db: &dyn Db, file: SourceFile) -> JavaDeclarations {
             extend_class(
                 class,
                 &ItemLoc::top_level(index as u32),
-                &[],
                 &extensions,
                 &file_context,
                 &mut out,
@@ -544,11 +532,10 @@ fn is_within(dir: &str, root: &str) -> bool {
 /// REQ-1471).
 #[salsa::tracked(returns(ref))]
 pub fn extension_local_types(db: &dyn Db, file: SourceFile) -> Box<[(SmolStr, LocalKind)]> {
-    let loaded = loaded_extensions(db);
     enabled_extensions(db, file)
         .iter()
-        .filter_map(|i| loaded.extensions.get(*i as usize))
-        .flat_map(|e| e.local_types().iter().cloned())
+        .filter_map(|id| loaded_extension(db, vlie_salsa::Name::new(db, id.clone())).as_ref())
+        .flat_map(|e| e.local_types.iter().cloned())
         .collect()
 }
 
@@ -557,11 +544,10 @@ pub fn extension_local_types(db: &dyn Db, file: SourceFile) -> Box<[(SmolStr, Lo
 /// REQ-1494).
 #[salsa::tracked(returns(ref))]
 pub fn extension_helpers(db: &dyn Db, file: SourceFile) -> Box<[SmolStr]> {
-    let loaded = loaded_extensions(db);
     enabled_extensions(db, file)
         .iter()
-        .filter_map(|i| loaded.extensions.get(*i as usize))
-        .flat_map(|e| e.helpers().iter().cloned())
+        .filter_map(|id| loaded_extension(db, vlie_salsa::Name::new(db, id.clone())).as_ref())
+        .flat_map(|e| e.helpers.iter().cloned())
         .collect()
 }
 
@@ -571,11 +557,10 @@ pub fn extension_helpers(db: &dyn Db, file: SourceFile) -> Box<[SmolStr]> {
 /// whose exemption no `sneaky_throws` fact can state (ADR-0687, REQ-1472).
 #[salsa::tracked(returns(ref))]
 pub fn extension_sneaky_throws_annotations(db: &dyn Db, file: SourceFile) -> Box<[SmolStr]> {
-    let loaded = loaded_extensions(db);
     enabled_extensions(db, file)
         .iter()
-        .filter_map(|i| loaded.extensions.get(*i as usize))
-        .flat_map(|e| e.sneaky_throws_annotations().iter().cloned())
+        .filter_map(|id| loaded_extension(db, vlie_salsa::Name::new(db, id.clone())).as_ref())
+        .flat_map(|e| e.sneaky_throws_annotations.iter().cloned())
         .collect()
 }
 
@@ -585,13 +570,12 @@ pub fn extension_sneaky_throws_annotations(db: &dyn Db, file: SourceFile) -> Box
 /// (ADR-0688).
 #[salsa::tracked(returns(ref))]
 pub fn extension_stripped_elements(db: &dyn Db, file: SourceFile) -> Box<[(SmolStr, SmolStr)]> {
-    let loaded = loaded_extensions(db);
     enabled_extensions(db, file)
         .iter()
-        .filter_map(|i| loaded.extensions.get(*i as usize))
+        .filter_map(|id| loaded_extension(db, vlie_salsa::Name::new(db, id.clone())).as_ref())
         .flat_map(|e| {
-            e.annotations().iter().flat_map(move |a| {
-                e.stripped_elements()
+            e.annotations.iter().flat_map(move |a| {
+                e.stripped_elements
                     .iter()
                     .map(move |el| (a.clone(), el.clone()))
             })
@@ -680,10 +664,10 @@ impl<'a> FileContext<'a> {
     }
 
     /// The configuration files `extension`'s manifest names, nearest first.
-    fn config_for(&self, extension: &Extension) -> Vec<api::ConfigFile> {
+    fn config_for(&self, extension: &api::ExtensionInfo) -> Vec<api::ConfigFile> {
         self.config
             .iter()
-            .filter(|(name, _)| extension.config_files().contains(name))
+            .filter(|(name, _)| extension.config_files.contains(name))
             .map(|(_, file)| file.clone())
             .collect()
     }
@@ -1476,23 +1460,20 @@ fn signature(member: &MemberItem) -> Option<(Option<&str>, usize)> {
     }
 }
 
-/// `class`, at `loc` in `enclosing`, with each plugin's members appended,
-/// its nested classes first. A class is copied only when a plugin changes
+/// Apply the computed plugin outputs to `class` at `loc`, processing nested
+/// classes first. A class is copied only when a plugin changes
 /// it, so a class no plugin touches stays shared with the item tree
 /// (ADR-0862 step 4).
 fn extend_class(
     class: &mut Arc<ClassItem>,
     loc: &ItemLoc,
-    enclosing: &[SmolStr],
-    extensions: &[&Extension],
+    extensions: &[(&SmolStr, &PluginOutputs)],
     file: &FileContext<'_>,
     out: &mut Extended,
 ) {
     let Some(name) = class.name.clone() else {
         return;
     };
-    let mut inner = enclosing.to_vec();
-    inner.push(name.as_str().into());
     for index in 0..class.members.len() {
         let MemberItem::Nested(original) = &class.members[index] else {
             continue;
@@ -1501,7 +1482,6 @@ fn extend_class(
         extend_class(
             &mut nested,
             &loc.clone().nested(index as u32),
-            &inner,
             extensions,
             file,
             out,
@@ -1511,36 +1491,30 @@ fn extend_class(
         }
     }
 
-    let mut decl = class_decl(class, name.as_str(), enclosing, file);
-    for extension in extensions {
-        decl.config = file.config_for(extension);
-        if !extension.applies_to(&decl) {
+    for (id, outputs) in extensions {
+        let Some(result) = outputs.get(loc) else {
             continue;
-        }
-        let called =
-            extension.members_within(&decl, Budget::default(), || revision_cancelled(file.db));
-        let checked = match called {
-            Ok(output) => Checked::of(class, output, file),
-            Err(CallError::Failed(failure)) => Err(failure.to_string()),
-            Err(CallError::Cancelled) => {
-                // The evaluator is gone, so the query can unwind now, and
-                // nothing of this run is memoized.
-                file.db.unwind_if_revision_cancelled();
-                return;
-            }
         };
-        match checked {
-            Ok(checked) if checked.changes_class() => {
-                checked.apply(Arc::make_mut(class), loc, extension.name(), out);
-            }
-            Ok(checked) => checked.record_only(class, loc, extension.name(), out),
-            Err(message) => out.failures.push(ExtensionFailure {
-                class: class.ast_id,
-                class_name: name.as_str().into(),
-                extension: extension.name().into(),
-                message,
-            }),
-        }
+        let message = match result {
+            Ok(output) => match Checked::of(class, output.clone(), file) {
+                Ok(checked) => {
+                    if checked.changes_class() {
+                        checked.apply(Arc::make_mut(class), loc, id, out);
+                    } else {
+                        checked.record_only(class, loc, id, out);
+                    }
+                    continue;
+                }
+                Err(message) => message,
+            },
+            Err(failure) => failure.to_string(),
+        };
+        out.failures.push(ExtensionFailure {
+            class: class.ast_id,
+            class_name: name.as_str().into(),
+            extension: (*id).clone(),
+            message,
+        });
     }
 }
 

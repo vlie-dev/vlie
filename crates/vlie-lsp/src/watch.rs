@@ -179,7 +179,11 @@ impl Watch {
 pub(crate) fn begin(state: &mut ServerState) {
     state.watch.stop();
     let (disk_tx, disk_rx) = vlie_vfs::disk_channel(vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY);
-    *state.watch.config.write() = ConfigWatch::of(state);
+    let mut config = ConfigWatch::of(state);
+    if state.project_config().is_none() {
+        config.names = vlie_workspace::ConfigNames::bundled();
+    }
+    *state.watch.config.write() = config;
     let negotiated = state.client.filter().negotiated();
     if negotiated.watched_files_registration {
         register_client_watchers(state, negotiated.watched_files_relative);
@@ -896,6 +900,13 @@ mod tests {
         state.roots = vec![root.clone()];
         begin(&mut state);
         let own = root.join("own.config");
+        assert!(
+            state
+                .watch
+                .config
+                .read()
+                .covers(&root.join("lombok.config"))
+        );
         assert!(!state.watch.config.read().covers(&own));
         let native = state.watch.native.is_some();
         assert!(native);

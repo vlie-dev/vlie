@@ -267,7 +267,8 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    use vlie_salsa::{ExtensionOrigin, ExtensionSet, ExtensionSource, TestDb};
+    use vlie_salsa::TestDb;
+    use vlie_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 
     use super::*;
     use crate::semantic::semantic_diagnostics;
@@ -305,8 +306,9 @@ mod tests {
                 "    return [report(\"fine\", error = False)]",
             ),
         ]);
-        let set = ExtensionSet::new(db.db(), sources, BTreeSet::new(), BTreeSet::new());
-        db.db_mut().set_extension_set(set);
+        let host = StarlarkHost::from_sources(&sources).unwrap();
+        db.db_mut()
+            .set_extension_host(Arc::new(host), BTreeSet::new(), BTreeSet::new());
         db.seal_workspace();
 
         let of = |file, kind: DiagnosticKind| -> Vec<Diagnostic> {
@@ -341,8 +343,9 @@ mod tests {
             ),
             source("grows", "q.Grows", "    return [0] * 4000000"),
         ]);
-        let set = ExtensionSet::new(db.db(), sources, BTreeSet::new(), BTreeSet::new());
-        db.db_mut().set_extension_set(set);
+        let host = StarlarkHost::from_sources(&sources).unwrap();
+        db.db_mut()
+            .set_extension_host(Arc::new(host), BTreeSet::new(), BTreeSet::new());
         db.seal_workspace();
 
         let messages: Vec<String> = semantic_diagnostics(db.db(), file)
@@ -389,9 +392,10 @@ mod tests {
             let (file, _) = db.add_java("@q.Gen class C {}");
             let body =
                 format!("    return [method(\"generated\", primitive_type(\"void\")), {output}]");
-            let sources = Arc::from(vec![source("kotlin", "q.Gen", &body)]);
-            let set = ExtensionSet::new(db.db(), sources, BTreeSet::new(), BTreeSet::new());
-            db.db_mut().set_extension_set(set);
+            let sources = [source("kotlin", "q.Gen", &body)];
+            let host = StarlarkHost::from_sources(&sources).unwrap();
+            db.db_mut()
+                .set_extension_host(Arc::new(host), BTreeSet::new(), BTreeSet::new());
             db.seal_workspace();
             let diagnostics = semantic_diagnostics(db.db(), file);
             let failure = diagnostics

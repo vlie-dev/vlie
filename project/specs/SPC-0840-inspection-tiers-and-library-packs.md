@@ -119,7 +119,9 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
 - `crates/vlie-def/src/extensions.rs` activates plugins per Java
   compilation via `[enable].processor` (matching
   `META-INF/services/javax.annotation.processing.Processor`) or
-  `[enable].always`. `vlie-def` links `vlie-starlark` directly.
+  `[enable].always`. `vlie-def` calls the database’s `ExtensionHost`
+  through `vlie-ext-abi`; `vlie-workspace` installs the Starlark
+  implementation.
 - `Manifest::parse` validates the optional
   `[enable].library = "group:artifact"` and `library_versions` metadata.
   Activation reads only `[enable].processor` and `[enable].always`.

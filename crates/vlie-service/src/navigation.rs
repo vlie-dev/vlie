@@ -1592,27 +1592,17 @@ pub(crate) mod tests {
         let mut db = TestDb::new();
         let (file, _) = db.add_java(text);
         db.seal_workspace();
-        let sources: std::sync::Arc<[vlie_salsa::ExtensionSource]> = vlie_starlark_sources();
+        let sources = vlie_starlark::StarlarkHost::bundled_sources();
         let enable = std::iter::once(smol_str::SmolStr::new("lombok")).collect();
-        let set = vlie_salsa::ExtensionSet::new(db.db(), sources, enable, Default::default());
-        db.db_mut().set_extension_set(set);
+        let host = vlie_starlark::StarlarkHost::from_sources(&sources).unwrap();
+        db.db_mut()
+            .set_extension_host(std::sync::Arc::new(host), enable, Default::default());
         let found = definition(db.db(), file, at(text, "getSize", 0));
         assert_eq!(target_text(text, &found), ["size"], "{found:?}");
         assert!(matches!(
             crate::rename::prepare_rename(db.db(), file, at(text, "getSize", 0)),
             Err(crate::rename::RenameError::NotRenamable { .. })
         ));
-    }
-
-    fn vlie_starlark_sources() -> std::sync::Arc<[vlie_salsa::ExtensionSource]> {
-        vlie_starlark::BUNDLED
-            .iter()
-            .map(|b| vlie_salsa::ExtensionSource {
-                origin: vlie_salsa::ExtensionOrigin::Bundled,
-                manifest: std::sync::Arc::from(b.manifest),
-                entry: std::sync::Arc::from(b.entry),
-            })
-            .collect()
     }
 
     /// BUG-0941: a member of a companion object declared without a name is
