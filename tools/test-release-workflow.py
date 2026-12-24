@@ -376,7 +376,10 @@ sys.exit(3 if mode == "lsp-exit" else 0)
         self.assertIn('tools/verify-macos-release.sh "$download"', jobs["verify-macos"])
         self.assertIn("./tools/release-smoke.ps1 -Binary", jobs["verify-windows"])
         self.assertIn("needs: [meta, build, sign-windows, check-windows]", jobs["package"])
-        self.assertIn("needs: [meta, bundle, verify, verify-macos, verify-windows]", jobs["release"])
+        self.assertIn("needs: [meta, bundle, verify, verify-macos, verify-windows]", jobs["draft"])
+        self.assertIn("needs: [meta, draft, verify-installers]", jobs["release"])
+        self.assertIn("tools/installer-smoke.py", jobs["verify-installers"])
+        self.assertIn("cp install.sh install.ps1 dist/", jobs["bundle"])
 
 
 class ServerPairVerification(unittest.TestCase):

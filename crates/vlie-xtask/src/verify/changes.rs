@@ -159,6 +159,10 @@ mod tests {
                 .args(args)
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .env("GIT_CONFIG_NOSYSTEM", "1")
+                // Git also accepts configuration inherited from its caller.
+                // Synthetic commits must not depend on the caller's signing key.
+                .env_remove("GIT_CONFIG_COUNT")
+                .env_remove("GIT_CONFIG_PARAMETERS")
                 .current_dir(&self.path)
                 .output()
                 .unwrap();
@@ -213,6 +217,34 @@ mod tests {
         repo.commit("topic.txt");
 
         assert_eq!(repo.changed(None), (vec!["topic.txt".to_owned()], true));
+    }
+
+    #[test]
+    fn fixture_repositories_ignore_inherited_git_configuration() {
+        // Run a commit-building regression in a child so injecting Git
+        // configuration cannot affect other tests running in this process.
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "verify::changes::tests::a_local_main_ahead_of_its_remote_wins",
+            ])
+            .env("GIT_CONFIG_COUNT", "3")
+            .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
+            .env("GIT_CONFIG_VALUE_0", "true")
+            .env("GIT_CONFIG_KEY_1", "gpg.format")
+            .env("GIT_CONFIG_VALUE_1", "ssh")
+            .env("GIT_CONFIG_KEY_2", "user.signingkey")
+            .env("GIT_CONFIG_VALUE_2", "missing-fixture-signing-key")
+            .env(
+                "GIT_CONFIG_PARAMETERS",
+                "'commit.gpgsign'='true' 'gpg.format'='ssh' 'user.signingkey'='missing-fixture-signing-key'",
+            )
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "fixture test with inherited signing configuration: {out:?}"
+        );
     }
 
     #[test]

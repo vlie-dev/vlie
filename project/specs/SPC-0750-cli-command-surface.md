@@ -924,8 +924,30 @@ derived from the UTC commit date. Each archive has a CycloneDX SBOM
 `vlie-<version>-<platform>.cdx.json`, each VSIX has `<vsix>.cdx.json`,
 and signed build-provenance and SBOM attestations bind every archive and
 VSIX to the workflow run. A manual run attests and verifies without
-publishing, and the publish step verifies the draft with
+publishing, and the `draft` job verifies the draft with
 `tools/verify-release.sh` (`REQ-0964`; see `SPC-0884`).
+
+#### Installer scripts
+
+The release includes `install.sh` (POSIX sh) and `install.ps1`
+(PowerShell 7 or later). They select x64 or arm64, Linux glibc or musl,
+macOS, or Windows (PowerShell), download the matching archive and
+`SHA256SUMS`, and refuse a missing or mismatched checksum. With
+authenticated `gh` 2.68 or later, they require a valid build attestation
+from the release workflow and the selected tag. When `gh` is absent,
+outdated, or unauthenticated, they report checksum-only verification. A
+failed attestation rejects the installation. Both place the client and
+engine in one directory, defaulting to `~/.local/bin` or
+`%LOCALAPPDATA%\Programs\vlie` on Windows. The `--dir` option overrides
+the destination. The default is the most recently published release,
+including pre-releases. The `--version` option selects an exact version
+and permits a downgrade. An unpinned install refuses to replace a newer
+version. Both binaries are staged on the destination filesystem before
+either is replaced. A failed engine replacement restores the old client
+or removes a newly installed one. Each native installer smoke test
+downloads the script from the draft, checks the installed version,
+repeats installation, and rejects a corrupted archive before publication
+(REQ-9960, REQ-0964).
 
 #### Release signing and security
 
@@ -970,10 +992,11 @@ publishing, and the publish step verifies the draft with
   warning when every signing setting for that platform is absent. A
   partial configuration fails (`REQ-9964`).
 - **Workflow hardening:** All GitHub Actions are pinned to commit SHAs,
-  checkouts set `persist-credentials: false`, and only the final
-  `release` job requests `contents: write`. Only the `sign-windows` job,
-  for federated signing, the attestation jobs, and the `npm-coc-vlie`
-  job, for npm trusted publishing after `release` (`SPC-0886`), request
+  checkouts set `persist-credentials: false`, and the `draft`,
+  `verify-installers`, and `release` jobs request `contents: write` to
+  access the private draft. Only the `sign-windows` job, for federated
+  signing, the attestation jobs, and the `npm-coc-vlie` job, for npm
+  trusted publishing after `release` (`SPC-0886`), request
   `id-token: write`, and only the attestation jobs request
   `attestations: write`. Releases are published via `gh release`
   directly rather than a third-party release action so no third-party
