@@ -2,7 +2,7 @@
 id: SPC-1946
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states: [REQ-6192]
 ---
 
@@ -45,7 +45,7 @@ Advisory (`ThemeKind::Advisory`). No diagnostic in theme `46` has a `kotlinc` co
 2. **Field or property-access receiver**: a receiver with `Nullability::Unknown` on `Expr::FieldAccess` (`walk/expr.rs` via `overload::maybe_emit_platform_coercion`).
 3. **`val` or local initializer**: an explicit `NotNull` declared type initialized from an expression with `Nullability::Unknown` (`walk/flow.rs`, `let_binding_type`).
 4. **Plain `var` reassignment**: an `Expr::Assign` targeting a local binding whose declared type is `NotNull` with a value of `Nullability::Unknown` (`walk/expr.rs`, `maybe_emit_assign_platform_coercion`).
-5. **`return` value or expression-body result**: an explicit `return` outside lambdas (`lambda_depth == 0`) or an expression body with `Nullability::Unknown` in a Kotlin function that declares an explicit non-null return type other than `Unit` or `Error`, excluding anonymous-class methods (`walk/entry.rs`, `maybe_emit_return_platform_coercion`, called from `walk/entry.rs` and `walk/expr.rs`).
+5. **`return` value or expression-body result**: an explicit `return` outside lambdas (`lambda_depth == 0`) or an expression body with `Nullability::Unknown` in a Kotlin function that declares an explicit non-null return type other than `Unit` or `Error`, excluding anonymous-class methods (`walk/entry.rs`, `maybe_emit_return_platform_coercion`, called from `walk/entry.rs` and `walk/expr.rs`). Inference first uses the declared return type as the expected type of the returned expression (`SPC-0540`). A call that infers a non-null result from that target does not trigger the warning.
 
 - **Exclusions**: `Never` and `Error` types carry canonical non-`Unknown` nullability and never trigger `K46001`.
 - Kotlin library declarations retain the nullability of their metadata types. A Java field reached through a Kotlin extension still has its Java nullability, including platform nullability when the field is unannotated.

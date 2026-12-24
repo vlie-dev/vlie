@@ -120,8 +120,8 @@ When a Kotlin type carries more than one nullability marker, the parser MUST rep
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/46-nullness/PlatformFieldAfterLibraryExtension.kt, tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnValDeclarationIsFlagged.kt, tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReassignmentIsFlagged.kt, tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReturnIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt]
+- tests: [tests/diagnostics/kotlin/46-nullness/PlatformFieldAfterLibraryExtension.kt, tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnValDeclarationIsFlagged.kt, tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReassignmentIsFlagged.kt, tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReturnIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt, tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt]
 
 When a Java platform-typed value flows into a non-null Kotlin receiver, initializer, reassignment, or return position, the type inference MUST report the configurable warning K46001 PlatformTypeCoercion.
