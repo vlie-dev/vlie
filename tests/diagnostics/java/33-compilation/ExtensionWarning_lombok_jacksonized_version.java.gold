@@ -1,6 +1,6 @@
 ## Source
 //! processors: lombok
-//! verdict: javac 25.0.5 accept h=05d780b1696ef976 compiler.warn.proc.messager@37:1
+//! verdict: javac 25.0.5 accept h=834e05ff2fc5a83e compiler.warn.proc.messager@37:1
 // ===== file: q/lombok.config =====
 lombok.jacksonized.jacksonVersion += 2
 // ===== file: lombok/Generated.java =====

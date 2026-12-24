@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=296f79c5e1a9d714 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@27:12 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@29:12
+//! verdict: javac 25.0.5 reject h=733792b7555ebe1b compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@27:12 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@29:12
 // ===== file: lombok/experimental/ExtensionMethod.java =====
 package lombok.experimental;
 public @interface ExtensionMethod { Class<?>[] value(); boolean suppressBaseMethods() default true; }

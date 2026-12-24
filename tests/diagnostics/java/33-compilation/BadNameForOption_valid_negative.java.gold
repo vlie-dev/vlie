@@ -3,7 +3,7 @@
 //! source: 25
 //! options: --add-modules java.sql,ALL-SYSTEM --limit-modules java.se --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-reads java.sql=ALL-UNNAMED
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b54f8f75abe19d4d
+//! verdict: javac 25.0.5 accept h=67c6104d46c8326a
 class ValidNames {
 }
 

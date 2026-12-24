@@ -4,7 +4,7 @@
 //! module-source-path: none
 //! module-options: :app --add-exports alpha/p=ALL-UNNAMED
 //! compilation: J33021
-//! verdict: javac 25.0.5 accept h=cdbaf7d571f5967c compiler.warn.module.for.option.not.found@0:0
+//! verdict: javac 25.0.5 accept h=7401b9f8bf169cd1 compiler.warn.module.for.option.not.found@0:0
 // ===== file: lib/module-info.java =====
 // MODULE: :lib ->
 module alpha {

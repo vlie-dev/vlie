@@ -24,7 +24,7 @@ use clap::Args;
 use rayon::prelude::*;
 use vlie_common::{
     FixtureFile, JavaVersion, Language, Verdict, VerdictDiagnostic, carries_javac_verdict,
-    fixture_source_hash, split_multi_file_fixture,
+    fixture_header_line, fixture_source_hash, split_multi_file_fixture,
 };
 use walkdir::WalkDir;
 
@@ -33,7 +33,7 @@ use crate::oracle::{KeyMap, workspace_root};
 /// The prefix of every header line.
 const HEADER: &str = "//!";
 /// The header key this command owns.
-const VERDICT_KEY: &str = "//! verdict:";
+const VERDICT_KEY: &str = "verdict";
 /// The line that opens a stated edit, which the verdict leaves out, as the
 /// harness analyzes only the text before it first.
 const AFTER_EDIT: &str = "// ===== after edit";
@@ -188,6 +188,61 @@ struct Tool<'a> {
     processors: &'a std::collections::BTreeMap<String, String>,
 }
 
+/// What a fixture's header states about how javac runs on it.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CompilerInputs {
+    release: Option<u8>,
+    /// Compiles at a source level with the JDK's own classes, as an option
+    /// javac refuses beside `--release` needs (ADR-0545).
+    source: Option<u8>,
+    preview: bool,
+    /// The javac lint categories `xlint:` turns on.
+    xlint: Vec<String>,
+    /// javac's options, as the gold harness reads them (ADR-0535).
+    options: Vec<String>,
+    /// The bundled plugins whose processor the compilation runs.
+    processors: Vec<String>,
+    /// One build module's options of its own, after the fixture's.
+    module_options: Vec<(String, Vec<String>)>,
+    no_module_source_path: bool,
+}
+
+impl CompilerInputs {
+    fn read(header: &[String]) -> Result<Self> {
+        let mut inputs = Self::default();
+        let list = |value: &str| -> Vec<String> {
+            value
+                .split([',', ' '])
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        for (key, value) in header.iter().filter_map(|l| fixture_header_line(l)) {
+            match key {
+                "release" => inputs.release = inputs.release.or_else(|| value.parse().ok()),
+                "source" => inputs.source = inputs.source.or_else(|| value.parse().ok()),
+                "preview" => inputs.preview |= value == "true",
+                "xlint" => inputs.xlint.extend(list(value)),
+                "options" => inputs
+                    .options
+                    .extend(value.split_whitespace().map(str::to_string)),
+                "processors" => inputs.processors.extend(list(value)),
+                "module-options" => {
+                    let mut words = value.split_whitespace().map(str::to_string);
+                    let module = words
+                        .next()
+                        .context("`module-options:` names a build module")?;
+                    inputs.module_options.push((module, words.collect()));
+                }
+                "module-source-path" => inputs.no_module_source_path |= value == "none",
+                _ => {}
+            }
+        }
+        Ok(inputs)
+    }
+}
+
 /// Compiles one fixture and returns its text with the new verdict line.
 fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     if fixture.extension().and_then(|e| e.to_str()) == Some("kt") {
@@ -214,59 +269,30 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     let kept: Vec<&str> = lines[..header_len]
         .iter()
         .copied()
-        .filter(|l| !l.starts_with(VERDICT_KEY))
+        .filter(|l| fixture_header_line(l).is_none_or(|(key, _)| key != VERDICT_KEY))
         .collect();
     // One verdict line ends the header; when that changes the header's
     // length, every position below it moves by the difference.
     let delta = (kept.len() + 1) as isize - header_len as isize;
     let mut header: Vec<String> = kept.iter().map(|l| shift_at(l, delta)).collect();
-    let release = header.iter().find_map(|l| {
-        l.strip_prefix("//! release:")
-            .and_then(|v| v.trim().parse::<u8>().ok())
-    });
-    // `source:` compiles at a source level with the JDK's own classes, as an
-    // option javac refuses beside `--release` needs (ADR-0545).
-    let source = header.iter().find_map(|l| {
-        l.strip_prefix("//! source:")
-            .and_then(|v| v.trim().parse::<u8>().ok())
-    });
-    let preview = header.iter().any(|l| {
-        l.strip_prefix("//! preview:")
-            .is_some_and(|v| v.trim() == "true")
-    });
-    // `xlint:` turns on javac lint categories, as the gold harness does.
-    let xlint: Vec<String> = header
-        .iter()
-        .filter_map(|l| l.strip_prefix("//! xlint:"))
-        .flat_map(|v| {
-            v.split([',', ' '])
-                .map(str::trim)
-                .filter(|c| !c.is_empty())
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    // `options:` passes javac's module options, as the gold harness reads
-    // them (ADR-0535).
-    let mut options: Vec<String> = header
-        .iter()
-        .filter_map(|l| l.strip_prefix("//! options:"))
-        .flat_map(|v| v.split_whitespace().map(str::to_string).collect::<Vec<_>>())
-        .collect();
+    let CompilerInputs {
+        release,
+        source,
+        preview,
+        xlint,
+        mut options,
+        processors: processor_ids,
+        module_options,
+        no_module_source_path,
+    } = CompilerInputs::read(&header)?;
     // `processors:` runs each named bundled plugin's processor from the
     // archive `reference.toml` pins, as a build with it on the processor
     // path does (ADR-0686).
-    let processor_ids: Vec<&str> = header
-        .iter()
-        .filter_map(|l| l.strip_prefix("//! processors:"))
-        .flat_map(|v| v.split([',', ' ']).map(str::trim))
-        .filter(|id| !id.is_empty())
-        .collect();
     if !processor_ids.is_empty() {
         let archives = processor_ids
             .iter()
             .map(|id| {
-                let coordinate = tool.processors.get(*id).with_context(|| {
+                let coordinate = tool.processors.get(id).with_context(|| {
                     format!("tests/oracle/reference.toml pins no processor for {id:?}")
                 })?;
                 crate::jdk::local_archive(coordinate)
@@ -277,21 +303,8 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         options.push("-processorpath".to_string());
         options.push(joined.to_string_lossy().into_owned());
     }
-    // `module-options:` gives one build module's compilation options of its
-    // own, after the fixture's, as the gold harness reads them.
-    let mut module_options: Vec<(String, Vec<String>)> = Vec::new();
-    for value in header
-        .iter()
-        .filter_map(|l| l.strip_prefix("//! module-options:"))
-    {
-        let mut words = value.split_whitespace().map(str::to_string);
-        let module = words
-            .next()
-            .context("`module-options:` names a build module")?;
-        module_options.push((module, words.collect()));
-    }
     let placeholder_index = header.len();
-    header.push(format!("{VERDICT_KEY} pending\n"));
+    header.push(format!("//! {VERDICT_KEY}: pending\n"));
     let body: String = lines[header_len..].concat();
     let draft = format!("{}{body}", header.concat());
 
@@ -405,9 +418,6 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     }
     // `module-source-path: none` compiles every file in javac's
     // single-module mode, as the gold harness then reads the fixture.
-    let no_module_source_path = header
-        .iter()
-        .any(|l| l.strip_prefix("//! module-source-path:").map(str::trim) == Some("none"));
     let modular = !no_module_source_path
         && files.iter().any(|f| {
             f.name
@@ -546,7 +556,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         source_hash: fixture_source_hash(&draft_bytes),
         diagnostics,
     };
-    header[placeholder_index] = format!("{VERDICT_KEY} {}\n", verdict.render());
+    header[placeholder_index] = format!("//! {VERDICT_KEY}: {}\n", verdict.render());
     let new_text: Vec<u8> = match raw_body {
         Some(body) => [header.concat().as_bytes(), body].concat(),
         None => format!("{}{body}", header.concat()).into_bytes(),
@@ -939,7 +949,7 @@ fn module_dir(id: &str) -> String {
 /// line added or removed moves the code below it; any other line is
 /// unchanged.
 fn shift_at(line: &str, delta: isize) -> String {
-    let Some(value) = line.strip_prefix("//! at:") else {
+    let Some(("at", value)) = fixture_header_line(line) else {
         return line.to_string();
     };
     if delta == 0 {
@@ -1001,6 +1011,38 @@ mod tests {
         );
         assert_eq!(shift_at("//! expect: none\n", 1), "//! expect: none\n");
         assert_eq!(shift_at("//! at: J00019@3:5\n", 0), "//! at: J00019@3:5\n");
+    }
+
+    /// Every spelling the hash covers reaches javac.
+    #[test]
+    fn a_spaced_header_line_selects_the_same_javac_inputs() {
+        let lines = [
+            ("release", "17"),
+            ("source", "8"),
+            ("preview", "true"),
+            ("xlint", "unchecked, rawtypes"),
+            ("options", "-Werror"),
+            ("processors", "lombok"),
+            ("module-options", ":app -nowarn"),
+            ("module-source-path", "none"),
+        ];
+        let read = |spell: fn(&str, &str) -> String| {
+            let header: Vec<String> = lines.iter().map(|(k, v)| spell(k, v)).collect();
+            CompilerInputs::read(&header).unwrap()
+        };
+        let expected = CompilerInputs {
+            release: Some(17),
+            source: Some(8),
+            preview: true,
+            xlint: vec!["unchecked".into(), "rawtypes".into()],
+            options: vec!["-Werror".into()],
+            processors: vec!["lombok".into()],
+            module_options: vec![(":app".into(), vec!["-nowarn".into()])],
+            no_module_source_path: true,
+        };
+        assert_eq!(read(|k, v| format!("//! {k}: {v}\n")), expected);
+        assert_eq!(read(|k, v| format!("//!{k}:{v}\n")), expected);
+        assert_eq!(read(|k, v| format!("//!  {k} :  {v}\n")), expected);
     }
 
     #[test]

@@ -6,6 +6,14 @@
 //! This crate provides the foundational types shared across all Vlie crates:
 //! the [`SyntaxKind`] token taxonomy, the unified [`Diagnostic`] type, and the
 //! diagnostic kind enums for every pipeline stage.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Every compiler-input header line is part of a verdict's hash | pure algorithm | REQ-9425 | `verdict::tests::the_source_hash_covers_the_compiler_input_header_lines` |
+//! | Editing a compiler input changes the hash, and editing an origin does not | pure algorithm | REQ-9425 | `verdict::tests::editing_a_compiler_input_line_changes_the_source_hash` |
+//! | A header key is hashed however it is spaced | pure algorithm | REQ-9425 | `verdict::tests::the_source_hash_reads_a_key_however_it_is_spaced` |
 
 pub mod alloc_stats;
 pub mod config_defaults;
@@ -31,6 +39,7 @@ pub mod phase_spans;
 mod syntax_kind;
 pub mod testing;
 mod undecodable;
+mod verdict;
 mod version;
 
 pub use diagnostics::{
@@ -40,9 +49,8 @@ pub use diagnostics::{
 };
 pub use file_id::{ContentHash, FileId};
 pub use fixture::{
-    FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, Verdict, VerdictDiagnostic, carries_javac_verdict,
-    class_path_jars, fixture_source_hash, module_path_jars, patch_archives, patch_module_args,
-    split_multi_file_fixture,
+    FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, carries_javac_verdict, class_path_jars,
+    module_path_jars, patch_archives, patch_module_args, split_multi_file_fixture,
 };
 pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_generated_source};
 pub use import_order::{AliasImports, StaticImports};
@@ -66,6 +74,7 @@ pub use language::Language;
 pub use path::{logical_path, user_cache_dir, user_config_dir};
 pub use syntax_kind::SyntaxKind;
 pub use undecodable::{Undecodable, UndecodableSequence};
+pub use verdict::{Verdict, VerdictDiagnostic, fixture_header_line, fixture_source_hash};
 pub use version::{
     FeatureStatus, JAVA_FEATURES, JavaFeature, JavaFeatureRow, JavaVersion, KotlinVersion,
     ParseKotlinVersionError, TargetVersions, jdk_feature_version,

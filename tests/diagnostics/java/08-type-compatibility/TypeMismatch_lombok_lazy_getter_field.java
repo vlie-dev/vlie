@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=c4b810299c6446ae compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:34
+//! verdict: javac 25.0.5 reject h=4ee1153a426c7122 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:34
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

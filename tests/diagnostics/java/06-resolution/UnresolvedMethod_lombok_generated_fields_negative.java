@@ -1,7 +1,7 @@
 //! tests: J06005 lombok-loggers-locks-and-field-names-resolve
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0e1db6904706e48f
+//! verdict: javac 25.0.5 accept h=9e8eea4410043c85
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

@@ -1,7 +1,7 @@
 //! tests: J15028 plugin-constant-variable
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c78356546a821d99
+//! verdict: javac 25.0.5 accept h=4f742ed86ce4d992
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

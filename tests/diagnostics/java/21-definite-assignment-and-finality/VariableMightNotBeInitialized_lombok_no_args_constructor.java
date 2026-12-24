@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=270293ffbd68d318 compiler.err.var.might.not.have.been.initialized@27:1 compiler.err.var.might.not.have.been.initialized@39:1
+//! verdict: javac 25.0.5 reject h=82d413ca5a64959c compiler.err.var.might.not.have.been.initialized@27:1 compiler.err.var.might.not.have.been.initialized@39:1
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

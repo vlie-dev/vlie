@@ -2,7 +2,7 @@
 //! tests: J23001 lombok-sneaky-throws-array-in-anonymous-class
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=64a7226bdf837368
+//! verdict: javac 25.0.5 accept h=da12ceaf4e643ff5
 // ===== file: lombok/Lombok.java =====
 package lombok;
 public final class Lombok { public static RuntimeException sneakyThrow(Throwable t) { return null; } }

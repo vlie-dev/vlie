@@ -1,7 +1,7 @@
 ## Source
 //! tests: J21006 lombok-field-defaults-make-a-field-final
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=c2697b3feafced31 compiler.err.cant.assign.val.to.var@27:9
+//! verdict: javac 25.0.5 reject h=fa6242537b199154 compiler.err.cant.assign.val.to.var@27:9
 // ===== file: lombok/AccessLevel.java =====
 package lombok;
 public enum AccessLevel { PUBLIC, MODULE, PROTECTED, PACKAGE, PRIVATE, NONE }

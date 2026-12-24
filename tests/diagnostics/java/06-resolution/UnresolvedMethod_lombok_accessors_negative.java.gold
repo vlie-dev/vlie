@@ -2,7 +2,7 @@
 //! tests: J06005 lombok-accessors-fluent-chain-prefix-resolve
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6d5311be8af59fe6
+//! verdict: javac 25.0.5 accept h=51a9a3b3657921a2
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

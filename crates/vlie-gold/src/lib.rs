@@ -106,8 +106,9 @@ fn fixture_encoding(bytes: &[u8]) -> Option<String> {
         .split(|&b| b == b'\n')
         .take_while(|line| line.starts_with(b"//!"))
         .filter_map(|line| std::str::from_utf8(line).ok())
-        .filter_map(|line| line.strip_prefix("//! options:"))
-        .flat_map(str::split_whitespace)
+        .filter_map(vlie_common::fixture_header_line)
+        .filter(|(key, _)| *key == "options")
+        .flat_map(|(_, value)| value.split_whitespace())
         .collect();
     words
         .windows(2)

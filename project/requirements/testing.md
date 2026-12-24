@@ -537,6 +537,7 @@ The owner ruled on 2026-11-07 that conformance tools run only locally, and a com
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-common/src/verdict.rs, crates/vlie-oracle/src/verdict.rs, crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a fixture's recorded verdict was captured from a different source or from a compiler version other than the reference version, CI MUST fail that fixture and name the command that re-verifies it.
 

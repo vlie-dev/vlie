@@ -1,6 +1,6 @@
 //! source: 25
 //! tests: J04002 package-a-patch-archive-adds-to-a-module-read
-//! verdict: javac 25.0.5 reject h=4a308d5d180bf199 compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@15:8
+//! verdict: javac 25.0.5 reject h=3ac4068ab742387c compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@15:8
 // ===== file: patcharchive/java.base/newpkg/Extra.java =====
 // The archive patches package `newpkg` into `java.base`, which module `m`
 // reads, but `java.base` doesn't export the package to it.

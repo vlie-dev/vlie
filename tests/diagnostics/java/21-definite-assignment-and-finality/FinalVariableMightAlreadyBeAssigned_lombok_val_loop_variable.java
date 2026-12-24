@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=8cce061ee64daf4f compiler.err.var.might.already.be.assigned@16:13
+//! verdict: javac 25.0.5 reject h=d10f7f3059dbc595 compiler.err.var.might.already.be.assigned@16:13
 // ===== file: lombok/val.java =====
 package lombok;
 public @interface val {}

@@ -2,7 +2,7 @@
 //! source: 25
 //! module-options: :lib --add-modules jdk.incubator.vector
 //! tests: J04012 unread-jdk-class-named-by-class-path-signature
-//! verdict: javac 25.0.5 reject h=091ebd0eea5a09af compiler.warn.incubating.modules@0:0 compiler.err.cant.access(compiler.misc.class.file.not.found,-)@25:30
+//! verdict: javac 25.0.5 reject h=144acf069ffbdb39 compiler.warn.incubating.modules@0:0 compiler.err.cant.access(compiler.misc.class.file.not.found,-)@25:30
 // ===== file: lib/api/Api.java =====
 // MODULE: :lib ->
 // Build module :lib adds the incubator module, so its signature names

@@ -1,0 +1,331 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A fixture's recorded compiler verdict: its header grammar and the hash
+//! that tells whether it was captured from the current compiler inputs.
+
+use crate::ContentHash;
+
+/// A reference compiler's recorded verdict on one fixture, the value of its
+/// `//! verdict:` header line (ADR-0401).
+///
+/// The line reads `<compiler> <version> accept|reject h=<hash>` followed by
+/// one entry per diagnostic, `<key>[(<fragment>,<kind>)]@<line>:<column>`,
+/// where the position is one-based in the whole fixture and `-` stands for an
+/// absent fragment or kind:
+///
+/// ```text
+/// //! verdict: javac 25.0.5 reject h=0123456789abcdef compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@1:30
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    /// The compiler, such as `javac`.
+    pub compiler: String,
+    /// The compiler's version, such as `25.0.5`.
+    pub version: String,
+    /// Whether the compiler reported no error.
+    pub accepts: bool,
+    /// [`fixture_source_hash`] of the fixture the verdict was captured on.
+    pub source_hash: String,
+    /// Each error and default-on warning the compiler reported, in position
+    /// order.
+    pub diagnostics: Vec<VerdictDiagnostic>,
+}
+
+/// One diagnostic of a recorded verdict.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct VerdictDiagnostic {
+    /// The one-based fixture line.
+    pub line: usize,
+    /// The one-based column, as the compiler counts it.
+    pub column: usize,
+    /// The full compiler key, such as `compiler.err.prob.found.req`.
+    pub key: String,
+    /// The first message fragment among the arguments, such as
+    /// `compiler.misc.inconvertible.types`.
+    pub fragment: Option<String>,
+    /// The symbol kind of the first argument, such as `kindname.variable`.
+    pub kind: Option<String>,
+}
+
+impl Verdict {
+    /// The header value this verdict is written as, after `//! verdict: `.
+    pub fn render(&self) -> String {
+        let mut out = format!(
+            "{} {} {} h={}",
+            self.compiler,
+            self.version,
+            if self.accepts { "accept" } else { "reject" },
+            self.source_hash
+        );
+        for d in &self.diagnostics {
+            out.push(' ');
+            out.push_str(&d.key);
+            if d.fragment.is_some() || d.kind.is_some() {
+                out.push_str(&format!(
+                    "({},{})",
+                    d.fragment.as_deref().unwrap_or("-"),
+                    d.kind.as_deref().unwrap_or("-")
+                ));
+            }
+            out.push_str(&format!("@{}:{}", d.line, d.column));
+        }
+        out
+    }
+
+    /// Parses a header value written by [`Verdict::render`].
+    pub fn parse(value: &str) -> Result<Self, String> {
+        let mut words = value.split_whitespace();
+        let mut next = |what: &str| {
+            words
+                .next()
+                .map(str::to_string)
+                .ok_or_else(|| format!("a verdict needs {what}, found {value:?}"))
+        };
+        let compiler = next("a compiler")?;
+        let version = next("a version")?;
+        let accepts = match next("`accept` or `reject`")?.as_str() {
+            "accept" => true,
+            "reject" => false,
+            other => return Err(format!("expected `accept` or `reject`, found {other:?}")),
+        };
+        let source_hash = next("a source hash")?
+            .strip_prefix("h=")
+            .map(str::to_string)
+            .ok_or_else(|| format!("a verdict's fourth word is `h=<hash>`, in {value:?}"))?;
+        let mut diagnostics = Vec::new();
+        for entry in words {
+            diagnostics.push(parse_entry(entry)?);
+        }
+        Ok(Verdict {
+            compiler,
+            version,
+            accepts,
+            source_hash,
+            diagnostics,
+        })
+    }
+}
+
+fn parse_entry(entry: &str) -> Result<VerdictDiagnostic, String> {
+    let malformed =
+        || format!("expected `<key>[(<fragment>,<kind>)]@<line>:<column>`, found {entry:?}");
+    let (head, position) = entry.rsplit_once('@').ok_or_else(malformed)?;
+    let (line, column) = position.split_once(':').ok_or_else(malformed)?;
+    let line = line.parse().map_err(|_| malformed())?;
+    let column = column.parse().map_err(|_| malformed())?;
+    let (key, fragment, kind) = match head.split_once('(') {
+        None => (head.to_string(), None, None),
+        Some((key, rest)) => {
+            let inner = rest.strip_suffix(')').ok_or_else(malformed)?;
+            let (fragment, kind) = inner.split_once(',').ok_or_else(malformed)?;
+            let present = |s: &str| (s != "-").then(|| s.to_string());
+            (key.to_string(), present(fragment), present(kind))
+        }
+    };
+    Ok(VerdictDiagnostic {
+        line,
+        column,
+        key,
+        fragment,
+        kind,
+    })
+}
+
+/// The header keys whose lines change how the reference compiler runs on a
+/// fixture, so a verdict captured before one of them changed is stale.
+const VERDICT_INPUT_KEYS: [&str; 8] = [
+    "release",
+    "source",
+    "preview",
+    "xlint",
+    "options",
+    "module-options",
+    "module-source-path",
+    "processors",
+];
+
+/// The key and value of a fixture's `//! <key>: <value>` header line, both
+/// trimmed, or `None` for any other line.
+///
+/// Everything that reads a header goes through this, so a spelling one reader
+/// accepts means the same to the compiler run, the verdict's hash and the
+/// harness.
+pub fn fixture_header_line(line: &str) -> Option<(&str, &str)> {
+    let (key, value) = line.strip_prefix("//!")?.split_once(':')?;
+    Some((key.trim(), value.trim()))
+}
+
+/// The hash a verdict records of the fixture it was captured on: the first 8
+/// bytes, in hex, of the xxh3-128 hash of the header lines that change how
+/// the compiler runs (`release:`, `source:`, `preview:`, `xlint:`,
+/// `options:`, `module-options:`, `module-source-path:` and `processors:`),
+/// in order, followed by the text after the leading run of `//!` header
+/// lines. Rewriting any other header line, such as the verdict itself, leaves
+/// it unchanged; a fixture with no input line hashes its body alone.
+///
+/// It hashes the fixture's bytes, so a fixture whose body is no UTF-8, such
+/// as one holding a byte its encoding can't map, gets a hash of its own for
+/// each byte (ADR-0546); for UTF-8 the bytes are the text's.
+pub fn fixture_source_hash(source: &[u8]) -> String {
+    let mut hashed: Vec<u8> = Vec::new();
+    let mut body_start = 0;
+    for line in source
+        .split_inclusive(|&b| b == b'\n')
+        .take_while(|line| line.starts_with(b"//!"))
+    {
+        body_start += line.len();
+        let is_input = std::str::from_utf8(line)
+            .ok()
+            .and_then(fixture_header_line)
+            .is_some_and(|(key, _)| VERDICT_INPUT_KEYS.contains(&key));
+        if is_input {
+            hashed.extend_from_slice(line);
+        }
+    }
+    hashed.extend_from_slice(&source[body_start..]);
+    ContentHash::of_bytes(&hashed).as_bytes()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_verdict_renders_and_parses_back() {
+        let verdict = Verdict {
+            compiler: "javac".into(),
+            version: "25.0.5".into(),
+            accepts: false,
+            source_hash: "0123456789abcdef".into(),
+            diagnostics: vec![
+                VerdictDiagnostic {
+                    line: 1,
+                    column: 30,
+                    key: "compiler.err.prob.found.req".into(),
+                    fragment: Some("compiler.misc.inconvertible.types".into()),
+                    kind: None,
+                },
+                VerdictDiagnostic {
+                    line: 3,
+                    column: 5,
+                    key: "compiler.warn.possible.loss.of.precision".into(),
+                    fragment: None,
+                    kind: None,
+                },
+            ],
+        };
+        let line = verdict.render();
+        assert_eq!(
+            line,
+            "javac 25.0.5 reject h=0123456789abcdef compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@1:30 compiler.warn.possible.loss.of.precision@3:5"
+        );
+        assert_eq!(Verdict::parse(&line), Ok(verdict));
+    }
+
+    #[test]
+    fn malformed_verdicts_are_rejected() {
+        for value in [
+            "javac",
+            "javac 25.0.5 maybe h=00",
+            "javac 25.0.5 accept 00",
+            "javac 25.0.5 reject h=00 compiler.err.x",
+            "javac 25.0.5 reject h=00 compiler.err.x(a)@1:2",
+        ] {
+            assert!(Verdict::parse(value).is_err(), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn the_source_hash_ignores_the_header() {
+        let body = "class A {}\n";
+        assert_eq!(
+            fixture_source_hash(body.as_bytes()),
+            fixture_source_hash(format!("//! verdict: javac 25 accept h=00\n{body}").as_bytes())
+        );
+        assert_ne!(
+            fixture_source_hash(body.as_bytes()),
+            fixture_source_hash(b"class B {}\n")
+        );
+    }
+
+    /// ADR-0546: two bodies that differ in one byte no encoding maps, which
+    /// decode to the same text, hash apart.
+    #[test]
+    fn the_source_hash_covers_bytes_that_are_no_utf8() {
+        assert_ne!(
+            fixture_source_hash(b"//! options: -encoding UTF-8\nclass A { // \xff\n}\n"),
+            fixture_source_hash(b"//! options: -encoding UTF-8\nclass A { // \xfe\n}\n")
+        );
+    }
+
+    #[test]
+    fn the_source_hash_covers_the_compiler_input_header_lines() {
+        let body = "class A {}\n";
+        for input in [
+            "//! release: 8\n",
+            "//! preview: true\n",
+            "//! xlint: all\n",
+            "//! options: --add-modules m\n",
+            "//! module-source-path: none\n",
+            "//! source: 8\n",
+            "//! processors: lombok\n",
+            "//! module-options: :app -nowarn\n",
+        ] {
+            assert_ne!(
+                fixture_source_hash(body.as_bytes()),
+                fixture_source_hash(format!("{input}{body}").as_bytes()),
+                "{input:?}"
+            );
+            assert_eq!(
+                fixture_source_hash(format!("{input}{body}").as_bytes()),
+                fixture_source_hash(
+                    format!("//! expect: none\n{input}//! tests: J1\n{body}").as_bytes()
+                ),
+                "{input:?}"
+            );
+            assert_eq!(
+                fixture_source_hash(format!("{input}{body}").as_bytes()),
+                fixture_source_hash(format!("{input}//! from: A.java\n{body}").as_bytes()),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn editing_a_compiler_input_line_changes_the_source_hash() {
+        for (before, after) in [
+            ("//! source: 8\n", "//! source: 9\n"),
+            ("//! processors: lombok\n", "//! processors: other\n"),
+            (
+                "//! module-options: :app -nowarn\n",
+                "//! module-options: :app -Werror\n",
+            ),
+        ] {
+            assert_ne!(
+                fixture_source_hash(format!("{before}class A {{}}\n").as_bytes()),
+                fixture_source_hash(format!("{after}class A {{}}\n").as_bytes()),
+                "{before:?}"
+            );
+        }
+        assert_eq!(
+            fixture_source_hash(b"//! from: A.java\nclass A {}\n"),
+            fixture_source_hash(b"//! from: B.java\nclass A {}\n")
+        );
+    }
+
+    /// The header parser trims a key, so every spelling it accepts is hashed.
+    #[test]
+    fn the_source_hash_reads_a_key_however_it_is_spaced() {
+        for line in ["//!source: 8\n", "//!  source : 8\n"] {
+            assert_ne!(
+                fixture_source_hash(b"class A {}\n"),
+                fixture_source_hash(format!("{line}class A {{}}\n").as_bytes()),
+                "{line:?}"
+            );
+        }
+    }
+}

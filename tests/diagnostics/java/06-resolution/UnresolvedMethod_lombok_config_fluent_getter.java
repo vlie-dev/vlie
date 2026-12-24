@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=49b65fd9d1114a38 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@24:28
+//! verdict: javac 25.0.5 reject h=29f9e2fee8a3f885 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@24:28
 // ===== file: p/lombok.config =====
 lombok.accessors.fluent = true
 // ===== file: lombok/Generated.java =====

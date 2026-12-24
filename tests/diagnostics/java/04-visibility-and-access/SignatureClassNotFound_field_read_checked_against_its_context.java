@@ -1,7 +1,7 @@
 //! source: 25
 //! module-options: :lib --add-exports java.base/sun.nio.ch=ALL-UNNAMED
 //! tests: J04012 class-path-field-signature-class-checked-against-its-context
-//! verdict: javac 25.0.5 reject h=bd71ac74b040d8b6 compiler.err.cant.access(compiler.misc.class.file.not.found,-)@21:32
+//! verdict: javac 25.0.5 reject h=6b6d01a2ff8e47ac compiler.err.cant.access(compiler.misc.class.file.not.found,-)@21:32
 // ===== file: lib/api/Api.java =====
 // MODULE: :lib ->
 package api;

@@ -1,6 +1,6 @@
 ## Source
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=fcdba8acb57d6741 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@24:9
+//! verdict: javac 25.0.5 reject h=e1da4cad1961f1ea compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@24:9
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}
