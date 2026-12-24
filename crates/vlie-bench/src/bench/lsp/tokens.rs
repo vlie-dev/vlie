@@ -33,13 +33,26 @@ pub(super) const DELTA_WARM: &str = "semanticTokens/full/delta, warm";
 const RANGE_COLD: &str = "semanticTokens/range, cold";
 const RANGE_WARM: &str = "semanticTokens/range, warm";
 
-/// Every row measured, with its budgets at p95 in seconds: REQ-1380's and
-/// REQ-8385's for a cold full request, REQ-1381's for a cached delta.
-pub(super) const ROWS: &[(&str, &[f64])] = &[
-    (FULL_COLD, &[0.030, 0.020]),
+/// What a row's p95 is judged against, in seconds.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub(super) enum Budget {
+    /// A latency the request must complete within.
+    Latency(f64),
+    /// A time the computation alone must stay under. The protocol latency
+    /// holds the computation, so it can prove the budget met, never missed.
+    Computation(f64),
+}
+
+/// Every row measured, with its budgets: REQ-1380's and REQ-8385's for a
+/// cold full request, REQ-1381's for a cached delta.
+pub(super) const ROWS: &[(&str, &[Budget])] = &[
+    (
+        FULL_COLD,
+        &[Budget::Latency(0.030), Budget::Computation(0.020)],
+    ),
     (FULL_WARM, &[]),
     (DELTA_COLD, &[]),
-    (DELTA_WARM, &[0.005]),
+    (DELTA_WARM, &[Budget::Latency(0.005)]),
     (RANGE_COLD, &[]),
     (RANGE_WARM, &[]),
 ];
@@ -151,15 +164,15 @@ impl Document<'_> {
 
     /// A full request: its seconds and result id. An answer with no tokens
     /// times nothing, so it fails the session.
-    fn full(&mut self) -> Result<(f64, Value)> {
+    fn full(&mut self) -> Result<(f64, String)> {
         let (took, answer) = self.request("textDocument/semanticTokens/full", json!({}))?;
         if answer["data"].as_array().is_none_or(Vec::is_empty) {
             bail!("no semantic tokens for {}", self.uri);
         }
-        Ok((took.as_secs_f64(), answer["resultId"].clone()))
+        Ok((took.as_secs_f64(), self.result_id(&answer)?))
     }
 
-    fn delta(&mut self, previous: &Value) -> Result<(f64, Value)> {
+    fn delta(&mut self, previous: &str) -> Result<(f64, String)> {
         let (took, answer) = self.request(
             "textDocument/semanticTokens/full/delta",
             json!({"previousResultId": previous}),
@@ -167,7 +180,15 @@ impl Document<'_> {
         if !answer["edits"].is_array() {
             bail!("no semantic tokens delta for {}", self.uri);
         }
-        Ok((took.as_secs_f64(), answer["resultId"].clone()))
+        Ok((took.as_secs_f64(), self.result_id(&answer)?))
+    }
+
+    /// The id the next delta names.
+    fn result_id(&self, answer: &Value) -> Result<String> {
+        match answer["resultId"].as_str() {
+            Some(id) => Ok(id.to_string()),
+            None => bail!("semantic tokens without a result id for {}", self.uri),
+        }
     }
 
     /// A request for the [`RANGE_LINES`] lines from `start`.
@@ -184,3 +205,6 @@ impl Document<'_> {
         Ok(took.as_secs_f64())
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -147,25 +147,69 @@ fn only_the_private_symbol_budget_excludes_its_bound() {
     assert!(!Class::Workspace.over(60.0));
 }
 
-/// Semantic tokens are measured on the file nearest 1,000 lines, and on
-/// none when every file is far from it.
+/// Semantic tokens are measured on the file of the asked language nearest
+/// 1,000 lines, at most 100 lines off, ties broken by path.
 #[test]
 fn a_tokens_file_is_the_one_nearest_a_thousand_lines() {
-    let project = std::env::temp_dir().join(format!("vlie-bench-tokens-{}", std::process::id()));
-    std::fs::create_dir_all(&project).unwrap();
-    for (name, lines) in [
-        ("Small", 100),
-        ("Near", 960),
-        ("Far", 1_090),
-        ("Huge", 3_000),
-    ] {
-        std::fs::write(project.join(format!("{name}.kt")), "//\n".repeat(lines)).unwrap();
+    let root = std::env::temp_dir().join(format!("vlie-bench-tokens-{}", std::process::id()));
+    for language in ["java", "kt"] {
+        let picked = |case: &str, files: &[(&str, usize)]| {
+            let project = root.join(language).join(case);
+            std::fs::create_dir_all(&project).unwrap();
+            for (name, lines) in files {
+                let text = "//\n".repeat(*lines);
+                std::fs::write(project.join(format!("{name}.{language}")), text).unwrap();
+            }
+            tokens::tokens_file(&project, language)
+                .map(|file| file.file_stem().unwrap().to_string_lossy().into_owned())
+        };
+
+        assert_eq!(picked("outside", &[("Short", 899), ("Long", 1_101)]), None);
+        assert_eq!(picked("low", &[("Low", 900)]).as_deref(), Some("Low"));
+        assert_eq!(picked("high", &[("High", 1_100)]).as_deref(), Some("High"));
+        let near = [("A", 940), ("Near", 1_040), ("Z", 3_000)];
+        assert_eq!(picked("near", &near).as_deref(), Some("Near"));
+        let tie = [("B", 990), ("A", 1_010)];
+        assert_eq!(picked("tie", &tie).as_deref(), Some("A"));
     }
+    std::fs::remove_dir_all(&root).unwrap();
+}
 
-    let found = tokens::tokens_file(&project, "kt");
-    let none = tokens::tokens_file(&project, "java");
-    std::fs::remove_dir_all(&project).unwrap();
+/// Each semantic-tokens row gets its own p50 and p95 in every run, and a row
+/// with no sample gets no figure.
+#[test]
+fn token_samples_aggregate_per_row_and_run() {
+    let run = |scale: f64| Run {
+        sampled: Sampled::default(),
+        cold_start: 0.0,
+        warm_up: 0.0,
+        index: 0.0,
+        keystrokes: vec![0.0],
+        tokens: [3.0, 1.0, 2.0]
+            .iter()
+            .flat_map(|took| {
+                [
+                    (tokens::FULL_COLD, took * scale),
+                    (tokens::DELTA_WARM, took * scale / 10.0),
+                ]
+            })
+            .collect(),
+    };
+    let record = ProjectRecord {
+        name: "p".to_string(),
+        figures: figures(&[run(1.0), run(10.0)]),
+    };
+    let samples = |label: &str, row: &str| {
+        record
+            .figure(&format!("{label} {row}"))
+            .map(|figure| figure.samples.clone())
+    };
 
-    assert_eq!(found, Some(project.join("Near.kt")));
-    assert_eq!(none, None);
+    assert_eq!(samples("p50", tokens::FULL_COLD), Some(vec![2.0, 20.0]));
+    assert_eq!(samples("p95", tokens::FULL_COLD), Some(vec![3.0, 30.0]));
+    assert_eq!(samples("p50", tokens::DELTA_WARM), Some(vec![0.2, 2.0]));
+    for &(row, _) in tokens::ROWS {
+        let sampled = row == tokens::FULL_COLD || row == tokens::DELTA_WARM;
+        assert_eq!(samples("p95", row).is_some(), sampled, "{row}");
+    }
 }
