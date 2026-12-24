@@ -2,7 +2,7 @@
 id: SPC-0270
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1315,
@@ -144,7 +144,7 @@ Ties break by shorter byte length, then lexicographic name. Workspace declaratio
 
 ### Word filter (`crates/vlie-service/src/word_filter.rs`)
 
-- **`file_word_filter`**: Builds a per-file Bloom filter (`WordFilter`) from identifier-like tokens produced directly by the Java or Kotlin lexer on a cache miss (starting with an alphabetic character, `_`, or `$`, trimming backticks so Kotlin soft keywords and backticked identifiers are included).
+- **`file_word_filter`**: Builds a per-file Bloom filter (`WordFilter`) from identifier-like tokens produced directly by the Java or Kotlin lexer on a cache miss (starting with an alphabetic character, `_`, or `$`, trimming backticks so Kotlin soft keywords and backticked identifiers are included). A short Kotlin string-template token contributes its identifier without the dollar prefix or backticks.
 - **Sizing and probing**: Minimum `2048` bits, scaled at `10` bits per distinct identifier rounded up to a power of two, probed with `4` double-hashed bit positions derived from one 64-bit `xxh3_64` hash (~1% false-positive rate).
 - **Rationale and trade-offs**: Word-level pre-filtering paired with semantic verification is chosen over lazy on-demand Salsa resolution (lower memory but slower for high-frequency Java and Kotlin reference searches on large files), lazy semantic scanning (correct by construction but slow on large workspaces), and full scans without a reference index (viable only at smaller scale). A Bloom filter is chosen over exact word postings because it is ~30x smaller (~256 bytes/file), tests derived JVM names in 4 bit reads with no inverted-table rebuild, and false positives are removed by semantic resolution (`REQ-7433`). Per-file identifier Bloom filters serve reference-search narrowing, whereas per-module trigram postings (`text_search.rs`) serve workspace regex search. Maintaining the word filter costs additional disk and memory and must stay synchronized with every file change.
 - **Contract**: The filter never omits an identifier spelled in the file (`REQ-1315`), and an index match is never itself a result (`REQ-7433`, `SPC-0290`). As a per-file tracked query, editing one file recomputes only that file's filter (`REQ-1319`).

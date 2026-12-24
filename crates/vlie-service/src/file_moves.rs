@@ -17,7 +17,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{FileId, Language, SyntaxKind};
 use vlie_hir::DefKind;
-use vlie_parser::SyntaxNode;
+use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 
 use crate::formatting::ImportLayout;
@@ -98,8 +98,8 @@ pub fn moved_files(
                 _ => name.clone(),
             };
             names.push(Moved {
-                old: qualified(&old_package, &name),
-                new: qualified(new_package, &new_name),
+                old: qualified(file.language(db), &old_package, &name),
+                new: qualified(file.language(db), new_package, &new_name),
                 new_package: new_package.clone(),
                 file: id,
                 symbol,
@@ -139,10 +139,9 @@ pub fn moved_files(
                 continue;
             }
             let shared = user_package == *old_package
-                || ImportBlock::of(db, source)
-                    .imports()
-                    .iter()
-                    .any(|i| i.path == format!("{old_package}.*"));
+                || ImportBlock::of(db, source).imports().iter().any(|i| {
+                    i.path == format!("{}.*", package_spelling(source.language(db), old_package))
+                });
             if (!callable && shared)
                 || (callable
                     && uses
@@ -189,10 +188,11 @@ pub fn moved_files(
                                     .is_none())
                     });
                 if used {
-                    added
-                        .entry(id)
-                        .or_default()
-                        .push(qualified(old_package, &name));
+                    added.entry(id).or_default().push(qualified(
+                        moved_file.language(db),
+                        old_package,
+                        &name,
+                    ));
                 }
             }
         }
@@ -242,7 +242,24 @@ pub fn moved_files(
             block.edit_repathing(text, &remove, &add, &repath, layout_of(id))
         {
             rewritten.entry(id).or_default().push(range);
-            edits.entry(id).or_default().push((range, new_text));
+            let file_edits = edits.entry(id).or_default();
+            // At this stage the only planned edit in this file is its
+            // package declaration. Put it before imports at a shared anchor.
+            if let Some((package_range, package)) = file_edits.first_mut()
+                && package_range.is_empty()
+                && package_range.start() == range.start()
+            {
+                if !new_text.is_empty() {
+                    *package = format!(
+                        "{}\n\n{}",
+                        package.trim_end_matches('\n'),
+                        new_text.trim_start_matches('\n')
+                    );
+                }
+                *package_range = range;
+            } else {
+                file_edits.push((range, new_text));
+            }
         }
     }
     // A use that names a declaration's old package now names its new one.
@@ -263,9 +280,20 @@ pub fn moved_files(
             if callable && !is_kotlin_use(db, source, &reference) {
                 continue;
             }
-            let Some(range) = package_qualifier(db, source, &reference, old_package, callable)
+            let Some(qualifier) = package_qualifier(db, source, &reference, old_package, callable)
             else {
                 continue;
+            };
+            let (range, replacement) = if name.new_package.is_empty() {
+                (
+                    TextRange::new(qualifier.path.start(), qualifier.dot_end),
+                    String::new(),
+                )
+            } else {
+                (
+                    qualifier.path,
+                    package_spelling(source.language(db), &name.new_package),
+                )
             };
             let inside = rewritten
                 .get(&reference.file)
@@ -274,15 +302,7 @@ pub fn moved_files(
                 edits
                     .entry(reference.file)
                     .or_default()
-                    // A declaration in the default package is named bare.
-                    .push((
-                        range,
-                        if name.new_package.is_empty() {
-                            String::new()
-                        } else {
-                            format!("{}.", name.new_package)
-                        },
-                    ));
+                    .push((range, replacement));
             }
         }
     }
@@ -377,38 +397,63 @@ fn is_kotlin_use(db: &dyn Db, source: SourceFile, reference: &Reference) -> bool
         && matches!(reference.kind, ReferenceKind::Read | ReferenceKind::Write)
 }
 
-/// The old package immediately before a reference name. An extension use
-/// can have a receiver with the same spelling as the declaration's package.
+struct PackageQualifier {
+    path: TextRange,
+    dot_end: TextSize,
+}
+
+fn previous_significant(token: &SyntaxToken) -> Option<SyntaxToken> {
+    std::iter::successors(token.prev_token(), SyntaxToken::prev_token)
+        .find(|token| !token.kind().is_trivia())
+}
+
+/// The package tokens before the reference, with a separate end for the
+/// dot that disappears when a declaration moves into the default package.
+/// An extension receiver can have the same spelling as the package.
 fn package_qualifier(
     db: &dyn Db,
     source: SourceFile,
     reference: &Reference,
     package: &str,
     callable: bool,
-) -> Option<TextRange> {
+) -> Option<PackageQualifier> {
     if package.is_empty() {
         return None;
     }
-    let text = source.content(db);
-    let end = usize::from(reference.range.start());
-    let start = end.checked_sub(package.len() + 1)?;
-    let qualifier = text.get(start..end)?;
-    if qualifier.strip_suffix('.') != Some(package)
-        || text[..start]
-            .chars()
-            .next_back()
-            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$' || c == '.')
-    {
+    let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
+    let member = crate::navigation::identifier_at(&root, reference.range.start())?;
+    if member.text_range() != reference.range {
         return None;
     }
-    let start = TextSize::try_from(start).ok()?;
+    let dot = previous_significant(&member).filter(|token| token.kind() == SyntaxKind::DOT)?;
+    let mut segments = package.rsplit('.').peekable();
+    let mut head = previous_significant(&dot)?;
+    let end = head.text_range().end();
+    while let Some(expected) = segments.next() {
+        if head.kind() != SyntaxKind::IDENT || !crate::navigation::names(&head, expected) {
+            return None;
+        }
+        let before = previous_significant(&head);
+        if segments.peek().is_some() {
+            let separator = before.filter(|token| token.kind() == SyntaxKind::DOT)?;
+            head = previous_significant(&separator)?;
+        } else if before
+            .is_some_and(|token| matches!(token.kind(), SyntaxKind::DOT | SyntaxKind::SAFE_DOT))
+        {
+            return None;
+        }
+    }
+    let start = head.text_range().start();
     if callable
         && crate::navigation::symbol_at(db, source, start)
             .is_some_and(|symbol| !matches!(symbol, DefKind::Package(_)))
     {
         return None;
     }
-    Some(TextRange::new(start, reference.range.start()))
+    Some(PackageQualifier {
+        path: TextRange::new(start, end),
+        dot_end: dot.text_range().end(),
+    })
 }
 
 /// The top-level declarations of `file`, including every overload, and
@@ -458,12 +503,28 @@ fn file_stem(db: &dyn Db, file: SourceFile) -> Option<SmolStr> {
     Some(name.rsplit_once('.').map_or(name, |(stem, _)| stem).into())
 }
 
-fn qualified(package: &str, name: &str) -> SmolStr {
+fn qualified(language: Language, package: &str, name: &str) -> SmolStr {
+    let quoted = language
+        .is_kotlin()
+        .then(|| crate::rename::kotlin_quoted(name))
+        .flatten();
+    let name = quoted.as_deref().unwrap_or(name);
     if package.is_empty() {
         name.into()
     } else {
-        format!("{package}.{name}").into()
+        format!("{}.{name}", package_spelling(language, package)).into()
     }
+}
+
+fn package_spelling(language: Language, package: &str) -> String {
+    if !language.is_kotlin() {
+        return package.to_owned();
+    }
+    package
+        .split('.')
+        .map(|part| crate::rename::kotlin_quoted(part).unwrap_or_else(|| part.to_owned()))
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 /// The edit that makes `file` declare `package`: the name of its package
@@ -471,6 +532,7 @@ fn qualified(package: &str, name: &str) -> SmolStr {
 /// inserted after the file's header; or the declaration removed for the
 /// default package.
 fn package_edit(db: &dyn Db, file: SourceFile, package: &str) -> Option<(TextRange, String)> {
+    let package = package_spelling(file.language(db), package);
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let terminator = if file.language(db) == Language::Java {
@@ -509,7 +571,7 @@ fn package_edit(db: &dyn Db, file: SourceFile, package: &str) -> Option<(TextRan
     let (first, last) = (names.first()?, names.last()?);
     Some((
         TextRange::new(first.text_range().start(), last.text_range().end()),
-        package.to_owned(),
+        package,
     ))
 }
 

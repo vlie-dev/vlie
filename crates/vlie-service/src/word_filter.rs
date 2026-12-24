@@ -13,6 +13,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use vlie_common::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
@@ -107,6 +108,7 @@ fn positions(word: &str, len: usize) -> impl Iterator<Item = usize> {
 ///
 /// Every token spelled like an identifier goes in, keywords included, so a
 /// Kotlin soft keyword used as a name, such as `value`, is never omitted.
+/// A short Kotlin string-template token contributes its identifier.
 #[salsa::tracked(returns(clone))]
 pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
     if let Some(filter) = vlie_def::persist::stored::<WordFilterIndex>(db, file) {
@@ -121,17 +123,19 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
         _ => return Arc::new(WordFilter::new(std::iter::empty())),
     };
     let mut end = 0usize;
-    let words = lexed
-        .tokens
-        .iter()
-        .filter_map(|token| {
-            let start = end;
-            // A token's length is a byte count of the text it came from.
-            end = start.saturating_add(token.len as usize);
-            content.get(start..end)
-        })
-        .map(|text| text.trim_matches('`'))
-        .filter(|text| is_identifier_like(text));
+    let words = lexed.tokens.iter().filter_map(|token| {
+        let start = end;
+        // A token's length is a byte count of the text it came from.
+        end = start.saturating_add(token.len as usize);
+        let text = content.get(start..end)?;
+        if token.kind == SyntaxKind::STRING_REF {
+            return Some(vlie_parser::lexer::kotlin_literal::kotlin_string_ref_name(
+                text,
+            ));
+        }
+        let word = text.trim_matches('`');
+        is_identifier_like(word).then_some(word)
+    });
     Arc::new(WordFilter::new(words))
 }
 
@@ -148,8 +152,8 @@ pub struct WordFilterIndex;
 
 impl PerFileIndex for WordFilterIndex {
     const TABLE: Table = Table::WordIndex;
-    /// 1: the Bloom filter replaced the sorted identifier list.
-    const FORMAT_VERSION: u32 = 2;
+    /// Includes the identifiers of short Kotlin string-template entries.
+    const FORMAT_VERSION: u32 = 3;
     type Value = WordFilter;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {

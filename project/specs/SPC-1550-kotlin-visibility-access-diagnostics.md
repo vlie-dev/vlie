@@ -58,7 +58,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 ### K04003 InvisibleSetter
 
-- **Trigger**: `setter_access::check` (`crates/vlie-infer/src/walk/setter_access.rs`) runs on the target of every write that calls a setter: `=`, a compound assignment that writes back, `++` and `--`, through any receiver, a safe call's included, and of a top-level property. It reports a readable property whose `private`, `protected` or `internal` setter is not visible there (`REQ-5753`). The private setter of a top-level property is visible in its own file, in every compilation that reads the file. An unreadable property reports `K04002` instead, so the two never double-report. `plusAssign` leaves the property as it is and isn't checked.
+- **Trigger**: `setter_access::check` (`crates/vlie-infer/src/walk/setter_access.rs`) runs on the target of every write that calls a setter: `=`, a compound assignment that writes back, `++` and `--`, through any receiver, a safe call's included, and of a top-level property named directly or through its package qualifier. It reports a readable property whose `private`, `protected` or `internal` setter is not visible there (`REQ-5753`). The private setter of a top-level property is visible in its own file, in every compilation that reads the file. An unreadable property reports `K04002` instead, so the two never double-report. `plusAssign` leaves the property as it is and isn't checked.
 - **Message**: `"Cannot assign to '{0}': its setter is {1} in '{2}'. Widen the setter visibility, or assign where the setter is visible."`
 - **Emission**: Type inference (`vlie-infer`).
 - **Compiler ref**: `kotlinc` `INVISIBLE_SETTER`.
