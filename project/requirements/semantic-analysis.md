@@ -1264,8 +1264,9 @@ A change that adds or widens a memo MUST come with a test that mutates a Salsa i
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: evaluation
+- tests: [crates/vlie-salsa/src/declaring.rs, crates/vlie-stubs/src/queries.rs]
 
 The analysis pool SHOULD NOT make any benchmark project slower than a serial run.
 
