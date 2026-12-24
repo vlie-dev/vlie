@@ -411,7 +411,7 @@ Incremental relexing of a language other than Java or Kotlin MUST return empty o
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/src/parser/java/types.rs, crates/vlie-parser/tests/it/type_argument_continuations.rs]
 
 The Java parser MUST split `>>` and `>>>` into closing `>` tokens in a generic context, including triple-nested generics such as `A<B<C<D>>>`, and keep them as shift operators in a shift context.
 
@@ -481,7 +481,7 @@ The Java parser MUST accept `var`, lexed as an identifier, in the position of a 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/tests/it/operator_precedence.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/tests/it/operator_precedence.rs, crates/vlie-parser/tests/it/type_argument_continuations.rs]
 
 The Java parser MUST build expression trees that respect all 15 Java operator precedence levels.
 
@@ -521,7 +521,7 @@ The Java parser MUST parse switch expressions in both the arrow form and the col
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs, crates/vlie-parser/tests/it/type_argument_continuations.rs, tests/layers/cst/java/TypeArgumentContinuations.java]
 
 The Java parser MUST parse method references, including those with explicit type arguments such as `Type::<T>method`.
 

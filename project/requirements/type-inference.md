@@ -361,7 +361,7 @@ When a method reference has no single-abstract-method expected type, inference M
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs, tests/diagnostics/java/01-syntax/TypeArgumentContinuations.java]
 
 A method-reference qualifier written with explicit type arguments, such as `ArrayList<Double>::new`, MUST keep those type arguments in the qualifier type.
 

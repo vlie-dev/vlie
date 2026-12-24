@@ -98,6 +98,7 @@ When the target release is below 10, a local variable, `for` variable or resourc
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests: [tests/diagnostics/java/27-version-gates/RestrictedTypeNameBelowRelease_parameterized_qualifier.java]
 
 When the target release is below 10 and a type declaration or type use is named by the simple name `var`, or when the target release is below 14 and one is named `yield`, the CST validator MUST report the warning J27015 RestrictedTypeNameBelowRelease (always on) at the name, except for the type created by a class instance or array creation expression, the type of a class literal, the type qualifying a method reference, and a type listed in a `throws` clause, because javac 25 reports `compiler.warn.restricted.type.not.allowed` everywhere else while accepting the code (JLS 3.9). For example, `var[] a = new var[1];` produces one warning at the declaration's type, whereas a type argument of an excepted type (such as `ArrayList<var>::new`) remains a checked type use and MUST still report J27015.
 

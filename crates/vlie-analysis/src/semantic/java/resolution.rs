@@ -51,6 +51,17 @@ impl SemanticVisitor for JavaUnresolvedDeclarationTypeVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let owner = type_reference_owner(node);
+        // A type held in an erroneous operand, such as `a < b > [0]`, is
+        // only part of parser recovery. javac never attributes its arguments.
+        if owner.as_ref().is_some_and(|owner| {
+            owner.kind() == SyntaxKind::ERROR
+                && owner
+                    .parent()
+                    .is_some_and(|p| p.kind() == SyntaxKind::NAME_EXPR)
+        }) {
+            return;
+        }
         if node.kind() == SyntaxKind::VAR_TYPE {
             report_var_below_10(node, cx, out);
             return;
@@ -62,7 +73,7 @@ impl SemanticVisitor for JavaUnresolvedDeclarationTypeVisitor {
         {
             return;
         }
-        if !in_declaration_position(node) && !array_type_as_value(node) {
+        if !in_declaration_position(node, owner.as_ref()) && !array_type_as_value(node) {
             return;
         }
         let type_ref = vlie_def::java_type_ref(node);
@@ -299,7 +310,7 @@ fn array_type_as_value(node: &SyntaxNode) -> bool {
 /// member types from its supertypes, which the class-scope lookup of a named
 /// class doesn't follow (`Collector.Characteristics` in an anonymous
 /// `Collector`), so the inference model reports its signatures instead.
-fn in_declaration_position(node: &SyntaxNode) -> bool {
+fn in_declaration_position(node: &SyntaxNode, owner: Option<&SyntaxNode>) -> bool {
     let in_anonymous_or_local = node.ancestors().any(|a| {
         (a.kind() == SyntaxKind::CLASS_BODY
             && a.parent().is_some_and(|p| p.kind() == SyntaxKind::NEW_EXPR))
@@ -314,7 +325,7 @@ fn in_declaration_position(node: &SyntaxNode) -> bool {
     if in_anonymous_or_local {
         return false;
     }
-    if declares_local(node) {
+    if declares_local(node, owner) {
         return true;
     }
     for ancestor in node.ancestors().skip(1) {
@@ -355,7 +366,7 @@ fn in_declaration_position(node: &SyntaxNode) -> bool {
 /// type argument anywhere. The inference walk types locals from their
 /// declarations and reports only the outermost name of a type written inside
 /// an expression (a cast, `new`, `instanceof`).
-fn declares_local(node: &SyntaxNode) -> bool {
+fn declares_local(node: &SyntaxNode, owner: Option<&SyntaxNode>) -> bool {
     if node.parent().is_some_and(|p| {
         matches!(
             p.kind(),
@@ -364,16 +375,7 @@ fn declares_local(node: &SyntaxNode) -> bool {
     }) {
         return true;
     }
-    let Some(owner) = node.ancestors().skip(1).find(|a| {
-        !matches!(
-            a.kind(),
-            SyntaxKind::CLASS_TYPE
-                | SyntaxKind::ARRAY_TYPE
-                | SyntaxKind::TYPE_ARG
-                | SyntaxKind::TYPE_ARG_LIST
-                | SyntaxKind::WILDCARD_TYPE
-        )
-    }) else {
+    let Some(owner) = owner else {
         return false;
     };
     match owner.kind() {
@@ -384,6 +386,20 @@ fn declares_local(node: &SyntaxNode) -> bool {
             .is_some_and(|l| l.kind() == SyntaxKind::LAMBDA_EXPR),
         _ => false,
     }
+}
+
+/// The first enclosing construct outside a type and its type arguments.
+fn type_reference_owner(node: &SyntaxNode) -> Option<SyntaxNode> {
+    node.ancestors().skip(1).find(|a| {
+        !matches!(
+            a.kind(),
+            SyntaxKind::CLASS_TYPE
+                | SyntaxKind::ARRAY_TYPE
+                | SyntaxKind::TYPE_ARG
+                | SyntaxKind::TYPE_ARG_LIST
+                | SyntaxKind::WILDCARD_TYPE
+        )
+    })
 }
 
 /// Whether a local class, record, enum or interface named `name` is declared

@@ -2,7 +2,7 @@
 id: SPC-1480
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-23
 states:
   [
     REQ-5250,
@@ -218,7 +218,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J27015` | `type-declared-with-restricted-name`                     | classes `var` and `yield` at release 9                                                                                                                                             |
 | `J27015` | `restricted-name-as-a-type`                              | at release 9, `var` as a field type, a return type, a local variable's type, a type argument and a parameter type, but not after `new`                                             |
 | `J27015` | `restricted-name-as-an-expression-type`                  | at release 9, `var[]` as a local's type, `var` as a type argument of a method reference and of a creation, and `var[]` in `instanceof` and in a cast                               |
-| `J27015` | `created-or-literal-type-below-release-10`               | near miss: at release 9, `var` as the class or array element a `new` creates, in a class literal, as a method reference's qualifier and in a `throws` clause                       |
+| `J27015` | `created-or-literal-type-below-release-10`               | near miss: at release 9, `var` in a creation, class literal, plain or parameterized method-reference qualifier, or `throws` clause                                                 |
 | `J27015` | `var-lambda-parameter-below-release-10`                  | `(var a, var b) -> a + b` at release 9, each `var` also `J06007` and neither `J27014`                                                                                              |
 | `J27015` | `restricted-at-or-above-its-release`                     | near miss: a local `var` at release 14                                                                                                                                             |
 | `J27023` | `yield-type-use-below-release-14`                        | `yield make() {}` at release 13, which javac warns of beside the restricted-name warning                                                                                           |

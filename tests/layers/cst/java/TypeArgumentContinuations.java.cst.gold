@@ -1,0 +1,202 @@
+## Source
+class TypeArgumentContinuations {
+    Object comparisons = a < b > c;
+    Object shifts = a < b >> c[0] || a < b >>> c[0];
+    Object calls = this.<Box<Box<String>>>value();
+    Object reference = Box<String>.Inner<Integer>::get;
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "TypeArgumentContinuations"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "comparisons"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              LT "<"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            WHITESPACE " "
+            GT ">"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "shifts"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              LT "<"
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "b"
+                WHITESPACE " "
+                GT_GT ">>"
+                ARRAY_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "c"
+                  L_BRACKET "["
+                  LITERAL_EXPR
+                    INT_LITERAL "0"
+                  R_BRACKET "]"
+            WHITESPACE " "
+            PIPE_PIPE "||"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              LT "<"
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "b"
+                WHITESPACE " "
+                GT_GT_GT ">>>"
+                ARRAY_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "c"
+                  L_BRACKET "["
+                  LITERAL_EXPR
+                    INT_LITERAL "0"
+                  R_BRACKET "]"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "calls"
+          WHITESPACE " "
+          EQ "="
+          CALL_EXPR
+            THIS_EXPR
+              WHITESPACE " "
+              THIS_KW "this"
+            DOT "."
+            TYPE_ARG_LIST
+              LT "<"
+              TYPE_ARG
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "Box"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "Box"
+                        TYPE_ARG_LIST
+                          LT "<"
+                          TYPE_ARG
+                            CLASS_TYPE
+                              NAME_REF
+                                IDENT "String"
+                          GT ">"
+                    GT ">"
+              GT ">"
+            NAME_REF
+              IDENT "value"
+            ARG_LIST
+              L_PAREN "("
+              R_PAREN ")"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "reference"
+          WHITESPACE " "
+          EQ "="
+          METHOD_REF_EXPR
+            NAME_EXPR
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Box"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "String"
+                  GT ">"
+                DOT "."
+                NAME_REF
+                  IDENT "Inner"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Integer"
+                  GT ">"
+            COLON_COLON "::"
+            NAME_REF
+              IDENT "get"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

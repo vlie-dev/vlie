@@ -9,6 +9,12 @@
 //! - Shared parser infrastructure (events, markers, tree sink)
 //! - Parse entry points producing lossless Rowan green trees
 //! - Salsa tracked queries for parsing
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Speculation checks the continuation after a whole generic closer and leaves the token stream and events intact. | pure data structure or algorithm | REQ-8052 | `parser::java::types::tests::java_type_argument_probe_rolls_back` |
 
 pub mod analysis;
 pub mod ast;

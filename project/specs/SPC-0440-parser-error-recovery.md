@@ -90,7 +90,7 @@ After `parse_compilation_unit`, `parse_module_file`, or `parse_source_file` fini
 | J01027 | `JUnexpectedInDeclaration`       | Token cannot start a declaration at file scope             | REQ-4127 |
 | J01033 | `JUnexpectedInClassBody`         | Token cannot start a class member                          | REQ-4133 |
 | J01028 | `JUnexpectedInStatement`         | Token cannot start a statement                             | REQ-4128 |
-| J01029 | `JUnexpectedInExpression`        | Token cannot start an expression                           | REQ-4129 |
+| J01029 | `JUnexpectedInExpression`        | Invalid expression start or missing reference suffix       | REQ-4129 |
 | K01020 | `KUnexpectedInDeclaration`       | Token cannot start a Kotlin declaration                    | REQ-5570 |
 | K01045 | `KUnexpectedInPrimaryExpression` | Token cannot start a Kotlin primary expression             | REQ-5595 |
 | K01003 | `KExpectedRBrace`                | Expected `}` to close a block                              | REQ-5553 |

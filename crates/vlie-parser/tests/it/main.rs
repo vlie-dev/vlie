@@ -13,3 +13,4 @@ mod kotlin_lexer_errors;
 mod operator_precedence;
 mod parser_properties;
 mod parser_recovery_budgets;
+mod type_argument_continuations;

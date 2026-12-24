@@ -1219,56 +1219,6 @@ fn is_pure_name_chain(node: &SyntaxNode) -> bool {
     }
 }
 
-/// The `TypeRef` for a method-reference qualifier that JLS 15.13 fixes in the
-/// type namespace:
-///
-/// - Any constructor reference (`ClassType :: [TypeArguments] new`) whose
-///   qualifier is a pure name chain (`Document::new`, `pkg.Outer.Inner::new`),
-///   which is always a `ClassType` and never a value expression.
-/// - Any method or constructor reference carrying explicit qualifier type
-///   arguments before `::` (`ArrayList<Double>::new`, `Foo<Integer>::valueOf`,
-///   `Class<?>[]::new`).
-///
-/// Returns `None` for an unparameterized non-constructor reference
-/// (`expr::method`), where JLS 6.5.2 resolves an ambiguous name in the value
-/// namespace before the type namespace, or for an invalid non-name receiver
-/// before `::new` (`this::new`, `getObj()::new`).
-fn qualifier_type_ref(node: &SyntaxNode, first: &SyntaxNode, is_ctor: bool) -> Option<TypeRef> {
-    if !is_pure_name_chain(first) {
-        return None;
-    }
-    // The qualifier's own type arguments stand before the `::`; those after
-    // it are the method's or constructor's (JLS 15.13).
-    let type_args = node
-        .children_with_tokens()
-        .take_while(|c| c.kind() != SyntaxKind::COLON_COLON)
-        .filter_map(|c| c.into_node())
-        .find(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST)
-        .map(|l| vlie_def::java_type_arg_list(&l))
-        .unwrap_or_default();
-    if !is_ctor && type_args.is_empty() {
-        return None;
-    }
-    // `Class<?>[]::new` is an array constructor reference to the array of a
-    // parameterized class (JLS 15.13), one dimension per `[` before the `::`.
-    let dimensions = vlie_def::java_dimensions(
-        node.children_with_tokens()
-            .take_while(|c| c.kind() != SyntaxKind::COLON_COLON)
-            .filter(|c| c.as_node() != Some(first)),
-    );
-    let mut class = vlie_def::java_named_type(first)?;
-    if let TypeRef::Named {
-        type_args: own,
-        nullable,
-        ..
-    } = class.unannotated_mut()
-    {
-        *own = type_args.into_boxed_slice();
-        *nullable = vlie_types::Nullability::NotNull;
-    }
-    Some(vlie_def::java_array_of(class, &dimensions))
-}
-
 fn primitive_name_expr_type_ref(node: &SyntaxNode) -> Option<TypeRef> {
     use vlie_def::PrimitiveType;
     if node.kind() != SyntaxKind::NAME_EXPR {
@@ -1306,22 +1256,28 @@ fn lower_method_ref_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> 
         .children_with_tokens()
         .skip_while(|c| c.kind() != SyntaxKind::COLON_COLON)
         .any(|c| c.kind() == SyntaxKind::NEW_KW);
-    // A type-annotated qualifier, `@A T::new`, parses as a NAME_EXPR wrapping
-    // the annotated type node; JLS 15.13 makes it a type, never a name.
-    let annotated_type = first.as_ref().and_then(|first| {
+    // An annotated or parameterized qualifier has a type inside its NAME_EXPR.
+    // JLS 15.13 resolves that qualifier in the type namespace.
+    let wrapped_type = first.as_ref().and_then(|first| {
         (first.kind() == SyntaxKind::NAME_EXPR)
             .then(|| first.children().find(|c| is_java_type(c.kind())))
             .flatten()
     });
-    let (receiver, type_ref) = if let Some(qualifier) = annotated_type {
+    let (receiver, type_ref) = if let Some(qualifier) = wrapped_type {
         (None, Some(java_type_ref(&qualifier)))
     } else if let Some(first) = first {
         if is_java_type(first.kind()) {
             (None, Some(java_type_ref(&first)))
         } else if let Some(prim) = primitive_name_expr_type_ref(&first) {
             (None, Some(prim))
-        } else if let Some(type_ref) = qualifier_type_ref(node, &first, is_ctor) {
-            (None, Some(type_ref))
+        } else if is_ctor
+            && is_pure_name_chain(&first)
+            && let Some(mut class) = vlie_def::java_named_type(&first)
+        {
+            if let TypeRef::Named { nullable, .. } = class.unannotated_mut() {
+                *nullable = vlie_types::Nullability::NotNull;
+            }
+            (None, Some(class))
         } else {
             (Some(lower_expr(ctx, &first)), None)
         }
