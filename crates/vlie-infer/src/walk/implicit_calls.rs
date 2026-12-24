@@ -265,7 +265,7 @@ fn local_values<'db>(
                 .bwsm
                 .source_map
                 .implicit_return_funs
-                .contains(initializer)
+                .contains_key(initializer)
             {
                 *function_body
             } else if super::func::is_kotlin_local_function(ctx, *initializer) {

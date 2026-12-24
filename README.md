@@ -9,11 +9,11 @@ when an open Java or Kotlin file is parsed and gains semantic detail as the
 workspace and classpath load.
 
 Kotlin inlay hints show inferred types for local declarations and properties,
-including types inferred from expression-bodied getters. A getter-only property
-can declare its type on the getter. In a lambda with a receiver they show what
-`this` is, and before the last expression of a multi-line lambda they show the
-lambda it is the value of, such as `^let`. Each kind of hint has its own
-`vlie.inlayHints.*` setting.
+including types inferred from expression-bodied getters, and the return types of
+expression-bodied functions. A getter-only property can declare its type on the
+getter. In a lambda with a receiver they show what `this` is, and before the last
+expression of a multi-line lambda they show the lambda it is the value of, such
+as `^let`. Each kind of hint has its own `vlie.inlayHints.*` setting.
 
 Editor color previews recognize constant Android and Compose color calls,
 including Kotlin palettes built from unsigned values.

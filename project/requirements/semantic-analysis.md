@@ -1022,9 +1022,9 @@ In `if (x instanceof String s)`, the binding `s` MUST have type `String` and be 
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/inlay_hints/tests.rs, crates/vlie-service/tests/kotlin_property_types.rs]
+- tests: [crates/vlie-service/tests/inlay_hints.rs, crates/vlie-service/tests/kotlin_declaration_hints.rs, crates/vlie-service/tests/kotlin_property_types.rs]
 
-For a Java `var` or Kotlin `val` or `var` declaration without a written type, the server MUST return an inlay hint with the inferred type, such as `: String` for `var x = "hello"`.
+For a Java `var` or Kotlin `val` or `var` declaration without a written type, the server MUST return an inlay hint with the inferred type, such as `: String` for `var x = "hello"`. For a Kotlin expression-bodied function without a written return type, the server MUST return an inlay hint with the inferred return type after the parameter list.
 
 ## REQ-8482
 
@@ -1041,7 +1041,7 @@ For a lambda parameter without a written type, the server MUST return an inlay h
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/inlay_hints/tests.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/tests/inlay_hints.rs, crates/vlie-lsp/tests/it/session.rs]
 
 For a Kotlin lambda literal whose function type has a receiver, the server MUST return an inlay hint after its `{` with the receiver's type, such as `this: StringBuilder` in `buildString { }`.
 
@@ -1053,7 +1053,7 @@ A scope function or a builder changes what `this` names with nothing in the sour
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/inlay_hints/tests.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/tests/inlay_hints.rs, crates/vlie-lsp/tests/it/session.rs]
 
 For a Kotlin lambda literal written over several lines that has a label and gives a value, the server MUST return an inlay hint with that label, such as `^let`, before its last expression, and none for a one-line lambda.
 
