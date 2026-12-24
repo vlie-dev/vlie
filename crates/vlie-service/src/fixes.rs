@@ -181,6 +181,13 @@ pub struct CodeAction {
 /// Offering is cheap, a title and the data that names the fix; computing
 /// runs only on resolve.
 pub trait FixProvider: Sync {
+    /// The implementing type, by which the harness matches a registered
+    /// provider to its fixtures.
+    #[cfg(test)]
+    fn type_name(&self) -> &'static str {
+        std::any::type_name::<Self>()
+    }
+
     /// Its kind; a quick fix offers for one diagnostic, a source action
     /// for the whole file, and a refactoring for the requested range.
     fn kind(&self) -> ActionKind {
@@ -769,6 +776,8 @@ fn import_candidates(db: &dyn Db, file: SourceFile, name: &str) -> Vec<SmolStr> 
     found
 }
 
+#[cfg(test)]
+mod harness;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
