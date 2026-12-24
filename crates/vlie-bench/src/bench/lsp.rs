@@ -14,8 +14,8 @@
 //! every method's p50 and p95; the report gives the minimum of the runs with
 //! their spread. A method with a hard limit of its own, as hover has
 //! (REQ-1365) beside the warm target (REQ-1478), gets a verdict against
-//! each, and its error replies are counted and never timed. The numbers are reported, never gated, until they are
-//! stable (ADR-0303).
+//! each. Expected rename refusals are timed; unexpected errors are counted. The nightly gate
+//! enforces the budgets and runs the shared soak schedule.
 //!
 //! A Java file also gets references requests on its private members and
 //! locals, at positions taken from the facts javac derives for the project,
@@ -33,13 +33,16 @@ use anyhow::{Result, bail};
 use clap::Args;
 use serde_json::{Value, json};
 
+use super::budgets::Budget;
 use super::probe;
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 use crate::facts;
+use crate::facts::positions::Site;
 use crate::facts::schema::Pos;
 use crate::install;
 use crate::lsp_client::Client;
 
+mod gate;
 mod report;
 mod sample;
 mod tokens;
@@ -48,6 +51,9 @@ use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
 
 /// How long one request may take before the session fails.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// Largest document covered by the formatting goal (REQ-3902).
+const SHORT_DOCUMENT_LINES: usize = 1000;
 
 #[derive(Args)]
 pub(crate) struct LspArgs {
@@ -78,6 +84,9 @@ pub(crate) struct LspArgs {
     /// The name the results are saved under in `target/bench/`.
     #[arg(long)]
     label: Option<String>,
+    /// Enforce release latency budgets and run the 5,000-edit soak.
+    #[arg(long, requires = "project")]
+    gate: bool,
 }
 
 /// A request class and its budget at p95 (ADR-0442).
@@ -87,6 +96,7 @@ enum Class {
     Semantics,
     Typing,
     PrivateReferences,
+    Formatting,
     Workspace,
 }
 
@@ -97,6 +107,7 @@ impl Class {
             Class::Semantics => "one document's semantics",
             Class::Typing => "typing",
             Class::PrivateReferences => "private references",
+            Class::Formatting => "formatting",
             Class::Workspace => "workspace",
         }
     }
@@ -104,8 +115,11 @@ impl Class {
     /// The budget in seconds; the workspace class streams and has none.
     fn budget(self) -> Option<f64> {
         match self {
-            Class::Syntax | Class::PrivateReferences => Some(0.020),
-            Class::Semantics | Class::Typing => Some(0.050),
+            Class::Syntax => Some(Budget::Syntax.seconds()),
+            Class::PrivateReferences => Some(Budget::PrivateReferences.seconds()),
+            Class::Formatting => Some(Budget::Formatting.seconds()),
+            Class::Semantics => Some(Budget::Semantics.seconds()),
+            Class::Typing => Some(Budget::Typing.seconds()),
             Class::Workspace => None,
         }
     }
@@ -114,7 +128,7 @@ impl Class {
     /// 20 ms, and the other classes' budgets include their bound.
     fn over(self, p95: f64) -> bool {
         self.budget().is_some_and(|budget| match self {
-            Class::PrivateReferences => p95 >= budget,
+            Class::PrivateReferences | Class::Formatting => p95 >= budget,
             _ => p95 > budget,
         })
     }
@@ -122,15 +136,22 @@ impl Class {
 
 /// The cold start's budget in seconds: from `initialized` to the first
 /// syntax answer (REQ-9894).
-const COLD_START_BUDGET: f64 = 1.0;
+const COLD_START_BUDGET: f64 = Budget::ColdStart.seconds();
 
 /// One keystroke's budget in seconds: the reparse and, over the protocol,
 /// the syntax answer that needs the new tree (ADR-0431).
-pub(crate) const KEYSTROKE_BUDGET: f64 = 0.005;
+pub(crate) const KEYSTROKE_BUDGET: f64 = Budget::Keystroke.seconds();
 
 pub(crate) fn run(args: LspArgs) -> Result<()> {
+    if args.gate && (args.runs != 1 || args.positions == 0) {
+        bail!("the gate requires --runs 1 and positive --positions");
+    }
     let root = probe::workspace_root()?;
-    let (binary, profile) = probe::benchmark_binary(&root)?;
+    let (binary, profile) = if args.gate {
+        (root.join("target/release/vlie").canonicalize()?, "release")
+    } else {
+        probe::benchmark_binary(&root)?
+    };
     let corpus = args
         .corpus
         .clone()
@@ -156,12 +177,24 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
     if let Some(workspace) = &args.workspace {
         targets.push(("large-workspace".to_string(), workspace.clone()));
     }
-    let conditions = Conditions::current(profile, None, false);
+    let mut conditions = Conditions::current(profile, None, false);
+    if args.gate
+        && let Ok(class) = std::env::var("VLIE_BENCH_RUNNER_CLASS")
+    {
+        conditions.machine = format!("{class}: {}", conditions.machine);
+    }
     let mut jdk = None;
     let mut projects = Vec::new();
+    let mut failures = Vec::new();
     for (name, dir) in targets {
+        let before = projects.len();
         if !dir.is_dir() {
+            failures.push(format!("missing project {name}"));
             eprintln!("skipping {name} — {} isn't there", dir.display());
+            continue;
+        }
+        if args.gate && !dir.join(".vlie/project.json").is_file() {
+            failures.push(format!("missing prepared project model for {name}"));
             continue;
         }
         for language in ["java", "kt"] {
@@ -173,16 +206,16 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                 args.runs,
                 file.strip_prefix(&dir).unwrap_or(&file).display()
             );
-            let private = if language == "java" {
-                private_positions(&mut jdk, &dir, &file, &args).unwrap_or_else(|error| {
+            let sites = if language == "java" {
+                java_sites(&mut jdk, &dir, &file, &args).unwrap_or_else(|error| {
                     eprintln!("  no private-references figure for {name}: {error:#}");
-                    Vec::new()
+                    JavaSites::default()
                 })
             } else {
                 eprintln!(
                     "  no private-references figure for Kotlin: javac derives no facts for it"
                 );
-                Vec::new()
+                JavaSites::default()
             };
             let tokens_file = tokens::tokens_file(&dir, language);
             match &tokens_file {
@@ -196,26 +229,43 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
             }
             let mut runs = Vec::new();
             for _ in 0..args.runs {
-                runs.push(session(
+                match session(
                     &binary,
                     &dir,
                     &file,
                     tokens_file.as_deref(),
                     args.positions,
-                    &private,
-                )?);
+                    &sites,
+                    args.gate,
+                ) {
+                    Ok(run) => {
+                        failures.extend(
+                            run.failures
+                                .iter()
+                                .map(|error| format!("{name} ({language}): {error}")),
+                        );
+                        runs.push(run);
+                    }
+                    Err(error) if args.gate => {
+                        failures.push(format!("{name} ({language}): {error:#}"));
+                    }
+                    Err(error) => return Err(error),
+                }
             }
             projects.push(ProjectRecord {
                 name: format!("{name} ({language})"),
                 figures: figures(&runs),
             });
         }
+        if projects.len() == before {
+            failures.push(format!("no source file in {name}"));
+        }
     }
-    if projects.is_empty() {
+    if projects.is_empty() && !args.gate {
         bail!("no project to measure under {}", corpus.display());
     }
     let record = Record {
-        kind: "lsp".to_string(),
+        kind: if args.gate { "lsp-gate" } else { "lsp" }.to_string(),
         label: args.label.unwrap_or_else(|| "lsp".to_string()),
         conditions,
         projects,
@@ -224,18 +274,27 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
     let path = record.save(&root)?;
     println!();
     println!("saved {}", path.display());
+    if args.gate {
+        gate::check(&record, &failures)?;
+    }
     Ok(())
 }
 
 /// The positions in `file` of uses of its private members and locals, from
 /// the facts javac derives for the project at `dir`. `jdk` keeps the pinned
 /// JDK once it's installed.
-fn private_positions(
+#[derive(Default)]
+struct JavaSites {
+    private: Vec<Pos>,
+    members: Vec<Site>,
+}
+
+fn java_sites(
     jdk: &mut Option<PathBuf>,
     dir: &Path,
     file: &Path,
     args: &LspArgs,
-) -> Result<Vec<Pos>> {
+) -> Result<JavaSites> {
     let jdk = match jdk {
         Some(jdk) => jdk,
         None => jdk.insert(install::ensure_jdk()?),
@@ -243,17 +302,28 @@ fn private_positions(
     let facts = facts::derive(dir, jdk, args.max_unresolved)?;
     let positions = facts.private_symbol_positions(file, args.positions);
     if positions.is_empty() {
-        bail!("the measured file uses no private member or local");
+        eprintln!("  the measured file uses no private member or local");
     }
-    Ok(positions)
+    Ok(JavaSites {
+        private: positions,
+        members: if args.gate {
+            facts.soak_member_sites(20)
+        } else {
+            Vec::new()
+        },
+    })
 }
 
 /// The largest source file of `language` under `dir` with at most 5,000
 /// lines, ties broken by path, so two runs measure the same file.
 pub(crate) fn measured_file(dir: &Path, language: &str) -> Option<PathBuf> {
+    measured_file_up_to(dir, language, 5000)
+}
+
+fn measured_file_up_to(dir: &Path, language: &str, max_lines: usize) -> Option<PathBuf> {
     source_files(dir, language)
         .into_iter()
-        .filter(|(lines, _)| *lines <= 5000)
+        .filter(|(lines, _)| *lines <= max_lines)
         .max()
         .map(|(_, path)| path)
 }
@@ -290,6 +360,8 @@ struct Run {
     keystrokes: Vec<f64>,
     /// The semantic-tokens requests, none when no file has the size.
     tokens: tokens::Samples,
+    soak: Vec<Figure>,
+    failures: Vec<String>,
 }
 
 /// One whole session on `file` of the project at `dir`, asking for references
@@ -300,7 +372,8 @@ fn session(
     file: &Path,
     tokens_file: Option<&Path>,
     positions: usize,
-    private: &[Pos],
+    sites: &JavaSites,
+    gate: bool,
 ) -> Result<Run> {
     let text = std::fs::read_to_string(file)?;
     let uri = file_uri(file);
@@ -308,6 +381,15 @@ fn session(
     command.arg("lsp");
     command.env("VLIE_LOG", tokens::LOG_FILTER);
     let mut client = Client::spawn(command, None, Box::new(reply_to))?;
+    let sampler = if gate {
+        Some(super::servers::sampler::Sampler::start(
+            client
+                .pid()
+                .ok_or_else(|| anyhow::anyhow!("missing server PID"))?,
+        ))
+    } else {
+        None
+    };
     let initialized = client.request(
         "initialize",
         json!({
@@ -318,7 +400,11 @@ fn session(
                 "textDocument": {
                     "codeAction": {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix", "source", "refactor"]}}},
                     "codeLens": {"resolveSupport": {"properties": ["command"]}},
-                    "diagnostic": {}
+                    "diagnostic": {},
+                    "semanticTokens": {
+                        "requests": {"full": {"delta": true}, "range": true}, "tokenTypes": [],
+                        "tokenModifiers": [], "formats": ["relative"]
+                    }
                 },
                 "window": {"workDoneProgress": true}
             }
@@ -342,6 +428,9 @@ fn session(
         json!({"textDocument": {"uri": uri}}),
         REQUEST_TIMEOUT,
     )?;
+    if gate && folding.result.is_err() {
+        bail!("cold syntax request failed");
+    }
     let cold_start = seconds(folding.first, started);
     let indexed = client.wait_notification(Duration::from_secs(1800), |m| {
         m["method"] == "$/logTrace"
@@ -350,29 +439,115 @@ fn session(
                 .is_some_and(|s| s.starts_with("indexed"))
     })?;
     let index = seconds(indexed.first, started);
-    // A collection that finished before the index did counted an empty
-    // workspace, so only a later one marks the steady state.
-    client.clear_notifications();
+    // Keep already received notifications: small workspaces may finish
+    // collection before the diagnostic request returns.
     // Full semantic availability: the document's own diagnostics.
-    client.request(
+    let diagnostics = client.request(
         "textDocument/diagnostic",
         json!({"textDocument": {"uri": uri}}),
         REQUEST_TIMEOUT,
     )?;
+    if gate && diagnostics.result.is_err() {
+        bail!("readiness diagnostic request failed");
+    }
     // The steady state: the background collection that indexing starts is
     // done, so a request doesn't wait on the queries it computes.
     let collecting = Instant::now();
-    let collected = client.wait_notification(Duration::from_secs(1800), |m| {
-        m["method"] == "$/logTrace" && m["params"]["message"] == "usage collection finished"
-    })?;
+    let collected = loop {
+        let event = client.wait_notification(Duration::from_secs(1800), |m| {
+            m["method"] == "$/logTrace" && m["params"]["message"] == "usage collection finished"
+        })?;
+        if event.first >= indexed.first {
+            break event;
+        }
+    };
     let warm_up = seconds(collected.first, collecting);
-    let sampled = sample::sample(&mut client, &uri, &text, positions, private)?;
+    let short_file = if text.lines().count() <= SHORT_DOCUMENT_LINES {
+        None
+    } else {
+        measured_file_up_to(
+            dir,
+            if language == "kotlin" { "kt" } else { "java" },
+            SHORT_DOCUMENT_LINES,
+        )
+    };
+    let short_uri = short_file.as_ref().map(|file| file_uri(file));
+    if let Some((file, secondary_uri)) = short_file.as_ref().zip(short_uri.as_ref()) {
+        client.open(secondary_uri, language, &std::fs::read_to_string(file)?)?;
+        let response = client.request(
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": secondary_uri}}),
+            REQUEST_TIMEOUT,
+        )?;
+        if gate && response.result.is_err() {
+            bail!("short benchmark document did not become ready");
+        }
+    }
+    let short_target = if text.lines().count() <= SHORT_DOCUMENT_LINES {
+        Some(uri.as_str())
+    } else {
+        short_uri.as_deref()
+    };
+    let sampled = sample::sample(
+        &mut client,
+        &uri,
+        &text,
+        positions,
+        &sites.private,
+        short_target,
+    )?;
+    if let Some(secondary_uri) = short_uri {
+        client.close(&secondary_uri)?;
+    }
     let keystrokes = keystrokes(&mut client, &uri, &text)?;
     let tokens = match tokens_file {
         Some(file) => tokens::sample(&mut client, file, &uri, positions)?,
         None => Vec::new(),
     };
-    client.finish();
+    let mut failures = Vec::new();
+    let soak = if let Some(sampler) = sampler {
+        let mut figures = Vec::new();
+        let candidates = if language == "java" {
+            sites.members.clone()
+        } else {
+            gate::kotlin_sites(file, &text)
+        };
+        let result = gate::soak(&mut client, &uri, &candidates, &sampler, &mut figures);
+        if let Err(error) = result {
+            failures.push(format!("soak: {error:#}"));
+        }
+        let reads = sampler.stop();
+        use super::servers::sampler::{peak, resident_after};
+        for (name, at) in [
+            ("initialize", initialized.first),
+            ("first syntax", folding.first),
+            ("indexed", indexed.first),
+            ("diagnostics", diagnostics.first),
+            ("settled", collected.first),
+        ] {
+            if let Some(value) = resident_after(&reads, at) {
+                figures.push(Figure::new(
+                    format!("RSS at {name}"),
+                    Unit::Bytes,
+                    vec![value as f64],
+                ));
+            } else {
+                failures.push(format!("missing RSS at {name}"));
+            }
+        }
+        if let Some(peak) = peak(&reads) {
+            figures.push(Figure::new("peak RSS", Unit::Bytes, vec![peak as f64]));
+        } else {
+            failures.push("missing peak RSS".into());
+        }
+        if let Err(error) = client.finish_checked(REQUEST_TIMEOUT) {
+            failures.push(format!("shutdown: {error:#}"));
+        }
+        figures
+    } else {
+        client.finish();
+        Vec::new()
+    };
     Ok(Run {
         sampled,
         cold_start,
@@ -380,6 +555,8 @@ fn session(
         index,
         keystrokes,
         tokens,
+        soak,
+        failures,
     })
 }
 
@@ -402,6 +579,9 @@ fn keystrokes(client: &mut Client, uri: &str, text: &str) -> Result<Vec<f64>> {
             json!({"textDocument": {"uri": uri}}),
             REQUEST_TIMEOUT,
         )?;
+        if folding.result.is_err() {
+            bail!("keystroke syntax request failed");
+        }
         times.push(seconds(folding.first, typed));
     }
     Ok(times)
@@ -488,7 +668,7 @@ fn figures(runs: &[Run]) -> Vec<Figure> {
             }
         }
     }
-    for &(method, _) in report::HARD_LIMITS {
+    for &(method, _, _) in sample::METHODS {
         figures.push(Figure::new(
             report::errors_figure(method),
             Unit::Count,
@@ -496,6 +676,15 @@ fn figures(runs: &[Run]) -> Vec<Figure> {
                 .map(|r| r.sampled.errors.get(method).copied().unwrap_or(0) as f64)
                 .collect(),
         ));
+    }
+    for run in runs {
+        for figure in &run.soak {
+            if let Some(existing) = figures.iter_mut().find(|f| f.name == figure.name) {
+                existing.samples.extend(&figure.samples);
+            } else {
+                figures.push(figure.clone());
+            }
+        }
     }
     figures
 }

@@ -27,9 +27,9 @@ use crate::bench::servers::Plan;
 use crate::bench::servers::catalog::{self, Spec};
 use crate::bench::servers::judge;
 use crate::bench::servers::outcome::Outcome;
-use crate::bench::servers::session::{REQUEST_TIMEOUT, Session, file_uri};
+use crate::bench::servers::session::{Session, file_uri};
 use crate::facts::schema::Pos;
-use crate::lsp_client::{Client, Response, WaitError};
+use crate::lsp_client::InFlight;
 
 /// Run group `group`'s scenarios.
 pub(super) fn run(group: char, session: &mut Session<'_>, plan: &Plan) {
@@ -170,60 +170,6 @@ impl Doc {
         session
             .client
             .change(&self.uri, json!([{"text": self.original}]))
-    }
-}
-
-/// Requests sent and not yet answered, each with what its sender needs to
-/// judge it.
-struct InFlight<T> {
-    waiting: Vec<(i64, Instant, T)>,
-}
-
-impl<T> InFlight<T> {
-    fn new() -> Self {
-        Self {
-            waiting: Vec::new(),
-        }
-    }
-
-    /// Send `method` and keep it in flight under `tag`.
-    fn send(&mut self, client: &mut Client, method: &str, params: Value, tag: T) -> Result<()> {
-        let id = client.send_request(method, params)?;
-        self.waiting
-            .push((id, Instant::now() + REQUEST_TIMEOUT, tag));
-        Ok(())
-    }
-
-    /// Every request that was answered, timed out or lost its server so
-    /// far, without waiting. Filing what arrived also answers the server's
-    /// own requests.
-    fn harvest(&mut self, client: &mut Client) -> Vec<(T, Result<Response>)> {
-        let mut done = Vec::new();
-        let mut kept = Vec::new();
-        for (id, deadline, tag) in self.waiting.drain(..) {
-            match client.wait_response(id, Duration::ZERO) {
-                Err(e)
-                    if e.downcast_ref::<WaitError>() == Some(&WaitError::Timeout)
-                        && Instant::now() < deadline =>
-                {
-                    kept.push((id, deadline, tag));
-                }
-                answer => done.push((tag, answer)),
-            }
-        }
-        self.waiting = kept;
-        done
-    }
-
-    /// Wait for every request still in flight, each up to its deadline.
-    fn drain(&mut self, client: &mut Client) -> Vec<(T, Result<Response>)> {
-        self.waiting
-            .drain(..)
-            .map(|(id, deadline, tag)| {
-                let left = deadline.saturating_duration_since(Instant::now());
-                (tag, client.wait_response(id, left))
-            })
-            .collect()
     }
 }
 

@@ -273,6 +273,20 @@ impl Facts {
         self.sites(self.candidates(category), count)
     }
 
+    /// Member selects inside a recorded executable block for a typing soak.
+    pub(crate) fn soak_member_sites(&self, count: usize) -> Vec<Site> {
+        let mut candidates = self.candidates(Category::MemberSelect);
+        candidates.retain(|(file, pos, _)| {
+            self.blocks.iter().any(|block| {
+                block.file == *file
+                    && block.kind != "type"
+                    && block.range.start().0 < pos.0
+                    && *pos < block.range.end()
+            })
+        });
+        self.sites(candidates, count)
+    }
+
     /// The sites the position rule takes from `candidates` for `count`.
     pub(super) fn sites(&self, mut candidates: Vec<Candidate>, count: usize) -> Vec<Site> {
         candidates.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));

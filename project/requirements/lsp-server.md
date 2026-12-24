@@ -1148,7 +1148,7 @@ Every result the server recomputes without need is paid on every keystroke, so a
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp.rs]
+- tests: [crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Document symbol, folding range, selection range, document link, linked editing range and on-type formatting requests MUST each answer within 20 ms at p95 for a document of up to 5,000 lines.
 
@@ -1160,7 +1160,7 @@ These requests read only the open document's syntax, so nothing but the document
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp.rs]
+- tests: [crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Once the server is at full semantic availability, definition, type definition, declaration, implementation, document highlight, inlay hint, code action, prepare rename, inline value, code lens and document diagnostic requests MUST each answer within 50 ms at p95 for a document of up to 5,000 lines.
 
@@ -1172,6 +1172,7 @@ The record already sets 50 ms as the goal for a warm interactive response. These
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 After a one-character edit inside a method or function body of an open 5,000-line document, the edited document's syntax tree MUST be current again within 5 ms.
 
@@ -1255,7 +1256,7 @@ A result that changes between identical requests makes a diagnostic flicker in t
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-bench/src/bench/lsp.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Within one second of `initialized`, the LSP server MUST answer the syntax-only requests for every open document, whatever the size of the workspace.
 

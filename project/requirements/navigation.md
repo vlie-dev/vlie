@@ -204,6 +204,7 @@ A user who types `AD` for `AbstractDeserializer` intends the camel-case abbrevia
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 A completion request MUST return within 50 ms wall clock at p95, including on large codebases.
 
@@ -327,7 +328,7 @@ The stop line is where a debugger paused execution, and a parameter declared on 
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/report.rs]
+- tests: [crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/report.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Hover MUST respond within 100 ms.
 
@@ -337,7 +338,7 @@ Hover MUST respond within 100 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Signature help MUST respond within 50 ms, because it fires on every keystroke inside an argument list.
 
@@ -405,7 +406,7 @@ Hover MUST render a signature in the language of the file being hovered, Kotlin 
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp/tokens.rs]
+- tests: [crates/vlie-bench/src/bench/lsp/tokens.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 A cold full-semantic token request for a 1,000-line file MUST complete within 30 ms at p95.
 
@@ -415,7 +416,7 @@ A cold full-semantic token request for a 1,000-line file MUST complete within 30
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-bench/src/bench/lsp/tokens.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 A cached semantic-token delta request MUST complete within 5 ms at p95.
 

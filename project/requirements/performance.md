@@ -12,7 +12,7 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp/tests.rs]
+- tests: [crates/vlie-bench/src/bench/lsp/tests.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Find references on a private symbol within a single file MUST answer in under 20 ms.
 
@@ -31,7 +31,7 @@ Type inference for a typical function MUST complete in under 1 ms.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/format.rs]
+- tests: [crates/vlie-bench/src/bench/format.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Formatting a 1000-line file MUST complete in under 100 ms.
 
@@ -602,7 +602,7 @@ An editor sends completion, highlight, hover and semantic tokens together on eve
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-bench/src/bench/servers/scenarios/stress/soak.rs]
+- tests: [crates/vlie-bench/src/bench/servers/scenarios/stress/soak.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 A server comparison MUST run a session of at least 5,000 edits and report how latency and resident memory change from the first window of edits to the last.
 
@@ -638,7 +638,7 @@ A branch switch changes hundreds of files under a running server, and the time u
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-bench/src/bench/servers/milestones.rs, crates/vlie-bench/src/bench/servers/sampler.rs]
+- tests: [crates/vlie-bench/src/bench/servers/milestones.rs, crates/vlie-bench/src/bench/servers/sampler.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 A server comparison MUST sample the resident memory of each server's whole process tree throughout the session, and report its peak and its value at each startup milestone.
 
@@ -1120,7 +1120,7 @@ A performance investigation asking which mechanism costs the time SHOULD be answ
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/invalidation.rs, crates/vlie-bench/src/bench/servers/scenarios/stress/soak.rs]
+- tests: [crates/vlie-lsp/tests/it/invalidation.rs, crates/vlie-bench/src/bench/servers/scenarios/stress/soak.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Over an editing session of 5,000 edits to open documents, the language server's resident memory in the last 500-edit window MUST stay within 10% of its resident memory in the first 500-edit window.
 

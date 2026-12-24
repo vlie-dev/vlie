@@ -6,11 +6,12 @@
 use super::sample::{FAILED_LOOKUPS, METHODS};
 use super::tokens;
 use super::{COLD_START_BUDGET, Class, KEYSTROKE_BUDGET};
+use crate::bench::budgets::Budget;
 use crate::bench::record::{Figure, ProjectRecord, Record, Stats};
 
 /// The methods with a hard limit in seconds beside their class's budget:
 /// hover's 100 ms (REQ-1365) beside the warm 50 ms (REQ-1478).
-pub(super) const HARD_LIMITS: &[(&str, f64)] = &[("textDocument/hover", 0.100)];
+pub(super) const HARD_LIMITS: &[(&str, f64)] = &[("textDocument/hover", Budget::Hover.seconds())];
 
 /// The hard limit in seconds `method` has, if any.
 pub(super) fn hard_limit(method: &str) -> Option<f64> {
@@ -166,11 +167,7 @@ fn method_rows(project: &ProjectRecord) -> Vec<String> {
 /// latency budget includes its bound (REQ-1380); the computation must stay
 /// under its own (REQ-8385).
 fn token_verdict(row: &str, p95: f64, limit: f64) -> String {
-    let over = if row == tokens::COMPUTE_COLD {
-        p95 >= limit
-    } else {
-        p95 > limit
-    };
+    let over = tokens::over(row, p95, limit);
     let word = if over { "OVER" } else { "within" };
     format!("{word} {:.0}ms", limit * 1000.0)
 }

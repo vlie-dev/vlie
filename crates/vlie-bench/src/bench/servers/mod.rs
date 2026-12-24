@@ -10,7 +10,7 @@ mod judge;
 mod milestones;
 mod outcome;
 mod record;
-mod sampler;
+pub(super) mod sampler;
 mod scenarios;
 mod session;
 mod stats;

@@ -22,7 +22,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
+mod in_flight;
 mod process;
+
+pub(crate) use in_flight::InFlight;
 
 /// One message from the server, with the instants its first and last byte
 /// arrived.
