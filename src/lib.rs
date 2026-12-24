@@ -254,6 +254,19 @@ fn load_diagnostics_config(
     Ok((diagnostics, analysis))
 }
 
+/// Why a check did not produce an answer.
+///
+/// Distinct from a clean run: a failed check analyzed nothing it can vouch for.
+#[derive(Debug, thiserror::Error)]
+pub enum CheckError {
+    /// `.vlie.toml` or the project model could not be loaded.
+    #[error(transparent)]
+    Config(#[from] vlie_project::ConfigError),
+    /// Analysis was canceled before every file was checked.
+    #[error(transparent)]
+    Analysis(#[from] vlie_analysis::DriverError),
+}
+
 /// Wall-clock breakdown of a [`run_check`] pass.
 ///
 /// No phase here covers a build-system invocation: any pre-answer build sync
@@ -759,12 +772,13 @@ fn source_stats(db: &VlieDatabase, file_ids: &[FileId]) -> SourceStats {
 /// # Errors
 ///
 /// Returns `Err` if `.vlie.toml` is present but malformed or has an invalid
-/// `[lint.*]`/`[project.*]` value.
+/// `[lint.*]`/`[project.*]` value, or if analysis is canceled before every
+/// file is checked.
 pub fn run_check(
     project_dir: &Path,
     config_path: Option<&Path>,
     jobs_flag: Option<usize>,
-) -> Result<CheckOutcome, vlie_project::ConfigError> {
+) -> Result<CheckOutcome, CheckError> {
     run_check_scoped(
         project_dir,
         config_path,
@@ -812,7 +826,7 @@ pub fn run_check_scoped(
     min_severity: Option<vlie_common::Severity>,
     measure: Measure,
     on_warning: impl FnMut(&str),
-) -> Result<CheckOutcome, vlie_project::ConfigError> {
+) -> Result<CheckOutcome, CheckError> {
     run_check_for_output(
         project_dir,
         config_path,
@@ -839,7 +853,7 @@ pub struct CheckReporting {
 /// Runs a scoped check, resolving code actions only for JSON consumers.
 ///
 /// # Errors
-/// Returns the same configuration errors as [`run_check_scoped`].
+/// Returns the same errors as [`run_check_scoped`].
 pub fn run_check_for_output(
     project_dir: &Path,
     config_path: Option<&Path>,
@@ -848,7 +862,7 @@ pub fn run_check_for_output(
     min_severity: Option<vlie_common::Severity>,
     reporting: CheckReporting,
     mut on_warning: impl FnMut(&str),
-) -> Result<CheckOutcome, vlie_project::ConfigError> {
+) -> Result<CheckOutcome, CheckError> {
     let CheckReporting { measure, format } = reporting;
     // Counted over the whole run, bootstrap included: the warm-up forces item
     // trees and parses that analysis would otherwise force itself.
@@ -940,20 +954,20 @@ pub fn run_check_for_output(
         diet_trees,
         ceiling: RebuildCeiling::CHECK,
     };
-    let ((diagnostics, file_timings, analyzing), waited) =
-        analyze_beside_prefetch(prefetch, policy, || {
-            let started = std::time::Instant::now();
-            let (diagnostics, file_timings) = collect_with_timings_sweeping(
-                &mut db,
-                &vfs,
-                &project_root,
-                &analyzed,
-                config,
-                jobs,
-                &waves,
-            );
-            (diagnostics, file_timings, started.elapsed())
-        });
+    let (analyzed_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
+        let started = std::time::Instant::now();
+        collect_with_timings_sweeping(
+            &mut db,
+            &vfs,
+            &project_root,
+            &analyzed,
+            config,
+            jobs,
+            &waves,
+        )
+        .map(|(diagnostics, file_timings)| (diagnostics, file_timings, started.elapsed()))
+    });
+    let (diagnostics, file_timings, analyzing) = analyzed_run?;
     let analysis = selecting + analyzing;
     let stub_decode = vlie_stubs::stub_decode_elapsed().saturating_sub(decode_before);
     let declaration_indexes = [
@@ -1017,7 +1031,8 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// As [`run_check`].
+    /// Returns `Err` if `.vlie.toml` is present but malformed or has an invalid
+    /// `[lint.*]`/`[project.*]` value.
     pub fn open(
         project_dir: &Path,
         config_path: Option<&Path>,
@@ -1065,7 +1080,14 @@ impl Session {
     }
 
     /// Analyze `files`, reusing every memo an earlier call left valid.
-    pub fn diagnostics(&self, files: &[FileId]) -> Vec<FileDiagnostic> {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`vlie_analysis::DriverError::Cancelled`] if analysis is canceled.
+    pub fn diagnostics(
+        &self,
+        files: &[FileId],
+    ) -> Result<Vec<FileDiagnostic>, vlie_analysis::DriverError> {
         let loaded = &self.loaded;
         collect_with_timings(
             &loaded.db,
@@ -1075,7 +1097,7 @@ impl Session {
             loaded.config,
             loaded.jobs,
         )
-        .0
+        .map(|(diagnostics, _)| diagnostics)
     }
 
     /// Replace `file`'s text, as an editor does on a keystroke, so the next
@@ -1454,7 +1476,7 @@ fn collect_with_timings_sweeping(
     config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
     waves: &Waves<'_>,
-) -> (Vec<FileDiagnostic>, Vec<FileTiming>) {
+) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), vlie_analysis::DriverError> {
     let mut config = config;
     let mut completed = vlie_analysis::CompletedClassFiles::new();
     let mut baseline = None;
@@ -1489,9 +1511,8 @@ fn collect_with_timings_sweeping(
                 jobs,
             ),
         };
-        let Ok(reports) = result else {
-            return (Vec::new(), Vec::new());
-        };
+        // A canceled wave did not check its files, so the run is not clean.
+        let reports = result?;
         let reporter = Reporter {
             fixes: waves.fixes,
             db,
@@ -1544,7 +1565,7 @@ fn collect_with_timings_sweeping(
     );
     let mut diagnostics = merge_views(db, vfs, diagnostics);
     diagnostics.extend(compilation);
-    (diagnostics, timings)
+    Ok((diagnostics, timings))
 }
 
 fn collect_with_timings(
@@ -1554,7 +1575,7 @@ fn collect_with_timings(
     file_ids: &[FileId],
     config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
-) -> (Vec<FileDiagnostic>, Vec<FileTiming>) {
+) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), vlie_analysis::DriverError> {
     let units: Vec<vlie_salsa::SourceFile> = file_ids
         .iter()
         .filter_map(|&id| db.lookup_file(id))
@@ -1567,7 +1588,7 @@ fn collect_with_timings(
         .filter(|&id| db.lookup_file(id).is_some())
         .collect();
 
-    let Ok(reports) = vlie_analysis::diagnostics_for(
+    let reports = vlie_analysis::diagnostics_for(
         db,
         &units,
         // Force bodies before collecting, largest first. Serially this only
@@ -1575,12 +1596,7 @@ fn collect_with_timings(
         // separately keeps the ordering change measurable on its own.
         &vlie_analysis::Schedule::LongestFirst,
         jobs,
-    ) else {
-        // Nothing writes to the database during a batch check, so Salsa has no
-        // reason to cancel one. If that ever changes, an empty result is the
-        // honest answer — a partially analyzed project is not a check.
-        return (Vec::new(), Vec::new());
-    };
+    )?;
 
     let reporter = Reporter {
         fixes: false,
@@ -1613,7 +1629,7 @@ fn collect_with_timings(
     );
     let mut diagnostics = merge_views(db, vfs, diagnostics);
     diagnostics.extend(compilation);
-    (diagnostics, timings)
+    Ok((diagnostics, timings))
 }
 
 /// The diagnostics of each build module's compilation as a whole (ADR-0545,
@@ -1898,7 +1914,8 @@ mod tests {
                 config,
                 jobs,
                 &waves,
-            );
+            )
+            .unwrap();
             assert!(
                 diagnostics
                     .iter()
@@ -2022,7 +2039,8 @@ mod tests {
                 config,
                 jobs,
                 &waves,
-            );
+            )
+            .unwrap();
             let reported: Vec<String> = diagnostics
                 .iter()
                 .map(|d| {
@@ -2830,6 +2848,91 @@ public class MyBundle {
         assert!(opted_in.iter().any(|(name, _)| name.starts_with("Broken:")));
     }
 
+    /// Leaves a write pending on `db`'s revision, so every query on it or a
+    /// clone unwinds as canceled until all handles but the returned writer's
+    /// are dropped. Join the writer after dropping them.
+    fn cancel_pending_write(db: &VlieDatabase) -> std::thread::JoinHandle<()> {
+        use salsa::Database;
+
+        let mut writer_db = db.clone();
+        let writer = std::thread::spawn(move || writer_db.trigger_cancellation());
+        while salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+            db.unwind_if_revision_cancelled();
+        }))
+        .is_ok()
+        {
+            std::thread::yield_now();
+        }
+        writer
+    }
+
+    fn canceled_project() -> (tempfile::TempDir, Loaded) {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("Foo.java"), "class Foo {}").unwrap();
+        let (loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_: &str| {}).unwrap();
+        (tmp, loaded)
+    }
+
+    /// A canceled batch checked nothing, so the collector `vlie check` runs
+    /// fails with the cancellation instead of returning an empty, clean
+    /// result (REQ-3227).
+    #[test]
+    fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
+        let (_tmp, loaded) = canceled_project();
+        let Loaded {
+            mut db,
+            vfs,
+            project_root,
+            files_indexed: files,
+            config,
+            jobs,
+            memo_budget,
+            diet_trees,
+            ..
+        } = loaded;
+        let writer = cancel_pending_write(&db);
+        let waves = Waves {
+            fixes: false,
+            size: Waves::CHECK_SIZE,
+            store: None,
+            costs: None,
+            files: &files,
+            memo_budget,
+            diet_trees,
+            ceiling: RebuildCeiling::CHECK,
+        };
+        let result = collect_with_timings_sweeping(
+            &mut db,
+            &vfs,
+            &project_root,
+            &files,
+            config,
+            jobs,
+            &waves,
+        );
+        drop(db);
+        writer.join().unwrap();
+        assert!(matches!(result, Err(vlie_analysis::DriverError::Cancelled)));
+    }
+
+    /// The session's collector fails the same way on a canceled batch.
+    #[test]
+    fn a_canceled_session_batch_is_an_error_not_a_clean_run() {
+        let (_tmp, loaded) = canceled_project();
+        let writer = cancel_pending_write(&loaded.db);
+        let result = collect_with_timings(
+            &loaded.db,
+            &loaded.vfs,
+            &loaded.project_root,
+            &loaded.files_indexed,
+            loaded.config,
+            loaded.jobs,
+        );
+        drop(loaded);
+        writer.join().unwrap();
+        assert!(matches!(result, Err(vlie_analysis::DriverError::Cancelled)));
+    }
+
     #[test]
     fn run_check_halts_on_malformed_vlie_toml() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -2839,7 +2942,10 @@ public class MyBundle {
         let Err(err) = run_check(tmp.path(), None, Some(1)) else {
             panic!("expected run_check to fail on malformed/invalid .vlie.toml");
         };
-        assert!(matches!(err, vlie_project::ConfigError::Toml { .. }));
+        assert!(matches!(
+            err,
+            CheckError::Config(vlie_project::ConfigError::Toml { .. })
+        ));
     }
 
     #[test]
@@ -2857,7 +2963,7 @@ public class MyBundle {
         };
         assert!(matches!(
             err,
-            vlie_project::ConfigError::InvalidRuleSetting { .. }
+            CheckError::Config(vlie_project::ConfigError::InvalidRuleSetting { .. })
         ));
     }
 
@@ -3267,7 +3373,7 @@ public class MyBundle {
         );
         assert!(matches!(
             check_res,
-            Err(vlie_project::ConfigError::Toml { .. })
+            Err(CheckError::Config(vlie_project::ConfigError::Toml { .. }))
         ));
         assert_eq!(check_warnings, [expected.as_str()]);
 

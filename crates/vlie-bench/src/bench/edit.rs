@@ -351,7 +351,7 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
     // Analyze everything once, as an editor does after loading, so every edit
     // is measured against warm memos.
     let started = Instant::now();
-    session.diagnostics(&all);
+    session.diagnostics(&all)?;
     let mut figures = vec![Figure::new(
         "edit:initial",
         Unit::Seconds,
@@ -367,15 +367,15 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
             let before = vlie_analysis::counters::work_counts();
             session.set_text(edited, text.clone());
             let started = Instant::now();
-            session.diagnostics(&[edited]);
+            session.diagnostics(&[edited])?;
             to_file.push(started.elapsed().as_secs_f64());
-            session.diagnostics(&all);
+            session.diagnostics(&all)?;
             to_project.push(started.elapsed().as_secs_f64());
             work = vlie_common::counters::delta(&before, &vlie_analysis::counters::work_counts());
             // Put the file back and bring the project current again, untimed,
             // so the next run starts from the same state.
             session.set_text(edited, original.clone());
-            session.diagnostics(&all);
+            session.diagnostics(&all)?;
         }
         let name = kind.name();
         figures.push(Figure::new(format!("{name}:file"), Unit::Seconds, to_file));

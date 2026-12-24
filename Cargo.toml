@@ -185,6 +185,7 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
+salsa = "0.28"
 parking_lot = { workspace = true }
 pulldown-cmark = { version = "0.13", default-features = false }
 shlex = "2"

@@ -131,10 +131,10 @@ impl WatchSession {
         &mut self,
         files: &[FileId],
         interrupted: &dyn Fn() -> bool,
-    ) -> Option<Vec<FileDiagnostic>> {
+    ) -> Result<Option<Vec<FileDiagnostic>>, vlie_analysis::DriverError> {
         for wave in files.chunks(CHECK_WAVE_SIZE) {
             if interrupted() {
-                return None;
+                return Ok(None);
             }
             let ids: Vec<FileId> = wave
                 .iter()
@@ -145,15 +145,14 @@ impl WatchSession {
                 .iter()
                 .filter_map(|&id| self.db.lookup_file(id))
                 .collect();
-            // Nothing writes to the database during a check, so Salsa has
-            // no reason to cancel one; a partial check is no check.
+            // A canceled wave did not check its files, so the check fails
+            // rather than report a partial result.
             let reports = vlie_analysis::diagnostics_for(
                 &self.db,
                 &units,
                 &vlie_analysis::Schedule::LongestFirst,
                 self.jobs,
-            )
-            .ok()?;
+            )?;
             let reporter = Reporter {
                 fixes: false,
                 db: &self.db,
@@ -194,7 +193,7 @@ impl WatchSession {
         );
         let mut diagnostics = merge_views(&self.db, self.pipeline.vfs(), analyzed);
         diagnostics.extend(compilation);
-        Some(diagnostics)
+        Ok(Some(diagnostics))
     }
 
     /// Apply one validated batch and say which working-set files it affects.
@@ -282,7 +281,7 @@ mod tests {
     }
 
     fn check(session: &mut WatchSession, files: &[FileId]) -> Vec<FileDiagnostic> {
-        session.check(files, &|| false).unwrap()
+        session.check(files, &|| false).unwrap().unwrap()
     }
 
     fn write(root: &Path, name: &str, text: &str) -> PathBuf {
@@ -373,8 +372,32 @@ mod tests {
             "class Sample { boolean x = 1; }\n",
         );
         let (mut session, _senders, files) = start(tmp.path());
-        assert!(session.check(&files, &|| true).is_none());
+        assert!(session.check(&files, &|| true).unwrap().is_none());
         assert!(!check(&mut session, &files).is_empty());
+    }
+
+    /// REQ-3227: a check canceled mid-run is a failure, unlike one the user
+    /// interrupted, which ends the watch quietly.
+    #[test]
+    fn a_canceled_check_is_an_error_not_an_interrupt() {
+        use salsa::Database;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        write(tmp.path(), "Sample.java", "class Sample {}\n");
+        let (mut session, _senders, files) = start(tmp.path());
+        let mut writer_db = session.db.clone();
+        let writer = std::thread::spawn(move || writer_db.trigger_cancellation());
+        while salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+            session.db.unwind_if_revision_cancelled();
+        }))
+        .is_ok()
+        {
+            std::thread::yield_now();
+        }
+        let result = session.check(&files, &|| false);
+        drop(session);
+        writer.join().unwrap();
+        assert!(matches!(result, Err(vlie_analysis::DriverError::Cancelled)));
     }
 
     /// REQ-1095, REQ-8259: with no native watcher, one background scanner
