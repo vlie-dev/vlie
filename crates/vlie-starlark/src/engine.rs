@@ -4,12 +4,10 @@
 //! Loading a processor plugin and calling it under a budget (ADR-0686).
 
 use std::cell::Cell;
-use std::rc::Rc;
 
 use smol_str::SmolStr;
-use starlark::codemap::FileSpanRef;
 use starlark::environment::{FrozenModule, Globals, LibraryExtension, Module};
-use starlark::eval::{BeforeStmtFunc, BeforeStmtFuncDyn, Evaluator};
+use starlark::eval::Evaluator;
 use starlark::syntax::{AstModule, Dialect};
 use starlark::values::structs::FrozenStructRef;
 use starlark::values::{FrozenValue, OwnedFrozenValue, Value};
@@ -108,19 +106,23 @@ fn expression_deeper_than(source: &str, limit: usize) -> bool {
     false
 }
 
-/// How much a plugin may do in one call: statements run and bytes its heap
-/// holds, both counted before each statement, so the same input stops at the
-/// same point on every machine (ADR-1400).
+/// How much a plugin may do in one call: ticks, one per function call and
+/// per loop or comprehension iteration, and the peak bytes its heap holds.
+/// The evaluator checks both every thousand ticks and when a call ends, so
+/// the same input has the same outcome on every machine.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Budget {
-    pub statements: u64,
+    pub ticks: u64,
     pub heap_bytes: usize,
 }
 
+/// The tick budget is ten times the most one Lombok call takes over the
+/// Lombok gold fixtures and corpus projects, and the heap budget is far above
+/// their peak; SPC-0330 records the figures.
 impl Default for Budget {
     fn default() -> Self {
         Budget {
-            statements: 1_000_000,
+            ticks: 82_430,
             heap_bytes: 10 * 1024 * 1024,
         }
     }
@@ -148,12 +150,23 @@ pub enum LoadError {
 pub enum PluginFailure {
     #[error("it raised an error: {0}")]
     Error(String),
-    #[error("it ran more than {0} statements")]
+    #[error("it ran more than {0} ticks")]
     StepBudget(u64),
     #[error("its heap grew past {0} bytes")]
     HeapBudget(usize),
     #[error("it returned an invalid member: {0}")]
     Invalid(String),
+}
+
+/// Why a plugin call returned no output.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CallError {
+    /// The caller cancelled the call. It says nothing about the plugin, so
+    /// it is never a [`PluginFailure`].
+    #[error("the plugin call was cancelled")]
+    Cancelled,
+    #[error(transparent)]
+    Failed(#[from] PluginFailure),
 }
 
 /// A loaded processor plugin.
@@ -269,78 +282,36 @@ fn dialect() -> Dialect {
     }
 }
 
-/// What stopped a metered evaluation.
+/// Which part of a [`Budget`] an evaluation passed.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Exceeded {
-    Steps,
+    Ticks,
     Heap,
 }
 
-/// The statement hook that enforces a [`Budget`].
-struct Meter {
-    left: u64,
-    heap_bytes: usize,
-    exceeded: Rc<Cell<Option<Exceeded>>>,
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("the plugin ran past its budget")]
-struct BudgetExceeded;
-
-impl<'e> BeforeStmtFuncDyn<'e> for Meter {
-    fn call<'v>(
-        &mut self,
-        _span: FileSpanRef,
-        _continued: bool,
-        eval: &mut Evaluator<'v, '_, 'e>,
-    ) -> starlark::Result<()> {
-        if self.left == 0 {
-            self.exceeded.set(Some(Exceeded::Steps));
-            return Err(starlark::Error::new_other(BudgetExceeded));
-        }
-        self.left -= 1;
-        if eval.heap().allocated_bytes() > self.heap_bytes {
-            self.exceeded.set(Some(Exceeded::Heap));
-            return Err(starlark::Error::new_other(BudgetExceeded));
-        }
-        Ok(())
-    }
-}
-
-/// Whether `error` is the evaluator's own heap or tick limit, which it
-/// raises inside expressions such as comprehensions, where no statement
-/// runs. `starlark` is pinned to one version, and a test pins the messages.
-fn evaluator_limit(error: &starlark::Error) -> Option<Exceeded> {
-    let text = error.without_diagnostic().to_string();
-    if text.contains("Heap memory limit of") {
-        Some(Exceeded::Heap)
-    } else if text.contains("Execution duration limit of") {
-        Some(Exceeded::Steps)
-    } else {
-        None
-    }
-}
-
-/// Puts `budget`'s meter on `eval` and returns the cell it reports into.
-/// The evaluator's own heap and tick limits cover what runs between
-/// statements: a comprehension allocates and loops without one.
-fn meter(
-    eval: &mut Evaluator<'_, '_, '_>,
-    budget: Budget,
-) -> Result<Rc<Cell<Option<Exceeded>>>, String> {
+/// Puts `budget`'s limits and the call-stack limit on `eval`.
+fn limit(eval: &mut Evaluator<'_, '_, '_>, budget: Budget) -> Result<(), String> {
     eval.set_max_callstack_size(MAX_CALL_STACK)
         .map_err(|e| e.to_string())?;
     eval.set_max_heap_size(budget.heap_bytes.max(1))
         .map_err(|e| e.to_string())?;
-    eval.set_max_tick_count(budget.statements.max(1))
-        .map_err(|e| e.to_string())?;
-    let exceeded = Rc::new(Cell::new(None));
-    eval.before_stmt_for_dap(BeforeStmtFunc::from_dyn(Box::new(Meter {
-        left: budget.statements,
-        heap_bytes: budget.heap_bytes,
-        exceeded: exceeded.clone(),
-    })));
-    Ok(exceeded)
+    eval.set_max_tick_count(budget.ticks.max(1))
+        .map_err(|e| e.to_string())
+}
+
+/// The limit of `budget` that `eval` has passed, if any, in the order the
+/// evaluator itself checks them. These are the comparisons of its
+/// `check_heap_size_limit` and `check_tick_count_limit`, whose result type
+/// `starlark` doesn't export.
+fn exceeded(eval: &Evaluator<'_, '_, '_>, budget: Budget) -> Option<Exceeded> {
+    let heap = eval.heap().peak_allocated_bytes() + eval.frozen_heap().allocated_bytes();
+    if heap > budget.heap_bytes.max(1) {
+        Some(Exceeded::Heap)
+    } else if eval.get_total_tick_count() > budget.ticks.max(1) {
+        Some(Exceeded::Ticks)
+    } else {
+        None
+    }
 }
 
 fn load_prelude() -> Result<FrozenModule, LoadError> {
@@ -365,9 +336,10 @@ fn evaluate(ast: AstModule, prelude: &FrozenModule) -> Result<FrozenModule, Load
         module.import_public_symbols(prelude);
         {
             let mut eval = Evaluator::new(&module);
-            let exceeded = meter(&mut eval, Budget::default()).map_err(LoadError::Starlark)?;
+            let budget = Budget::default();
+            limit(&mut eval, budget).map_err(LoadError::Starlark)?;
             if let Err(e) = eval.eval_module(ast, &globals()) {
-                if exceeded.get().is_some() || evaluator_limit(&e).is_some() {
+                if exceeded(&eval, budget).is_some() {
                     return Err(LoadError::Budget);
                 }
                 return Err(LoadError::Starlark(e.to_string()));
@@ -500,38 +472,56 @@ impl Extension {
     }
 
     /// What the plugin gives `class`, under the default budget.
-    pub fn members(&self, class: &ClassDecl) -> Result<PluginOutput, PluginFailure> {
-        self.members_within(class, Budget::default())
+    #[cfg(test)]
+    pub(crate) fn members(&self, class: &ClassDecl) -> Result<PluginOutput, PluginFailure> {
+        match self.members_within(class, Budget::default(), || false) {
+            Ok(output) => Ok(output),
+            Err(CallError::Failed(failure)) => Err(failure),
+            Err(CallError::Cancelled) => panic!("nothing cancels this call"),
+        }
     }
 
-    /// What the plugin gives `class`, stopping it at `budget`.
+    /// What the plugin gives `class`, stopping it at `budget`, or when
+    /// `cancelled` answers `true`. The evaluator asks `cancelled` every
+    /// thousand ticks and when the call ends, from inside the plugin's
+    /// frames, so it must return rather than unwind.
     pub fn members_within(
         &self,
         class: &ClassDecl,
         budget: Budget,
-    ) -> Result<PluginOutput, PluginFailure> {
+        cancelled: impl Fn() -> bool,
+    ) -> Result<PluginOutput, CallError> {
+        let stopped_by_caller = Cell::new(false);
         Module::with_temp_heap(|module| {
             let mut eval = Evaluator::new(&module);
-            let exceeded = meter(&mut eval, budget).map_err(PluginFailure::Error)?;
+            limit(&mut eval, budget).map_err(PluginFailure::Error)?;
+            eval.set_check_cancelled(Box::new(|| {
+                let stop = cancelled();
+                if stop {
+                    stopped_by_caller.set(true);
+                }
+                stop
+            }));
             let cls: Value<'_> = convert::class_value(module.heap(), class);
             // SAFETY: `self` owns the frozen heap `members` lives in, through
             // `self.members`' owner and `self._module`, and outlives this call,
             // so the value stays valid for every use the evaluation makes.
             let function = unsafe { self.members.unchecked_frozen_value() }.to_value();
             let result = eval.eval_function(function, &[cls], &[]);
-            // The evaluator checks its limits every thousand ticks, so a
-            // call that ends between two checks is measured once more here.
-            let ended_over = eval.heap().peak_allocated_bytes() > budget.heap_bytes;
-            let stopped = exceeded
-                .get()
-                .or_else(|| result.as_ref().err().and_then(evaluator_limit))
-                .or(ended_over.then_some(Exceeded::Heap));
-            match (result, stopped) {
-                (_, Some(Exceeded::Steps)) => Err(PluginFailure::StepBudget(budget.statements)),
-                (_, Some(Exceeded::Heap)) => Err(PluginFailure::HeapBudget(budget.heap_bytes)),
-                (Err(e), None) => Err(PluginFailure::Error(e.to_string())),
-                (Ok(value), None) => convert::output(value).map_err(PluginFailure::Invalid),
+            if stopped_by_caller.get() {
+                return Err(CallError::Cancelled);
             }
+            let failure = match result {
+                Ok(value) => {
+                    return convert::output(value).map_err(|e| PluginFailure::Invalid(e).into());
+                }
+                Err(e) => match exceeded(&eval, budget) {
+                    Some(Exceeded::Ticks) => PluginFailure::StepBudget(budget.ticks),
+                    Some(Exceeded::Heap) => PluginFailure::HeapBudget(budget.heap_bytes),
+                    None => PluginFailure::Error(e.to_string()),
+                },
+            };
+            Err(failure.into())
         })
     }
 }

@@ -7,7 +7,7 @@
 //! `.star` files it names. Its processor plugin adds the members an
 //! annotation processor generates, such as Lombok's getters. This crate
 //! reads the manifest, loads the plugin, calls its `members(cls)` on one
-//! class under a deterministic statement and heap budget, and checks what
+//! class under a deterministic tick and heap budget, and checks what
 //! it returns. It knows neither Salsa nor the item tree: [`api`] is the
 //! data model a plugin reads and writes, and `vlie-def` converts the item
 //! tree to and from it.
@@ -23,7 +23,7 @@ pub mod manifest;
 
 use std::sync::OnceLock;
 
-pub use engine::{Budget, Extension, LoadError, PluginFailure};
+pub use engine::{Budget, CallError, Extension, LoadError, PluginFailure};
 pub use manifest::{API_VERSION, MANIFEST_FILE, Manifest, ManifestError};
 
 /// One bundled extension's manifest and entry file.

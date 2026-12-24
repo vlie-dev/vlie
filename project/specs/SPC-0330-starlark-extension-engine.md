@@ -187,22 +187,36 @@ No user-level directory is read. An in-project extension with the same `id` as a
 
 The threat model that states what an extension may reach, the actors, and the test for each limit is `SPC-0332`.
 
-`crates/vlie-starlark/src/engine.rs` evaluates Starlark on `starlark = "0.14.3"` inside an isolated temporary heap per call:
+`crates/vlie-starlark/src/engine.rs` evaluates Starlark on `starlark = "=0.14.3"` (an exact pin, because which calls the bytecode compiler inlines decides which calls tick) inside an isolated temporary heap per call:
 
-| Constraint           | Current value / mechanism                                                                                                                                  |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dialect              | `Dialect::Standard` with `enable_load: false` (single entry file; no `load`)                                                                               |
-| Globals              | Standard Starlark globals + `LibraryExtension::StructType` + `prelude.star`                                                                                |
-| Ambient capabilities | No filesystem, network, clock, RNG, or cross-call global mutation (`REQ-1399`)                                                                             |
-| Statement budget     | `Budget::default.statements = 1_000_000` (enforced before each statement and, as an evaluator tick limit on calls and loop iterations, inside expressions) |
-| Heap budget          | `Budget::default.heap_bytes = 10 MiB` (checked per statement, every 1,000 ticks inside expressions, and when a call ends)                                  |
-| Entry source         | `MAX_SOURCE_BYTES` (1 MiB) and `MAX_EXPRESSION_DEPTH` (500 tokens of expression depth), checked before parsing                                             |
-| Result size          | `MAX_OUTPUT_ITEMS = 10_000` members and facts per call                                                                                                     |
-| Call stack depth     | `MAX_CALL_STACK = 200`                                                                                                                                     |
-| Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)                                                                                 |
-| Report message cap   | 1,000 bytes for `report` and `report_uses` messages (`convert.rs`)                                                                                         |
+| Constraint           | Current value / mechanism                                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Dialect              | `Dialect::Standard` with `enable_load: false` (single entry file; no `load`)                                                  |
+| Globals              | Standard Starlark globals + `LibraryExtension::StructType` + `prelude.star`                                                   |
+| Ambient capabilities | No filesystem, network, clock, RNG, or cross-call global mutation (`REQ-1399`)                                                |
+| Tick budget          | `Budget::default.ticks = 82_430`; one tick is one function call or one loop or comprehension iteration (`set_max_tick_count`) |
+| Heap budget          | `Budget::default.heap_bytes = 10 MiB` of peak heap plus frozen heap (`set_max_heap_size`)                                     |
+| Cancellation         | `members_within` takes a probe that the evaluator asks (`set_check_cancelled`)                                                |
+| Entry source         | `MAX_SOURCE_BYTES` (1 MiB) and `MAX_EXPRESSION_DEPTH` (500 tokens of expression depth), checked before parsing                |
+| Result size          | `MAX_OUTPUT_ITEMS = 10_000` members and facts per call                                                                        |
+| Call stack depth     | `MAX_CALL_STACK = 200`                                                                                                        |
+| Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)                                                    |
+| Report message cap   | 1,000 bytes for `report` and `report_uses` messages (`convert.rs`)                                                            |
 
-Both module loading (`Extension::load`) and per-class evaluation (`Extension::members`) run under `Budget::default`. Vlie meters deterministic statement counts and heap bytes rather than wall-clock time so Salsa memoization stays deterministic across machine speeds and load (`REQ-1402`); the trade-off is that step budgets do not bound wall-clock latency directly and require host calibration against millisecond budgets (`REQ-1395`, `REQ-1396`). `Meter` (`crates/vlie-starlark/src/engine.rs:132`) checks heap usage only at statement boundaries, and `starlark` 0.14's `before_stmt_for_dap` statement hook does not count comprehension iterations or loops with empty bodies (the evaluator's tick and heap limits cover them).
+Both module loading (`Extension::load`) and per-class evaluation run under `Budget::default`. The evaluator checks the tick limit, the heap limit and cancellation every 1,000 ticks and when a call ends, so a single statement that allocates past the heap budget fails too. After a failed call, `engine.rs` compares the evaluator's tick count and peak heap with the budget to tell an exceeded budget (`PluginFailure::StepBudget`, `PluginFailure::HeapBudget`) from a plugin's own error. Vlie meters ticks and heap bytes rather than wall-clock time, so the same input has the same outcome across machine speeds and load (`REQ-1402`). The trade-off is that neither limit bounds wall-clock latency (`REQ-1395`, `REQ-1396`): a native builtin such as `sorted` on a large list costs one tick however long it runs, and only the heap limit bounds it.
+
+`Extension::members_within` returns `CallError::Cancelled`, never a `PluginFailure`, when its cancellation probe answers `true`. The `java_declarations` adapter's probe catches Salsa's cancellation unwind, so none crosses a plugin's frames; after the evaluator is dropped the adapter calls `unwind_if_revision_cancelled`, so a cancelled run is not memoized and the next run calls the plugin again.
+
+#### Budget calibration
+
+The default tick budget is ten times the largest tick count of one Lombok `members(cls)` call, and the 10 MiB heap budget is above the largest peak heap. Measured with `starlark` 0.14.3 on a Linux aarch64 container (OrbStack, 16 cores, 54 GiB, Rust 1.100.1):
+
+| Input                                                                                                                                                                    | Calls | Largest tick count | Largest peak heap |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | ------------------ | ----------------- |
+| Lombok gold fixtures                                                                                                                                                     | 468   | 859                | 35,264 bytes      |
+| Corpus sources that use Lombok: `testcontainers-java`, `clickhouse-java`, `dnsjava`, `spring-boot`, `logbook`, `micronaut-core`, `shiro`, `querydsl`, `jdbi`, `nullaway` | 1,474 | 8,243              | 587,712 bytes     |
+
+The corpus sources were checked at their pinned revisions without a build sync, with Lombok enabled by `.vlie.toml`. A call's ticks grow with the class: a class with `@Data`, `@Builder`, `@With` and both all-arguments and no-arguments constructors takes about 190 ticks per field, so the default covers about 430 such fields, and a larger class reports `J33058`.
 
 Every returned Starlark value crosses a strict validation boundary in `convert.rs` (checking Java identifiers via `is_java_identifier`, access levels, type shapes, and constant ranges) and a class-level validation boundary in `vlie-def`'s `Checked::of` (checking slot bounds, causes, field names, and annotations) so a plugin's output applies atomically or not at all (`REQ-1448`).
 
@@ -319,4 +333,5 @@ In `crates/vlie-lsp/src/watch.rs`, the language server watches both the declared
 
 - **Invalid manifest or duplicate project ID**: excluded from `ExtensionSet`, logged via `tracing::warn!`, and reported to stderr by `vlie check` (`REQ-1459`).
 - **Starlark error, unbound name, `load`, budget overrun, or no `PLUGIN` value while an entry file loads**: `collect_extensions` refuses the extension and returns a `RefusedExtension` that `vlie check` prints as a warning and `vlie lsp` logs (`REQ-1459`).
+- **Cancellation during `members(cls)`**: the call is no failure; the query unwinds and records nothing.
 - **Starlark error, budget overrun, or invalid member/fact during `members(cls)`**: discards all members and facts from that plugin for that class, records `ExtensionFailure`, and reports `J33058 ExtensionFailed` at the class's name while analysis of the rest of the file continues (`REQ-1448`).

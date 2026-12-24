@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use vlie_salsa::{ExtensionOrigin, ExtensionSet, ExtensionSource, TestDb};
 
@@ -230,6 +232,52 @@ fn a_failing_plugin_adds_nothing_and_records_its_failure() {
     assert_eq!(failure.extension, "broken");
     assert_eq!(failure.class_name, "C");
     assert!(failure.message.contains("no"));
+}
+
+/// A cancellation that arrives while a plugin runs stops the call and
+/// unwinds the query, so no `J33058` is memoized and the next run calls the
+/// plugin again (REQ-1402).
+#[test]
+fn a_cancelled_plugin_call_is_not_memoized_as_a_failure() {
+    // Inside a plugin's loop the only events are its cancellation checks, so
+    // a long unbroken run of them is that loop and not the query around it.
+    const CHECKS_IN_THE_LOOP: usize = 40;
+    let armed = Arc::new(AtomicBool::new(true));
+    let checks = Arc::new(AtomicUsize::new(0));
+    let token = Arc::new(OnceLock::<salsa::CancellationToken>::new());
+    let mut db = TestDb::with_event_hook({
+        let token = token.clone();
+        move |event| {
+            if !matches!(event.kind, salsa::EventKind::WillCheckCancellation) {
+                checks.store(0, Ordering::Relaxed);
+            } else if checks.fetch_add(1, Ordering::Relaxed) == CHECKS_IN_THE_LOOP
+                && armed.swap(false, Ordering::Relaxed)
+                && let Some(token) = token.get()
+            {
+                token.cancel();
+            }
+        }
+    });
+    let (file, _) = db.add_java("package p;\n@q.Gen\npublic class C {}\n");
+    let body = "    x = [0 for i in range(80000) if False]\n    \
+                return [method(\"made\", primitive_type(\"void\"))]";
+    set(&mut db, always_plugin(body), &[], &[]);
+    token
+        .set(salsa::Database::cancellation_token(db.db()))
+        .expect("set once");
+
+    let cancelled = salsa::Cancelled::catch(AssertUnwindSafe(|| {
+        java_declarations(db.db(), file).failures().to_vec()
+    }));
+    assert!(
+        matches!(cancelled, Err(salsa::Cancelled::Local)),
+        "{cancelled:?}"
+    );
+
+    db.set_file_text(file, "package p;\n@q.Gen\npublic class C { int a; }\n");
+    let decls = java_declarations(db.db(), file);
+    assert!(decls.failures().is_empty(), "{:?}", decls.failures());
+    assert_eq!(names(class(&decls.tree, "C")), ["field a", "made/0"]);
 }
 
 fn always_plugin(body: &str) -> Arc<[ExtensionSource]> {

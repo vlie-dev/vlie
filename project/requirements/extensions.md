@@ -648,6 +648,7 @@ The Starlark engine MUST stop a completion provider that exceeds its CPU budget 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-starlark/src/tests.rs]
 
 The Starlark engine MUST stop a rule execution that exceeds 10 MB of memory.
 
@@ -684,6 +685,7 @@ When a Starlark rule fails three consecutive times on the same file, the engine 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-starlark/src/tests.rs, crates/vlie-def/src/extensions/tests.rs]
 
 A Starlark rule evaluated on the same tracked inputs MUST produce the same outcome, including whether it times out.
 
