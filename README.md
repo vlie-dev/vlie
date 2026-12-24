@@ -188,6 +188,14 @@ unavailable error for script evaluation.
 
 ## Contributing
 
+After preparing the corpus with `mise run corpus-prepare` and building an
+optimized Vlie binary, run
+`cargo xtask bench workspace --files 50000 --out tests/.cache/startup-bench`
+to compare cold and warm indexing with the 10 s and 2 s targets. The benchmark
+prints the indexed file count and measurement conditions. Repeated invocations
+reuse the assembled sources and start with empty measurement caches. The
+default of 100,000 files is for memory measurements.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a checkout and run local checks,
 [WORKFLOW.md](WORKFLOW.md) for issues and pull requests, and
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.

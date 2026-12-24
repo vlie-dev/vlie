@@ -1726,6 +1726,8 @@ fn project_with_missing_archive() -> (tempfile::TempDir, std::path::PathBuf) {
     std::fs::create_dir_all(&src).unwrap();
     std::fs::write(src.join("Bad.java"), "class Bad {").unwrap();
     let missing = root.join("libs/missing-1.0.jar");
+    let present = root.join("libs/present-1.0.jar");
+    write_jar(&present, 0);
     let model = serde_json::json!({
         "version": 2,
         "modules": [{
@@ -1737,14 +1739,24 @@ fn project_with_missing_archive() -> (tempfile::TempDir, std::path::PathBuf) {
                 "language": "java",
                 "generated": false
             }],
-            "dependencies": [{
-                "id": "g:missing:1.0",
-                "group": "g",
-                "artifact": "missing",
-                "version": "1.0",
-                "path": missing.to_string_lossy(),
-                "scope": "compile"
-            }]
+            "dependencies": [
+                {
+                    "id": "g:missing:1.0",
+                    "group": "g",
+                    "artifact": "missing",
+                    "version": "1.0",
+                    "path": missing.to_string_lossy(),
+                    "scope": "compile"
+                },
+                {
+                    "id": "g:present:1.0",
+                    "group": "g",
+                    "artifact": "present",
+                    "version": "1.0",
+                    "path": present.to_string_lossy(),
+                    "scope": "compile"
+                }
+            ]
         }]
     });
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
@@ -1759,17 +1771,39 @@ fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
     let (tmp, missing) = project_with_missing_archive();
     let expected = format!("warning: JAR not found: {}", missing.display());
 
-    let bench_out = Command::new(crate::vlie_bin())
-        .args([
-            "bench",
-            "workspace",
-            tmp.path().to_str().unwrap(),
-            "--runs",
-            "1",
-            "--sample",
-            "1",
-        ])
-        .env("VLIE_STORE", "0")
+    let format = format!("format-{}", vlie_store::STORE_FORMAT_VERSION);
+    let workspace_store = tmp.path().join(".vlie/cache/index").join(&format);
+    let library_cache = tmp.path().join(".vlie/cache/workspace-bench");
+    let store_marker = workspace_store.join("previous-run");
+    let library_marker = library_cache.join("previous-run");
+    for (cache, marker) in [
+        (&workspace_store, &store_marker),
+        (&library_cache, &library_marker),
+    ] {
+        std::fs::create_dir_all(cache).unwrap();
+        std::fs::write(marker, "").unwrap();
+    }
+
+    let bench_command = || {
+        let mut command = Command::new(crate::vlie_bin());
+        command
+            .args(["bench", "workspace"])
+            .arg(tmp.path())
+            .args(["--runs", "1", "--sample", "1"])
+            .env("XDG_CACHE_HOME", tmp.path().join("user-cache"));
+        command
+    };
+    let disabled = bench_command().env("VLIE_STORE", "0").output().unwrap();
+    let disabled_stderr = String::from_utf8_lossy(&disabled.stderr);
+    assert_eq!(disabled.status.code(), Some(2), "{disabled_stderr}");
+    assert!(
+        disabled_stderr.contains("workspace startup measurements require the persistent store"),
+        "{disabled_stderr}"
+    );
+    assert!(store_marker.is_file() && library_marker.is_file());
+
+    let bench_out = bench_command()
+        .env_remove("VLIE_STORE")
         .output()
         .expect("failed to run vlie bench workspace");
     let bench_stderr = String::from_utf8_lossy(&bench_out.stderr);
@@ -1778,6 +1812,22 @@ fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
         "bench workspace failed: {bench_stderr}"
     );
     assert!(bench_stderr.contains(&expected), "{bench_stderr}");
+    assert!(
+        !store_marker.exists(),
+        "benchmark kept the previous workspace store"
+    );
+    assert!(
+        !library_marker.exists(),
+        "benchmark kept the previous library cache"
+    );
+    assert!(
+        library_cache
+            .join("vlie/stubs")
+            .join(format)
+            .join("data.mdb")
+            .is_file(),
+        "benchmark did not populate its workspace-local library cache"
+    );
 
     // Now break `.vlie.toml` and confirm neither `check` nor `check --watch`
     // drops the already-discovered missing-archive warning before exiting 2.

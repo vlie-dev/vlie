@@ -28,10 +28,15 @@ use vlie_parser::{SyntaxNode, TextEdit};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_vfs::Vfs;
 
+// REQ-3903 and REQ-3904 define the strict startup thresholds at this size.
+const STARTUP_TARGET_FILES: usize = 50_000;
+const COLD_START_TARGET_SECS: u64 = 10;
+const WARM_START_TARGET_SECS: u64 = 2;
+
 /// The four workspace numbers of one timing run.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WorkspaceRun {
-    /// Source files indexed.
+    /// Physical source files indexed, excluding additional compilation views.
     pub files: usize,
     /// Time from an empty database until the workspace type index is built.
     /// A persisted type entry leaves its file's item tree unloaded.
@@ -97,27 +102,64 @@ enum ChildReport {
     Retained { queries: Option<Vec<QueryRetained>> },
 }
 
-/// Run `runs` timing children and one retained-memory child on
-/// `project_dir`, and print the report to stderr.
+/// Clear the measurement caches, run `runs` timing children and one
+/// retained-memory child on `project_dir`, and print the report to stderr.
 ///
 /// # Errors
 ///
-/// Returns `Err` when the binary can't re-execute itself or a child fails.
+/// Returns `Err` when cache setup, re-execution, or a child fails.
 pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io::Result<()> {
+    if std::env::var("VLIE_STORE").as_deref() == Ok("0") {
+        return Err(std::io::Error::other(
+            "workspace startup measurements require the persistent store",
+        ));
+    }
     let exe = std::env::current_exe()?;
+    let project_dir = std::path::absolute(project_dir)?;
+    let cache_dir = project_dir.join(".vlie/cache");
+    std::fs::create_dir_all(&cache_dir)?;
+    // Hold the lock through all children so overlapping benchmarks on the same
+    // workspace cannot clear each other's caches.
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(cache_dir.join("workspace-bench.lock"))?;
+    lock.lock()?;
+    let library_cache = cache_dir.join("workspace-bench");
+    reset_caches(&project_dir, &library_cache)?;
     let mut timings = Vec::with_capacity(runs);
     for run in 0..runs.max(1) {
         eprintln!("run {}/{}...", run + 1, runs.max(1));
-        match spawn_child(&exe, project_dir, "timings", sample)? {
+        match spawn_child(&exe, &project_dir, &library_cache, "timings", sample)? {
             ChildReport::Timings(measured) => timings.push(*measured),
             ChildReport::Retained { .. } => return Err(unexpected_child()),
         }
     }
-    let retained = match spawn_child(&exe, project_dir, "retained", sample)? {
+    let retained = match spawn_child(&exe, &project_dir, &library_cache, "retained", sample)? {
         ChildReport::Retained { queries } => queries,
         ChildReport::Timings(_) => return Err(unexpected_child()),
     };
     eprint!("{}", render_report(&timings, retained.as_deref()));
+    Ok(())
+}
+
+fn reset_caches(project_dir: &Path, library_cache: &Path) -> std::io::Result<()> {
+    let store = vlie_def::persist::workspace_store_dir(project_dir)
+        .join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    // The timing children use this XDG cache base in place of the user cache.
+    for path in [store.as_path(), library_cache] {
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(std::io::Error::new(
+                    error.kind(),
+                    format!("clearing benchmark cache {}: {error}", path.display()),
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -126,10 +168,10 @@ pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io:
 ///
 /// # Errors
 ///
-/// Returns `Err` for an unknown mode or a report that can't be written.
+/// Returns `Err` for an unknown mode or a failed measurement or report.
 pub fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Result<()> {
     let report = match mode {
-        "timings" => ChildReport::Timings(Box::new(measure_timings(project_dir))),
+        "timings" => ChildReport::Timings(Box::new(measure_timings(project_dir)?)),
         "retained" => ChildReport::Retained {
             queries: measure_retained(project_dir, sample),
         },
@@ -147,10 +189,12 @@ pub fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Resu
 fn spawn_child(
     exe: &Path,
     project_dir: &Path,
+    library_cache: &Path,
     mode: &str,
     sample: usize,
 ) -> std::io::Result<ChildReport> {
     let output = std::process::Command::new(exe)
+        .env("XDG_CACHE_HOME", library_cache)
         .args(["bench", "workspace"])
         .arg(project_dir)
         .args(["--child", mode, "--sample", &sample.to_string()])
@@ -172,7 +216,7 @@ fn unexpected_child() -> std::io::Error {
 }
 
 /// One timing run: index to `FullyParsed`, read memory, then edit one body.
-fn measure_timings(project_dir: &Path) -> WorkspaceRun {
+fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
     let mut db = VlieDatabase::new();
     let mut vfs = Vfs::new();
 
@@ -183,12 +227,10 @@ fn measure_timings(project_dir: &Path) -> WorkspaceRun {
         let _ = writeln!(std::io::stderr(), "warning: {warning}");
     }
     let files = sources(&db, &report.files_indexed);
-    // The store makes every run after the first a hot start (ADR-0434): an
-    // unchanged file's item tree comes from it, and its text isn't parsed.
-    let store = vlie::open_store(project_dir);
-    if let Some(store) = &store {
-        vlie_def::persist::load(&mut db, store, &files, &vlie_service::workspace_indexes());
-    }
+    // Later runs can index unchanged files from the store without parsing them.
+    let store = vlie::open_store(project_dir)
+        .ok_or_else(|| std::io::Error::other("benchmark workspace store unavailable"))?;
+    vlie_def::persist::load(&mut db, &store, &files, &vlie_service::workspace_indexes());
     vlie_def::workspace_type_index(&db);
     let fully_parsed = started.elapsed();
 
@@ -196,18 +238,12 @@ fn measure_timings(project_dir: &Path) -> WorkspaceRun {
     vlie_common::memory::purge();
     let peak_rss_after_indexing = vlie_common::memory::peak_rss();
     let rss_after_indexing = vlie_common::memory::current_rss();
-    if let Some(store) = &store {
-        // Full syntax trees for the search indexes are transient. Evict
-        // them between batches so the benchmark can finish a cold write.
-        for batch in files.chunks(2048) {
-            if let Err(error) =
-                vlie_def::persist::persist(&db, store, batch, &vlie_service::content_indexes())
-            {
-                tracing::warn!(%error, "benchmark index write failed");
-                break;
-            }
-            db.gc_sweep();
-        }
+    // Full syntax trees for the search indexes are transient. Evict
+    // them between batches so the benchmark can finish a cold write.
+    for batch in files.chunks(2048) {
+        vlie_def::persist::persist(&db, &store, batch, &vlie_service::content_indexes())
+            .map_err(std::io::Error::other)?;
+        db.gc_sweep();
     }
     vlie_common::memory::purge();
     let peak_rss_after_persisting = vlie_common::memory::peak_rss();
@@ -221,8 +257,13 @@ fn measure_timings(project_dir: &Path) -> WorkspaceRun {
     let edit_reanalysis = measure_edit(&mut db, &files);
     let library_symbols = measure_library_symbols(&db);
 
-    WorkspaceRun {
-        files: files.len(),
+    let physical_files = report
+        .files_indexed
+        .iter()
+        .filter(|&&id| vfs.file_of(id) == id)
+        .count();
+    Ok(WorkspaceRun {
+        files: physical_files,
         fully_parsed,
         peak_rss_after_indexing,
         rss_after_indexing,
@@ -231,7 +272,7 @@ fn measure_timings(project_dir: &Path) -> WorkspaceRun {
         private_after_persisting,
         edit_reanalysis,
         library_symbols,
-    }
+    })
 }
 
 /// Search the classpath's archives for types and members: once to bring
@@ -395,23 +436,43 @@ fn render_report(runs: &[WorkspaceRun], retained: Option<&[QueryRetained]>) -> S
             .map(|(min, spread)| format!("{min:.1} MiB ({spread:.1} MiB)"))
             .unwrap_or_else(|| "n/a".to_owned())
     };
-    // The first run fills the store, so it is the cold start; the minimum
-    // over the rest is the hot start ADR-0434 compares it with.
+    if files != STARTUP_TARGET_FILES {
+        let _ = writeln!(
+            out,
+            "Startup targets are stated for 50,000 files. Comparisons use the measured file count."
+        );
+    }
     let _ = writeln!(
         out,
-        "  time to FullyParsed, cold  {}",
-        runs.first()
-            .map(|r| format!("{:.3}s", r.fully_parsed.as_secs_f64()))
-            .unwrap_or_else(|| "n/a".to_owned())
+        "Cache state: cold on the first run, warm on later runs."
     );
+    let verdict = |seconds: f64, target: u64| {
+        if seconds < target as f64 {
+            "met"
+        } else {
+            "missed"
+        }
+    };
+    let cold = runs.first().map_or_else(
+        || format!("n/a (target under {COLD_START_TARGET_SECS} s: no measurement)"),
+        |r| {
+            let seconds = r.fully_parsed.as_secs_f64();
+            let result = verdict(seconds, COLD_START_TARGET_SECS);
+            format!("{seconds:.3}s (target under {COLD_START_TARGET_SECS} s: {result})")
+        },
+    );
+    let _ = writeln!(out, "  time to FullyParsed, cold  {cold}");
     let hot = &runs[runs.len().min(1)..];
-    let _ = writeln!(
-        out,
-        "  time to FullyParsed, hot   {}",
-        min_spread(hot.iter().map(|r| r.fully_parsed.as_secs_f64()))
-            .map(|(min, spread)| format!("{min:.3}s ({spread:.3}s)"))
-            .unwrap_or_else(|| "n/a".to_owned())
+    let warm = min_spread(hot.iter().map(|r| r.fully_parsed.as_secs_f64())).map_or_else(
+        || format!("n/a (target under {WARM_START_TARGET_SECS} s: no measurement)"),
+        |(min, spread)| {
+            let result = verdict(min, WARM_START_TARGET_SECS);
+            format!(
+                "{min:.3}s ({spread:.3}s spread; target under {WARM_START_TARGET_SECS} s: {result})"
+            )
+        },
     );
+    let _ = writeln!(out, "  time to FullyParsed, warm  {warm}");
     let _ = writeln!(
         out,
         "  peak RSS after indexing    {}",
@@ -522,6 +583,65 @@ fn min_spread(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
 mod tests {
     use super::*;
 
+    fn startup_run(files: usize, milliseconds: u64) -> WorkspaceRun {
+        WorkspaceRun {
+            files,
+            fully_parsed: Duration::from_millis(milliseconds),
+            peak_rss_after_indexing: None,
+            rss_after_indexing: None,
+            peak_rss_after_persisting: None,
+            rss_after_persisting: None,
+            private_after_persisting: None,
+            edit_reanalysis: None,
+            library_symbols: None,
+        }
+    }
+
+    #[test]
+    fn startup_report_compares_the_first_and_fastest_later_runs_with_strict_targets() {
+        let run = |milliseconds| startup_run(50_000, milliseconds);
+        let report = render_report(&[run(9_500), run(2_500), run(2_000)], None);
+        assert!(report.contains("Workspace of 50000 file(s)"));
+        assert!(report.contains("cold  9.500s (target under 10 s: met)"));
+        assert!(report.contains("warm  2.000s (0.500s spread; target under 2 s: missed)"));
+
+        let report = render_report(&[run(10_000), run(1_500)], None);
+        assert!(report.contains("cold  10.000s (target under 10 s: missed)"));
+        assert!(report.contains("warm  1.500s (0.000s spread; target under 2 s: met)"));
+    }
+
+    #[test]
+    fn startup_report_names_reference_size_and_missing_warm_sample() {
+        for files in [49_999, 50_001] {
+            let report = render_report(&[startup_run(files, 500)], None);
+            assert!(report.contains(&format!("Workspace of {files} file(s)")));
+            assert!(report.contains("Startup targets are stated for 50,000 files"));
+            assert!(report.contains("warm  n/a (target under 2 s: no measurement)"));
+        }
+    }
+
+    #[test]
+    fn resetting_startup_caches_clears_previous_runs_and_preserves_other_project_data() {
+        let project = tempfile::tempdir().unwrap();
+        let store_base = vlie_def::persist::workspace_store_dir(project.path());
+        let store = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+        let other_format =
+            store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION + 1));
+        let library_cache = project.path().join(".vlie/cache/workspace-bench");
+        let other_cache = vlie_stubs::default_cache_dir(Some(project.path()));
+        for directory in [&store, &other_format, &library_cache, &other_cache] {
+            std::fs::create_dir_all(directory).unwrap();
+            std::fs::write(directory.join("prior-run"), "").unwrap();
+        }
+
+        reset_caches(project.path(), &library_cache).unwrap();
+        assert!(!store.exists());
+        assert!(!library_cache.exists());
+        assert!(other_format.join("prior-run").is_file());
+        assert!(other_cache.join("prior-run").is_file());
+        reset_caches(project.path(), &library_cache).unwrap();
+    }
+
     #[test]
     fn min_spread_reports_the_minimum_and_the_range_above_it() {
         assert_eq!(min_spread([3.0, 1.0, 2.0].into_iter()), Some((1.0, 2.0)));
@@ -570,7 +690,7 @@ mod tests {
         };
         let report = render_report(&[run], None);
         assert!(report.contains("time to FullyParsed, cold  0.010s"));
-        assert!(report.contains("time to FullyParsed, hot   n/a"));
+        assert!(report.contains("time to FullyParsed, warm  n/a"));
         assert!(report.contains("RSS, every file closed     n/a"));
         assert!(report.contains("peak RSS after persisting  2.0 MiB"));
         assert!(report.contains("--features alloc-stats"));
