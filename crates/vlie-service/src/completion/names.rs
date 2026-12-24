@@ -303,6 +303,7 @@ pub(super) fn locals<'db>(
             target: def_target(db, &symbol),
             symbol: None,
             remove: None,
+            stub: None,
             score: 50 + expected::type_match(&site.access, ty, site.expected),
         });
     }

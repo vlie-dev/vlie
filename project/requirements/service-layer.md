@@ -334,13 +334,18 @@ of the inferred type of `expr`, so `str.` on a `String` offers
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/completion/overrides/tests.rs,
+  crates/vlie-lsp/src/completion.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 Completion MUST offer workspace, JDK, and dependency type names in type
 positions, qualified names in import statements, annotation types after
-`@`, and overridable supertype methods in override position.
+`@`, and overridable supertype methods in override position. In a Kotlin
+call's argument list, it MUST offer the parameters not yet passed as
+named arguments.
 
 ## REQ-8775
 

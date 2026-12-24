@@ -1168,6 +1168,22 @@ fn empty_inference_result<'db>() -> InferenceResult<'db> {
     InferenceResult::empty()
 }
 
+/// For each method or constructor of `candidates`, given as its class and
+/// member index, the indices of the value parameters that an argument
+/// written at `typed` in the call `expr` of the body of `func` may name:
+/// those the other arguments leave open by name and position, where their
+/// types fit the parameters they go to. A candidate the arguments don't fit
+/// has none. `None` when `expr` is no call with an argument list.
+pub fn kotlin_nameable_parameters<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    expr: vlie_hir::ExprId<'db>,
+    candidates: &[(vlie_salsa::TypeId<'db>, u32)],
+    typed: rowan::TextRange,
+) -> Option<Vec<Vec<usize>>> {
+    walk::nameable_parameters(db, func, &inference(db, func), expr, candidates, typed)
+}
+
 /// Convenience: retrieve the inferred type of a single expression.
 pub fn expr_type<'db>(
     db: &'db dyn Db,

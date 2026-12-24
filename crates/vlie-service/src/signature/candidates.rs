@@ -6,7 +6,7 @@
 
 use rowan::TextRange;
 use vlie_common::Language;
-use vlie_def::MemberDeclKind;
+use vlie_def::{MemberDeclKind, TypeRef};
 use vlie_hir::{Body, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
@@ -20,17 +20,19 @@ use super::instantiate::Instantiation;
 use super::top_level::{extensions_in_scope, functions_in_scope, functions_of_package};
 
 /// What a call means.
-pub(super) struct Call<'db> {
+pub(crate) struct Call<'db> {
     /// The method or constructor it is resolved to.
-    pub(super) resolved: Option<MemberId<'db>>,
+    pub(crate) resolved: Option<MemberId<'db>>,
     /// Every one it could be.
-    pub(super) overloads: Vec<MemberId<'db>>,
+    pub(crate) overloads: Vec<MemberId<'db>>,
+    /// The body that writes the call, and the call in it.
+    pub(crate) site: (FunctionLoc<'db>, ExprId<'db>),
     /// What it says about their type parameters.
     pub(super) instantiation: Instantiation<'db>,
 }
 
 /// The method or constructor at the call site and the alternatives in scope.
-pub(super) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Option<Call<'db>> {
+pub(crate) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Option<Call<'db>> {
     let db = access.db;
     let file = access.file;
     for func in crate::navigation::file_bodies(db, file) {
@@ -73,6 +75,7 @@ pub(super) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Op
                     return Some(Call {
                         resolved: None,
                         overloads: constructors(access, owner),
+                        site: (func, expr),
                         instantiation,
                     });
                 }
@@ -116,6 +119,7 @@ pub(super) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Op
         return Some(Call {
             resolved,
             overloads,
+            site: (func, expr),
             instantiation,
         });
     }
@@ -180,6 +184,22 @@ fn kotlin_constructed_type<'db>(
     let created = inference.expr_types.get(expr)?;
     let owner = class_of(db, created)?;
     (owner.fqn(db).class_path.last()? == method_name).then_some((created, owner))
+}
+
+/// The class a Kotlin call of `name` would construct.
+fn constructed<'db>(access: &Access<'db>, name: &str) -> Option<TypeId<'db>> {
+    let db = access.db;
+    let path: Vec<smol_str::SmolStr> = access
+        .classes
+        .first()
+        .map(|class| class.fqn(db).class_path.to_vec())
+        .unwrap_or_default();
+    vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+        db,
+        &vlie_resolve::file_import_map(db, access.file),
+        &TypeRef::named([], vlie_def::Name::new(name)),
+        &path,
+    )
 }
 
 /// The constructors `owner` declares.
@@ -252,10 +272,17 @@ impl<'db> CallSite<'_, 'db> {
                 overloads.insert(0, member);
             }
         }
+        // A Kotlin constructor call that doesn't resolve yet, such as one
+        // missing arguments, is a call of the class of its name.
+        if kotlin && self.receiver.is_none() && resolved.is_none() && overloads.is_empty() {
+            overloads = constructed(access, self.name)
+                .map_or_else(Vec::new, |class| constructors(access, class));
+        }
         told.receiver = value.or_else(|| implicit_receiver(access, *overloads.first()?));
         Call {
             resolved: resolved.or_else(|| self.closest(&overloads).filter(|_| kotlin)),
             overloads,
+            site: (self.func, self.expr),
             instantiation: told,
         }
     }

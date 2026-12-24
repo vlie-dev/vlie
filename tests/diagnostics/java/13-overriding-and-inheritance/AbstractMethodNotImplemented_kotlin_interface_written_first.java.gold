@@ -1,0 +1,16 @@
+## Source
+// ===== file: Base.kt =====
+interface Shape {
+    fun area(): Int
+}
+abstract class Base
+abstract class Outline : Shape, Base()
+// ===== file: Child.java =====
+class Child extends Outline {} //~ J13008 through-abstract-superclass
+class Done extends Outline {
+    public int area() { return 1; }
+}
+
+## Diagnostics
+  (count: 1)
+J13008    AbstractMethodNotImplemented         'Child' is not abstract and does not override abstract method 'area' in 'Shape'. Implement 'area', or declare 'Child' abstract.  8:1..8:12     "class Child"

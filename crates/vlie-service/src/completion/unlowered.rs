@@ -81,7 +81,7 @@ pub(super) fn labeled_this_class<'db>(
 /// a body, or a local class declaration. The body of such a class has no
 /// lowered expression until it holds a complete one, so the class is found
 /// by its declaration, not by the code inside it.
-fn declared_inner_class<'db>(
+pub(super) fn declared_inner_class<'db>(
     db: &'db dyn Db,
     bodies: &[FunctionLoc<'db>],
     node: &SyntaxNode,

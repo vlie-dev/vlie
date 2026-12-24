@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_def::{ClassKind, ClassViewKey, DeclKind, MemberDeclKind, Modifiers, Name, Visibility};
-use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
+use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
 
 use super::source_class;
 
@@ -228,9 +228,14 @@ fn known_supertypes<'db>(
     if !supers.complete {
         return supers;
     }
+    let java = |file| {
+        db.lookup_file(file)
+            .is_some_and(|source| source.language(db) == Language::Java)
+    };
+    // Kotlin writes its superclass and interfaces in one list, in any order.
     let item = match t.origin(db) {
-        DeclOrigin::Source(_) => source_class(db, view, t),
-        DeclOrigin::Local { .. } => vlie_hir::local_class_item(db, t),
+        DeclOrigin::Source(file) if java(file) => source_class(db, view, t),
+        DeclOrigin::Local { file, .. } if java(file) => vlie_hir::local_class_item(db, t),
         _ => None,
     };
     // javac drops a supertype a class names in the wrong clause once it

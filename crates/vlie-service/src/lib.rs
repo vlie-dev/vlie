@@ -63,6 +63,7 @@ pub mod inlay_hints;
 pub mod inline_values;
 pub mod lenses;
 pub mod library;
+mod member_stub;
 pub mod moniker;
 pub mod navigation;
 pub mod on_type;
@@ -153,8 +154,8 @@ pub use workspace_symbols::{
 };
 
 pub use completion::{
-    CompletionItem, CompletionKind, Completions, InlineSuggestion, completion, inline_completion,
-    inline_suggestion,
+    CompletionItem, CompletionKind, Completions, InlineSuggestion, OverrideInsertion, completion,
+    inline_completion, inline_suggestion, override_insertion,
 };
 pub use formatting::{
     FormatOptions, IndentStyle, TextEdit as FormatTextEdit, format, format_range,
@@ -168,6 +169,7 @@ pub use implementation::{
     implementation, implementations, overridden, overriders, type_definition,
 };
 pub use imports::import_transaction;
+pub use member_stub::MemberStub;
 pub use moniker::{MONIKER_SCHEME, Moniker, MonikerKind, MonikerUnique, moniker};
 pub use navigation::{Destination, NavTarget, definition, name_at, symbol_at};
 pub use references::{

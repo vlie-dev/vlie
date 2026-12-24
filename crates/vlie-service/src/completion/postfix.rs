@@ -168,6 +168,7 @@ pub(super) fn items<'db>(
             snippet: Some(template.snippet.replace("{}", &escaped)),
             insert: Some(template.plain.replace("{}", written)),
             remove: Some(remove),
+            stub: None,
             score: FIRST_SCORE - rank,
             ..simple_item(template.label.to_owned(), CompletionKind::Snippet)
         })

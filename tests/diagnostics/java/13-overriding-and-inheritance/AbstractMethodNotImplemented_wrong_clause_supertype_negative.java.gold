@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f87551a325dd8eae compiler.err.no.intf.expected.here@5:21
+interface Shape {
+    int area();
+}
+class Child extends Shape {} //~ J14030 interface-in-extends
+
+## Diagnostics
+  (count: 1)
+J14030    NoInterfaceExpected                  'Shape' is an interface, not a class. Use 'implements Shape' instead of 'extends'.  5:21..5:26    "Shape"

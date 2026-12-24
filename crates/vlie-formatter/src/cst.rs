@@ -437,6 +437,10 @@ pub(crate) fn needs_space_between_elements(
     {
         return true;
     }
+    // Space after the `...` of a variable-arity parameter before its name.
+    if pk == SyntaxKind::ELLIPSIS && is_word_like(nk) {
+        return true;
+    }
     // Space after `]` before a word (e.g. `int[] args`).
     if pk == SyntaxKind::R_BRACKET && is_word_like(nk) {
         return true;

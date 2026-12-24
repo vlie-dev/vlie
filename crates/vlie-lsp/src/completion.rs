@@ -22,7 +22,7 @@ use gen_lsp_types::{
     Command, CompletionItem, CompletionItemKind, CompletionItemTag, CompletionItemTextEdit,
     CompletionList, CompletionRequest, CompletionResolveRequest, CompletionResponse, Documentation,
     InlineCompletionItem, InlineCompletionRequest, InlineCompletionResponse, InsertText,
-    InsertTextFormat, MarkupContent, MarkupKind, TextEdit,
+    InsertTextFormat, InsertTextMode, MarkupContent, MarkupKind, TextEdit,
 };
 use vlie_service::CompletionKind;
 
@@ -118,7 +118,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let replace = text.range(found.replace);
                 let mut convert = Converter::new(db, &uris, text.encoding);
                 let mut items = Vec::with_capacity(found.items.len());
-                for (rank, item) in found.items.into_iter().enumerate() {
+                for (rank, mut item) in found.items.into_iter().enumerate() {
                     if cancel.is_cancelled() {
                         return Ok(None);
                     }
@@ -130,6 +130,14 @@ pub fn register(router: &mut Router<ServerState>) {
                             tooltip: None,
                         })
                     });
+                    // An override stub is laid out by the file's settings.
+                    let stub = item.stub.is_some().then(|| {
+                        vlie_service::override_insertion(db, file, found.replace, &item, &options)
+                    });
+                    if let Some(Some(stub)) = &stub {
+                        item.snippet = Some(stub.snippet.clone());
+                        item.insert = Some(stub.text.clone());
+                    }
                     let snippet = item.snippet.filter(|_| snippets);
                     let new_text = snippet
                         .clone()
@@ -212,6 +220,9 @@ pub fn register(router: &mut Router<ServerState>) {
                         })),
                         additional_text_edits: (!edits.is_empty()).then_some(edits),
                         command: accepted,
+                        // A stub's continuation lines are relative to the
+                        // line it starts.
+                        insert_text_mode: stub.map(|_| InsertTextMode::AdjustIndentation),
                         data,
                         ..CompletionItem::default()
                     });
@@ -675,6 +686,39 @@ mod tests {
         let inline = wire.response(2).await;
         let suggested = inline["result"][0]["insertText"].as_str();
         assert!(suggested.is_none_or(|t| !t.contains("flag")), "{inline}");
+    }
+
+    /// REQ-8774: an override stub's text edit inserts the whole method, its
+    /// continuation lines adjusted to the line, and a second edit deletes the
+    /// modifiers it replaces.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_override_stub_inserts_the_declaration() {
+        let mut wire = Wire::serve(|_| {});
+        wire.initialize_full(json!({})).await;
+        let text = "class A implements Runnable {\n    public ru\n}\n";
+        open(&mut wire, "file:///comp/A.java", "java", text).await;
+        wire.wait_for_usage_collection().await;
+        wire.send_request(
+            1,
+            "textDocument/completion",
+            json!({"textDocument": {"uri": "file:///comp/A.java"}, "position": after(text, "public ru")}),
+        )
+        .await;
+        let answer = wire.response(1).await;
+        let items = answer["result"]["items"].as_array().expect("an item list");
+        let stub = items
+            .iter()
+            .find(|item| item["label"] == "run")
+            .unwrap_or_else(|| panic!("no run stub: {answer}"));
+        assert_eq!(stub["insertTextMode"], json!(2), "{stub}");
+        assert_eq!(
+            stub["textEdit"]["newText"],
+            "@Override\npublic void run() {\n    throw new UnsupportedOperationException();\n}",
+            "{stub}"
+        );
+        let removal = &stub["additionalTextEdits"][0];
+        assert_eq!(removal["range"]["start"], at(text, "public"), "{stub}");
+        assert_eq!(removal["range"]["end"], after(text, "public "), "{stub}");
     }
 
     /// REQ-1355: two spellings of one document's URI, `file:///` and
