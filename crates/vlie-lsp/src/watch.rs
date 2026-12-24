@@ -22,6 +22,7 @@ use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gen_lsp_types::{
@@ -86,6 +87,18 @@ pub(crate) struct Watch {
     /// The changes reported while indexing reads the workspace, which are
     /// replayed once the scan is installed (REQ-8633).
     buffered: Vec<RawFileEvent>,
+    /// Polls trust for the current watch generation.
+    trust_check: Option<tokio::task::JoinHandle<()>>,
+    /// Installed extension decision shared with the polling task.
+    extension_trust: Arc<AtomicBool>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        if let Some(task) = self.trust_check.take() {
+            task.abort();
+        }
+    }
 }
 
 impl Default for Watch {
@@ -103,6 +116,8 @@ impl Default for Watch {
             inputs: Arc::default(),
             input_watch: InputWatch::default(),
             buffered: Vec::new(),
+            trust_check: None,
+            extension_trust: Arc::default(),
         }
     }
 }
@@ -125,6 +140,19 @@ impl Watch {
         self.native = None;
         self.scanner = None;
         self.sink = None;
+        if let Some(task) = self.trust_check.take() {
+            task.abort();
+        }
+    }
+
+    /// The trust decision currently installed in the database.
+    pub(crate) fn extension_trust(&self) -> bool {
+        self.extension_trust.load(Ordering::Acquire)
+    }
+
+    /// Remember the trust decision currently installed in the database.
+    pub(crate) fn set_extension_trust(&self, trusted: bool) {
+        self.extension_trust.store(trusted, Ordering::Release);
     }
 
     /// Hold `events` for replay after the scan lands, coalesced so a file
@@ -277,10 +305,12 @@ pub(crate) fn refresh_config_watch(state: &mut ServerState) {
     }
 }
 
+/// Resume background source scanning and trust monitoring for the installed database.
 pub(crate) fn start_scanner(state: &mut ServerState) {
     if let Some(sink) = state.watch.sink.clone() {
         spawn_background_scanner(state, sink);
     }
+    start_trust_checks(state);
 }
 
 /// Replay the changes reported while indexing read the workspace, now that
@@ -641,9 +671,66 @@ pub(crate) fn watch_inputs(state: &mut ServerState, inputs: Vec<Arc<BuildInputs>
     before != now
 }
 
+/// Maximum polling delay for noticing a grant or revocation while idle.
+const TRUST_CHECK_INTERVAL: Duration = Duration::from_secs(1);
+
+/// A periodic check of the external per-user trust list.
+struct TrustCheck {
+    generation: u64,
+}
+
+/// Poll the external trust list off the server loop and wake it only when
+/// the installed decision differs from the current decision.
+fn start_trust_checks(state: &mut ServerState) {
+    if state.client_trust != vlie_project::TrustPolicy::UserList || state.project_config().is_none()
+    {
+        return;
+    }
+    let Some(root) = state.roots.first().cloned() else {
+        return;
+    };
+    if let Some(task) = state.watch.trust_check.take() {
+        task.abort();
+    }
+    let client = state.client.clone();
+    let config_dir = state
+        .trust_config_dir
+        .clone()
+        .or_else(vlie_common::user_config_dir);
+    let installed = state.watch.extension_trust.clone();
+    let generation = state.watch.generation;
+    state.watch.trust_check = Some(tokio::spawn(async move {
+        let mut ticks = tokio::time::interval(TRUST_CHECK_INTERVAL);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticks.tick().await;
+            let root = root.clone();
+            let config_dir = config_dir.clone();
+            let Ok(trusted) = tokio::task::spawn_blocking(move || {
+                vlie_project::is_workspace_trusted_in(&root, config_dir.as_deref())
+            })
+            .await
+            else {
+                return;
+            };
+            if trusted != installed.load(Ordering::Acquire)
+                && client.emit(TrustCheck { generation }).is_err()
+            {
+                return;
+            }
+        }
+    }));
+}
+
 /// Register the handlers of the server's own watcher and scanner.
 pub(crate) fn register(router: &mut Router<ServerState>) {
     router
+        .event::<TrustCheck>(|state, check| {
+            if check.generation == state.watch.generation && state.refresh_extension_trust() {
+                crate::delivery::configuration_changed(state);
+            }
+            ControlFlow::Continue(())
+        })
         .event::<DiskChanged>(|state, changed| {
             disk_changed(state, changed);
             ControlFlow::Continue(())
@@ -1043,15 +1130,98 @@ mod tests {
         let native = state.watch.native.is_some();
         assert!(native);
 
-        let refused = vlie_workspace::apply_extensions(
+        let vlie_workspace::ExtensionReport { refused, skipped } = vlie_workspace::apply_extensions(
             &mut state.db,
             &vlie_project::Config::default(),
             &root,
+            vlie_workspace::ExtensionTrust::Trusted,
         );
+        assert!(skipped.is_empty());
         assert!(refused.is_empty(), "{refused:?}");
         indexed(&mut state);
         assert!(state.watch.config.read().covers(&own));
         assert!(state.watch.native.is_some(), "the watcher kept running");
+    }
+
+    #[tokio::test]
+    async fn changing_user_trust_reloads_extensions_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let config = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            other.path().join(".vlie.toml"),
+            "[lint.rules]\nJ50001 = \"hint\"\n",
+        )
+        .unwrap();
+        let extension = root.join(".vlie/extensions/own");
+        std::fs::create_dir_all(&extension).unwrap();
+        std::fs::write(
+            extension.join("vlie-extension.toml"),
+            r#"[extension]
+id = "own"
+version = "1.0.0"
+api = ">=1.5, <2.0"
+kinds = ["plugin"]
+[plugin]
+entry = "main.star"
+config = ["own.config"]
+[enable]
+always = true
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            extension.join("main.star"),
+            "PLUGIN = plugin(annotations = [], members = lambda cls: [])",
+        )
+        .unwrap();
+        let mut state =
+            ServerState::for_test().with_trust_config_dir(Some(config.path().to_path_buf()));
+        state.roots = vec![root.clone(), other.path().to_path_buf()];
+        assert!(state.reload_project_configs(|_| true));
+        let diagnostics = state.db.diagnostics_configs().to_vec();
+        assert_eq!(diagnostics.len(), 2);
+        let has_config =
+            |state: &ServerState| state.watch.config.read().covers(&root.join("own.config"));
+        assert!(!has_config(&state));
+        vlie_project::trust_workspace_in(&root, Some(config.path())).unwrap();
+        // A configuration event wins the race with the trust monitor.
+        let config_path = root.join(".vlie.toml");
+        std::fs::write(&config_path, "").unwrap();
+        files_changed(&mut state, [(config_path, vlie_vfs::ChangeKind::Created)]);
+        assert!(has_config(&state));
+        assert!(!state.refresh_extension_trust());
+        assert!(
+            state.db.diagnostics_configs() == diagnostics.as_slice(),
+            "grant preserves the per-folder diagnostic inputs"
+        );
+        vlie_project::revoke_workspace_in(&root, Some(config.path())).unwrap();
+        assert!(state.refresh_extension_trust());
+        assert!(!has_config(&state));
+        assert!(
+            state.db.diagnostics_configs() == diagnostics.as_slice(),
+            "revocation preserves the per-folder diagnostic inputs"
+        );
+    }
+
+    #[tokio::test]
+    async fn trust_monitor_resumes_when_indexing_leaves_the_previous_database() {
+        let root = tempfile::tempdir().unwrap();
+        let config = tempfile::tempdir().unwrap();
+        let mut state =
+            ServerState::for_test().with_trust_config_dir(Some(config.path().to_path_buf()));
+        state.roots = vec![root.path().to_path_buf()];
+        assert!(state.reload_project_configs(|_| true));
+        indexed(&mut state);
+        assert!(state.watch.trust_check.is_some());
+
+        // Indexing stops the old monitor. An unsuccessful scan keeps the
+        // installed inputs and restarts the scanner and monitor.
+        begin(&mut state);
+        assert!(state.watch.trust_check.is_none());
+        start_scanner(&mut state);
+        assert!(state.watch.trust_check.is_some());
     }
 
     /// A scanner of an earlier generation gets no snapshot, so it stops.

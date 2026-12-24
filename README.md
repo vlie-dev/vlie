@@ -156,6 +156,18 @@ vlie sync --trust --project-dir /path/to/project
 vlie check --no-sync /path/to/project
 ```
 
+Workspace processors under `.vlie/extensions/` require workspace trust.
+For a workspace you trust, grant consent without running a build,
+including in CI:
+
+```sh
+vlie trust --grant /path/to/project
+vlie check --no-sync /path/to/project
+```
+
+Until trust is granted, diagnostics about generated members may be
+incorrect. Use `vlie trust --revoke /path/to/project` to revoke consent.
+
 When the language server opens a Maven or Gradle folder that was never
 synced, it asks to sync it. With `vlie.sync` set to `"automatic"`, a
 trusted folder syncs at once.
@@ -193,7 +205,7 @@ options, classpaths, and source roots, including generated sources
 exposed by the build. Gradle sync uses the project's wrapper when
 present and works with older releases such as Gradle 5.5 and 6.0 on a
 compatible JDK. Vlie then analyzes the model natively. Trust grants are
-per workspace and can be listed or revoked with `vlie trust`.
+per workspace and can be granted, listed, or revoked with `vlie trust`.
 
 The sync also captures the diagnostics the build's own javac reports,
 such as an annotation processor's messages, into `.vlie/captured.json`.

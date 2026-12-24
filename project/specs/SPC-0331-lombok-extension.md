@@ -43,9 +43,9 @@ The extension lives in `extensions/lombok/` and is compiled into the
   `library_versions = ">=1.18.0, <1.19.0"` (parsed and validated by
   `Manifest::parse`; activation checks `processor`)
 
-Activation follows `SPC-0330` (`REQ-1446`). A project can override the
-bundled extension by placing its own extension with `id = "lombok"`
-under `.vlie/extensions/`.
+Activation follows `SPC-0330` (`REQ-1446`). A trusted project can
+override the bundled extension by placing its own extension with
+`id = "lombok"` under `.vlie/extensions/`.
 
 ## Behaviour
 

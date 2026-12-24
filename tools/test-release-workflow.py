@@ -235,6 +235,8 @@ if sys.argv[1] == "check":
         assert Path(name).is_file()
         if mode != "missing-cli" or name != "KotlinSmoke.kt":
             print(json.dumps({"file": name, "code": code, "severity": "error"}))
+    if mode == "skipped-extensions":
+        print(json.dumps({"skipped_extensions": ["own"], "message": "Workspace extensions skipped"}))
     sys.exit(2 if mode == "cli-exit" else 1)
 
 assert sys.argv[1:] == ["lsp"]
@@ -307,6 +309,10 @@ sys.exit(3 if mode == "lsp-exit" else 0)
         result = self.smoke()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("LSP initialize, diagnostics, and shutdown passed", result.stdout)
+
+    def test_skipped_extension_notice_is_not_a_diagnostic(self):
+        result = self.smoke("skipped-extensions")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_fails_when_the_binary_panics_during_initialize(self):
         result = self.smoke("initialize-crash")

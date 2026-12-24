@@ -1697,6 +1697,34 @@ fn watch_initial_report(root: &std::path::Path, args: &[&str]) -> Vec<serde_json
     Watch::start(root, args).drain()
 }
 
+/// REQ-3212 and REQ-7514: a watch's initial JSON report includes the
+/// skipped-extension notice alongside the classpath advisory.
+#[test]
+fn check_watch_reports_skipped_extensions_in_initial_json() {
+    let tmp = tempfile::tempdir().unwrap();
+    let extension = tmp.path().join(".vlie/extensions/own");
+    std::fs::create_dir_all(&extension).unwrap();
+    std::fs::write(extension.join("vlie-extension.toml"), "").unwrap();
+    std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
+    let report = watch_initial_report(tmp.path(), &["--no-sync"]);
+    assert_eq!(report.len(), 2, "{report:?}");
+    assert_eq!(report[0]["code"], "J33061");
+    let notice = &report[1];
+    assert_eq!(notice["skipped_extensions"].as_array().unwrap().len(), 1);
+    assert!(
+        notice["skipped_extensions"][0]
+            .as_str()
+            .unwrap()
+            .ends_with("own")
+    );
+    assert!(
+        notice["message"]
+            .as_str()
+            .unwrap()
+            .contains("trust --grant")
+    );
+}
+
 fn file_name_of(diagnostic: &serde_json::Value) -> String {
     diagnostic["file"]
         .as_str()

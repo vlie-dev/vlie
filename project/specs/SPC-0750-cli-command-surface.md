@@ -214,7 +214,7 @@ Invoking `vlie` with no subcommand prints the same version line as
 | `vlie fmt`         | Format Java and Kotlin source files (files, directories, globs, stdin) with the `[format]` settings of the nearest `.vlie.toml` and `.editorconfig` of each file (`SPC-0770`) |
 | `vlie sync`        | Extract Gradle or Maven project model into `.vlie/project.json`                                                                                                               |
 | `vlie init`        | Write a commented default `.vlie.toml` in the current directory (`REQ-8862`)                                                                                                  |
-| `vlie trust`       | List or revoke trusted workspaces in the per-user trust list                                                                                                                  |
+| `vlie trust`       | List, grant or revoke trusted workspaces in the per-user trust list                                                                                                           |
 | `vlie doctor`      | Report workspace setup and model health                                                                                                                                       |
 | `vlie lsp`         | Serve LSP over stdio, or emit editor settings JSON Schema                                                                                                                     |
 | `vlie mcp`         | Hidden Model Context Protocol server over stdio                                                                                                                               |
@@ -403,8 +403,15 @@ classpath archive. Otherwise the prefetch runs beside analysis
    `J33061`–`J33062`) are appended, and item trees are persisted back to
    the store.
 2. **Reporting:** Writes progress, timing breakdown, and worker-count
-   origin (`REQ-3209`) to stderr, and writes only the formatted
-   diagnostic payload to stdout.
+   origin (`REQ-3209`) to stderr, and writes the formatted diagnostic
+   payload to stdout, including a skipped-extension notice in JSON
+   output when applicable.
+
+Untrusted workspace extensions are skipped, with one stderr warning
+naming the directories and the grant command, including under quiet
+mode. The warning states that diagnostics about generated members may be
+wrong. JSON check output includes a line with a `skipped_extensions`
+array and a `message` field. Exit status follows diagnostics.
 
 #### Concurrency rules
 
@@ -586,16 +593,17 @@ underlying filesystem and TOML parse causes are shown.
 | Invocation                  | Behavior                                                                                                   |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `vlie trust`                | Print each trusted workspace root and its ISO-8601 UTC grant timestamp (`<root>\t<trusted_at>`) on stdout. |
+| `vlie trust --grant [DIR]`  | Record trust for the canonical root of `DIR` (default: current directory) without starting a build.        |
 | `vlie trust --revoke [DIR]` | Remove the canonical root of `DIR` (default: current directory) from the per-user trust list.              |
 
-Listing and revoking differ in what they need. Listing names no
+Listing and trust mutations differ in what they need. Listing names no
 workspace and decides no trust, so it prints the list at the configured
 path wherever that path lies: with no known configuration directory, or
 no `trust.toml` there yet, it prints nothing and exits `0`, and it fails
-only on a `trust.toml` it can't read or parse. Revoking changes the list
-for one workspace, so it exits `2` when no configuration directory is
-known and when the list's path resolves inside that workspace, and
-leaves the file as it was.
+only on a `trust.toml` it can't read or parse. Granting or revoking
+changes the list for one workspace, so each exits `2` when no
+configuration directory is known and when the list's path resolves
+inside that workspace, and leaves the file as it was.
 
 ### `vlie lsp [OPTIONS]`
 
@@ -829,7 +837,7 @@ formatted text; it carries no diagnostic code and no `error:` prefix
 | `vlie fmt`     | Formatting succeeded, or `--check` found all files formatted (`REQ-3203`)                                                                           | `--check` found one or more unformatted files (`REQ-3203`)                                   | Invalid CLI arguments, a malformed `.vlie.toml` or invalid `[format]` value (`REQ-3314`), missing/unsupported paths, `--stdin` with neither `--language` nor a `--stdin-filepath` whose extension names a language, `--stdin` with `--organize-imports`, I/O error, or `git` error (`REQ-3203`)                                                                                                                                                                                   |
 | `vlie sync`    | `.vlie/project.json` written                                                                                                                        | —                                                                                            | Sync failure that leaves no model (`REQ-0729`, `REQ-3204`), untrusted workspace refusal (`REQ-0669`), trust-list error, invalid `clap` arguments, or worker panic                                                                                                                                                                                                                                                                                                                 |
 | `vlie init`    | `.vlie.toml` written                                                                                                                                | —                                                                                            | `.vlie.toml` already exists, the file or current directory is not writable, invalid `clap` arguments (including a `--build-system` other than `gradle` or `maven`), or worker panic                                                                                                                                                                                                                                                                                               |
-| `vlie trust`   | Trust list printed, including an empty one when no config dir or `trust.toml` exists; root revoked or already absent                                | —                                                                                            | Listing: unreadable or malformed `trust.toml`. Revoking: missing config dir, in-workspace trust path, unresolvable `DIR`, unreadable or malformed `trust.toml`. Either: invalid `clap` arguments or worker panic                                                                                                                                                                                                                                                                  |
+| `vlie trust`   | Trust list printed, including an empty one when no config dir or `trust.toml` exists; root granted, revoked or already absent                       | —                                                                                            | Listing: unreadable or malformed `trust.toml`. Granting or revoking: missing config dir, in-workspace trust path, unresolvable `DIR`, unreadable or malformed `trust.toml`, trust-list write failure. Either: invalid `clap` arguments (including combining `--grant` with `--revoke`) or worker panic                                                                                                                                                                            |
 | `vlie doctor`  | Workspace report written, regardless of section statuses                                                                                            | —                                                                                            | Invalid arguments or workspace directory, output failure, or worker panic                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `vlie lsp`     | Clean `shutdown` followed by `exit`, or `--settings-schema`                                                                                         | `exit` without `shutdown`, stdin EOF, client process death, or transport failure             | Invalid `clap` arguments or worker panic                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `vlie mcp`     | Clean input EOF after cancelling outstanding calls                                                                                                  | —                                                                                            | Invalid CLI arguments, invalid workspace directory, transport failure (including a closed stdout pipe on Unix), or worker panic                                                                                                                                                                                                                                                                                                                                                   |

@@ -129,7 +129,7 @@ preserves the root project's existing `.vlie/project.json` and
 
 ```text
 vlie sync [--project-dir <dir>] [--build-system gradle|maven] [--offline] [--verbose] [--build] [--resync] [--trust]
-vlie trust [--revoke [<dir>]]
+vlie trust [--grant [<dir>] | --revoke [<dir>]]
 vlie check [--no-sync] [<project-dir>]
 ```
 
@@ -252,9 +252,12 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   `refusal_message`:
   `vlie: this workspace isn't trusted, so its <Gradle|Maven> build won't run; run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model`.
   The CLI prints this message to stderr and exits `2`. Granting and
-  revoking trust are CLI-only (`vlie sync --trust`, `vlie trust`,
-  `vlie trust --revoke [<dir>]`); `vlie-starlark` exposes no trust-grant
-  or trust-mutation host function.
+  revoking trust are CLI-only (`vlie sync --trust`,
+  `vlie trust --grant [DIR]`, `vlie trust --revoke [DIR]`). The grant
+  command records trust without starting a build. Workspace extension
+  loading uses the same trust list for CLI analysis and the client trust
+  policy for LSP (SPC-0330); `vlie-starlark` exposes no trust-grant or
+  trust-mutation host function.
 
 ### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/freshness.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/mod.rs`)
 

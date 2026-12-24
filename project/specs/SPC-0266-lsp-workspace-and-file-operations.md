@@ -140,18 +140,25 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   `SPC-0770`). A malformed `.vlie.toml` is shown once per configuration
   file via `window/showMessage`, including when several folders share
   it. Defaults apply to the affected folders and a successful load
-  clears the notice. Changing an extension config file (such as
-  `lombok.config` or its imported paths) reloads `ExtensionConfigFiles`,
-  updates watchers if imports changed, and refreshes diagnostics.
+  clears the notice. When client trust is unspecified, the server checks
+  the first folder’s per-user trust decision each second in a background
+  task, waking the main loop only when the installed extension trust
+  differs. A changed decision reloads extensions in place, refreshes
+  configuration watchers and diagnostics, and warns once per folder and
+  session about skipped extensions (REQ-0792). Changing an extension
+  config file (such as `lombok.config` or its imported paths) reloads
+  `ExtensionConfigFiles`, updates watchers if imports changed, and
+  refreshes diagnostics.
 
 ### File watchers (`watch.rs::begin`, `watch_natively`, `spawn_background_scanner`)
 
 - **Configuration coverage (`REQ-1497`, `REQ-9950`)**: Watchers start
   before indexing loads extensions, so they cover the configuration
   names listed by the bundled host manifests at first.
-  `refresh_config_watch` runs when indexing ends, when an interrupted
-  first scan installs settings, when an extension configuration import
-  changes, and on `.vlie.toml` events. It compares the extension
+  `refresh_config_watch` runs when indexing installs configurations and
+  when indexing ends, when an interrupted first scan installs settings,
+  when an extension configuration import changes, on `.vlie.toml`
+  events, and when extension trust changes. It compares the extension
   configuration names and files and the active external project
   configuration files with the shared watch coverage. Folder globs cover
   project configuration files inside workspace folders. A newly active
@@ -211,9 +218,9 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   the disk after those changes. A scan that ends without installing, a
   failed one or one cancelled over a database that is already fully
   indexed, leaves that database, so the main loop replays the buffer
-  onto it and starts the background scanner again. A client that
-  registers watchers answers asynchronously, and the scan never waits
-  for it.
+  onto it and starts the background scanner and trust monitor again. A
+  client that registers watchers answers asynchronously, and the scan
+  never waits for it.
 - **Background scanner and batching**: In both dynamic-watcher and
   native-watcher modes, `watch::indexed` spawns, once indexing has
   installed the classpath, `vlie_vfs::BackgroundScanner` over

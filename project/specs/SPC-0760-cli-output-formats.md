@@ -2,7 +2,7 @@
 id: SPC-0760
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-3212,
@@ -94,10 +94,11 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   Passing `--quiet` / `-q` suppresses non-error progress, timing,
   worker-count, and summary lines on stderr while preserving errors on
   stderr and diagnostic output on stdout or `--output`. Every output
-  format is a pure formatter over diagnostics whose rendered payload
-  alone goes to stdout (or `--output`). Redirecting stdout to a file
-  under the default `text` format omits the summary line, which callers
-  read from stderr.
+  format renders diagnostics, and JSON also renders the
+  skipped-extension notice, with the selected format’s payload alone
+  going to stdout (or `--output`). Redirecting stdout to a file under
+  the default `text` format omits the summary line, which callers read
+  from stderr.
 - **Severity vocabulary**: All formats share the four-level LSP
   vocabulary `error`, `warning`, `information`, and `hint`
   (`severity_plain_label` in `crates/vlied/src/output.rs`), matching
@@ -147,9 +148,9 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   root descriptor and its owner key when available. `vlie check`
   evaluates `-Werror` over the diagnostics of the analyzed file set.
 - **Schema stability (`REQ-3212`, `REQ-8860`)**: Machine-readable
-  formats (`compact`, `json`, `sarif`, `agent`) keep their schemas
-  stable across minor versions, guarded by exact field-key snapshot
-  tests in `crates/vlied/src/output/tests.rs` and
+  formats (`compact`, `json`, `sarif`, `agent`) keep their diagnostic
+  schemas stable across minor versions, guarded by exact field-key
+  snapshot tests in `crates/vlied/src/output/tests.rs` and
   `crates/vlied/src/agent.rs`.
 
 ### `text` (default)
@@ -247,6 +248,13 @@ rendering. The MCP session carries the object unchanged in
 `structuredContent.diagnostics` and presents the text in a corresponding
 content block. Its output bound retains or omits each pair as a unit
 (`REQ-0746`, `SPC-0750`).
+
+JSON output consists of diagnostic objects and, when workspace
+extensions are skipped for lack of trust, one notice object with
+`skipped_extensions` (an array of extension directory paths) and
+`message` (the workspace trust notice). Consumers distinguish the notice
+by the `skipped_extensions` field and exclude it from diagnostic counts.
+A watch includes this line in its initial report.
 
 ### `sarif` (SARIF 2.1.0)
 

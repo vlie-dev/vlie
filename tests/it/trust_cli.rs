@@ -871,3 +871,133 @@ fn a_check_that_answers_from_a_stale_model_reports_it() {
     assert_eq!(reported(&cached), 1, "a cached failure: {cached}");
     assert_eq!(runs(), 3);
 }
+
+/// Granting trust records consent without invoking the workspace build.
+#[cfg(unix)]
+#[test]
+fn grant_without_build_and_reject_inside_workspace() {
+    let xdg = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    write_fake_gradle_workspace(ws.path(), None);
+    let grant = |config: &Path| {
+        vlie_with_config(config)
+            .args(["trust", "--grant"])
+            .arg(ws.path())
+            .output()
+            .unwrap()
+    };
+    assert!(!grant(&ws.path().join("config")).status.success());
+    assert!(grant(xdg.path()).status.success());
+    assert!(!ws.path().join("sync-count.log").exists());
+    assert!(!ws.path().join(".vlie/project.json").exists());
+    let listed = vlie_with_config(xdg.path()).arg("trust").output().unwrap();
+    assert!(
+        String::from_utf8_lossy(&listed.stdout)
+            .contains(ws.path().canonicalize().unwrap().to_str().unwrap())
+    );
+}
+
+#[test]
+fn check_reports_skipped_workspace_extensions_until_granted() {
+    let xdg = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let root = ws.path();
+    let extension = root.join(".vlie/extensions/own");
+    fs::create_dir_all(&extension).unwrap();
+    fs::create_dir_all(root.join("p")).unwrap();
+    // A complete project model keeps unresolved-member diagnostics enabled.
+    let model = serde_json::json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
+        "dependencies": []
+    }]});
+    fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    fs::write(
+        root.join("p/Good.java"),
+        "package p; @interface Gen {} @Gen class Good { int value() { return generated(); } }",
+    )
+    .unwrap();
+    fs::write(
+        extension.join("vlie-extension.toml"),
+        r#"[extension]
+id = "own"
+version = "1.0.0"
+api = ">=1.5, <2.0"
+kinds = ["plugin"]
+[plugin]
+entry = "main.star"
+[enable]
+always = true
+"#,
+    )
+    .unwrap();
+    fs::write(
+        extension.join("main.star"),
+        r#"PLUGIN = plugin(annotations = ["p.Gen"], members = lambda cls: [method("generated", primitive_type("int"))])"#,
+    )
+    .unwrap();
+    let check = |config: &Path| {
+        vlie_with_config(config)
+            .args(["check", "--no-sync", "--quiet", "--format", "json"])
+            .arg(root)
+            .output()
+            .unwrap()
+    };
+    let assert_skipped = |out: std::process::Output| {
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("trust --grant"), "{stderr}");
+        assert!(stderr.contains("generated members"), "{stderr}");
+        assert!(stderr.contains("own"), "{stderr}");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let lines: Vec<serde_json::Value> = stdout
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(
+            lines.iter().any(|line| line["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("generated"))
+                && line.get("code").is_some()),
+            "{stdout}"
+        );
+        let notices: Vec<_> = lines
+            .iter()
+            .filter(|line| line.get("skipped_extensions").is_some())
+            .collect();
+        assert_eq!(notices.len(), 1, "{stdout}");
+        let notice = notices[0];
+        assert_eq!(notice["skipped_extensions"].as_array().unwrap().len(), 1);
+        assert!(
+            stderr.contains(notice["message"].as_str().unwrap()),
+            "{stderr}"
+        );
+        assert!(!notice["message"].as_str().unwrap().contains("editor trust"));
+    };
+    assert_skipped(check(xdg.path()));
+    let trust = |flag: &str| {
+        assert!(
+            vlie_with_config(xdg.path())
+                .args(["trust", flag])
+                .arg(root)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    };
+    trust("--grant");
+    let granted = check(xdg.path());
+    assert!(granted.status.success(), "{granted:?}");
+    assert!(granted.stdout.is_empty(), "{granted:?}");
+    let inside = root.join("config/vlie");
+    fs::create_dir_all(&inside).unwrap();
+    fs::copy(
+        xdg.path().join("vlie/trust.toml"),
+        inside.join("trust.toml"),
+    )
+    .unwrap();
+    assert_skipped(check(&root.join("config")));
+    trust("--revoke");
+    assert_skipped(check(xdg.path()));
+}

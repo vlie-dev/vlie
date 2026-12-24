@@ -16,8 +16,14 @@ use super::baseline::{
 use super::environment::Environment;
 use super::{CheckCorpusArgs, DiagnosticRecord, ProjectReport, artifact, cache, projects, stats};
 
-/// The shape `vlie check --format json` prints, read into a
-/// [`DiagnosticRecord`].
+/// The workspace extension notice accompanying the diagnostic stream.
+#[derive(Deserialize)]
+struct SkippedExtensions {
+    skipped_extensions: Vec<String>,
+    message: String,
+}
+
+/// The diagnostic shape read into a `DiagnosticRecord`.
 #[derive(Deserialize)]
 struct RawDiagnostic {
     file: String,
@@ -114,8 +120,19 @@ fn run_vlie_check(binary: &Path, dir: &Path, workers: usize) -> Result<CheckRun>
         if line.trim().is_empty() {
             continue;
         }
-        let raw: RawDiagnostic = serde_json::from_str(line)
-            .with_context(|| format!("failed to parse diagnostic line: {line}"))?;
+        let raw: RawDiagnostic = match serde_json::from_str(line) {
+            Ok(raw) => raw,
+            Err(error) => {
+                // A notice is the only other record in the JSON stream. The
+                // CLI prints the same notice to stderr, retained in CheckRun.
+                let notice: SkippedExtensions = serde_json::from_str(line)
+                    .with_context(|| format!("failed to parse diagnostic line: {line}: {error}"))?;
+                if notice.skipped_extensions.is_empty() || notice.message.is_empty() {
+                    bail!("empty skipped-extension notice: {line}");
+                }
+                continue;
+            }
+        };
         // The engine applies the floor now, so this only guards against an
         // older binary on the PATH.
         if raw.severity != "error" {
@@ -661,6 +678,24 @@ fn apply_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn corpus_check_accepts_skipped_extension_notices() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tempfile::tempdir().unwrap();
+        let binary = tools.path().join("vlie");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(&binary, r#"#!/bin/sh
+printf '%s\n' '{"message":"skipped","skipped_extensions":["own"]}' '{"file":"A.java","code":"J06005","severity":"error","range":{"start":{"line":0}}}'
+exit 1
+"#).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = run_vlie_check(&binary, dir.path(), 1).unwrap();
+        assert_eq!(run.diagnostics.len(), 1);
+        assert_eq!(run.diagnostics[0].code, "J06005");
+        assert_eq!(run.exit_code, 1);
+    }
 
     /// A build that failed is listed apart from one that only left
     /// dependencies unresolved.

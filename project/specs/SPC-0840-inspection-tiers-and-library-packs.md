@@ -112,10 +112,10 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   modifier and annotation changes, `val`/`var`, `@SneakyThrows`,
   `@ExtensionMethod`, `@Delegate`, `@FieldNameConstants`,
   `lombok.config`, and plugin-emitted diagnostics (`J33059`, `J33060`).
-- `crates/vlie-workspace/src/extensions.rs` discovers project extensions
-  under `.vlie/extensions/<dir>/` (rejecting symlinks, oversized files,
-  and duplicate IDs) and applies `.vlie.toml` `[extensions].enable` and
-  `[extensions].disable`.
+- `crates/vlie-workspace/src/extensions.rs` loads trusted project
+  extensions under `.vlie/extensions/<dir>/` (rejecting symlinks,
+  oversized files, and duplicate IDs) and applies `.vlie.toml`
+  `[extensions].enable` and `[extensions].disable`.
 - `crates/vlie-def/src/extensions.rs` activates plugins per Java
   compilation via `[enable].processor` (matching
   `META-INF/services/javax.annotation.processing.Processor`) or
