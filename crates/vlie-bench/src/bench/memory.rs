@@ -22,9 +22,9 @@ const PACKAGES: usize = 500;
 const PAIRS_PER_PACKAGE: usize = 50;
 const FILES: usize = PACKAGES * PAIRS_PER_PACKAGE * 2;
 const EDITS: usize = 100;
-const LSP_LIMIT: u64 = 500_000_000;
+const LSP_LIMIT: u64 = 2_000_000_000;
 /// Allows for full transient analysis waves across the reference workspace.
-const BATCH_LIMIT: u64 = 1 << 30;
+const BATCH_LIMIT: u64 = 4_000_000_000;
 const ANALYSIS_JOBS: &str = "2";
 const CHECKPOINT_TIMEOUT: Duration = Duration::from_secs(600);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -449,9 +449,9 @@ mod tests {
         .unwrap();
         let (rendered, passed) = render_checkpoint("After edits", &sample).unwrap();
         assert!(!passed);
-        assert!(rendered.starts_with("\n### After edits\n\n**FAIL** Server RSS: 500000000 bytes"));
-        assert!(rendered.contains("Server peak through this checkpoint: 500000010 bytes."));
-        assert!(rendered.contains("77 bytes. Unattributed RSS: 499999923 bytes."));
+        assert!(rendered.starts_with("\n### After edits\n\n**FAIL** Server RSS: 2000000000 bytes"));
+        assert!(rendered.contains("Server peak through this checkpoint: 2000000010 bytes."));
+        assert!(rendered.contains("77 bytes. Unattributed RSS: 1999999923 bytes."));
         assert!(rendered.contains("| Query | Memos | Bytes |\n| --- | ---: | ---: |"));
         assert!(rendered.contains("| `query_9` | 10 | 7 |"));
         assert!(!rendered.contains("`query_10`"));

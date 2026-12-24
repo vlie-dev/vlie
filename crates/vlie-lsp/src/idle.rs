@@ -598,8 +598,8 @@ mod tests {
     #[test]
     fn default_pressure_triggers_before_the_server_memory_budget() {
         let mut idle = Idle::default();
-        assert!(!idle.memory_pressure(476 << 20));
-        assert!(idle.memory_pressure(499_999_999));
+        assert!(!idle.memory_pressure(1907 << 20));
+        assert!(idle.memory_pressure(1_999_999_999));
     }
 
     #[tokio::test]

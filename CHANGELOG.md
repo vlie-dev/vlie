@@ -29,6 +29,8 @@ requests) only with an entry under a **Breaking** heading in its section.
   Signing and a trusted timestamp, and the release workflow verifies the
   signed archives before publishing. `tools/verify-windows-release.ps1`
   verifies a downloaded archive.
+- The language server's default `[analysis].memory_limit` is 1907 MiB instead of
+  476 MiB, so it keeps more analysis results in memory on large workspaces.
 
 ### Known issues
 

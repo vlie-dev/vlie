@@ -2,7 +2,7 @@
 id: SPC-0100
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-9460,
@@ -262,11 +262,12 @@ Normal analysis never starts a JVM; only build synchronization (`vlie sync`, tru
 
 ### Product targets
 
-CI enforces the server RSS target on a reference workspace. The local benchmarks measure latency targets and performance on other workspaces (`SPC-0830`).
+CI enforces both RAM targets on a reference workspace. The local benchmarks measure latency targets and performance on other workspaces (`SPC-0830`).
 
 | Target                    | Value                                       |
 | ------------------------- | ------------------------------------------- |
-| Server RAM                | Under 500 MB (`REQ-1476`)                   |
+| Server RAM                | Under 2 GB (`REQ-1476`)                     |
+| Batch check peak RAM      | Under 4 GB (`REQ-1476`)                     |
 | Cold startup              | Under one second (`REQ-1477`)               |
 | Warm interactive response | Under 50 ms (`REQ-1478`)                    |
 | CLI output                | Deterministic (`REQ-1479`)                  |
