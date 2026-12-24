@@ -338,6 +338,14 @@ pub struct InferenceExtras<'db> {
     /// The Java lambdas and method references of the body whose target type
     /// is serializable (filled only where the `serial` lint can report).
     pub serializable_functions: SparseSet<ExprId<'db>>,
+    /// The Kotlin reads of a name whose type a smart cast narrows at that
+    /// read. A cast that is impossible, or that tells the type nothing new,
+    /// is none.
+    pub smart_casts: SparseSet<ExprId<'db>>,
+    /// The local each Kotlin call of a local value names, `g()` or
+    /// `x.block()`. Such a call has no expression for its callee, and
+    /// `call_resolutions` holds functions and members alone.
+    pub value_callees: SparseMap<ExprId<'db>, DefId<'db>>,
     /// The Kotlin function and property bodies whose omitted types the walk
     /// reads, each once, sorted by interned id.
     pub implicit_returns_read: Box<[FunctionLoc<'db>]>,
@@ -434,6 +442,8 @@ impl<'db> InferenceExtras<'db> {
             && self.anonymous_creation_throws.is_empty()
             && self.anonymous_supertypes.is_empty()
             && self.serializable_functions.is_empty()
+            && self.smart_casts.is_empty()
+            && self.value_callees.is_empty()
             && self.implicit_returns_read.is_empty()
             && self.implicit_return_calls.is_empty()
             && self.compound_assign_operators.is_empty()
@@ -643,6 +653,21 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .map_or(&[], |e| e.serializable_functions.as_slice())
+    }
+
+    /// Returns the sorted slice of reads whose type a smart cast narrows
+    /// (see [`InferenceExtras::smart_casts`]).
+    #[inline]
+    pub fn smart_casts(&self) -> &[ExprId<'db>] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |e| e.smart_casts.as_slice())
+    }
+
+    /// Returns the local whose value the call `expr` calls, if it calls one.
+    #[inline]
+    pub fn value_callee(&self, expr: ExprId<'db>) -> Option<&DefId<'db>> {
+        self.extras.as_deref()?.value_callees.get(expr)
     }
 
     /// The Kotlin function and property bodies whose omitted types the walk

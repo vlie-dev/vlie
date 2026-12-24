@@ -1,0 +1,20 @@
+## Source
+// A callee is read before the arguments of its call, so what an argument
+// proves about it comes too late.
+fun local(g: ((Any) -> Unit)?) {
+    g(g!!) //~ K12006
+}
+
+fun value(a: Any) {
+    a(a as String) //~ K06007
+}
+
+fun argumentsKeepTheCast(g: ((Any) -> Unit)?) {
+    g!!
+    g(g)
+}
+
+## Diagnostics
+  (count: 2)
+K12006    KUnsafeImplicitInvokeCall            Implicit 'invoke' on a value of nullable function type '((Any) -> Unit)?'. Use '?.invoke()', assert non-null with '!!', or guard with a null check.  4:5..4:11     "g(g!!)"
+K06007    KFunctionExpected                    Expression 'a' of type 'Any' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  8:5..8:19     "a(a as String)"

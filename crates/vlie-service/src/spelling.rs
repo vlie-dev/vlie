@@ -292,6 +292,7 @@ pub fn resolutions<'db>(
         inference.method_ref_resolution(expr),
         inference.call_resolutions.get(expr),
         inference.constructor_resolution(expr),
+        inference.value_callee(expr),
     ]
     .into_iter()
     .flatten()

@@ -167,10 +167,12 @@ pub(super) fn infer_path<'db>(
         if is_implicit_lambda_it(ctx, expr_id, name)
             && let Some(ty) = super::receivers::implicit_lambda_param(ctx, expr_id)
         {
-            return InferTy::Resolved(match super::resolve_narrow_target(ctx, expr_id) {
+            let narrowed = match super::resolve_narrow_target(ctx, expr_id) {
                 Some(it) => ctx.refinements.narrowed_type_target(&it, ty, ctx.db),
                 None => ty,
-            });
+            };
+            note_smart_cast(ctx, expr_id, ty, narrowed);
+            return InferTy::Resolved(narrowed);
         }
         if let Some((resolved, ty)) =
             super::extension_property::before(ctx, expr_id, name, &candidates)
@@ -429,8 +431,14 @@ pub(super) fn infer_path<'db>(
             ty.map(InferTy::Resolved).unwrap_or_else(|| ctx.error_ty())
         }
         ResolvedName::Captured { owner, binding } => {
-            super::class_facts::captured_local_type(ctx, owner, binding)
-                .unwrap_or_else(|| ctx.error_ty())
+            let ty = super::class_facts::captured_local_type(ctx, owner, binding);
+            if let Some(InferTy::Resolved(narrowed)) = &ty
+                && let Some(declared) =
+                    super::class_facts::captured_declared_type(ctx, owner, binding)
+            {
+                note_smart_cast(ctx, expr_id, declared, *narrowed);
+            }
+            ty.unwrap_or_else(|| ctx.error_ty())
         }
         ResolvedName::Local(b) => {
             let base = ctx
@@ -1626,8 +1634,7 @@ fn member_property_stability<'db>(
 
 /// K17001–K17004: apply a smart cast to an unqualified member-property read, or
 /// report that it is impossible. Called for a `ResolvedName::Member`
-/// single-segment path whose base type is nullable and which has an active
-/// narrowing guard. When the property is stable the narrowed type is returned
+/// single-segment path, and narrows one with an active narrowing guard. When the property is stable the narrowed type is returned
 /// (the smart cast); when it is unstable the reason-specific `EK17xx` code is
 /// emitted and the narrowed type is still returned best-effort so downstream
 /// typing continues.
@@ -1647,14 +1654,7 @@ fn member_smartcast<'db>(
     let InferTy::Resolved(t) = base else {
         return base;
     };
-    // Only a nullable or platform-typed (`Unknown`) property is narrowed by the
-    // null-safety guards handled here, both the same way (`refinements.rs`). A source-declared Kotlin property is never
-    // `Unknown` (only an unannotated Java/bytecode type is), so this only
-    // matters for a cross-module bytecode-origin property, whose real
-    // nullability bytecode alone cannot recover (K17007).
-    if t.nullability(ctx.db) == Nullability::NotNull {
-        return base;
-    }
+    ctx.smart_casts.remove(&expr_id);
     let Some(target) = super::resolve_narrow_target(ctx, expr_id) else {
         return base;
     };
@@ -1665,7 +1665,17 @@ fn member_smartcast<'db>(
     if narrowed == t {
         return base;
     }
-    if let Some(Err(kind)) = member_property_stability(ctx, owner, member_index) {
+    let stability = member_property_stability(ctx, owner, member_index);
+    // A nullable or platform-typed property that can't be narrowed is
+    // reported below. A non-null one is narrowed only by a type test, and
+    // only when it is stable.
+    if t.nullability(ctx.db) == Nullability::NotNull && !matches!(stability, Some(Ok(()))) {
+        return base;
+    }
+    if !matches!(stability, Some(Err(_))) {
+        note_smart_cast(ctx, expr_id, t, narrowed);
+    }
+    if let Some(Err(kind)) = stability {
         let display = ctx.type_printer().display_type(narrowed);
         let report = vlie_common::Diagnostic::with_args(
             kind,
@@ -1711,6 +1721,75 @@ fn explicit_this_smartcast<'db>(
     }
 }
 
+/// The type the call `call` reads the member property `member_index` of
+/// `owner` at, where the call names it with no receiver or through `this`: a
+/// stable property takes its smart cast. An unstable one keeps `declared`,
+/// as a member-property callee reports nothing (SPC-1680).
+pub(super) fn member_callee_cast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: ExprId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    declared: Type<'db>,
+) -> Type<'db> {
+    if super::flow::is_java(ctx) {
+        return declared;
+    }
+    let Some(target) = super::receivers::callee_narrow_target(ctx, call, owner) else {
+        return declared;
+    };
+    let narrowed = ctx.callee_type(call, &target, declared);
+    if narrowed == declared
+        || !matches!(
+            member_property_stability(ctx, owner, member_index),
+            Some(Ok(()))
+        )
+    {
+        return declared;
+    }
+    note_smart_cast(ctx, call, declared, narrowed);
+    narrowed
+}
+
+/// Record whether the read of a name at `expr` has a type a smart cast
+/// narrows from `declared`. A cast the declared type already satisfies tells
+/// nothing new, and Java has no smart cast.
+pub(super) fn note_smart_cast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    declared: Type<'db>,
+    narrowed: Type<'db>,
+) {
+    if narrowed != declared
+        && !super::flow::is_java(ctx)
+        && !crate::SubtypeChecker::new(ctx.db, ctx.view).is_subtype(declared, narrowed)
+    {
+        ctx.smart_casts.insert(expr);
+    } else {
+        ctx.smart_casts.remove(&expr);
+    }
+}
+
+/// Whether a smart cast to `narrowed` on the local `binding` is unstable at
+/// `expr`, as [`CapturedLocals::is_unstable`](crate::refinements::CapturedLocals::is_unstable)
+/// judges it.
+pub(super) fn is_unstable_local_read<'db>(
+    ctx: &InferenceContext<'db>,
+    binding: vlie_hir::BindingId<'db>,
+    expr: ExprId<'db>,
+    narrowed: Type<'db>,
+) -> bool {
+    let read = crate::refinements::LocalRead {
+        scope: ctx.bwsm.scopes.scope_of(expr),
+        at: ctx.expr_diagnostic_range(expr).start(),
+        narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
+    };
+    ctx.captured_mutable_locals
+        .is_unstable(binding, &ctx.bwsm.scopes, &read, |lambda| {
+            ctx.in_place_closures.contains(&lambda)
+        })
+}
+
 /// K17005: apply an active smart-cast narrowing to a local read, or report that
 /// it is impossible because the local is a captured-and-mutated `var`
 /// ([`InferenceContext::captured_mutable_locals`]). Shared by every ordinary
@@ -1728,23 +1807,15 @@ pub(super) fn local_smartcast<'db>(
         ctx.smart_cast_reads.insert(expr_id);
     }
     let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
+    let stable = !is_unstable_local_read(ctx, binding, expr_id, narrowed);
+    note_smart_cast(ctx, expr_id, base, if stable { narrowed } else { base });
     if narrowed == base {
         return base;
     }
-    let at = ctx.expr_diagnostic_range(expr_id);
-    let read = crate::refinements::LocalRead {
-        scope: ctx.bwsm.scopes.scope_of(expr_id),
-        at: at.start(),
-        narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
-    };
-    if ctx
-        .captured_mutable_locals
-        .is_unstable(binding, &ctx.bwsm.scopes, &read, |lambda| {
-            ctx.in_place_closures.contains(&lambda)
-        })
-    {
+    if !stable {
         let display = ctx.type_printer().display_type(narrowed);
         let name = ctx.bwsm.body.bindings[binding].name.clone();
+        let at = ctx.expr_diagnostic_range(expr_id);
         ctx.in_progress
             .diagnostics
             .push(vlie_common::Diagnostic::with_args(

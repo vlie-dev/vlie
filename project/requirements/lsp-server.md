@@ -350,7 +350,7 @@ The server SHOULD report indexing progress through `$/progress` as "Indexing: N/
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/semantic_tokens.rs]
+- tests: [crates/vlie-service/src/semantic_tokens/tests.rs]
 
 `textDocument/semanticTokens/full` MUST classify class names as `class`, methods as `method`, and locals as `variable` in Java and Kotlin files, falling back to lexical classification for unresolved identifiers.
 
@@ -1619,8 +1619,9 @@ With several workspace folders open, the LSP server MUST report each file's diag
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-service/src/semantic_tokens/tests.rs]
 
 `textDocument/semanticTokens` MUST mark each use of a Kotlin name that a smart cast narrows at that use with a custom `smartCast` modifier, and each use of a Kotlin `var` local with a custom `mutable` modifier, both of which the legend lists.
 

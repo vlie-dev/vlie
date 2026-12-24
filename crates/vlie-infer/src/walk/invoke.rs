@@ -5,10 +5,12 @@
 //! type is a function type or has an `invoke` operator, its own or an
 //! extension's (SPC-0600).
 
+use vlie_hir::ExprId;
 use vlie_resolve::{ConventionName, ResolvedName};
-use vlie_types::{InferTy, Type, TypeKind};
+use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
+use crate::refinements::NarrowTarget;
 
 use super::call::{ReceiverCall, SelectionLookup};
 use super::kotlin_call::{ArityFallback, type_receiver_call};
@@ -26,7 +28,18 @@ pub(super) fn member_property_call<'db>(
     if super::resolve::kotlin_property_hidden(ctx, receiver, call.method_name) {
         return None;
     }
-    let (property, ty) = super::receivers::member_property(ctx, receiver, call.method_name)?;
+    let (property, mut ty) = super::receivers::member_property(ctx, receiver, call.method_name)?;
+    if let ResolvedName::Member {
+        owner,
+        member_index,
+    }
+    | ResolvedName::Extension {
+        receiver: owner,
+        member_index,
+    } = property
+    {
+        ty = super::resolve::member_callee_cast(ctx, call.expr_id, owner, member_index, ty);
+    }
     let result = value_call(ctx, call, ty)?;
     record_property(ctx, call, &property);
     Some(result)
@@ -87,6 +100,40 @@ pub(super) fn takes_receiver<'db>(
         InferTy::Var(_) => true,
         _ => false,
     }
+}
+
+/// The type of `it()`, a call of the implicit lambda parameter of type
+/// `declared`, whose smart casts the lambda's first `it`, `first`, keys.
+pub(super) fn implicit_it_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    first: ExprId<'db>,
+    declared: Type<'db>,
+) -> InferTy<'db> {
+    let ty = ctx.callee_type(call.expr_id, &NarrowTarget::ImplicitIt(first), declared);
+    super::resolve::note_smart_cast(ctx, call.expr_id, declared, ty);
+    if let TypeKind::Function { ret, .. } = ty.kind(ctx.db) {
+        if ty.nullability(ctx.db) == Nullability::Nullable {
+            let display = ctx.type_printer().display_type(ty);
+            let range = ctx.expr_diagnostic_range(call.expr_id);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KUnsafeImplicitInvokeCall,
+                    range,
+                    [smol_str::SmolStr::new(&display)],
+                ));
+        }
+        return InferTy::Resolved(*ret);
+    }
+    if let Some(result) = value_call(ctx, call, ty) {
+        return result;
+    }
+    let callee = InferTy::Resolved(ty);
+    if super::call::value_not_invokable(ctx, call.expr_id, &callee) {
+        super::call::report_function_expected(ctx, call.expr_id, call.method_name, &callee);
+    }
+    ctx.error_ty()
 }
 
 /// The call names the property, not the `invoke` it reaches.

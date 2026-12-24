@@ -8,7 +8,8 @@
 //! answers from the first parse (REQ-1384). The semantic pass classifies
 //! every name `file_references` resolved, and every declaration the outline
 //! holds, and wins over the lexical class at the same range (REQ-1382). An
-//! unresolved name keeps its lexical class, or none (REQ-8809).
+//! unresolved name keeps its lexical class, or none (REQ-8809). Last, the
+//! names inference narrowed by a smart cast are marked (REQ-9946).
 
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
@@ -106,6 +107,8 @@ pub const TOKEN_MODIFIERS: &[&str] = &[
     "modification",
     "documentation",
     "defaultLibrary",
+    "smartCast",
+    "mutable",
 ];
 
 /// The modifier bits.
@@ -129,6 +132,10 @@ pub mod modifier {
     pub const DOCUMENTATION: u32 = 1 << 8;
     /// A declaration in the JDK or the Kotlin standard library.
     pub const DEFAULT_LIBRARY: u32 = 1 << 9;
+    /// A use of a Kotlin name that a smart cast narrows.
+    pub const SMART_CAST: u32 = 1 << 10;
+    /// A use of a Kotlin `var` local.
+    pub const MUTABLE: u32 = 1 << 11;
 }
 
 /// One classified range.
@@ -256,6 +263,17 @@ pub fn semantic_tokens(
     if file.language(db) == Language::Java {
         locals::declarations(db, file, &root, within, &mut tokens);
     }
+    for range in index.smart_casts() {
+        // Only the implicit `it` has no token yet: a read-only parameter.
+        tokens
+            .entry(range)
+            .or_insert(SemanticToken {
+                range,
+                kind: TokenType::Parameter,
+                modifiers: modifier::READONLY,
+            })
+            .modifiers |= modifier::SMART_CAST;
+    }
     sorted(tokens, within)
 }
 
@@ -274,8 +292,21 @@ fn sorted(
         .collect();
     out.sort_by_key(|t| (t.range.start(), t.range.end()));
     // Ranges come from tokens and names, so they never overlap; a token
-    // whose range holds another's is a lexical token a name refined.
-    out.dedup_by(|later, earlier| earlier.range.contains_range(later.range));
+    // whose range holds another's is a lexical token a name refined. A
+    // short template entry, `$name`, is one string token that ends in the
+    // name, so it keeps its prefix.
+    out.dedup_by(|later, earlier| {
+        if !earlier.range.contains_range(later.range) {
+            return false;
+        }
+        let entry = earlier.kind == TokenType::String
+            && earlier.range.start() < later.range.start()
+            && earlier.range.end() == later.range.end();
+        if entry {
+            earlier.range = TextRange::new(earlier.range.start(), later.range.start());
+        }
+        !entry
+    });
     out
 }
 
@@ -407,257 +438,4 @@ fn library_bit(db: &dyn Db, origin: &DeclOrigin, package: &str) -> u32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use rowan::TextSize;
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    fn classes(text: &str, tokens: &[SemanticToken]) -> Vec<(String, TokenType, u32)> {
-        tokens
-            .iter()
-            .map(|t| (text[t.range].to_owned(), t.kind, t.modifiers))
-            .collect()
-    }
-
-    fn class_at(
-        text: &str,
-        tokens: &[SemanticToken],
-        needle: &str,
-        nth: usize,
-    ) -> (TokenType, u32) {
-        let start = TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32);
-        let token = tokens
-            .iter()
-            .find(|t| t.range.start() == start)
-            .unwrap_or_else(|| panic!("no token at {needle:?}: {:?}", classes(text, tokens)));
-        (token.kind, token.modifiers)
-    }
-
-    #[test]
-    fn lexical_tokens_gain_outline_then_references() {
-        use AvailabilityLevel::*;
-        let text = "class Box { int value; int f() { return value; } }";
-        let mut db = TestDb::at_availability(Lexical);
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        let tokens = |db: &TestDb| semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-        assert!(tokens(&db).is_empty());
-        db.set_availability(OpenFilesParsed);
-        let lexical = tokens(&db);
-        assert_eq!(class_at(text, &lexical, "class", 0).0, TokenType::Keyword);
-        assert!(
-            classes(text, &lexical)
-                .iter()
-                .all(|(name, _, _)| name != "Box")
-        );
-        db.set_availability(FullyParsed);
-        let outline = tokens(&db);
-        assert_eq!(class_at(text, &outline, "Box", 0).0, TokenType::Class);
-        assert_eq!(
-            classes(text, &outline)
-                .iter()
-                .filter(|(name, _, _)| name == "value")
-                .count(),
-            1
-        );
-        db.set_availability(FullSemantic);
-        assert_eq!(
-            class_at(text, &tokens(&db), "value", 1).0,
-            TokenType::Property
-        );
-    }
-
-    /// BUG-0920: an enum's implied `values` and `valueOf` leave its body's
-    /// tokens alone, where one token over the whole enum hid them all.
-    #[test]
-    fn an_enum_keeps_the_tokens_of_its_body() {
-        let text = "enum E { ONE; int size() { return 1; } }";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-        assert!(
-            tokens.iter().all(|t| !t
-                .range
-                .contains_range(TextRange::new(0.into(), TextSize::of(text)))),
-            "{:?}",
-            classes(text, &tokens)
-        );
-        assert_eq!(
-            class_at(text, &tokens, "size", 0),
-            (TokenType::Method, modifier::DECLARATION)
-        );
-    }
-
-    #[test]
-    fn names_get_the_class_their_declaration_gives() {
-        let text = "package p;\n/** Doc. */\nclass A<T> {\n  static final int MAX = 1;\n  int count;\n  \
-                    void run(T item) { int local = MAX; count = local; outer: for (;;) { break outer; } }\n}";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-        assert_eq!(class_at(text, &tokens, "p;", 0), (TokenType::Namespace, 0));
-        assert_eq!(
-            class_at(text, &tokens, "/**", 0),
-            (TokenType::Comment, modifier::DOCUMENTATION)
-        );
-        assert_eq!(
-            class_at(text, &tokens, "A<", 0),
-            (TokenType::Class, modifier::DECLARATION)
-        );
-        assert_eq!(
-            class_at(text, &tokens, "T>", 0),
-            (TokenType::TypeParameter, modifier::DECLARATION)
-        );
-        assert_eq!(
-            class_at(text, &tokens, "T item", 0),
-            (TokenType::TypeParameter, 0)
-        );
-        assert_eq!(
-            class_at(text, &tokens, "MAX;", 0),
-            (TokenType::Property, modifier::READONLY | modifier::STATIC)
-        );
-        assert_eq!(
-            class_at(text, &tokens, "count =", 0),
-            (TokenType::Property, modifier::MODIFICATION)
-        );
-        assert_eq!(class_at(text, &tokens, "item", 0).0, TokenType::Parameter);
-        assert_eq!(
-            class_at(text, &tokens, "local;", 0),
-            (TokenType::Variable, modifier::READONLY)
-        );
-        assert_eq!(class_at(text, &tokens, "outer:", 0), (TokenType::Label, 0));
-        assert_eq!(class_at(text, &tokens, "outer;", 0), (TokenType::Label, 0));
-        assert_eq!(class_at(text, &tokens, "1;", 0), (TokenType::Number, 0));
-        assert_eq!(
-            class_at(text, &tokens, "static", 0),
-            (TokenType::Keyword, 0)
-        );
-        // Ranges never overlap.
-        let all = classes(text, &tokens);
-        for pair in tokens.windows(2) {
-            assert!(pair[0].range.end() <= pair[1].range.start(), "{all:?}");
-        }
-    }
-
-    #[test]
-    fn kotlin_modifiers_and_labels_are_classified() {
-        let text = "class K { suspend fun go() { loop@ for (i in 0..1) { break@loop } } }";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(text).0;
-        db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-        assert_eq!(class_at(text, &tokens, "suspend", 0).0, TokenType::Keyword);
-        assert_eq!(
-            class_at(text, &tokens, "go", 0),
-            (TokenType::Method, modifier::DECLARATION)
-        );
-        assert_eq!(class_at(text, &tokens, "loop@", 0).0, TokenType::Label);
-    }
-
-    /// BUG-0925: a Kotlin local is a `variable` at its declaration, a `val`
-    /// one `readonly`, whether declared alone, destructured or as a loop
-    /// variable (SPC-0320).
-    #[test]
-    fn kotlin_locals_are_variables_at_their_declaration() {
-        let text = "fun go(xs: List<Int>) {\n  val total = 1\n  var count = 0\n  \
-                    val (first, second) = Pair(1, 2)\n  for (item in xs) { count += item }\n}";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(text).0;
-        db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-        let val = modifier::DECLARATION | modifier::READONLY;
-        assert_eq!(
-            class_at(text, &tokens, "total", 0),
-            (TokenType::Variable, val)
-        );
-        assert_eq!(
-            class_at(text, &tokens, "count", 0),
-            (TokenType::Variable, modifier::DECLARATION)
-        );
-        assert_eq!(
-            class_at(text, &tokens, "first", 0),
-            (TokenType::Variable, val)
-        );
-        assert_eq!(class_at(text, &tokens, "item", 0).0, TokenType::Variable);
-    }
-
-    /// A destructured name is read-only unless its own declaration is a
-    /// `var`; a `for` loop's never takes the keyword of an unrelated
-    /// declaration before it.
-    #[test]
-    fn destructured_names_take_their_own_declarations_keyword() {
-        let text = "fun go(m: Map<Int, Int>) {\n  var n = 0\n  for ((k, v) in m) { n += k }\n  \
-                    var (a, b) = Pair(1, 2)\n}";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(text).0;
-        db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-        let val = modifier::DECLARATION | modifier::READONLY;
-        assert_eq!(class_at(text, &tokens, "k,", 0), (TokenType::Variable, val));
-        assert_eq!(
-            class_at(text, &tokens, "a,", 0),
-            (TokenType::Variable, modifier::DECLARATION)
-        );
-    }
-
-    fn java_tokens(text: &str) -> Vec<SemanticToken> {
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        semantic_tokens(db.db(), &SyntaxDocument::File(file), None)
-    }
-
-    /// The `(type, modifiers)` of every token whose text is `name`.
-    fn every(text: &str, tokens: &[SemanticToken], name: &str) -> Vec<(TokenType, u32)> {
-        tokens
-            .iter()
-            .filter(|t| &text[t.range] == name)
-            .map(|t| (t.kind, t.modifiers))
-            .collect()
-    }
-
-    #[test]
-    fn an_effectively_final_java_local_is_readonly() {
-        use TokenType::{Parameter, Variable};
-        use modifier::{DECLARATION, MODIFICATION, READONLY};
-        let text = "class A {\n  void use(int v) {}\n  void run(int kept, int moved) {\n    \
-                    int n = 1; use(n);\n    for (int i = 0; i < 3; i++) use(i);\n    \
-                    final int f = 2; use(f);\n    int late; late = 3; use(late);\n    \
-                    int a = 1, b = 2; b = a;\n    moved = kept;\n  }\n}";
-        let tokens = java_tokens(text);
-        let readonly = |kind| vec![(kind, DECLARATION | READONLY), (kind, READONLY)];
-        assert_eq!(every(text, &tokens, "n"), readonly(Variable));
-        assert_eq!(every(text, &tokens, "f"), readonly(Variable));
-        assert_eq!(every(text, &tokens, "a"), readonly(Variable));
-        assert_eq!(every(text, &tokens, "kept"), readonly(Parameter));
-        assert_eq!(
-            every(text, &tokens, "i"),
-            [
-                (Variable, DECLARATION),
-                (Variable, 0),
-                (Variable, MODIFICATION),
-                (Variable, 0)
-            ]
-        );
-        assert_eq!(
-            every(text, &tokens, "b"),
-            [(Variable, DECLARATION), (Variable, MODIFICATION)]
-        );
-        assert_eq!(
-            every(text, &tokens, "moved"),
-            [(Parameter, DECLARATION), (Parameter, MODIFICATION)]
-        );
-        // Assigned once after a declaration with no value.
-        assert_eq!(
-            every(text, &tokens, "late"),
-            [
-                (Variable, DECLARATION | READONLY),
-                (Variable, MODIFICATION | READONLY),
-                (Variable, READONLY)
-            ]
-        );
-    }
-}
+mod tests;

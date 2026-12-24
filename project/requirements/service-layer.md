@@ -22,7 +22,7 @@ Service-layer functions MUST NOT accept or return LSP-specific types such as `Ur
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/signature/tests.rs, crates/vlie-service/src/completion.rs, crates/vlie-service/src/semantic_tokens.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/registration.rs]
+- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/signature/tests.rs, crates/vlie-service/src/completion.rs, crates/vlie-service/src/semantic_tokens/tests.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/registration.rs]
 
 A service function MUST NOT block waiting for a higher availability level; it degrades to what the current level supports.
 
@@ -32,7 +32,7 @@ A service function MUST NOT block waiting for a higher availability level; it de
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/signature/tests.rs, crates/vlie-service/src/completion.rs, crates/vlie-service/src/semantic_tokens.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/registration.rs]
+- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/signature/tests.rs, crates/vlie-service/src/completion.rs, crates/vlie-service/src/semantic_tokens/tests.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/registration.rs]
 
 When semantic data is not ready, a service function MUST return its partial result as a success value, reserving errors for invalid requests, cancellation, and internal failures.
 
