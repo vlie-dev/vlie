@@ -369,12 +369,13 @@ return the property's type with receiver arguments substituted.
   (`Expr::WhenIn`) is the call of its operand's `contains` with the
   subject. The function is recorded at the operator expression in
   `call_resolutions`, as a named call's is; a call of a value keeps the
-  value's declaration. `in` and `!in` are `Boolean`. The subject of a
-  `when` condition has the smart casts of the entries before it. An
-  operator that selects no one function is of an unknown type. A lambda
-  or callable reference that is the argument of `a[i]`, `a + b`, the
-  other arithmetic operators or a compound assignment `a += b` waits for
-  the receiving operand's type (`schedule_argument`,
+  value's declaration, and the `invoke` it reaches is recorded in
+  `operator_resolutions` (`SPC-0540`). `in` and `!in` are `Boolean`. The
+  subject of a `when` condition has the smart casts of the entries
+  before it. An operator that selects no one function is of an unknown
+  type. A lambda or callable reference that is the argument of `a[i]`,
+  `a + b`, the other arithmetic operators or a compound assignment
+  `a += b` waits for the receiving operand's type (`schedule_argument`,
   `PostStep::OperatorCallback`) and takes the parameter type of the
   convention's function as its expected type, as an argument of a named
   call does. For that type a compound assignment asks `plusAssign` first
@@ -523,9 +524,17 @@ return the property's type with receiver arguments substituted.
   `getValue` whose result isn't of the property's type (`K16015`,
   `K16017`), and report `K06015 KConventionCallAmbiguity` on ambiguous
   operator lookup. The type arguments of the delegate's type replace its
-  class's type variables in what an operator returns. `setValue` has to
-  return `Unit`, and the `getValue` of a local delegate a type its
-  declared type can hold.
+  class's type variables in what an operator returns. Each of the three
+  that an operator can call is recorded in `operator_resolutions`
+  (`SPC-0540`) at the delegate expression. A function without the
+  modifier is taken only where no operator takes the arity, so it hides
+  none. `thisRef` (the instance a property is read through, `null` for a
+  local or top-level one) and the value `setValue` stores choose among
+  overloads, and the property argument rules out none. A lone candidate
+  is recorded whatever its parameters; of overloads that inference can't
+  tell apart each is recorded, and of overloads none of which takes the
+  arguments none is. `setValue` has to return `Unit`, and the `getValue`
+  of a local delegate a type its declared type can hold.
 - `for`-loop (`iterator`, `hasNext`, `next`, arity 0) and destructuring
   (`componentN`, arity 0) conventions also check `K06015` via
   `convention.rs`. Each of a `for` loop's `iterator()`, `hasNext()` and

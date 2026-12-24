@@ -135,13 +135,15 @@ flowchart LR
 - Checks every member of `references::override_family` for eligibility,
   including library declarations, sibling overrides and methods in other
   compilations.
-- Refuses a function that a Kotlin operator calls
-  (`ReferenceKind::Operator`) with `NotRenamable`, at its declaration,
-  at a use that spells it and at the operator, because the operator
-  finds it by that name (`REQ-6047`, `REQ-9929`). Only a function with
-  the name of a convention (`vlie_resolve::ConventionName`) is searched
-  for such uses, so `prepareRename` of any other symbol searches no
-  references.
+- Refuses a function that a Kotlin operator or construct calls
+  (`ReferenceKind::Operator`: an operator, a `by` delegate, a `for`
+  loop, a destructuring declaration, `componentN` included, or a call of
+  a value) with `NotRenamable`, at its declaration, at a use that spells
+  it and at the operator, because each finds it by that name
+  (`REQ-6047`, `REQ-9929`). Only a function with the name of a
+  convention (`vlie_resolve::ConventionName`, or a `componentN`) is
+  searched for such uses, so `prepareRename` of any other symbol
+  searches no references.
 - Normalizes a `DefKind::Constructor` to its enclosing `DefKind::Type`,
   so renaming a constructor renames its class and all constructors.
 

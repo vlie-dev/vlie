@@ -2044,7 +2044,8 @@ dependent declarations change elsewhere in the workspace.
 - verification: behavioural
 - tests: [crates/vlie-service/src/references.rs,
   crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-service/tests/sweep.rs]
+  crates/vlie-service/tests/sweep.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 Definition, find references, document highlights, and rename MUST agree
 on which symbol a name in the source denotes: every name that find
@@ -2061,6 +2062,14 @@ definition, find references and document highlights MUST agree on it,
 and rename MUST refuse the function, because the operator has no name to
 edit. The index of `a[i] += v` calls both `get` and `set`: find
 references counts it for each, and definition leads to `get`.
+
+A Kotlin construct that calls a convention function without naming it is
+a use of that function too: the `by` of a delegated property, the
+iterable of a `for` loop, the entry of a destructuring declaration and
+the callee of a call of a value. Find references MUST count it, and
+rename MUST refuse the function. Definition at `by` MUST lead to
+`getValue`. At the other constructs the source names something else, and
+definition MUST follow that name.
 
 ## REQ-9930
 

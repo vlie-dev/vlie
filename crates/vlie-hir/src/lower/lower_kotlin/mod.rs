@@ -4,13 +4,17 @@
 //! Kotlin CST → HIR lowering.
 
 use rowan::NodeOrToken;
+use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_parser::ast::kotlin::KtParamList;
 use vlie_parser::{AstNode, SyntaxNode};
 
 use super::{LoweringCtx, annotations, child_node, node_ident_range, node_ident_text, ptr_of};
-use crate::{Binding, BindingId, Expr, ExprId, FunctionSignature, Pat, PatId, Stmt, StmtId};
+use crate::{
+    Binding, BindingId, ConventionSiteKind, Expr, ExprId, FunctionSignature, Pat, PatId, Stmt,
+    StmtId,
+};
 
 #[cfg(test)]
 mod absent_operator_tests;
@@ -511,8 +515,7 @@ pub(super) fn lower_kt_property_decl<'db>(
     let delegate = node
         .children()
         .find(|c| c.kind() == SyntaxKind::KT_PROPERTY_DELEGATE)
-        .and_then(|d| delegate_expr_node(&d))
-        .map(|e| expr::lower_expr(ctx, &e));
+        .and_then(|d| lower_delegate(ctx, &d));
 
     // Unlike Java's `int x = x;` (JLS §6.3: a local's scope begins at its own
     // declarator, so a self-reference resolves to the local itself, then
@@ -557,6 +560,34 @@ pub(super) fn lower_kt_property_decl<'db>(
     );
     stmts.push(stmt);
     binding
+}
+
+/// The range of `node` without the trivia around its tokens.
+pub(super) fn significant_range(node: &SyntaxNode) -> Option<TextRange> {
+    let mut tokens = node
+        .descendants_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .filter(|token| !token.kind().is_trivia());
+    let first = tokens.next()?.text_range();
+    let last = tokens.last().map_or(first, |token| token.text_range());
+    Some(first.cover(last))
+}
+
+/// Lower the delegate expression of the `KT_PROPERTY_DELEGATE`
+/// `property_delegate`, whose `by` calls the delegate's accessor operators.
+fn lower_delegate<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    property_delegate: &SyntaxNode,
+) -> Option<ExprId<'db>> {
+    let delegate = expr::lower_expr(ctx, &delegate_expr_node(property_delegate)?);
+    let by = property_delegate
+        .children_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .find(|token| !token.kind().is_trivia());
+    if let Some(by) = by {
+        ctx.record_convention_site(delegate, by.text_range(), ConventionSiteKind::Delegate);
+    }
+    Some(delegate)
 }
 
 /// The delegate expression inside a `KT_PROPERTY_DELEGATE` (`by <expr>`) — its
@@ -756,6 +787,12 @@ pub(super) fn lower_kt_destructuring_component<'db>(
     // The CST is structurally complete — a syntax-analysis diagnostic owns that error, not
     // HIR — so each component's `Stmt::Let` gets `initializer: None`, not `Expr::Missing`.
     let value = destructured.map(|value| destructured_component(ctx, value, index, selected_name));
+    if let Some(value) = value
+        && matches!(ctx.exprs[value], Expr::Call { .. })
+        && let Some(name) = node_ident_range(component)
+    {
+        ctx.record_convention_site(value, name, ConventionSiteKind::Unnamed);
+    }
     stmts.push(ctx.alloc_stmt_with_ptr(
         Stmt::Let {
             pat,

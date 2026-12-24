@@ -29,13 +29,55 @@ impl ArchivedWordFilter {
 }
 
 pub(crate) fn may_spell(db: &dyn Db, file: SourceFile, names: &[smol_str::SmolStr]) -> bool {
+    let mut words = names.iter().map(|name| filter_word(name));
     vlie_def::persist::with_archived::<WordFilterIndex, _>(db, file, |filter| {
-        names.iter().any(|name| filter.may_contain(name))
+        words.clone().any(|word| filter.may_contain(word))
     })
     .unwrap_or_else(|| {
         let filter = file_word_filter(db, file);
-        names.iter().any(|name| filter.may_contain(name))
+        words.any(|word| filter.may_contain(word))
     })
+}
+
+/// The word a filter holds for a Kotlin file that may destructure a value,
+/// which calls `component1`, `component2` and so on. No file spells it.
+const DESTRUCTURES: &str = "component#";
+
+/// The word that stands for `name` in a filter. A file that spells a
+/// `componentN` holds [`DESTRUCTURES`] too, so one probe covers both.
+fn filter_word(name: &str) -> &str {
+    if vlie_resolve::is_component_name(name) {
+        DESTRUCTURES
+    } else {
+        name
+    }
+}
+
+/// The names of the functions that the Kotlin token `text` of `kind`, after
+/// the significant token `previous`, can call without spelling them.
+fn called_words(
+    previous: SyntaxKind,
+    kind: SyntaxKind,
+    text: &str,
+) -> impl Iterator<Item = &'static str> {
+    use SyntaxKind as S;
+    let destructures = matches!(kind, S::L_PAREN | S::L_BRACKET)
+        && matches!(
+            previous,
+            S::KT_VAL_KW | S::KT_VAR_KW | S::L_BRACE | S::L_PAREN | S::COMMA
+        );
+    let constructs: &[&str] = match kind {
+        S::KT_FOR_KW => &["iterator", "hasNext", "next"],
+        _ if text == "by" => &["getValue", "setValue", "provideDelegate"],
+        // Any call can call a value.
+        S::L_PAREN | S::L_BRACE => &["invoke"],
+        _ => &[],
+    };
+    operator_functions(kind)
+        .iter()
+        .map(|function| function.as_str())
+        .chain(constructs.iter().copied())
+        .chain(destructures.then_some(DESTRUCTURES))
 }
 
 /// The fewest bits a filter has: about 300 distinct identifiers at a 1 %
@@ -111,8 +153,8 @@ fn positions(word: &str, len: usize) -> impl Iterator<Item = usize> {
 /// Every token spelled like an identifier goes in, keywords included, so a
 /// Kotlin soft keyword used as a name, such as `value`, is never omitted.
 /// A short Kotlin string-template token contributes its identifier, and a
-/// Kotlin operator the names of the functions it can call by convention
-/// ([`operator_functions`]).
+/// Kotlin operator or construct the names of the functions it can call by
+/// convention ([`called_words`]).
 #[salsa::tracked(returns(clone))]
 pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
     if let Some(filter) = vlie_def::persist::stored::<WordFilterIndex>(db, file) {
@@ -122,14 +164,25 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
 }
 
 /// Every name `content` spells in `language`, repeats included, without its
-/// backticks, the functions each Kotlin operator can call by convention, and
-/// no name for a language Vlie doesn't analyze.
+/// backticks, the functions each Kotlin operator or construct can call by
+/// convention, and no name for a language Vlie doesn't analyze.
 fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
     let mut words = Vec::new();
+    let mut previous = SyntaxKind::WHITESPACE;
     for_each_token(content, language, |kind, text| {
-        words.extend(spelled_name(kind, text));
+        if let Some(word) = spelled_name(kind, text) {
+            words.push(word);
+            if filter_word(word) == DESTRUCTURES {
+                words.push(DESTRUCTURES);
+            }
+        }
         if language.is_kotlin() {
-            words.extend(operator_functions(kind).iter().map(|name| name.as_str()));
+            for called in called_words(previous, kind, text) {
+                words.push(called);
+            }
+            if !kind.is_trivia() {
+                previous = kind;
+            }
         }
     });
     words
@@ -187,7 +240,8 @@ impl PerFileIndex for WordFilterIndex {
     const TABLE: Table = Table::WordIndex;
     /// 3 includes the identifiers of short Kotlin string-template entries.
     /// 4 includes the functions Kotlin operators call by convention.
-    const FORMAT_VERSION: u32 = 4;
+    /// 5 includes those that `for`, `by`, destructuring and calls call.
+    const FORMAT_VERSION: u32 = 5;
     type Value = WordFilter;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
@@ -225,6 +279,38 @@ mod tests {
         let java = "class A { int f(int[] a) { a[0] += 1; return a[1]; } }";
         let (db, file) = TestDb::single_java(java);
         assert!(!file_word_filter(db.db(), file).may_contain("plusAssign"));
+    }
+
+    /// REQ-1315: a `for` loop, a delegate, a destructuring declaration and a
+    /// call of a value name no function they call.
+    #[test]
+    fn a_kotlin_construct_spells_the_functions_it_calls() {
+        let cases: [(&str, &[&str]); 6] = [
+            (
+                "fun f(b: B) { for (e in b) {} }",
+                &["iterator", "hasNext", "next"],
+            ),
+            ("val x by d", &["getValue", "setValue", "provideDelegate"]),
+            (
+                "fun f(p: P) { val (a, b) = p }",
+                &["component1", "component12"],
+            ),
+            ("fun f(l: L) { for ((a, b) in l) {} }", &["component2"]),
+            ("val g = { x: Int, (a, b): P -> a }", &["component1"]),
+            ("fun f(g: G) = g()", &["invoke"]),
+        ];
+        for (source, names) in cases {
+            let (db, file) = TestDb::single_kotlin(source);
+            for name in names {
+                let names = [smol_str::SmolStr::new(name)];
+                assert!(may_spell(db.db(), file, &names), "{source}: {name}");
+            }
+        }
+        let (db, file) = TestDb::single_java("class A { void f() { for (;;) {} } }");
+        for name in ["iterator", "component1", "invoke"] {
+            let names = [smol_str::SmolStr::new(name)];
+            assert!(!may_spell(db.db(), file, &names), "{name}");
+        }
     }
 
     /// A filter of a few hundred words rejects all but about one in a

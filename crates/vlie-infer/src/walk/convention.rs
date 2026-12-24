@@ -15,8 +15,8 @@
 //! case.
 //!
 //! Both conventions take zero value parameters (`iterator()`, `hasNext()`,
-//! `next()`, `component1()`, `component2()`, …), so every lookup here uses
-//! `required_arity = 0`.
+//! `next()`, `component1()`, `component2()`, …), so every lookup here passes
+//! no arguments.
 
 use vlie_hir::ExprId;
 use vlie_types::{InferTy, Type, TypeKind};
@@ -51,8 +51,8 @@ fn resolve_convention<'db>(
     name: &str,
     range: rowan::TextRange,
 ) -> Option<InferTy<'db>> {
-    match lookup_operator(ctx, at, receiver, name, 0) {
-        OperatorLookup::Found(ty) => Some(ty),
+    match lookup_operator(ctx, at, receiver, name, &[]) {
+        OperatorLookup::Found(ty, _) => Some(ty),
         OperatorLookup::Ambiguous => {
             push_ambiguity_error(ctx, range, name);
             None

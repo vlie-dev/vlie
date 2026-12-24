@@ -78,9 +78,10 @@ pub use scopes::{
     ScopeData, ScopeIdx, ScopeKind,
 };
 pub use source_map::{
-    BodySites, BodySourceMap, CaseLabelSite, CatchSite, CreationSite, CstPtr, ExplicitTypeArgument,
-    IMPLICIT_PARAMETER, ImplicitVariable, JavaSites, JavacSite, KotlinSites, LocalClassSite,
-    MethodRefSite, ParameterlessLambda, ResourceClose, SafeVarargsParameter, SwitchCaseSite,
+    BodySites, BodySourceMap, CaseLabelSite, CatchSite, ConventionSite, ConventionSiteKind,
+    CreationSite, CstPtr, ExplicitTypeArgument, IMPLICIT_PARAMETER, ImplicitVariable, JavaSites,
+    JavacSite, KotlinSites, LocalClassSite, MethodRefSite, ParameterlessLambda, ResourceClose,
+    SafeVarargsParameter, SwitchCaseSite,
 };
 pub use stmt::Stmt;
 pub use walk::{HirNode, WalkStep, each_child, each_pat_expr, walk_body};

@@ -501,7 +501,8 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) serializable_functions: FxHashSet<ExprId<'db>>,
     /// See [`vlie_hir::InferenceResult::compound_assign_operator`].
     pub(crate) compound_assign_operators: FxHashMap<ExprId<'db>, vlie_hir::CompoundAssignOperator>,
-    /// See [`vlie_hir::InferenceResult::operator_resolution`].
+    /// The function each Kotlin operator calls, see
+    /// [`vlie_hir::InferenceResult::operator_resolutions_of`].
     pub(crate) operator_resolutions: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
     /// The locals a processor plugin makes final (ADR-0688).
     pub(crate) final_bindings: FxHashSet<vlie_hir::BindingId<'db>>,
@@ -520,6 +521,9 @@ pub(crate) struct InferenceContext<'db> {
     /// The `invoke` operator each Kotlin call of a value reaches. The call
     /// itself resolves to the value its callee names.
     pub(crate) invoked_operators: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
+    /// The `provideDelegate`, `getValue` and `setValue` that each delegate
+    /// expression's property calls.
+    pub(crate) delegate_operators: FxHashMap<ExprId<'db>, Vec<(TypeId<'db>, u32)>>,
     /// The reads of a Kotlin local that a smart cast applies to.
     pub(crate) smart_cast_reads: FxHashSet<ExprId<'db>>,
     /// See [`vlie_hir::InferenceExtras::smart_casts`]. A read typed again
@@ -997,6 +1001,7 @@ impl<'db> InferenceContext<'db> {
             implicit_returns_read: std::cell::RefCell::default(),
             implicit_return_calls: FxHashMap::default(),
             invoked_operators: FxHashMap::default(),
+            delegate_operators: FxHashMap::default(),
             smart_cast_reads: FxHashSet::default(),
             smart_casts: FxHashSet::default(),
             value_callees: FxHashMap::default(),
@@ -1538,17 +1543,25 @@ impl<'db> InferenceContext<'db> {
                 })
                 .collect(),
         );
-        let operator_resolutions = SparseMap::from_entries(
-            self.operator_resolutions
-                .into_iter()
-                .map(|(id, (tid, idx))| {
-                    (
-                        id,
-                        member_def_id(db, self.file, &mut members, tid, idx, DefKind::Function),
-                    )
-                })
-                .collect(),
-        );
+        let mut operator_resolutions: Vec<_> = self
+            .operator_resolutions
+            .into_iter()
+            .chain(self.invoked_operators)
+            .chain(
+                self.delegate_operators
+                    .into_iter()
+                    .flat_map(|(id, functions)| functions.into_iter().map(move |f| (id, f))),
+            )
+            .map(|(id, (tid, idx))| {
+                (
+                    id,
+                    member_def_id(db, self.file, &mut members, tid, idx, DefKind::Function),
+                )
+            })
+            .collect();
+        // Stable, so the functions of one expression keep the order above.
+        operator_resolutions.sort_by_key(|(id, _)| id.into_raw());
+        let operator_resolutions = operator_resolutions.into_boxed_slice();
         let binding_types = SparseMap::from_entries(
             self.binding_types
                 .iter()

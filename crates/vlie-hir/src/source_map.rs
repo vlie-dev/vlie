@@ -11,6 +11,32 @@ use vlie_def::Annotation;
 
 use crate::{BindingId, ExprId, PatId, StmtId};
 
+/// Source that calls a Kotlin convention function without writing its name:
+/// the `by` of a delegated property, the iterable of a `for` loop, the entry
+/// of a destructuring declaration, or the callee of a call of a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConventionSite<'db> {
+    /// The expression inference resolves to the function.
+    pub expr: ExprId<'db>,
+    /// The source that calls it.
+    pub range: TextRange,
+    /// Which of the functions inference records for [`Self::expr`] the
+    /// source stands for.
+    pub kind: ConventionSiteKind,
+}
+
+/// Which of the functions its expression calls a [`ConventionSite`] stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConventionSiteKind {
+    /// The delegate accessor operators of a delegate expression.
+    Delegate,
+    /// The `invoke` of a call whose callee name is a value's.
+    ValueCall,
+    /// The function of a call source writes no name for, which lowering
+    /// names.
+    Unnamed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CstPtr {
     pub range: TextRange,
@@ -92,6 +118,9 @@ pub struct BodySourceMap<'db> {
     /// `next()` call reports at the iterable. The expression stays synthetic
     /// in `expr_map_back`.
     pub report_sites: FxHashMap<ExprId<'db>, CstPtr>,
+    /// Where source calls a Kotlin convention function without writing its
+    /// name, in lowering order.
+    pub convention_sites: Vec<ConventionSite<'db>>,
     /// The `catch` keyword of each Java catch clause, keyed by the clause's
     /// parameter, where javac reports a diagnostic about the whole clause.
     pub catch_keywords: FxHashMap<BindingId<'db>, TextRange>,
