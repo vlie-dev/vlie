@@ -66,7 +66,7 @@ fn interrupted(response: &Value) -> bool {
 }
 
 impl TestClient {
-    fn send(&self, message: &Value) {
+    pub(crate) fn send(&self, message: &Value) {
         let body = message.to_string();
         let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
         // The writer task ends only once the server closed the pipe, and a
@@ -325,6 +325,12 @@ async fn write_frames(
 }
 
 pub(crate) fn start() -> (TestClient, tokio::task::JoinHandle<i32>) {
+    start_with_trust_dir(None)
+}
+
+pub(crate) fn start_with_trust_dir(
+    trust_dir: Option<std::path::PathBuf>,
+) -> (TestClient, tokio::task::JoinHandle<i32>) {
     let (client, server) = tokio::io::duplex(1 << 20);
     let (server_read, server_write) = tokio::io::split(server);
     // The server's main loop parses as edits arrive, so it runs on a thread
@@ -336,9 +342,10 @@ pub(crate) fn start() -> (TestClient, tokio::task::JoinHandle<i32>) {
                 .enable_all()
                 .build()
                 .unwrap()
-                .block_on(vlie_lsp::serve(
+                .block_on(vlie_lsp::serve_with_trust_config_dir(
                     futures::io::BufReader::new(server_read.compat()),
                     server_write.compat_write(),
+                    trust_dir,
                 ))
                 .unwrap()
         })
@@ -6308,6 +6315,13 @@ async fn a_changed_build_file_asks_unless_the_user_opted_into_sync() {
     assert!(
         marker.is_file(),
         "automatic sync must run the wrapper: {ran}"
+    );
+    let failure = client.server_request("window/showMessageRequest").await;
+    assert_eq!(failure["params"]["type"], 1, "{failure}");
+    assert_eq!(
+        failure["params"]["actions"],
+        json!([{"title": "Show Log"}, {"title": "Retry"}]),
+        "{failure}"
     );
     assert!(
         !client

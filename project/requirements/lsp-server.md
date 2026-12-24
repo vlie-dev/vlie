@@ -500,9 +500,9 @@ The LSP server MUST send `$/logTrace` only at the trace level the client last se
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/window.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/window.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/window.rs]
 
 When the LSP server recovers from a failure that leaves no trace in any result, such as a handler panic or a failed project sync, it MUST report the failure through `window/logMessage` with type `Error`.
 
@@ -524,11 +524,13 @@ No response carries a notification's failure, and ending the server loses the st
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/window.rs, crates/vlie-lsp/tests/it/window.rs]
 
 When a failure disables a feature for the rest of the session, such as a project model that fails to load, the LSP server MUST tell the user through `window/showMessage`.
+
+A failed project sync MUST show the error text through an error-level `window/showMessageRequest` with **Show Log** and **Retry** actions. If the client rejects an active failure request, the server MUST send the error text through `window/showMessage`. **Retry** MUST reschedule the affected workspace folder through the normal trust gate when its notice is still active. An incomplete model MUST produce a warning that names the failed builds. The LSP server MUST show each continuous sync failure or incomplete condition once per folder.
 
 A user who sees only empty results can't tell a disabled feature from a symbol with no references.
 

@@ -2,7 +2,7 @@
 id: SPC-0886
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states: [REQ-8830]
 ---
 
@@ -36,6 +36,8 @@ Both are thin clients: they start `vlie` and map its answers onto Vim, and hold 
 - **Settings**: `schema/settings.schema.json` records `vlie lsp --settings-schema`, and `package.json` declares exactly its keys plus the client's own `vlie.enable`, `vlie.server.path`, `vlie.server.download` and `vlie.server.env`. Only the schema's keys answer `workspace/configuration` and are sent on change. A wrong-typed value is left out. `vlie.server.path` and `vlie.server.env` are read from user settings only, and `vlie.sync: "automatic"` takes effect only when the user settings set it.
 - **Trust**: the extension sends no `initializationOptions.trusted`, so the server decides from the user's trust list (`SPC-0160`).
 - **Commands**: `vlie.showReferences` is handled in the client and opens coc.nvim's references list; malformed arguments open nothing. `vlie.sync` sends the current document's URI when the caller gives no argument. `vlie.restartServer` stops and starts the server process, and `vlie.showOutput` shows its log. The other server commands run as `SPC-0880` states.
+
+- **Sync failure prompts**: The client displays the server's error with **Show Log** and **Retry**. **Show Log** opens the same Vlie output channel as `vlie.showOutput`. The client returns the selected action to the server, which handles **Retry** through the workspace trust gate.
 
 ## ALE
 

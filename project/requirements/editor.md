@@ -43,7 +43,7 @@ The plugin for JVM IDEs (through an LSP client library) SHOULD run Vlie alongsid
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/test_clients.py]
+- tests: [editors/test_clients.py, editors/neovim/test/sync-actions.lua]
 
 Neovim users SHOULD be able to enable Vlie with `require("lspconfig").vlie.setup({})`, rooted at Gradle, Maven, `.vlie.toml`, or `.git` markers, with inlay hints enabled on Neovim 0.10 and later and `:VlieSync`, `:VlieRestart`, `:VlieLog`, and `:VlieInfo` commands.
 

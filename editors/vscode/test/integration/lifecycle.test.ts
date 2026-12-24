@@ -50,6 +50,19 @@ async function open(name: string): Promise<void> {
 }
 
 describe("the server's lifecycle (ADR-0477)", () => {
+  let languageStatus: vscode.LanguageStatusItem | undefined;
+
+  before(() => {
+    const createItem = vscode.languages.createLanguageStatusItem;
+    vscode.languages.createLanguageStatusItem = (id, selector) => {
+      const item = createItem(id, selector);
+      if (id === "vlie.status") {
+        languageStatus = item;
+      }
+      return item;
+    };
+  });
+
   it("starts one `vlie lsp` for a Java and a Kotlin file (REQ-0907, REQ-0908)", async () => {
     await open("A.java");
     await open("B.kt");
@@ -70,6 +83,17 @@ describe("the server's lifecycle (ADR-0477)", () => {
   it("forwards workspace trust in initializationOptions.trusted (REQ-0756)", () => {
     const initialize = events().find((e) => e.event === "initialize");
     assert.equal(initialize?.trusted, true);
+  });
+
+  it("shows a sync failure and clears it after a successful sync (REQ-0901)", async () => {
+    await open("SyncFailed.java");
+    await until("the sync failure to appear", () => languageStatus?.text === "Vlie: Sync failed");
+    assert.equal(languageStatus?.detail, workspace.fsPath);
+    assert.equal(languageStatus?.severity, vscode.LanguageStatusSeverity.Error);
+    assert.equal(languageStatus?.busy, false);
+
+    await open("SyncRecovered.java");
+    await until("the sync failure to clear", () => languageStatus?.text === "Vlie: Ready");
   });
 
   it("doesn't restart a server that exited without shutdown, until asked (REQ-0928)", async () => {

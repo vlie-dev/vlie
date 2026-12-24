@@ -45,6 +45,8 @@ for (const [suite, file] of Object.entries(suites)) {
   for (const name of [
     "A.java",
     "B.kt",
+    "SyncFailed.java",
+    "SyncRecovered.java",
     "Crash.java",
     "build.gradle.kts",
     "Unknown.java",

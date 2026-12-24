@@ -12,7 +12,12 @@
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
+use gen_lsp_types::{
+    LspNotificationMethod, MessageActionItem, MessageDirection, MessageType, Notification,
+    ShowMessageNotification, ShowMessageParams, ShowMessageRequest, ShowMessageRequestParams, Uri,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
+use serde::{Deserialize, Serialize};
 
 use crate::router::Router;
 use crate::server::ServerState;
@@ -45,6 +50,32 @@ enum Ended {
     Reload,
     /// Every sync ended and each failed, so the model is as it was.
     Unchanged,
+}
+
+/// Notify the editor of the latest sync outcome for a workspace folder.
+pub(crate) struct SyncStatusNotification;
+
+impl Notification for SyncStatusNotification {
+    type Params = SyncStatus;
+    const METHOD: LspNotificationMethod<'static> = LspNotificationMethod::Custom("vlie/syncStatus");
+    const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ServerToClient;
+}
+
+/// The workspace folder and outcome delivered in a sync status notification.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncStatus {
+    folder_uri: Uri,
+    status: Outcome,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Outcome {
+    Succeeded,
+    Incomplete,
+    Failed,
+    Cancelled,
 }
 
 impl Syncs {
@@ -132,6 +163,18 @@ struct Sync {
     generation: u64,
 }
 
+/// A pending action and the specific failure notice it answers.
+struct FailurePrompt {
+    root: PathBuf,
+    notice: u64,
+    action: FailureAction,
+}
+
+enum FailureAction {
+    Retry,
+    Fallback(String),
+}
+
 /// A sync of the build at `root` ended.
 struct Synced {
     root: PathBuf,
@@ -169,6 +212,100 @@ fn failed_builds(config: &vlie_project::ProjectConfig) -> Option<String> {
     })
 }
 
+fn failure_key(folder: &Uri) -> String {
+    format!("sync-failed:{}", folder.0)
+}
+
+fn incomplete_key(folder: &Uri) -> String {
+    format!("sync-incomplete:{}", folder.0)
+}
+
+/// Discard notices and pending outcomes when a workspace folder closes.
+pub(crate) fn remove_folder(state: &mut ServerState, root: &Path) {
+    let folder = crate::uri::from_path(root);
+    window::clear_condition(state, &failure_key(&folder));
+    window::clear_condition(state, &incomplete_key(&folder));
+    state.syncs.running.remove(root);
+    if !state.syncs.in_flight() {
+        // The workspace folder change already reloads the published model.
+        state.syncs.succeeded = false;
+    }
+}
+
+fn start_sync(state: &mut ServerState, root: PathBuf) {
+    let title = format!("Syncing {}", root.display());
+    let generation = state.syncs.start(root.clone());
+    window::start_progress(state, &title, Sync { root, generation });
+}
+
+fn show_failure(state: &ServerState, root: PathBuf, notice: u64, message: String) {
+    let client = state.client.clone();
+    tokio::spawn(async move {
+        let answer = client
+            .request::<ShowMessageRequest>(ShowMessageRequestParams {
+                kind: MessageType::Error,
+                message: message.clone(),
+                actions: Some(
+                    ["Show Log", "Retry"]
+                        .into_iter()
+                        .map(|title| MessageActionItem {
+                            title: title.to_owned(),
+                            properties: Default::default(),
+                        })
+                        .collect(),
+                ),
+            })
+            .await;
+        let action = match answer {
+            Ok(Some(action)) if action.title == "Retry" => FailureAction::Retry,
+            Err(_) => FailureAction::Fallback(message),
+            _ => return,
+        };
+        let _ = client.emit(FailurePrompt {
+            root,
+            notice,
+            action,
+        });
+    });
+}
+
+fn report_outcome(state: &mut ServerState, synced: &Synced) {
+    let folder_uri = crate::uri::from_path(&synced.root);
+    let failure = failure_key(&folder_uri);
+    let incomplete = incomplete_key(&folder_uri);
+    let status = match (&synced.result, &synced.incomplete) {
+        (Err(vlie_project::SyncError::Cancelled), _) => Outcome::Cancelled,
+        (Err(error), _) => {
+            window::clear_condition(state, &incomplete);
+            if let Some(notice) = state.window.show_once(&failure) {
+                show_failure(state, synced.root.clone(), notice, error.to_string());
+            }
+            Outcome::Failed
+        }
+        (Ok(()), Some(failed)) => {
+            window::clear_condition(state, &failure);
+            let message = format!(
+                "Project sync of {} wrote an incomplete model. Failed builds:\n{failed}",
+                synced.root.display()
+            );
+            if state.window.shown(&incomplete).is_some() {
+                window::log_warning(&state.client, message);
+            } else {
+                window::show_once(state, &incomplete, message);
+            }
+            Outcome::Incomplete
+        }
+        (Ok(()), None) => {
+            window::clear_condition(state, &failure);
+            window::clear_condition(state, &incomplete);
+            Outcome::Succeeded
+        }
+    };
+    let _ = state
+        .client
+        .notify::<SyncStatusNotification>(SyncStatus { folder_uri, status });
+}
+
 /// Register the sync handlers.
 pub(crate) fn register(router: &mut Router<ServerState>) {
     router.event::<FirstSyncAccepted>(|state, FirstSyncAccepted(root)| {
@@ -189,11 +326,43 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         ControlFlow::Continue(())
     });
     router.event::<SyncAccepted>(|state, SyncAccepted(root)| {
-        let title = format!("Syncing {}", root.display());
-        let generation = state.syncs.start(root.clone());
-        window::start_progress(state, &title, Sync { root, generation });
+        start_sync(state, root);
         ControlFlow::Continue(())
     });
+    router.event::<FailurePrompt>(
+        |state,
+         FailurePrompt {
+             root,
+             notice,
+             action,
+         }| {
+            if !state.roots.contains(&root)
+                || state
+                    .window
+                    .shown(&failure_key(&crate::uri::from_path(&root)))
+                    != Some(notice)
+            {
+                return ControlFlow::Continue(());
+            }
+            if let FailureAction::Fallback(message) = action {
+                let _ = state
+                    .client
+                    .notify::<ShowMessageNotification>(ShowMessageParams {
+                        kind: MessageType::Error,
+                        message,
+                    });
+            } else if !state.is_folder_trusted(&root) {
+                let refusal = vlie_project::untrusted_refusal(&root);
+                window::log_error(
+                    &state.client,
+                    format!("project sync of {} refused: {refusal}", root.display()),
+                );
+            } else if !state.syncs.running.contains_key(&root) {
+                start_sync(state, root);
+            }
+            ControlFlow::Continue(())
+        },
+    );
     router.event::<ProgressReady<Sync>>(|state, ProgressReady { progress, work }| {
         let Sync { root, generation } = work;
         let trust_policy = state.client_trust;
@@ -270,16 +439,6 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                 format!("project sync of {} failed: {e}", synced.root.display()),
             );
         }
-        if let Some(failed) = &synced.incomplete {
-            window::log_warning(
-                &state.client,
-                format!(
-                    "project sync of {} wrote an incomplete model, as these builds are incomplete:\n\
-                     {failed}\nfix them and run `vlie sync --resync`",
-                    synced.root.display()
-                ),
-            );
-        }
         if let Some(capture) = &synced.capture {
             window::log_warning(
                 &state.client,
@@ -300,6 +459,9 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         // Only a published model needs to be loaded into the database.
         let ok = synced.result.is_ok();
         let ended = state.syncs.end(&synced.root, synced.generation, ok);
+        if ended != Ended::Superseded && state.roots.contains(&synced.root) {
+            report_outcome(state, &synced);
+        }
         if ended == Ended::Reload {
             state.reload();
         }

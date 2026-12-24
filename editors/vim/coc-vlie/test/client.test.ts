@@ -31,6 +31,7 @@ const coc = vi.hoisted(() => {
       stop: ReturnType<typeof vi.fn>;
       start: ReturnType<typeof vi.fn>;
       sendNotification: ReturnType<typeof vi.fn>;
+      requests: Map<string, (params: unknown) => unknown>;
       started: boolean;
       initializeResult: { serverInfo?: { version: string } };
     }[],
@@ -38,6 +39,8 @@ const coc = vi.hoisted(() => {
     disposed: [] as string[],
     errors: [] as string[],
     warnings: [] as string[],
+    choose: undefined as string | undefined,
+    showOutput: vi.fn(),
     executed: [] as unknown[][],
     configChange: undefined as
       ((event: { affectsConfiguration(s: string): boolean }) => void) | undefined,
@@ -51,10 +54,31 @@ const coc = vi.hoisted(() => {
 vi.mock("coc.nvim", () => {
   class LanguageClient {
     id: string;
-    started = true;
-    stop = vi.fn(() => Promise.resolve());
-    start = vi.fn(() => ({ dispose: () => undefined }));
+    started = false;
+    private readonly features: { initialize(): void; dispose(): void }[] = [];
+    stop = vi.fn(() => {
+      this.started = false;
+      this.features.forEach((feature) => feature.dispose());
+      return Promise.resolve();
+    });
+    start = vi.fn(() => {
+      this.connect();
+      return { dispose: () => undefined };
+    });
     sendNotification = vi.fn();
+    requests = new Map<string, (params: unknown) => unknown>();
+    registerFeature(feature: { initialize(): void; dispose(): void }) {
+      this.features.push(feature);
+    }
+    connect() {
+      this.started = true;
+      this.features.forEach((feature) => feature.initialize());
+    }
+    onRequest(method: string, handler: (params: unknown) => unknown) {
+      if (!this.started) throw new Error("Language client is not ready yet");
+      this.requests.set(method, handler);
+      return { dispose: () => this.requests.delete(method) };
+    }
     initializeResult = { serverInfo: { version: coc.serverVersion } };
     constructor(
       id: string,
@@ -85,11 +109,20 @@ vi.mock("coc.nvim", () => {
       },
     },
     services: {
-      registLanguageClient: () => ({ dispose: () => coc.disposed.push("client") }),
+      registLanguageClient: (client: LanguageClient) => {
+        client.connect();
+        return { dispose: () => coc.disposed.push("client") };
+      },
     },
     window: {
-      createOutputChannel: () => ({ show: vi.fn(), dispose: () => coc.disposed.push("output") }),
-      showErrorMessage: (message: string) => coc.errors.push(message),
+      createOutputChannel: () => ({
+        show: coc.showOutput,
+        dispose: () => coc.disposed.push("output"),
+      }),
+      showErrorMessage: (message: string, ...actions: { title: string }[]) => {
+        coc.errors.push(message);
+        return Promise.resolve(actions.find((item) => item.title === coc.choose));
+      },
       showWarningMessage: (message: string) => coc.warnings.push(message),
     },
     workspace: {
@@ -114,6 +147,8 @@ beforeEach(() => {
   coc.disposed.length = 0;
   coc.errors.length = 0;
   coc.warnings.length = 0;
+  coc.choose = undefined;
+  coc.showOutput.mockClear();
   coc.executed.length = 0;
   coc.setting = undefined;
   coc.download = false;
@@ -141,6 +176,29 @@ describe("activation", () => {
 
   describe("with a server", () => {
     const stub = resolve(import.meta.dirname, "fixtures/stub-vlie.sh");
+
+    it("opens the log for Show Log and returns the selected failure action", async () => {
+      coc.setting = stub;
+      await activate(context() as never);
+      const request = coc.clients[0]!.requests.get("window/showMessageRequest")!;
+      const actions = [{ title: "Show Log" }, { title: "Retry" }];
+      const params = { type: 1, message: "no Maven wrapper or system Maven found", actions };
+      coc.choose = "Show Log";
+      expect(await request(params)).toBe(actions[0]);
+      expect(coc.errors).toEqual([params.message]);
+      expect(coc.showOutput).toHaveBeenCalledOnce();
+
+      coc.choose = "Retry";
+      expect(await request(params)).toBe(actions[1]);
+      expect(coc.showOutput).toHaveBeenCalledOnce();
+
+      coc.registered[0]?.["vlie.restartServer"]?.();
+      await vi.waitFor(() => expect(coc.clients[0]?.start).toHaveBeenCalledOnce());
+      const restarted = coc.clients[0]!.requests.get("window/showMessageRequest")!;
+      coc.choose = "Show Log";
+      expect(await restarted(params)).toBe(actions[0]);
+      expect(coc.showOutput).toHaveBeenCalledTimes(2);
+    });
 
     it("warns once about a server of another minor version and keeps it (REQ-9968)", async () => {
       coc.setting = stub;

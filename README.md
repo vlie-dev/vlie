@@ -178,6 +178,12 @@ unavailable error for script evaluation.
 
 ## Editor integrations
 
+Vlie reports failed and incomplete project syncs. The VS Code, Neovim, and
+coc.nvim extensions open the server log when you choose **Show Log** on a
+failure. Choose **Retry** to run sync again for that folder. In VS Code, the
+language status item displays **Vlie: Sync failed** and lists affected folders
+until they publish a model or leave the workspace.
+
 - [VS Code](editors/vscode/README.md) has a platform-specific VSIX with the matching
   server inside. Install the VSIX for the workspace host's platform.
 - [Vim](editors/vim/README.md) has the `coc-vlie` extension for coc.nvim

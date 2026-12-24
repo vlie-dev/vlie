@@ -166,7 +166,7 @@ Lazy resolution of completion items, code actions, hierarchy items, code lenses,
 
 ### Initialization, indexing, and capability registration
 
-At `initialize`, the server negotiates position encoding (`PositionCodec`), configures pull vs. push diagnostic delivery (`delivery::Mode`), and advertises base capabilities directly in `ServerCapabilities`: `positionEncoding`, incremental `textDocumentSync` (`openClose`, `willSave`, `willSaveWaitUntil`, `save`), `workspace` (folders and file operations), `executeCommandProvider`, `textDocumentContent` (`vlie-lib`, when supported), and `experimental.vlie.requests`.
+At `initialize`, the server negotiates position encoding (`PositionCodec`), configures pull vs. push diagnostic delivery (`delivery::Mode`), and advertises base capabilities directly in `ServerCapabilities`: `positionEncoding`, incremental `textDocumentSync` (`openClose`, `willSave`, `willSaveWaitUntil`, `save`), `workspace` (folders and file operations), `executeCommandProvider`, `textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie.requests`, and `experimental.vlie.notifications` (SPC-0880).
 
 The server also reads `initializationOptions.trusted`. `true` grants editor trust to workspace folders, `false` refuses build sync, and omission uses the per-user list in SPC-0160 (REQ-0756).
 

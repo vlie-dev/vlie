@@ -13,4 +13,6 @@ Open a Java or Kotlin file. The client looks for Gradle, Maven, `.vlie.toml`
 or Git roots and enables inlay hints on Neovim 0.10 and later.
 Use `:VlieSync` to refresh the build model and restart after success,
 `:VlieRestart` to restart directly, and `:VlieLog` or `:VlieInfo` for diagnostics.
+A failed server sync offers **Show Log** to open the Neovim LSP log and
+**Retry** to sync the affected folder again.
 Reference code lenses open their results in the quickfix list.
