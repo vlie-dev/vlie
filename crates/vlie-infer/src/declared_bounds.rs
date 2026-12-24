@@ -51,8 +51,9 @@ pub(crate) fn leftmost_declared_bound<'db>(
 
 /// Each declared bound of the type variable `owner`'s `index`-th, resolved
 /// with its arguments and kept as written: a type variable bound stays a
-/// type variable, and `A & B` stays one intersection.
-pub(crate) fn declared_bounds_as_written<'db>(
+/// type variable, and `A & B` stays one intersection. `None` for a class
+/// file's type variable, or when its declaration can't be found.
+pub fn declared_bounds_as_written<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     owner: TypeId<'db>,

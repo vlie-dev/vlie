@@ -1,0 +1,381 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The top-level Kotlin declarations a file can refer to (SPC-0270): one
+//! query over the workspace's tables and each classpath archive's, by name
+//! or by the type of an extension's receiver.
+//!
+//! The two kinds of table are never merged. An archive's comes with its
+//! symbol index and no edit reaches it, and a workspace module's follows
+//! that module's declarations. This query reads both and keeps what the
+//! asking file's compilation reads and may refer to.
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::{SmolStr, format_smolstr};
+use vlie_def::{ClassViewKey, SourceCallable, SourceTopLevel, TypeAliasLoc, Visibility};
+use vlie_hir::MemberId;
+use vlie_salsa::{Db, FileId, SourceFile, TypeId};
+use vlie_stubs::{ANY_RECEIVER, LibraryCallable, LibraryCallableKind, LibrarySymbolIndex};
+use vlie_types::{Type, TypeKind};
+
+use crate::implementation::all_supertypes;
+use crate::navigation::view_of;
+
+/// What [`kotlin_callables`] looks for.
+#[derive(Copy, Clone, Debug)]
+pub enum CallableLookup<'a, 'db> {
+    /// The declarations of this name, in any package.
+    Name(&'a str),
+    /// The extensions whose receiver is the class of this type, one of its
+    /// supertypes or `Any`, where every generic extension is. Whether the
+    /// type also fits the receiver's type arguments, bounds and nullability
+    /// is the caller's to check.
+    Receiver(Type<'db>),
+    /// Of the extensions [`Receiver`](Self::Receiver) finds, those of one
+    /// name. No other extension on the receiver is read.
+    Extension {
+        /// The type of the value the extension is called on.
+        receiver: Type<'db>,
+        /// The declared name.
+        name: &'a str,
+    },
+}
+
+/// What a top-level Kotlin name declares.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CallableTarget<'db> {
+    /// A function, a member of its file's facade class.
+    Function(MemberId<'db>),
+    /// A property, a member of its file's facade class.
+    Property(MemberId<'db>),
+    /// A typealias.
+    TypeAlias(TypeAliasLoc<'db>),
+}
+
+/// A top-level Kotlin declaration that a file can refer to.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct KotlinCallable<'db> {
+    /// The Kotlin name, whatever the JVM name.
+    pub name: SmolStr,
+    /// The Kotlin package, which an import names.
+    pub package: SmolStr,
+    /// Whether it declares an extension receiver.
+    pub is_extension: bool,
+    /// The declaration.
+    pub target: CallableTarget<'db>,
+}
+
+/// The top-level Kotlin functions, properties and typealiases that `file`
+/// can refer to and `lookup` finds. Those of the workspace come before those
+/// of the classpath, whose archives come in the order the compilation searches
+/// them. For a receiver this holds for each of its classes, the nearest first.
+///
+/// The file's compilation must read the declaration's file or archive, and
+/// the declaration must be visible in `file`: a private one only in its own
+/// file, an internal one only in its module and the module's friends. Both an
+/// `expect` declaration and its `actual` are given where the file sees both.
+/// A Java file refers to none, because it reads the facade classes instead.
+pub fn kotlin_callables<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    lookup: CallableLookup<'_, 'db>,
+) -> Vec<KotlinCallable<'db>> {
+    if !file.language(db).is_kotlin() {
+        return Vec::new();
+    }
+    let from = file.file_id(db);
+    let view = view_of(db, file);
+    let mut archives = Archives::of(db, view);
+    let mut out = Vec::new();
+    let (ty, name) = match lookup {
+        CallableLookup::Name(name) => {
+            for found in vlie_def::source_callables_named(db, name) {
+                out.extend(source_callable(db, from, name, found));
+            }
+            archives.read(&mut out, |index| index.callables().named(name));
+            return out;
+        }
+        CallableLookup::Receiver(ty) => (ty, None),
+        CallableLookup::Extension { receiver, name } => (receiver, Some(name)),
+    };
+    for receiver in receiver_keys(db, view, ty) {
+        for (name, member) in vlie_def::source_extensions_on(db, &receiver, name) {
+            let found = SourceCallable::Member(member);
+            out.extend(source_callable(db, from, name, found));
+        }
+        archives.read(&mut out, |index| {
+            index.callables().extensions_on(&receiver, name)
+        });
+    }
+    out
+}
+
+/// The declaration `found` as `from` refers to it, or `None` when `from`
+/// can't.
+fn source_callable<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    name: &str,
+    found: SourceCallable<'db>,
+) -> Option<KotlinCallable<'db>> {
+    let (file, visibility, package, is_extension, target) = match found {
+        SourceCallable::Member(m) => {
+            let SourceTopLevel {
+                facade, item_index, ..
+            } = m;
+            let id = MemberId::new(facade, item_index);
+            let target = if m.is_function {
+                CallableTarget::Function(id)
+            } else {
+                CallableTarget::Property(id)
+            };
+            (m.file, m.visibility, m.package, m.is_extension, target)
+        }
+        SourceCallable::TypeAlias(a) => {
+            let target = CallableTarget::TypeAlias(a.loc());
+            (a.file, a.visibility, a.package, false, target)
+        }
+    };
+    let visible = vlie_def::compilation_sees(db, from, file)
+        && match visibility {
+            Visibility::Private => vlie_salsa::same_declaring_file(db, from, file),
+            Visibility::Internal => vlie_salsa::can_read_internal(db, from, file),
+            _ => true,
+        };
+    visible.then(|| KotlinCallable {
+        name: name.into(),
+        package: package.text(db),
+        is_extension,
+        target,
+    })
+}
+
+/// The classpath archives as one compilation reads them.
+struct Archives<'db> {
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    /// The index of each archive the compilation reads that can hold a
+    /// top-level declaration, with the archive's place on the classpath, in
+    /// the order the compilation searches them. Another compilation's archive
+    /// is never opened.
+    indexes: Vec<(u32, std::sync::Arc<LibrarySymbolIndex>)>,
+    /// What each facade met so far is, by archive and binary name.
+    facades: FxHashMap<(u32, SmolStr), Option<Facade<'db>>>,
+}
+
+/// A library facade the compilation reads.
+#[derive(Copy, Clone)]
+struct Facade<'db> {
+    id: TypeId<'db>,
+    /// Whether its archive is an output of a friend module, whose internal
+    /// declarations the compilation may refer to.
+    friend: bool,
+}
+
+impl<'db> Archives<'db> {
+    fn of(db: &'db dyn Db, view: ClassViewKey<'db>) -> Self {
+        let jars = db.classpath().map(|classpath| classpath.jars(db));
+        let indexes = vlie_def::archives_in(db, view)
+            .into_iter()
+            .filter_map(|at| {
+                let jar = jars.as_ref()?.get(at as usize)?;
+                Some((at, vlie_stubs::jar_callable_index(db, jar.jar_id(db))?))
+            })
+            .collect();
+        Self {
+            db,
+            view,
+            indexes,
+            facades: FxHashMap::default(),
+        }
+    }
+
+    /// Add to `out` each declaration `find` gives in an archive, where the
+    /// compilation reads that archive's copy of the facade.
+    fn read<'a, I>(
+        &'a mut self,
+        out: &mut Vec<KotlinCallable<'db>>,
+        find: impl Fn(&'a LibrarySymbolIndex) -> I,
+    ) where
+        I: Iterator<Item = LibraryCallable<'a>>,
+    {
+        let Self {
+            db,
+            view,
+            indexes,
+            facades,
+        } = self;
+        for (at, index) in indexes.iter() {
+            for found in find(index) {
+                let facade = *facades
+                    .entry((*at, found.facade.into()))
+                    .or_insert_with(|| library_facade(*db, *view, *at, found.facade));
+                let Some(facade) = facade.filter(|f| f.friend || !found.internal) else {
+                    continue;
+                };
+                let member = MemberId::new(facade.id, found.index);
+                out.push(KotlinCallable {
+                    name: found.name.into(),
+                    package: found.package.into(),
+                    is_extension: found.receiver.is_some(),
+                    target: match found.kind {
+                        LibraryCallableKind::Function => CallableTarget::Function(member),
+                        LibraryCallableKind::Property => CallableTarget::Property(member),
+                        LibraryCallableKind::TypeAlias => {
+                            CallableTarget::TypeAlias(TypeAliasLoc::Library {
+                                facade: facade.id,
+                                index: found.index,
+                            })
+                        }
+                    },
+                });
+            }
+        }
+    }
+}
+
+/// The facade with the binary name `class` in the archive at `archive`, or
+/// `None` when `view` hides the archive or reads another one's copy.
+fn library_facade<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    archive: u32,
+    class: &str,
+) -> Option<Facade<'db>> {
+    let (package, name) = class.rsplit_once('.').unwrap_or(("", class));
+    let id = vlie_def::classpath_type_id(db, package, name)?;
+    let copy = vlie_def::class_copy_in(db, view, id)?;
+    (copy.jar_index == archive).then(|| Facade {
+        id,
+        friend: vlie_def::is_friend_archive(db, view, id),
+    })
+}
+
+/// The receiver keys an extension that takes a value of type `ty` can have,
+/// each once: the type's own class, its supertypes and then `Any`. Empty for
+/// a type inference couldn't tell.
+fn receiver_keys<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> Vec<SmolStr> {
+    let mut keys = ReceiverKeys {
+        db,
+        view,
+        seen: FxHashSet::default(),
+        keys: Vec::new(),
+    };
+    if matches!(ty.kind(db), TypeKind::Error) {
+        return Vec::new();
+    }
+    keys.add_type(ty, 0);
+    keys.keys.push(SmolStr::new_static(ANY_RECEIVER));
+    keys.keys
+}
+
+/// How many bounds a type parameter's bounds are followed through, so one
+/// that names itself ends.
+const MAX_BOUND_DEPTH: usize = 8;
+
+struct ReceiverKeys<'db> {
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    seen: FxHashSet<SmolStr>,
+    keys: Vec<SmolStr>,
+}
+
+impl<'db> ReceiverKeys<'db> {
+    fn add(&mut self, key: SmolStr) {
+        // `Any` comes last, whichever supertype names it first.
+        if key != ANY_RECEIVER && self.seen.insert(key.clone()) {
+            self.keys.push(key);
+        }
+    }
+
+    /// Add `class`, then its supertypes, and at last the interfaces its JVM
+    /// class alone has.
+    fn add_class(&mut self, class: TypeId<'db>) {
+        let mut classes = vec![class];
+        classes.extend(all_supertypes(self.db, self.view, class));
+        for &class in &classes {
+            self.add_key(&vlie_def::class_source_name(self.db, class));
+        }
+        for &class in &classes {
+            let interfaces = vlie_infer::undeclared_jvm_interfaces(self.db, self.view, class);
+            for (package, name) in interfaces {
+                self.add_key(&format!("{package}.{name}"));
+            }
+        }
+    }
+
+    /// Add the key of the class `name`. A Java collection is a mutable Kotlin
+    /// one, whose read-only supertype is its key.
+    fn add_key(&mut self, name: &str) {
+        if let Some(mutable) = vlie_def::kotlin_inherited_name(name) {
+            self.add(SmolStr::new_static(mutable));
+        }
+        self.add(vlie_stubs::receiver_key(name));
+    }
+
+    /// Add the class `name` of the package `kotlin` and its supertypes, the
+    /// class alone where the classpath has no standard library.
+    fn add_builtin(&mut self, name: &str) {
+        self.add(format_smolstr!("kotlin.{name}"));
+        if let Some(class) = vlie_def::kotlin_builtin_type_id_in_view(self.db, self.view, name) {
+            self.add_class(class);
+        }
+    }
+
+    fn add_type(&mut self, ty: Type<'db>, depth: usize) {
+        let db = self.db;
+        match ty.capture_upper_bound(db).kind(db) {
+            TypeKind::Applied { base, .. } => self.add_class(*base),
+            TypeKind::Primitive(primitive) => self.add_builtin(primitive.kotlin_name()),
+            TypeKind::IntegerLiteral(constant) => {
+                self.add_builtin(if constant.unsigned { "UInt" } else { "Int" });
+            }
+            TypeKind::Unit => self.add_builtin("Unit"),
+            TypeKind::Array(element) => match element.kind(db) {
+                TypeKind::Primitive(primitive) => {
+                    let name = primitive.kotlin_array_class_name();
+                    self.add_builtin(name.strip_prefix("kotlin.").unwrap_or(name));
+                }
+                _ => self.add_builtin("Array"),
+            },
+            TypeKind::Function {
+                receiver,
+                params,
+                suspend,
+                ..
+            } => {
+                let arity = params.len() + usize::from(receiver.is_some());
+                self.add(if *suspend {
+                    format_smolstr!("kotlin.coroutines.SuspendFunction{arity}")
+                } else {
+                    format_smolstr!("kotlin.Function{arity}")
+                });
+                self.add(SmolStr::new_static("kotlin.Function"));
+            }
+            TypeKind::TypeParam { owner, index } if depth < MAX_BOUND_DEPTH => {
+                let bounds = vlie_infer::declared_bounds_as_written(db, self.view, *owner, *index);
+                for bound in bounds.into_iter().flatten() {
+                    self.add_type(bound, depth + 1);
+                }
+            }
+            TypeKind::Intersection(parts) => {
+                for &part in parts {
+                    self.add_type(part, depth);
+                }
+            }
+            TypeKind::Flexible { lower, upper } => {
+                self.add_type(*lower, depth);
+                self.add_type(*upper, depth);
+            }
+            TypeKind::Alias { expansion, .. } => self.add_type(*expansion, depth),
+            TypeKind::TypeParam { .. }
+            | TypeKind::Error
+            | TypeKind::Never
+            | TypeKind::InferVar { .. }
+            | TypeKind::Captured { .. } => {}
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

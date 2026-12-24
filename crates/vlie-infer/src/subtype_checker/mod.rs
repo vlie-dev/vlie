@@ -74,6 +74,45 @@ pub(crate) fn variance_owner<'db>(
     }
 }
 
+/// The interfaces, as package and class name, that the JVM class of the
+/// Kotlin class `class` implements and its declaration doesn't say: every
+/// array is `Cloneable` and `java.io.Serializable`, and a few other builtins,
+/// `String` among them, are `Serializable`. None where `view` reads Java or
+/// targets another platform.
+pub fn undeclared_jvm_interfaces<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> &'static [(&'static str, &'static str)] {
+    if !crate::kotlin_view::is_kotlin(view)
+        || !view.target_platform(db).uses_jvm()
+        || !is_serializable_builtin(db, class)
+    {
+        return &[];
+    }
+    let array = (class.fqn_ref(db).class_path.last()).is_some_and(|name| name.ends_with("Array"));
+    if array {
+        &ARRAY_INTERFACES
+    } else {
+        &ARRAY_INTERFACES[..1]
+    }
+}
+
+/// The interfaces of every array (JLS 4.10.3), `Cloneable` under its Java and
+/// its Kotlin name.
+const ARRAY_INTERFACES: [(&str, &str); 3] = [
+    ("java.io", "Serializable"),
+    ("java.lang", "Cloneable"),
+    ("kotlin", "Cloneable"),
+];
+
+/// Whether `class` is one of `interfaces`, given as package and class name.
+fn is_one_of(db: &dyn Db, class: TypeId<'_>, interfaces: &[(&str, &str)]) -> bool {
+    let fqn = class.fqn_ref(db);
+    matches!(&fqn.class_path[..], [name]
+        if interfaces.contains(&(fqn.package.as_str(), name.as_str())))
+}
+
 /// Whether `class` is a Kotlin builtin whose JVM class is `Serializable`.
 fn is_serializable_builtin<'db>(db: &'db dyn Db, class: vlie_salsa::TypeId<'db>) -> bool {
     let fqn = class.fqn_ref(db);
@@ -445,14 +484,7 @@ impl<'db> SubtypeChecker<'db> {
             // Every array type is a `Cloneable` and a `java.io.Serializable`
             // (JLS 4.10.3).
             (TypeKind::Array(_), TypeKind::Applied { base, args, .. }) if args.is_empty() => {
-                let fqn = base.fqn(self.db);
-                matches!(
-                    (fqn.package.as_str(), fqn.class_path.as_ref()),
-                    ("java.lang", [name]) if name.as_str() == "Cloneable"
-                ) || matches!(
-                    (fqn.package.as_str(), fqn.class_path.as_ref()),
-                    ("java.io", [name]) if name.as_str() == "Serializable"
-                )
+                is_one_of(self.db, *base, &ARRAY_INTERFACES)
             }
 
             // Rule 8b: captured type variables (JLS 4.10.2). A captured
@@ -758,18 +790,8 @@ impl<'db> SubtypeChecker<'db> {
         supertypes: &[Type<'db>],
         target: TypeId<'db>,
     ) -> bool {
-        let target = target.fqn_ref(self.db);
-        let [target_name] = &target.class_path[..] else {
-            return false;
-        };
-        let arrays_only = match (target.package.as_str(), target_name.as_str()) {
-            ("java.io", "Serializable") => false,
-            ("java.lang" | "kotlin", "Cloneable") => true,
-            _ => return false,
-        };
-        if !crate::kotlin_view::is_kotlin(self.view)
-            || !self.view.target_platform(self.db).uses_jvm()
-        {
+        // Most classes are neither interface, which one comparison shows.
+        if !is_one_of(self.db, target, &ARRAY_INTERFACES) {
             return false;
         }
         std::iter::once(class)
@@ -778,13 +800,8 @@ impl<'db> SubtypeChecker<'db> {
                 _ => None,
             }))
             .any(|class| {
-                is_serializable_builtin(self.db, class)
-                    && (!arrays_only
-                        || class
-                            .fqn_ref(self.db)
-                            .class_path
-                            .last()
-                            .is_some_and(|name| name.ends_with("Array")))
+                let interfaces = undeclared_jvm_interfaces(self.db, self.view, class);
+                is_one_of(self.db, target, interfaces)
             })
     }
 

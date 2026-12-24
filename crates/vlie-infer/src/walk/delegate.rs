@@ -17,6 +17,7 @@ use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
+use crate::kotlin_view::holds_null;
 use crate::subtype_checker::SubtypeChecker;
 
 use super::candidate::{Candidate, OwnTypeParams};
@@ -28,7 +29,8 @@ use super::candidate::{Candidate, OwnTypeParams};
 pub(super) enum OperatorLookup<'db> {
     /// No member and no extension in scope of this name takes the receiver.
     Missing,
-    /// Candidates exist by name, but none has the convention's required arity.
+    /// Candidates exist by name, but none has the convention's required arity
+    /// or takes null, which the receiver can be.
     NoneApplicable,
     /// An applicable candidate was found; carries its resolved return type.
     Found(InferTy<'db>),
@@ -103,6 +105,11 @@ pub(super) fn lookup_operator<'db>(
             extension.params.first(),
             extension_result(ctx, &extension, receiver),
         ) else {
+            // An extension of the value a nullable delegate holds is one of
+            // its functions that doesn't apply, and any other is none.
+            let held = Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull);
+            none_applicable |= receiver.nullability(ctx.db) == Nullability::Nullable
+                && extension_result(ctx, &extension, held).is_some();
             continue;
         };
         if extension.takes_arity(arity + 1) {
@@ -196,14 +203,27 @@ pub(super) fn receiver_solution<'db>(
     receiver: Type<'db>,
 ) -> Option<Vec<Type<'db>>> {
     let formal = *extension.params.first()?;
-    // A type parameter's own bounds say whether it holds null.
+    let solved = solve_receiver(ctx, formal, extension.type_params.as_ref(), receiver)?;
+    Some(solved.into_iter().map(|(ty, _)| ty).collect())
+}
+
+/// What a receiver of type `receiver` gives each of the type parameters
+/// `own` of an extension on `formal`, and whether the receiver says anything
+/// about it. `None` when the extension takes no such receiver.
+pub(super) fn solve_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    formal: Type<'db>,
+    own: Option<&OwnTypeParams<'db>>,
+    receiver: Type<'db>,
+) -> Option<Vec<(Type<'db>, bool)>> {
+    // A type parameter's own bounds say whether it holds null, below.
     if receiver.nullability(ctx.db) == Nullability::Nullable
         && formal.nullability(ctx.db) == Nullability::NotNull
         && !matches!(formal.kind(ctx.db), TypeKind::TypeParam { .. })
     {
         return None;
     }
-    let Some(OwnTypeParams { owner, bounds, .. }) = &extension.type_params else {
+    let Some(OwnTypeParams { owner, bounds, .. }) = own else {
         return SubtypeChecker::new(ctx.db, ctx.view)
             .is_subtype(receiver, formal)
             .then(Vec::new);
@@ -221,7 +241,18 @@ pub(super) fn receiver_solution<'db>(
             exceptions: Default::default(),
         },
     );
-    (!solution.inconsistent).then(|| solution.types_or_error(ctx.db))
+    if solution.inconsistent {
+        return None;
+    }
+    let solved = solution.types_or_error(ctx.db);
+    let null = |ty: Type<'db>| {
+        ty.nullability(ctx.db) == Nullability::Nullable || holds_null(ctx.db, ctx.view, ty)
+    };
+    // The solver leaves out null: `<T : Any>` can't be a `String?`.
+    let fits = solved.iter().zip(bounds).all(|(&solved, bounds)| {
+        !null(solved) || bounds.iter().all(|&b| b.has_error(ctx.db) || null(b))
+    });
+    fits.then(|| solved.into_iter().zip(solution.informed).collect())
 }
 
 /// The three delegate-operator-contract codes of one delegated-property

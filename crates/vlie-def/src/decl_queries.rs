@@ -430,12 +430,14 @@ fn is_kotlin_source_facade(db: &dyn Db, tid: TypeId<'_>) -> bool {
 }
 
 /// Whether a declaration in `declaring` is visible through the compilation
-/// graph from `from`. Unassigned files can see the entire workspace.
+/// graph from `from`, which sees as the compilation its class view reads
+/// through: its own, else its module's `main`. A file with neither sees the
+/// entire workspace.
 pub fn compilation_sees(db: &dyn Db, from: FileId, declaring: FileId) -> bool {
     let Some(table) = db.file_compilations() else {
         return true;
     };
-    let Some(id) = table.compilation_of(db, from) else {
+    let Some(id) = crate::canonical::compilation_of_file(db, from) else {
         return true;
     };
     compilation_id_distance(db, table, &id, declaring).is_some()
@@ -2278,26 +2280,6 @@ pub fn source_facade_name(db: &dyn Db, file: vlie_salsa::SourceFile) -> Option<S
     indexed_file_types(db, file).kotlin_facade.clone()
 }
 
-/// A top-level function or property declared in Kotlin source, as a member
-/// of its file's facade class (ADR-0453).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
-pub struct SourceTopLevel<'db> {
-    /// The facade class of the declaring file.
-    pub facade: TypeId<'db>,
-    /// The declaring file.
-    pub file: FileId,
-    /// The declaration's index among the file's top-level items, which is
-    /// its member index on the facade.
-    pub item_index: u32,
-    /// A function, as opposed to a property.
-    pub is_function: bool,
-    /// The declared visibility: a private one is visible only in its own
-    /// file (REQ-2527).
-    pub visibility: crate::Visibility,
-    /// Declares an extension receiver.
-    pub is_extension: bool,
-}
-
 /// One facade class Java sees, with the Kotlin source files kotlinc compiles
 /// into it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2406,84 +2388,6 @@ pub fn source_facade_parts<'db>(db: &'db dyn Db, facade: TypeId<'db>) -> Vec<Typ
         .iter()
         .filter_map(|&part| source_facade(db, db.lookup_file(part)?))
         .collect()
-}
-
-/// The top-level functions and properties named `name` that Kotlin source
-/// declares in `package` and the compilation of the file `from` sees
-/// ([`compilation_sees`]), extensions among them, each a member of its
-/// declaring file's facade (ADR-0453). A common source set sees nothing a
-/// source set refining it declares, another target's `actual` never competes
-/// with the reader's own, and a module whose edges the model states sees
-/// another module's declarations only through an edge to it.
-pub fn source_package_members<'db>(
-    db: &'db dyn Db,
-    from: FileId,
-    package: &str,
-    name: &str,
-) -> Vec<SourceTopLevel<'db>> {
-    source_top_level_index(db)
-        .by_package_name
-        .get(&(SmolStr::new(package), SmolStr::new(name)))
-        .map(|members| {
-            members
-                .iter()
-                .filter(|member| compilation_sees(db, from, member.file))
-                .copied()
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The workspace's Kotlin source top-level declarations by package and
-/// name, so a lookup costs one probe and not a scan of the package's files.
-#[derive(PartialEq, Eq, salsa::SalsaValue)]
-struct SourceTopLevelIndex<'db> {
-    // SAFETY: the derive's structural check cannot clear this map because the
-    // `SmolStr` in its key is a foreign type Salsa does not implement
-    // `SalsaValue` for, which the orphan rule keeps this crate from doing. A
-    // `SmolStr` is `'static` and owns its bytes, so a key from an older
-    // revision stays valid in a newer one, and the proof below makes the
-    // compiler check the `SourceTopLevel` values.
-    #[salsa_value(unsafe(prove(Vec<SourceTopLevel<'db>>: salsa::SalsaValue)))]
-    by_package_name: FxHashMap<(SmolStr, SmolStr), Vec<SourceTopLevel<'db>>>,
-}
-
-/// Every Kotlin source file's top-level functions and properties, keyed by
-/// package and name, in the order [`source_facade_classes`] lists the
-/// files.
-#[salsa::tracked(returns(clone))]
-fn source_top_level_index(db: &dyn Db) -> Arc<SourceTopLevelIndex<'_>> {
-    let mut by_package_name: FxHashMap<(SmolStr, SmolStr), Vec<SourceTopLevel<'_>>> =
-        FxHashMap::default();
-    for class in source_facade_classes(db).iter() {
-        for file in class.files.iter() {
-            let Some(source) = db.lookup_file(*file) else {
-                continue;
-            };
-            let Some(facade) = source_facade(db, source) else {
-                continue;
-            };
-            for (index, item) in item_tree(db, source).items.iter().enumerate() {
-                let (name, is_function, visibility, extension) = match item {
-                    Item::Function(f) => (&f.name, true, f.visibility, f.receiver_type.is_some()),
-                    Item::Property(p) => (&p.name, false, p.visibility, p.receiver_type.is_some()),
-                    _ => continue,
-                };
-                by_package_name
-                    .entry((class.package.clone(), SmolStr::new(name.as_str())))
-                    .or_default()
-                    .push(SourceTopLevel {
-                        facade,
-                        file: *file,
-                        item_index: index as u32,
-                        is_function,
-                        visibility,
-                        is_extension: extension,
-                    });
-            }
-        }
-    }
-    Arc::new(SourceTopLevelIndex { by_package_name })
 }
 
 /// The facade class of a Kotlin source file, as Java names it, or `None`

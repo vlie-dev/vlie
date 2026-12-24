@@ -562,5 +562,8 @@ mod tests {
             let listed = index.types_in_package("p").iter().any(|(n, _)| n == class);
             assert_eq!(listed, visible, "{class}");
         }
+        for (declaring, visible) in [(shared, true), (only, false), (path, true)] {
+            assert_eq!(crate::compilation_sees(db, path, declaring), visible);
+        }
     }
 }

@@ -20,7 +20,9 @@ use crate::queries::INDEX_SCHEMA_VERSION;
 /// each index's key, so it changes only with the declarations an index
 /// holds or the way it stores them.
 // 1: types, and members with their kinds.
-pub(crate) const LIBRARY_SYMBOL_SCHEMA_VERSION: u32 = 1;
+// 2: the top-level Kotlin declarations by name and by receiver.
+// 3: a mapped JVM class is a receiver under its Kotlin name.
+pub(crate) const LIBRARY_SYMBOL_SCHEMA_VERSION: u32 = 3;
 
 /// One archive's symbol index to store: the archive's content hash, target
 /// release and source set, and the index built from it.
@@ -68,6 +70,33 @@ fn put_archive_symbols(
         }
     }
     Ok(())
+}
+
+/// Whether the archive with this content has a class with Kotlin metadata,
+/// as an earlier search of its class files found.
+pub(crate) fn read_kotlin_classes(hash: &[u8; 16]) -> Option<bool> {
+    opened_library_store(&default_cache_dir(None))?.get(Table::DeclIndex, &kotlin_classes_key(hash))
+}
+
+/// Write the answer of each search of an archive's class files for Kotlin
+/// metadata in one transaction. One about content a classpath scan retired
+/// is skipped.
+pub(crate) fn write_kotlin_classes(answers: &[([u8; 16], bool)]) -> Result<(), CacheError> {
+    open_library_store(&default_cache_dir(None))?.write(|w| {
+        for (hash, found) in answers {
+            if !w.archive_retired(hash)? {
+                w.put(Table::DeclIndex, &kotlin_classes_key(hash), found)?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// The key of an archive's answer in `decl_index`. The content hash leads, so
+/// retiring the archive deletes it, and the marker is in no other key.
+fn kotlin_classes_key(hash: &[u8; 16]) -> Vec<u8> {
+    [&hash[..], b"kotlin classes\0"].concat()
 }
 
 pub(crate) fn archive_symbols_key(
@@ -142,7 +171,7 @@ mod tests {
             Kind::Property,
             Kind::EnumConstant,
         ];
-        let index = LibrarySymbolIndex::from_entries(
+        let index = LibrarySymbolIndex::from_parts(
             kinds
                 .into_iter()
                 .map(|kind| LibrarySymbolEntry {
@@ -151,6 +180,7 @@ mod tests {
                     kind,
                 })
                 .collect(),
+            crate::library_callables::sample(),
         );
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&index).unwrap();
         assert_eq!(
@@ -158,7 +188,7 @@ mod tests {
                 LIBRARY_SYMBOL_SCHEMA_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (1, 4_833_967_776_686_384_578)
+            (3, 11_228_928_335_576_470_021)
         );
     }
 

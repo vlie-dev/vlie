@@ -4,7 +4,8 @@
 //! The declarations an archive offers `workspace/symbol` (SPC-0270): its
 //! nameable types and the public and protected members of its classes, as
 //! one immutable FST from each lowercased simple name to the run of entries
-//! that carry it.
+//! that carry it. Beside them the index holds the archive's top-level Kotlin
+//! declarations by exact name and by receiver ([`LibraryCallables`]).
 //!
 //! An archive's index depends only on the archive's content, its target
 //! release and its source set, so the shared library cache keeps it in the
@@ -16,6 +17,7 @@ use fst::{IntoStreamer, Map, MapBuilder, Streamer};
 use smol_str::SmolStr;
 
 use crate::class_stub::{ClassKind, ClassStub, MemberKind, Visibility};
+use crate::library_callables::LibraryCallables;
 
 /// What a library declaration is.
 #[derive(
@@ -267,12 +269,15 @@ pub struct LibrarySymbolIndex {
     names: Vec<u8>,
     /// The declarations, sorted by lowercased name.
     entries: Vec<LibrarySymbolEntry>,
+    /// The top-level Kotlin declarations.
+    callables: LibraryCallables,
 }
 
 impl std::fmt::Debug for LibrarySymbolIndex {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LibrarySymbolIndex")
             .field("entries", &self.entries.len())
+            .field("callables", &self.callables)
             .finish_non_exhaustive()
     }
 }
@@ -288,10 +293,13 @@ impl LibrarySymbolIndex {
         for (name, stub) in classes {
             class_entries(&name, stub, &mut entries);
         }
-        Self::from_entries(entries)
+        Self::from_parts(entries, LibraryCallables::default())
     }
 
-    pub(crate) fn from_entries(entries: Vec<LibrarySymbolEntry>) -> Self {
+    pub(crate) fn from_parts(
+        entries: Vec<LibrarySymbolEntry>,
+        callables: LibraryCallables,
+    ) -> Self {
         let mut keyed: Vec<(String, LibrarySymbolEntry)> = entries
             .into_iter()
             .map(|entry| (entry.name.to_lowercase(), entry))
@@ -315,12 +323,16 @@ impl LibrarySymbolIndex {
         LibrarySymbolIndex {
             names: builder.into_inner().unwrap_or_default(),
             entries: keyed.into_iter().map(|(_, entry)| entry).collect(),
+            callables,
         }
     }
 
-    /// The index as read back from the cache, or `None` when its FST or a
-    /// run it names is not intact.
+    /// The index as read back from the cache, or `None` when its FST, a run
+    /// it names or the callables table is not intact.
     pub(crate) fn verified(self) -> Option<Self> {
+        if !self.callables.is_intact() {
+            return None;
+        }
         let map = Map::new(self.names.as_slice()).ok()?;
         map.as_fst().verify().ok()?;
         let mut stream = map.stream();
@@ -354,9 +366,14 @@ impl LibrarySymbolIndex {
         &self.entries
     }
 
+    /// The archive's top-level Kotlin functions, properties and typealiases.
+    pub fn callables(&self) -> &LibraryCallables {
+        &self.callables
+    }
+
     /// Whether the archive offers no declaration.
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.is_empty() && self.callables.is_empty()
     }
 }
 

@@ -549,9 +549,9 @@ A `workspace/symbol` query SHOULD answer in under 10 ms on a 50,000-file project
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/text_search.rs, crates/vlie-service/src/workspace_symbols.rs]
+- tests: [crates/vlie-service/src/text_search.rs, crates/vlie-service/src/workspace_symbols.rs, crates/vlie-def/src/source_callables.rs]
 
 When a file changes, the symbol index MUST update only the entries of the changed file.
 
