@@ -58,7 +58,7 @@ jobs:
         env:
           VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
         run: mise exec java maven python -- python editors/vscode/test/e2e/prepare.py
-      - run: cargo build --release --locked --bin vlie
+      - run: cargo build --release --locked -p vlie -p vlied
 
       - name: Install pinned Neovim LSP configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

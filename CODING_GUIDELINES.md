@@ -1,8 +1,8 @@
 # Coding guidelines
 
 These rules say how Vlie's Rust code is written. They apply to every workspace
-crate: the `vlie` binary in `src/` and the `vlie-<layer>` crates under
-`crates/`. Salsa value rules live in SPC-0110, test conventions in
+crate: the thin `vlie` client in `src/`, its engine `vlied` in `crates/vlied`
+and the `vlie-<layer>` crates under `crates/`. Salsa value rules live in SPC-0110, test conventions in
 `TESTING_GUIDELINES.md` and the verification tiers in [WORKFLOW.md](WORKFLOW.md).
 Use the [Rust Style Guide](https://doc.rust-lang.org/style-guide/),
 [rustdoc book](https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html),
@@ -401,11 +401,13 @@ builds keep `panic = "unwind"` for this reason.
   `std::collections::{HashMap, HashSet}` and `std::sync::{Mutex, RwLock}`).
   Library crates, test harnesses and the library halves of the command-line
   packages satisfy `print_stdout` and `print_stderr` with zero suppressions;
-  only the five CLI binary crate roots (`src/main.rs` and the `main.rs` of
-  `vlie-xtask`, `vlie-corpus`, `vlie-bench` and `vlie-oracle`) declare
+  only the four CLI binary crate roots (the `main.rs` of `vlie-xtask`,
+  `vlie-corpus`, `vlie-bench` and `vlie-oracle`) declare
   crate-root `#![expect(clippy::print_stdout, reason = "...")]` and
   `#![expect(clippy::print_stderr, reason = "...")]`, so a module that prints
-  belongs to a binary, and a library returns what its caller must show. Where
+  belongs to a binary, and a library returns what its caller must show. `vlie`
+  and `vlied` declare neither: they write through `writeln!` and handle a failed
+  write. Where
   an external protocol type requires a banned `std` type at a wire boundary,
   annotate that exact site with
   `#[expect(clippy::disallowed_types, reason = "...")]`.
@@ -446,9 +448,9 @@ builds keep `panic = "unwind"` for this reason.
 ## Logging
 
 - Log through `tracing` alone, and print with `println!` or `eprintln!` only in
-  the `vlie` binary and the `xtask`, corpus, bench and oracle tools, because a
+  the `vlie` and `vlied` binaries and the `xtask`, corpus, bench and oracle tools, because a
   library writing to stderr writes to a channel the LSP client may own.
-- Install a subscriber only in `src/main.rs`, because the global subscriber
+- Install a subscriber only in `crates/vlied/src/main.rs`, because the global subscriber
   belongs to the application.
 - Pass values as named fields, `warn!(path = %path, "sync failed")`, not
   interpolated into the message, because a field can be filtered and an

@@ -29,6 +29,7 @@
 //! that version's entries under their own key prefix, so no build clears or
 //! reads another's (REQ-1162).
 
+mod format_version;
 mod lock;
 pub mod rkyv_with;
 mod sys;
@@ -56,13 +57,7 @@ pub use self::writer::Writer;
 /// One database per [`Table`], indexed by the table.
 type Tables = [Db; Table::ALL.len()];
 
-/// The layout of the store itself: the table set and the value framing.
-///
-/// A table's own value format is versioned apart from this, by the crate that
-/// writes it, through [`Store::use_table_version`]. The environment lives in a
-/// `format-<N>` subdirectory of this version, so a change to it opens a new
-/// environment beside the old one rather than clearing it (ADR-9996).
-pub const STORE_FORMAT_VERSION: u32 = 1;
+pub use format_version::STORE_FORMAT_VERSION;
 
 /// How many versions of one table a store keeps: the most recently declared
 /// ones, so a version no build uses any more is removed and a shared cache

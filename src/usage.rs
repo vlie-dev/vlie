@@ -12,16 +12,16 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 
 /// A usage error ready to print.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct UsageError {
+pub struct UsageError {
     /// What was wrong, without the `vlie: ` prefix.
-    pub(crate) message: String,
+    pub message: String,
     /// The usage line of the invoked command, starting with `usage: `.
-    pub(crate) usage: String,
+    pub usage: String,
 }
 
 impl UsageError {
     /// A usage error found by Vlie's own checks for the command `args` invoke.
-    pub(crate) fn new(root: &Command, args: &[String], message: impl Into<String>) -> Self {
+    pub fn new(root: &Command, args: &[String], message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             usage: usage_line(root, &invoked_path(root, args)),
@@ -29,8 +29,20 @@ impl UsageError {
     }
 
     /// The usage error `err` reports for the command `args` invoke.
-    pub(crate) fn from_clap(root: &Command, args: &[String], err: &clap::Error) -> Self {
+    pub fn from_clap(root: &Command, args: &[String], err: &clap::Error) -> Self {
         Self::new(root, args, message(err))
+    }
+
+    /// Prints the error as `vlie: <what was wrong>` and the usage line on
+    /// stderr, and returns the exit code of a failed run, `2` (`REQ-0731`).
+    #[must_use]
+    pub fn report(&self) -> i32 {
+        use std::io::Write as _;
+        let mut stderr = std::io::stderr().lock();
+        // A broken stderr leaves nothing to report the failure to, and must
+        // not turn exit code 2 into a panic (REQ-3227).
+        let _ = writeln!(stderr, "vlie: {}\n{}", self.message, self.usage);
+        2
     }
 }
 

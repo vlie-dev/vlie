@@ -41,7 +41,7 @@ run = [
 description = "Run ALE and coc.nvim in headless Vim against a server built from this checkout"
 depends = ["build"]
 run = [
-  "cargo build -p vlie --bin vlie",
+  "cargo build -p vlie -p vlied",
   'test/run.sh "${CARGO_TARGET_DIR:-../../target}/debug/vlie"',
 ]
 

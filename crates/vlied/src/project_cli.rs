@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::streams::{emit, report};
+
 /// The exit status of a failed run: a usage, configuration, trust, sync or
 /// internal error (REQ-0729).
 const FAILED_RUN: i32 = 2;
@@ -40,15 +42,25 @@ pub(crate) fn trust(revoke: Option<PathBuf>) -> i32 {
         Some(dir) => {
             let target = resolve_dir(dir);
             match vlie_project::revoke_workspace(&target) {
-                Ok(true) => eprintln!("Revoked trust for {}", target.display()),
-                Ok(false) => eprintln!("Workspace was not trusted: {}", target.display()),
+                Ok(true) => report(format_args!("Revoked trust for {}", target.display())),
+                Ok(false) => report(format_args!(
+                    "Workspace was not trusted: {}",
+                    target.display()
+                )),
                 Err(e) => return report_failure(format_error_chain(&e)),
             }
         }
         None => match vlie_project::list_trusted_workspaces() {
             Ok(workspaces) => {
                 for entry in workspaces {
-                    println!("{}\t{}", entry.root.display(), entry.trusted_at);
+                    let line = emit(format_args!(
+                        "{}\t{}\n",
+                        entry.root.display(),
+                        entry.trusted_at
+                    ));
+                    if let Err(code) = line {
+                        return code;
+                    }
                 }
             }
             Err(e) => return report_failure(format_error_chain(&e)),
@@ -67,7 +79,7 @@ pub(crate) fn ensure_model_current(
     project_dir: &Path,
     no_sync: bool,
     quiet: bool,
-    format: vlie::output::OutputFormat,
+    format: vlie::cli::OutputFormat,
 ) -> Result<vlie_project::ModelSyncOutcome, vlie_project::SyncError> {
     use vlie_project::ModelSyncOutcome;
 
@@ -94,8 +106,8 @@ pub(crate) fn ensure_model_current(
                 "vlie: {build_tool} project has no synced model; run 'vlie sync --trust' \
                  to resolve its dependencies"
             );
-            if format == vlie::output::OutputFormat::Agent {
-                eprintln!(
+            if format == vlie::cli::OutputFormat::Agent {
+                report(format_args!(
                     "{}",
                     serde_json::json!({
                         "schema_version": 1,
@@ -103,32 +115,36 @@ pub(crate) fn ensure_model_current(
                         "build_tool": build_tool,
                         "message": message,
                     })
-                );
+                ));
             } else {
-                eprintln!("{message}");
+                report(format_args!("{message}"));
             }
         }
         ModelSyncOutcome::Synced { .. } | ModelSyncOutcome::FirstSynced { .. } if quiet => {}
         ModelSyncOutcome::FirstSynced { modules } => {
-            eprintln!("Synced {modules} module(s) to .vlie/project.json.");
+            report(format_args!(
+                "Synced {modules} module(s) to .vlie/project.json."
+            ));
         }
         ModelSyncOutcome::Synced { modules } => {
-            eprintln!("Build files changed; synced {modules} module(s) to .vlie/project.json.");
+            report(format_args!(
+                "Build files changed; synced {modules} module(s) to .vlie/project.json."
+            ));
         }
         ModelSyncOutcome::SyncFailed { error } => {
-            eprintln!(
+            report(format_args!(
                 "Warning: automatic sync failed ({}); answering from {}.",
                 plain(error),
                 fallback()
-            );
+            ));
         }
         ModelSyncOutcome::FailedSyncCached { error } => {
-            eprintln!(
+            report(format_args!(
                 "Warning: previous sync failed for the current build files ({}); \
                  answering from {}.",
                 plain(error),
                 fallback()
-            );
+            ));
         }
     }
     Ok(outcome)
@@ -136,8 +152,8 @@ pub(crate) fn ensure_model_current(
 
 /// State on standard error what keeps `config` from being complete.
 pub(crate) fn report_incomplete(config: &vlie_project::ProjectConfig) {
-    if let Some(report) = config.incomplete_report() {
-        eprintln!("{}", plain(&report));
+    if let Some(incomplete) = config.incomplete_report() {
+        report(format_args!("{}", plain(&incomplete)));
     }
 }
 
@@ -177,13 +193,13 @@ pub(crate) fn format_error_chain(err: &dyn std::error::Error) -> String {
 
 /// Report a failed command and return its exit status.
 pub(crate) fn report_failure(message: impl std::fmt::Display) -> i32 {
-    eprintln!("Error: {}", plain(&message.to_string()));
+    report(format_args!("Error: {}", plain(&message.to_string())));
     FAILED_RUN
 }
 
 pub(crate) fn report_sync_failure(error: &vlie_project::SyncError) -> i32 {
     if let Some(refusal) = error.refusal_message() {
-        eprintln!("{}", plain(&refusal));
+        report(format_args!("{}", plain(&refusal)));
         FAILED_RUN
     } else {
         report_failure(format_error_chain(error))

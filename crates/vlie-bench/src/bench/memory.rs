@@ -33,7 +33,8 @@ const RANKED_QUERIES: usize = 10;
 /// Inputs for the reference memory check.
 #[derive(Args)]
 pub(super) struct MemoryArgs {
-    /// Path to the release-profile vlie binary to measure.
+    /// Path to the release-profile vlie binary to measure, with its engine
+    /// vlied beside it.
     #[arg(long)]
     binary: PathBuf,
 }

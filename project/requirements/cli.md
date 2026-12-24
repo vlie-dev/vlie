@@ -227,7 +227,7 @@ Selecting by severity ensures critical errors are never displaced by lower-sever
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/trust_cli.rs, tests/it/sync_cli.rs, tests/it/exit_codes.rs, src/usage.rs, src/main.rs]
+- tests: [tests/it/trust_cli.rs, tests/it/sync_cli.rs, tests/it/exit_codes.rs, src/usage.rs, crates/vlied/src/main.rs, src/cli.rs]
 
 For every CLI command other than the LSP server, the process exit code alone MUST distinguish a clean run (`0`), a run that found diagnostics at or above the failure threshold (`1`), a failed run such as a usage, configuration, trust, or internal error (`2`), and a target that matches no declaration or more than one declaration (`3`).
 
@@ -252,7 +252,7 @@ Without an omission count, a caller or automated agent cannot distinguish a trun
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/it/exit_codes.rs, src/usage.rs, src/main.rs]
+- tests: [tests/it/exit_codes.rs, src/usage.rs, src/cli.rs]
 
 Every CLI command MUST report a usage error by printing `vlie: <what was wrong>` and the command's one-line usage to standard error with no diagnostic code and exiting with code `2`.
 
@@ -491,7 +491,7 @@ Sharing one analysis pipeline between CLI subcommands, the LSP server, and the `
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 Configuration loading, file discovery, and output formatting MUST run without a JVM.
 
@@ -501,7 +501,7 @@ Configuration loading, file discovery, and output formatting MUST run without a 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/fmt.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/fmt.rs, tests/it/smoke.rs]
 
 `vlie fmt` MUST exit with `0` on success or when check mode finds nothing to change, `1` when `--check` finds unformatted files, and `2` on an error.
 
@@ -511,7 +511,7 @@ Configuration loading, file discovery, and output formatting MUST run without a 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 When `vlie sync` fails to extract the project model, it MUST exit with a non-zero code; on success it writes `.vlie/project.json`.
 
@@ -521,7 +521,7 @@ When `vlie sync` fails to extract the project model, it MUST exit with a non-zer
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 `vlie check` MUST take its analysis worker count from the first of `--jobs`, `VLIE_JOBS`, `[analysis] jobs`, and auto-detection that is set.
 
@@ -531,7 +531,7 @@ When `vlie sync` fails to extract the project model, it MUST exit with a non-zer
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 A job count of `0` on any surface MUST mean auto-detect, so a higher-precedence surface can override a fixed lower-precedence value with "detect it".
 
@@ -541,7 +541,7 @@ A job count of `0` on any surface MUST mean auto-detect, so a higher-precedence 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 A job count of `1` MUST run analysis on a serial path, not on a pool of one worker.
 
@@ -551,7 +551,7 @@ A job count of `1` MUST run analysis on a serial path, not on a pool of one work
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 Job-count auto-detection MUST honor cgroup CPU quotas and thread affinity, so a 2-CPU container on a 64-core host does not start 64 workers.
 
@@ -561,7 +561,7 @@ Job-count auto-detection MUST honor cgroup CPU quotas and thread affinity, so a 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 `vlie check` MUST report the job count it chose and the surface that set it, for example `analysis: 8 jobs (--jobs)`.
 
@@ -571,7 +571,7 @@ Job-count auto-detection MUST honor cgroup CPU quotas and thread affinity, so a 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 When `vlie check` receives `--file <PATH>`, it MUST index the whole workspace and run analysis only for the file `<PATH>` names.
 
@@ -581,7 +581,7 @@ When `vlie check` receives `--file <PATH>`, it MUST index the whole workspace an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 When `vlie check` receives `--min-severity <SEVERITY>`, it MUST drop every diagnostic below that severity before formatting, so nothing below the floor is serialized or written.
 
@@ -591,7 +591,7 @@ When `vlie check` receives `--min-severity <SEVERITY>`, it MUST drop every diagn
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output/tests.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
 The `json` output format MUST keep its schema, one diagnostic object per line, unchanged across minor versions.
 
@@ -601,7 +601,7 @@ The `json` output format MUST keep its schema, one diagnostic object per line, u
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output/tests.rs, src/agent.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent.rs, tests/it/smoke.rs]
 
 The `json` output format MUST express `range` as 0-indexed line and character offsets, following the LSP convention.
 
@@ -611,7 +611,7 @@ The `json` output format MUST express `range` as 0-indexed line and character of
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output/tests.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
 The `compact` output format MUST print one diagnostic per line as `file:startLine:startCol:endLine:endCol: severity: code: message`, with 1-indexed values and no ANSI sequences.
 
@@ -621,7 +621,7 @@ The `compact` output format MUST print one diagnostic per line as `file:startLin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output/tests.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
 Every output format MUST be deterministic: no timestamps, diagnostics sorted by `(file, line, col, code)`, and SARIF `resultId` derived from a hash of file, range, and code instead of a random identifier.
 
@@ -631,7 +631,7 @@ Every output format MUST be deterministic: no timestamps, diagnostics sorted by 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/lib.rs, src/output/tests.rs]
+- tests: [crates/vlied/src/lib.rs, crates/vlied/src/output/tests.rs]
 
 Every output format MUST print file paths relative to the project root, or as `<stdin>` in stdin mode.
 
@@ -641,7 +641,7 @@ Every output format MUST print file paths relative to the project root, or as `<
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/agent.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/agent.rs, tests/it/smoke.rs]
 
 Every line of the `agent` output format MUST carry `"schema_version": 1`, so a consumer can detect a breaking change without an out-of-band contract.
 
@@ -651,7 +651,7 @@ Every line of the `agent` output format MUST carry `"schema_version": 1`, so a c
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/agent.rs]
+- tests: [crates/vlied/src/agent.rs]
 
 The `agent` format's `partial_ast` MUST stop recursing at 8 levels and mark a node at the cap with `"truncated": true` and no children.
 
@@ -661,7 +661,7 @@ The `agent` format's `partial_ast` MUST stop recursing at 8 levels and mark a no
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/cst_dump.rs, tests/it/check_cli.rs]
+- tests: [crates/vlied/src/cst_dump.rs, tests/it/check_cli.rs]
 
 When `vlie check` receives `--dump-cst`, it MUST emit the CST as a JSON tree of node kinds and byte ranges, run no analysis, and exit with `0`.
 
@@ -680,7 +680,7 @@ Baseline suppression MUST match a diagnostic to a baseline entry by `(file, code
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 When `vlie check` receives `--changed-since <REF>`, it MUST analyze only the `.java` and `.kt` files changed between `git merge-base HEAD <REF>` and `HEAD`.
 
@@ -690,7 +690,7 @@ When `vlie check` receives `--changed-since <REF>`, it MUST analyze only the `.j
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 When no paths are given, file discovery MUST skip files that a `.gitignore` excludes.
 
@@ -710,7 +710,7 @@ When no paths are given, file discovery MUST skip files that a `.gitignore` excl
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 In stdin mode (`--stdin --language <lang>`), `vlie check` MUST report `"<stdin>"` as the `file` field of every diagnostic.
 
@@ -720,7 +720,7 @@ In stdin mode (`--stdin --language <lang>`), `vlie check` MUST report `"<stdin>"
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the exit codes of file-based mode.
 
@@ -730,7 +730,7 @@ In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the exit code
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs, tests/it/exit_codes.rs, src/lib.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs, tests/it/exit_codes.rs, crates/vlied/src/lib.rs]
 
 `vlie check` MUST exit with `2` on a configuration error, invalid arguments, a missing file, or an internal failure (including analysis canceled before every file was checked), so a caller can tell a run that failed from a run that found diagnostics.
 
@@ -740,7 +740,7 @@ In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the exit code
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output/tests.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
 The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule per distinct diagnostic code and one result per diagnostic, mapping severity `error` to level `error`, `warning` to `warning`, and both `suggestion` and `hint` to `note`.
 
@@ -750,7 +750,7 @@ The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule per dis
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output/tests.rs, src/agent.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent.rs, tests/it/smoke.rs]
 
 `vlie check --format agent` MUST write the `agent` output format, one JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`, `expected_tokens`, and `recovery`.
 
@@ -789,7 +789,7 @@ Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`, `vlie-mcp`,
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [src/main.rs, src/fmt.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, crates/vlied/src/fmt.rs, tests/it/smoke.rs]
 
 Every CLI command SHOULD accept source on stdin with `--stdin --language <lang>` and write results to stdout, so agents need no temporary files. `vlie fmt --stdin` MUST also accept `--stdin-filepath <PATH>`, resolving its settings against that path as for a file on disk and taking the language from its extension unless `--language` is given.
 
@@ -799,7 +799,7 @@ Every CLI command SHOULD accept source on stdin with `--stdin --language <lang>`
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [src/main.rs, src/fmt.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, crates/vlied/src/fmt.rs, tests/it/smoke.rs]
 
 CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 
@@ -857,7 +857,7 @@ The machine-readable output formats MUST keep a stable schema so downstream cons
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/init.rs, tests/it/init_cli.rs]
+- tests: [crates/vlied/src/init.rs, tests/it/init_cli.rs]
 
 `vlie init` MUST write a commented default `.vlie.toml` in the current directory.
 
@@ -867,7 +867,7 @@ The machine-readable output formats MUST keep a stable schema so downstream cons
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 `vlie lsp` MUST start the language server accepting JSON-RPC on stdio.
 
@@ -877,7 +877,7 @@ The machine-readable output formats MUST keep a stable schema so downstream cons
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output/tests.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
 The default text output MUST use colors on a terminal and plain text when piped, with 1-indexed positions.
 
@@ -887,7 +887,7 @@ The default text output MUST use colors on a terminal and plain text when piped,
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output/tests.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
 `vlie check --format text|json|sarif` MUST select the output format, text by default, including in `--watch` mode.
 
@@ -962,7 +962,7 @@ Logging SHOULD offer a human-readable default and a JSON format (`--log-format j
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [src/output/tests.rs]
+- tests: [crates/vlied/src/output/tests.rs]
 
 When the agent output format is not requested, collecting its diagnostic context MUST NOT change the output or performance of the other formats.
 
@@ -972,7 +972,7 @@ When the agent output format is not requested, collecting its diagnostic context
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 `vlie check --fix` SHOULD apply every available fix for enabled, non-suppressed diagnostics and rewrite the affected files, reporting diagnostics whose codes have no fix.
 
@@ -982,7 +982,7 @@ When the agent output format is not requested, collecting its diagnostic context
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 `vlie check --fix` MUST NOT apply overlapping or conflicting edits in one pass; it defers or reports the conflicts, and a second run on its output changes nothing.
 
@@ -992,7 +992,7 @@ When the agent output format is not requested, collecting its diagnostic context
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 The exit code and summary of `vlie check --fix` SHOULD distinguish the number of diagnostics fixed from the number remaining without a fix.
 
@@ -1021,7 +1021,7 @@ The phase report MUST state whether the classpath prefetch was joined before ana
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output/tests.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
 `vlie check` MUST write only the selected output format's payload to stdout.
 
@@ -1031,7 +1031,7 @@ The phase report MUST state whether the classpath prefetch was joined before ana
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/smoke.rs, crates/vlie-lsp/src/workspace/settings.rs, src/main.rs]
+- tests: [tests/it/smoke.rs, crates/vlie-lsp/src/workspace/settings.rs, crates/vlied/src/main.rs]
 
 `vlie lsp --settings-schema` MUST print the LSP server's editor settings schema—listing the exact `vlie.*` settings the server reads with each setting's type, default value, and description—as a JSON Schema document on stdout and exit with status 0 without starting the LSP protocol loop.
 
@@ -1043,7 +1043,7 @@ This lets an editor plugin's build or test suite invoke the binary directly and 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/smoke.rs, src/main.rs]
+- tests: [tests/it/smoke.rs, crates/vlied/src/main.rs]
 
 `vlie version` and `vlie --version` MUST print exactly one line to stdout, `vlie <version>`, where `<version>` is the workspace's SemVer version with no prefix.
 
@@ -1056,7 +1056,7 @@ A plugin decides whether the server it found is one it supports by parsing this 
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [src/lib.rs, src/output/tests.rs]
+- tests: [crates/vlied/src/lib.rs, crates/vlied/src/output/tests.rs]
 
 When a build module's compilation has a diagnostic javac reports with no source position, `vlie check` MUST print it once for the module, with the module's build descriptor as its file and no line number, naming the module.
 
@@ -1068,7 +1068,7 @@ javac's `unsupported.encoding`, `warnings.and.werror` and `no.java.lang` concern
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/it/doctor_cli.rs, src/doctor.rs, crates/vlie-project/src/sync/inspection.rs]
+- tests: [tests/it/doctor_cli.rs, crates/vlied/src/doctor.rs, crates/vlie-project/src/sync/inspection.rs]
 
 The CLI MUST provide a read-only workspace report covering the analysis and
 sync JDKs, Kotlin standard library, build launcher readiness, trust, model

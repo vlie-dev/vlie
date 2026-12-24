@@ -50,10 +50,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                  |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Live**                                                                                                                                                                                                                               |
-| Owning crates / modules | `vlie-common::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `tests.rs`), `vlie-analysis` (`suppression.rs`, `driver.rs`), `vlie-lsp::diagnostics`, `src/output.rs` |
+| Field                   | Value                                                                                                                                                                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Live**                                                                                                                                                                                                                                            |
+| Owning crates / modules | `vlie-common::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `tests.rs`), `vlie-analysis` (`suppression.rs`, `driver.rs`), `vlie-lsp::diagnostics`, `crates/vlied/src/output.rs` |
 
 The `<Lang><MM><NNN>` code format, theme numbering (`Category` / `ThemeKind`), single-source `diagnostics!` descriptor table, severity and consumer mappings, inline suppression, and automated catalog invariant tests are implemented and enforced in CI.
 
@@ -94,12 +94,12 @@ A numbered theme holds either compiler rules (`00`â€“`39`) or advisories (`40`â€
 
 Default severity is a descriptor field (`LevelRule`), never encoded in the code string (`REQ-3416`), so correcting a level renames no code; `changing_a_level_changes_no_code` builds the same descriptor at `Error` and at `Warning` with the `diagnostics!` macro and checks that every other field, the code included, is unchanged. A level may depend on a Kotlin language feature the file enables (`LevelRule::Gated`, `REQ-3418`), resolved per file by `vlie_salsa::diagnostic_level` (`SPC-0230`). A condition reported by `javac` or `kotlinc` as a warning defaults to `Warning`, never `Error` (`REQ-9200`): `K03006` (`OPERATOR_RENAMED_ON_IMPORT`) and `K11010` (`TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`) are warnings, and `K01066` (`WRAPPED_LHS_IN_ASSIGNMENT`) is a warning until the file enables `ForbidParenthesizedLhsInAssignments`. Every consumer maps the four `Severity` variants consistently (`REQ-3410`):
 
-| `Severity`    | LSP `DiagnosticSeverity` (`vlie-lsp::diagnostics`) | CLI `--fail-on` (`src/main.rs`)      | Plain / JSON label (`src/output.rs`) | SARIF 2.1.0 level (`src/output.rs`, `REQ-3228`) |
-| ------------- | -------------------------------------------------- | ------------------------------------ | ------------------------------------ | ----------------------------------------------- |
-| `Error`       | `Error` (1)                                        | Non-zero (default `--fail-on error`) | `error`                              | `error`                                         |
-| `Warning`     | `Warning` (2)                                      | Zero by default                      | `warning`                            | `warning`                                       |
-| `Information` | `Information` (3)                                  | Zero by default                      | `information`                        | `note`                                          |
-| `Hint`        | `Hint` (4)                                         | Zero by default                      | `hint`                               | `note`                                          |
+| `Severity`    | LSP `DiagnosticSeverity` (`vlie-lsp::diagnostics`) | CLI `--fail-on` (`crates/vlied/src/main.rs`) | Plain / JSON label (`crates/vlied/src/output.rs`) | SARIF 2.1.0 level (`crates/vlied/src/output.rs`, `REQ-3228`) |
+| ------------- | -------------------------------------------------- | -------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| `Error`       | `Error` (1)                                        | Non-zero (default `--fail-on error`)         | `error`                                           | `error`                                                      |
+| `Warning`     | `Warning` (2)                                      | Zero by default                              | `warning`                                         | `warning`                                                    |
+| `Information` | `Information` (3)                                  | Zero by default                              | `information`                                     | `note`                                                       |
+| `Hint`        | `Hint` (4)                                         | Zero by default                              | `hint`                                            | `note`                                                       |
 
 `DiagnosticKind::configurable_at` (`crates/vlie-common/src/diagnostics/meta/mod.rs`) keeps hard compiler errors and `Category::Internal` diagnostics fixed so users cannot silence them (`REQ-3425`), judged at the file's level before configuration, so a feature-gated diagnostic is configurable where it is a warning and fixed where it is a compiler error. Compiler-mirror warnings (`Counterpart::Javac` / `Counterpart::Kotlinc`), option-gated compiler diagnostics (such as `-Xdoclint`), and `Counterpart::VlieOnly` advisories are configurable; setting `[lint].enabled = false` turns off `VlieOnly` advisories while leaving compiler-mirror warnings enabled (`REQ-3431`).
 

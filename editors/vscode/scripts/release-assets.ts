@@ -67,6 +67,11 @@ export function binaryName(platform: Platform): "vlie" | "vlie.exe" {
   return platform.startsWith("win32") ? "vlie.exe" : "vlie";
 }
 
+/** The engine's name, which `vlie` runs from its own directory. */
+export function engineName(platform: Platform): "vlied" | "vlied.exe" {
+  return platform.startsWith("win32") ? "vlied.exe" : "vlied";
+}
+
 /** Reads `SHA256SUMS`, as `sha256sum` writes it, into a map of file name to checksum. */
 export function parseChecksums(text: string): Map<string, string> {
   const sums = new Map<string, string>();

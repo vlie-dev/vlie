@@ -81,7 +81,7 @@ When a file's content hash and format-config hash match a cache entry marked for
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, src/fmt.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlied/src/fmt.rs, tests/it/smoke.rs]
 
 `vlie fmt` MUST offer a `--check` mode and a `--diff` mode.
 

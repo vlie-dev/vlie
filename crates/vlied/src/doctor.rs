@@ -8,7 +8,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use vlie::output::OutputFormat;
+use vlie::cli::OutputFormat;
 use vlie_project::sync::{
     Launcher, LauncherInspection, LauncherJvm, ModelFreshness, ModelInspection,
 };
@@ -577,7 +577,7 @@ mod tests {
         use clap::Parser as _;
 
         let fixture = tempfile::tempdir().unwrap();
-        let args = crate::Cli::try_parse_from([
+        let args = vlie::cli::Cli::try_parse_from([
             "vlie",
             "doctor",
             "--format",
@@ -586,7 +586,7 @@ mod tests {
             fixture.path().to_str().unwrap(),
         ])
         .unwrap();
-        let Some(crate::Commands::Doctor { project }) = args.command else {
+        let Some(vlie::cli::Commands::Doctor { project }) = args.command else {
             panic!("expected doctor subcommand");
         };
         let discovery = JdkDiscovery {

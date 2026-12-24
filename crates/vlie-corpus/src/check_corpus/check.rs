@@ -36,16 +36,16 @@ struct RawPosition {
     line: u32,
 }
 
-/// Builds the `vlie` binary in release mode (idempotent — cargo no-ops if
-/// already up to date) and returns its path.
+/// Builds `vlie` and its engine `vlied` in release mode (idempotent — cargo no-ops if
+/// already up to date) and returns the path of `vlie`.
 pub(super) fn build_vlie_binary(profile: &str) -> Result<PathBuf> {
     println!("Building vlie ({profile})...");
     let status = Command::new("cargo")
-        .args(["build", "--profile", profile, "-p", "vlie", "--bin", "vlie"])
+        .args(["build", "--profile", profile, "-p", "vlie", "-p", "vlied"])
         .status()
         .context("failed to invoke cargo build")?;
     if !status.success() {
-        bail!("cargo build --profile {profile} -p vlie failed");
+        bail!("cargo build --profile {profile} -p vlie -p vlied failed");
     }
     Ok(Path::new("target").join(profile).join("vlie"))
 }

@@ -236,7 +236,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo check -p vlie --all-targets --features alloc-stats
+      - run: cargo check -p vlied --all-targets --features alloc-stats
 
   fuzz-extension-manifest:
     name: Fuzz extension manifest
@@ -386,9 +386,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ci-bins"
           while IFS=$'\t' read -r name exe; do
             cp "$exe" "$RUNNER_TEMP/ci-bins/$name"
-          done < <(cargo build --workspace --bin vlie --bin vlie-corpus --message-format=json \
-            | jq -r 'select(.reason=="compiler-artifact" and (.target.kind | index("bin")) and .executable != null and (.target.name=="vlie" or .target.name=="vlie-corpus")) | "\(.target.name)\t\(.executable)"')
+          done < <(cargo build --workspace --bin vlie --bin vlied --bin vlie-corpus --message-format=json \
+            | jq -r 'select(.reason=="compiler-artifact" and (.target.kind | index("bin")) and .executable != null and (.target.name=="vlie" or .target.name=="vlied" or .target.name=="vlie-corpus")) | "\(.target.name)\t\(.executable)"')
           test -f "$RUNNER_TEMP/ci-bins/vlie"
+          test -f "$RUNNER_TEMP/ci-bins/vlied"
           test -f "$RUNNER_TEMP/ci-bins/vlie-corpus"
 
           xtask_bin=$(cargo build -p vlie-xtask --message-format=json \
@@ -614,7 +615,7 @@ jobs:
           fi
       - name: Check jobs invariance
         run: |
-          chmod +x "$RUNNER_TEMP/ci-bins/vlie" "$RUNNER_TEMP/ci-bins/xtask"
+          chmod +x "$RUNNER_TEMP/ci-bins/vlie" "$RUNNER_TEMP/ci-bins/vlied" "$RUNNER_TEMP/ci-bins/xtask"
           "$RUNNER_TEMP/ci-bins/xtask" check-jobs --project hikaricp --binary "$RUNNER_TEMP/ci-bins/vlie"
 
   docs:
@@ -653,7 +654,7 @@ jobs:
       - *download-kotlin-stdlib
       - *set-kotlin-stdlib
       - name: Build release binaries
-        run: cargo build --locked --release -p vlie --bin vlie -p vlie-bench --bin vlie-bench
+        run: cargo build --locked --release -p vlie -p vlied -p vlie-bench
       - name: Check server and batch RSS
         shell: bash
         run: |

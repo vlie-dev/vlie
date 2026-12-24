@@ -11,6 +11,13 @@ requests) only with an entry under a **Breaking** heading in its section.
 
 ## [Unreleased]
 
+### Breaking
+
+- Vlie is two binaries: the `vlie` command runs `vlied`, the engine beside it.
+  Install both from one build in the same directory; a lone `vlie`, or one
+  beside a `vlied` of another build, reports a broken installation.
+  `vlie version --json` also prints `build_id`.
+
 ### Fixed
 
 - The language server no longer publishes type errors for unresolved names while

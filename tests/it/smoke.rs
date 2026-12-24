@@ -26,8 +26,12 @@ fn every_version_command_prints_one_line() {
 #[test]
 fn an_out_of_range_stack_size_is_ignored_with_a_warning() {
     for value in ["8", "4097", &usize::MAX.to_string()] {
+        let config = tempfile::tempdir().unwrap();
+        // A command the engine runs: `vlie` answers `version` itself, with no
+        // analysis thread to size.
         let output = Command::new(crate::vlie_bin())
-            .arg("version")
+            .arg("trust")
+            .env("XDG_CONFIG_HOME", config.path())
             .env("VLIE_STACK_SIZE", value)
             .output()
             .expect("failed to run vlie binary");

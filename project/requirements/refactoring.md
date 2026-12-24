@@ -455,7 +455,7 @@ A diagnostic whose problem has an edit that removes it without a choice the user
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/output.rs, tests/it/smoke.rs, crates/vlie-service/src/fixes/tests.rs]
+- tests: [crates/vlied/src/output.rs, tests/it/smoke.rs, crates/vlie-service/src/fixes/tests.rs]
 
 `vlie check --format json` MUST list, for each diagnostic, every fix the diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 

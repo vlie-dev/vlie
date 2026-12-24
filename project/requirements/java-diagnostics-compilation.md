@@ -48,7 +48,7 @@ javac 25's `BaseFileManager.decode` looks the name up with `Charset.forName` and
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/33-compilation/WarningsWithWerror.java, tests/diagnostics/java/33-compilation/WarningsWithWerror_default_warning.java, tests/diagnostics/java/33-compilation/WarningsWithWerror_no_warning_negative.java, tests/diagnostics/java/33-compilation/WarningsWithWerror_error_in_another_file_negative.java, src/watch/session.rs, crates/vlie-analysis/src/class_files.rs]
+- tests: [tests/diagnostics/java/33-compilation/WarningsWithWerror.java, tests/diagnostics/java/33-compilation/WarningsWithWerror_default_warning.java, tests/diagnostics/java/33-compilation/WarningsWithWerror_no_warning_negative.java, tests/diagnostics/java/33-compilation/WarningsWithWerror_error_in_another_file_negative.java, crates/vlied/src/watch/session.rs, crates/vlie-analysis/src/class_files.rs]
 
 When a compilation's javac arguments pass `-Werror` and the compilation's files report at least one warning that mirrors a javac warning and no error, the compilation analysis MUST report J33002 WarningsWithWerror for the compilation's build module, judging each compilation of a module, such as its `main` and its `test`, on its own files and options.
 
@@ -185,7 +185,7 @@ When a compilation passes `-m` with a module source path, each module `-m` names
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/diagnostics/java/33-compilation/OptionRemovedSource.java, tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java, crates/vlie-analysis/src/compilation.rs, src/lib.rs]
+- tests: [tests/diagnostics/java/33-compilation/OptionRemovedSource.java, tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java, crates/vlie-analysis/src/compilation.rs, crates/vlied/src/lib.rs]
 
 When `-source` or a model source level without `--release` falls below the compiling JDK's minimum, Vlie MUST report J33013 OptionRemovedSource with the level and the minimum. The minimum is 3 through JDK 8, 6 on JDK 9–11, 7 on JDK 12–19, and 8 from JDK 20 or by default. A Maven or Gradle model source below 8 without a compiler home, explicit `-source`, or `--release` MUST use the JDK 8 compatibility floor for removed-level checks alone.
 
@@ -196,7 +196,7 @@ When `-source` or a model source level without `--release` falls below the compi
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/diagnostics/java/33-compilation/OptionRemovedSource.java, tests/diagnostics/java/33-compilation/OptionRemovedTarget_below_source_negative.java, tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java, crates/vlie-analysis/src/compilation.rs, src/lib.rs]
+- tests: [tests/diagnostics/java/33-compilation/OptionRemovedSource.java, tests/diagnostics/java/33-compilation/OptionRemovedTarget_below_source_negative.java, tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java, crates/vlie-analysis/src/compilation.rs, crates/vlied/src/lib.rs]
 
 When `-target` falls below the compiler minimum defined in REQ-6916 and is at least the source level, Vlie MUST report J33014 OptionRemovedTarget with the target and that minimum. This includes Maven's `<target>` or `maven.compiler.target` and Gradle's `targetCompatibility` without `--release`. A source-target conflict takes precedence.
 
@@ -570,7 +570,7 @@ When a compilation without a `--release` level passes a `-target` whose release 
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, src/lib.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlied/src/lib.rs]
 
 Each compilation-level check of a build module, the option checks, the level checks, processor discovery, what each processor supports, the class names given as operands and the `-Xplugin:` check, MUST read the javac options of the compilation it checks, its own where the project model records arguments for that compilation and its build module's otherwise, with the module reporting a finding two of its compilations make once, because javac 25 checks each compile task's own arguments in `Arguments.validate` and `JavacProcessingEnvironment`, and a Gradle source set's compile task passes arguments of its own, as a `test` task with a `-processorpath` its `main` task doesn't pass. A project-model module without recorded arguments MUST be a build module with empty options, so its compilations keep their own level, compiler, and build descriptor. Checks MUST distinguish compilations with the same arguments when their language levels, compiler versions, or compiler pinning differ.
 

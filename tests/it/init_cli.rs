@@ -3,8 +3,6 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use vlie_common::{JavaVersion, KotlinVersion};
-
 fn init(dir: &Path, args: &[&str]) -> Output {
     Command::new(crate::vlie_bin())
         .arg("init")
@@ -14,8 +12,11 @@ fn init(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
-fn written(dir: &Path) -> vlie_project::config::Config {
-    vlie_project::config::load(&dir.join(".vlie.toml")).expect("the written file parses")
+fn written(dir: &Path) -> toml::Table {
+    std::fs::read_to_string(dir.join(".vlie.toml"))
+        .expect("the file is written")
+        .parse()
+        .expect("the written file parses")
 }
 
 #[test]
@@ -25,7 +26,7 @@ fn plain_init_writes_a_commented_default_file() {
     let out = init(dir.path(), &[]);
 
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(written(dir.path()), vlie_project::config::Config::default());
+    assert!(written(dir.path()).is_empty(), "every key is commented out");
     let text = std::fs::read_to_string(dir.path().join(".vlie.toml")).unwrap();
     for table in [
         "[project]",
@@ -59,10 +60,15 @@ fn every_flag_combination_parses_with_its_values() {
 
                 assert_eq!(out.status.code(), Some(0), "{args:?}");
                 let config = written(dir.path());
-                assert_eq!(config.project.java_version, java.map(|_| JavaVersion(17)));
+                let project = config.get("project");
                 assert_eq!(
-                    config.project.kotlin_version,
-                    kotlin.then_some(KotlinVersion::LATEST)
+                    project.and_then(|p| p.get("java_version")?.as_integer()),
+                    java.map(|_| 17)
+                );
+                // Which release is the latest is the engine's unit tests'.
+                assert_eq!(
+                    project.is_some_and(|p| p.get("kotlin_version").is_some()),
+                    kotlin
                 );
                 let text = std::fs::read_to_string(dir.path().join(".vlie.toml")).unwrap();
                 match build_system {

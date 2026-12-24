@@ -41,7 +41,7 @@ Formatting a 1000-line file MUST complete in under 100 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [src/bench.rs]
+- tests: [crates/vlied/src/bench.rs]
 
 Cold startup on a 50,000-file project with no cache MUST complete in under 10 s.
 
@@ -51,7 +51,7 @@ Cold startup on a 50,000-file project with no cache MUST complete in under 10 s.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [src/bench.rs]
+- tests: [crates/vlied/src/bench.rs]
 
 Warm startup on a 50,000-file project with a populated cache MUST complete in under 2 s.
 
@@ -89,7 +89,7 @@ Above one worker, `vlie check` MUST print stub decode as thread time and file an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs, src/lib.rs, src/main.rs]
+- tests: [crates/vlie-common/src/counters.rs, crates/vlied/src/lib.rs, crates/vlied/src/main.rs]
 
 On request, `vlie check` MUST report the time and the counted work of each analysis phase, lexing, parsing, item tree, resolution, inference, flow, semantic checks and diagnostic collection, as totals for the project.
 
@@ -101,7 +101,7 @@ A cost added inside the single file-analysis figure today can't be traced to the
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/edit.rs, src/lib.rs]
+- tests: [crates/vlie-bench/src/bench/edit.rs, crates/vlied/src/lib.rs]
 
 A benchmark MUST measure, in a probe project loaded and analyzed once, the time to updated diagnostics and the queries re-executed in each phase after a one-line edit inside a method body and after an edit to a method signature.
 
@@ -113,7 +113,7 @@ A benchmark MUST measure, in a probe project loaded and analyzed once, the time 
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/check.rs, crates/vlie-bench/src/bench/probe.rs, src/lib.rs]
+- tests: [crates/vlie-bench/src/bench/check.rs, crates/vlie-bench/src/bench/probe.rs, crates/vlied/src/lib.rs]
 
 A memory measurement of `vlie check` MUST report the peak resident set, the memory Salsa's memos hold once analysis ends, and the stub cache's size on disk, each as its own figure.
 
@@ -1090,7 +1090,7 @@ A recorded pmd timing MUST state whether generated sources were included in the 
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-analysis/src/driver/costs.rs, crates/vlie-analysis/src/driver/longest_first/plan.rs, src/lib.rs]
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-analysis/src/driver/costs.rs, crates/vlie-analysis/src/driver/longest_first/plan.rs, crates/vlied/src/lib.rs]
 
 Per-unit cost recorded for scheduling MUST be measured after the shared dependencies (module graph, workspace type index, classpath module names) are warmed.
 
