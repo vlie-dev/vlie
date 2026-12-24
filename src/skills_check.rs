@@ -291,6 +291,17 @@ fn repository_agent_skills_follow_the_contract() {
     assert!(report.errors.is_empty(), "\n{}", report.errors.join("\n"));
 }
 
+/// The command-line skill has a tighter budget than the contract's limit.
+#[test]
+fn vlie_cli_skill_body_is_at_most_120_lines() {
+    let source = fs::read_to_string("skills/vlie-cli/SKILL.md").unwrap();
+    let mut report = Report::default();
+    let path = Path::new("skills/vlie-cli/SKILL.md");
+    let (body, _) = check_frontmatter(path, OsStr::new("vlie-cli"), &source, &mut report);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(body.lines().count() <= 120, "{}", body.lines().count());
+}
+
 #[test]
 fn valid_fixture_skills_pass_with_unregistered_blocks_reported_as_skipped() {
     let report = check_skills(Path::new("tests/fixtures/skills/valid")).unwrap();

@@ -706,9 +706,9 @@ In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the exit code
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [src/main.rs, tests/it/smoke.rs]
+- tests: [src/main.rs, tests/it/smoke.rs, tests/it/exit_codes.rs]
 
 `vlie check` MUST exit with `2` on a configuration error, invalid arguments, a missing file, or an internal failure, so a caller can tell a run that failed from a run that found diagnostics.
 

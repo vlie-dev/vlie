@@ -15,6 +15,8 @@ requests) only with an entry under a **Breaking** heading in its section.
 
 - The language server no longer publishes type errors for unresolved names while
   it is still indexing and loading the classpath.
+- `vlie check` exits `2` for a project path that is missing or is not a
+  directory, instead of reporting a clean run.
 
 ### Added
 
