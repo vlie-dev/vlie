@@ -953,3 +953,63 @@ async fn an_accepted_offer_is_dropped_while_the_folder_syncs() {
         client.skipped
     );
 }
+
+/// REQ-9823: folders sharing a malformed ancestor report one notice for
+/// that file; a successful load clears its condition.
+#[tokio::test]
+async fn a_shared_malformed_configuration_is_shown_once() {
+    let workspace = tempfile::tempdir().unwrap();
+    let config = workspace.path().join(".vlie.toml");
+    std::fs::write(&config, "[lint\n").unwrap();
+    let mut folders = Vec::new();
+    for name in ["a", "b"] {
+        let root = workspace.path().join(name);
+        std::fs::create_dir_all(&root).unwrap();
+        folders.push(json!({"uri": vlie_lsp::uri::from_path(&root).0, "name": name}));
+    }
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null, "trace": "messages", "workspaceFolders": folders,
+                "capabilities": {"window": {"showMessage": {}},
+                    "textDocument": {"diagnostic": {}}, "workspace": {
+                        "didChangeWatchedFiles": {"dynamicRegistration": true}
+                    }}
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client.indexed().await;
+    let notices = |client: &TestClient| {
+        client
+            .skipped
+            .iter()
+            .filter(|message| {
+                message["method"] == "window/showMessage"
+                    && message["params"]["message"]
+                        .as_str()
+                        .is_some_and(|text| text.contains(".vlie.toml"))
+            })
+            .count()
+    };
+    assert_eq!(notices(&client), 1);
+    for (id, text) in [(2, "[lint]\nenabled = true\n"), (3, "[lint\n")] {
+        client.skipped.clear();
+        std::fs::write(&config, text).unwrap();
+        client
+            .notify(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes": [{
+                    "uri": vlie_lsp::uri::from_path(&config).0, "type": 2
+                }]}),
+            )
+            .await;
+        client
+            .request(id, "workspace/diagnostic", json!({"previousResultIds": []}))
+            .await;
+        assert_eq!(notices(&client), usize::from(id == 3));
+    }
+}

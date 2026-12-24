@@ -14,7 +14,7 @@ use std::ops::Range;
 use gen_lsp_types::Uri;
 use vlie_analysis::{DriverEvent, Jobs, Resumed, Schedule, UnitReport};
 use vlie_common::FileId;
-use vlie_salsa::{DiagnosticsConfig, SourceFile, VlieDatabase};
+use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::diagnostics::Demand;
 
 use crate::diagnostics::{FileReport, Rendering, file_diagnostics_from_reports};
@@ -40,7 +40,6 @@ pub(super) struct Batch {
     /// far as `budget` has permits free (REQ-1300).
     jobs: Jobs,
     budget: Option<Budget>,
-    pub(super) config: Option<DiagnosticsConfig>,
     pub(super) rendering: Rendering,
 }
 
@@ -69,7 +68,7 @@ pub(super) struct Analyzed {
 pub(crate) fn analysis_jobs(state: &ServerState) -> Jobs {
     vlie_analysis::resolve_jobs(
         state.requested_jobs,
-        state.project_config.as_ref().and_then(|c| c.analysis.jobs),
+        state.project_config().and_then(|c| c.analysis.jobs),
     )
     .0
 }
@@ -81,7 +80,6 @@ impl Batch {
             active: state.delivery.last_active,
             jobs: analysis_jobs(state),
             budget: state.background.clone(),
-            config: state.delivery.config,
             rendering: state.delivery.rendering,
         }
     }
@@ -158,7 +156,7 @@ impl Batch {
     }
 
     pub(super) fn render(&self, db: &VlieDatabase, reports: &[UnitReport]) -> FileReport {
-        file_diagnostics_from_reports(db, reports, self.config, self.rendering)
+        file_diagnostics_from_reports(db, reports, self.rendering)
     }
 }
 #[cfg(test)]

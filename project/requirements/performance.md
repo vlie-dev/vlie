@@ -123,9 +123,9 @@ A peak alone can't say which holder grew: jackson-databind's peak rose from 645 
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-analysis/src/module_graph.rs, crates/vlie-common/src/counters.rs]
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-testsuite/tests/folder_diagnostics.rs, crates/vlie-analysis/src/module_graph.rs, crates/vlie-common/src/counters.rs]
 
 A diagnostic check that configuration turns off MUST NOT run, so its counted executions are zero and it stores no memo.
 

@@ -82,7 +82,7 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
         Some(Computed {
             generation,
             reports,
-            descriptors: compilation_reports(&db, batch.config, batch.rendering),
+            descriptors: compilation_reports(&db, batch.rendering),
             scope: scope.clone(),
         })
     });
@@ -276,7 +276,6 @@ mod tests {
                 capped: false,
                 elapsed: Duration::ZERO,
             }],
-            None,
             crate::diagnostics::Rendering::default(),
         );
         for supports_data in [false, true] {

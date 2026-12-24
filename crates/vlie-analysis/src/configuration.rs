@@ -16,10 +16,8 @@ use crate::CompilationDiagnostic;
 #[salsa::tracked(returns(clone))]
 pub fn configuration_diagnostics(db: &dyn Db) -> Vec<CompilationDiagnostic> {
     let mut out = Vec::new();
-    if vlie_salsa::check_enabled_by(db, DiagnosticKind::IncompleteClasspath, || true) {
-        incomplete_classpath(db, &mut out);
-    }
-    if vlie_salsa::check_enabled_by(db, DiagnosticKind::MissingPlatformLibrary, || true) {
+    incomplete_classpath(db, &mut out);
+    if vlie_salsa::check_enabled_by(db, None, DiagnosticKind::MissingPlatformLibrary, || true) {
         missing_platform(db, &mut out);
     }
     out
@@ -31,12 +29,10 @@ fn incomplete_classpath(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
     else {
         return;
     };
-    vlie_common::counters::record_check(DiagnosticKind::IncompleteClasspath);
+    let kind = DiagnosticKind::IncompleteClasspath;
+    let mut checked = false;
     let mut roots = BTreeMap::<SmolStr, BTreeSet<SmolStr>>::new();
     for &id in workspace.files(db).iter() {
-        if !completeness.is_incomplete(db, id) {
-            continue;
-        }
         let Some(file) = db.lookup_file(id) else {
             continue;
         };
@@ -51,7 +47,19 @@ fn incomplete_classpath(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
                     .cloned()
             })
             .unwrap_or_else(|| SmolStr::new("."));
-        roots.entry(root).or_default().insert(path.clone());
+        let config = vlie_salsa::diagnostics_config_for_path(db, Path::new(root.as_str()));
+        if config.is_some_and(|config| {
+            !config.runs(db, kind, kind.default_severity(), Default::default, || true)
+        }) {
+            continue;
+        }
+        checked = true;
+        if completeness.is_incomplete(db, id) {
+            roots.entry(root).or_default().insert(path.clone());
+        }
+    }
+    if checked {
+        vlie_common::counters::record_check(kind);
     }
     for (root, files) in roots {
         out.push(CompilationDiagnostic {
@@ -172,6 +180,30 @@ mod tests {
             found[2].diagnostic.kind,
             DiagnosticKind::MissingPlatformLibrary
         );
+        let off = vlie_salsa::DiagnosticsConfig::new(
+            db,
+            BTreeSet::from(["J33061".to_owned()]),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        );
+        let on = vlie_salsa::DiagnosticsConfig::new(
+            db,
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        );
+        db.set_diagnostics_configs(vec![("/one".into(), off), ("/two".into(), on)]);
+        let found = configuration_diagnostics(db);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].diagnostic.args[0], "/two");
         completeness.set_incomplete(db).to(BTreeSet::from([second]));
         let found = configuration_diagnostics(db);
         assert_eq!(found.len(), 2);

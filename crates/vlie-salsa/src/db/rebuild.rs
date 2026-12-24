@@ -143,19 +143,23 @@ impl VlieDatabase {
                     old.generated_classes(self).clone(),
                 )
             }),
-            self.diagnostics_config().map(|old| {
-                DiagnosticsConfig::builder(
-                    old.disabled_rules(self).clone(),
-                    old.disabled_categories(self).clone(),
-                    old.severity_overrides(self).clone(),
-                    old.category_overrides(self).clone(),
-                    old.lint_enabled(self),
-                    old.lint_default_severity(self),
-                    old.min_severity(self),
-                )
-                .lint_generated(old.lint_generated(self))
-                .new(db)
-            }),
+            self.diagnostics_configs()
+                .iter()
+                .map(|(root, old)| {
+                    let config = DiagnosticsConfig::builder(
+                        old.disabled_rules(self).clone(),
+                        old.disabled_categories(self).clone(),
+                        old.severity_overrides(self).clone(),
+                        old.category_overrides(self).clone(),
+                        old.lint_enabled(self),
+                        old.lint_default_severity(self),
+                        old.min_severity(self),
+                    )
+                    .lint_generated(old.lint_generated(self))
+                    .new(db);
+                    (root.clone(), config)
+                })
+                .collect(),
             self.extension_set().map(|old| {
                 ExtensionSet::new(
                     db,

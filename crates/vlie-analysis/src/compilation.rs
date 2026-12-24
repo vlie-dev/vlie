@@ -357,7 +357,14 @@ fn diagnose_options(
         .copied()
         .filter(|&kind| {
             let versions = facts.versions.copied().unwrap_or_default();
-            vlie_salsa::check_enabled_in_compilation(db, kind, javac, &versions)
+            vlie_salsa::check_enabled_in_compilation(
+                db,
+                module.as_ref(),
+                None,
+                kind,
+                javac,
+                &versions,
+            )
         })
         .collect();
     for &kind in &enabled {
@@ -914,7 +921,9 @@ fn diagnose_level(
         DiagnosticKind::ObsoleteLevelSuppression,
     ]
     .into_iter()
-    .filter(|&kind| vlie_salsa::check_enabled_in_compilation(db, kind, javac, versions))
+    .filter(|&kind| {
+        vlie_salsa::check_enabled_in_compilation(db, module.as_ref(), None, kind, javac, versions)
+    })
     .collect();
     for &kind in &enabled {
         vlie_common::counters::record_check(kind);

@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-24
 states:
   [
     REQ-1228,
@@ -137,7 +137,7 @@ Only diagnostics configurable at the file's base level can be suppressed. Intern
 ### Multi-compilation merging, availability gating, and consumer filtering
 
 - **Multi-compilation views**: When one file belongs to multiple compilations, both `crates/vlied/src/lib.rs` (`merge_views`) and `crates/vlie-lsp/src/diagnostics.rs` (`merged_views_from`) resolve each view's own per-file base level (`vlie_salsa::diagnostic_level`) and configured severity (`DiagnosticsConfig::resolve_severity_in`, with the view's `vlie_salsa::source_origin`) before deduplicating identical diagnostics across views, keeping the most severe level when views disagree on a feature-gated level and appending ` [only in <compilations>]` when only a subset of compilations report a diagnostic.
-- **Consumer severity resolution**: `vlie check` and `vlie lsp` apply `DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)` after `all_diagnostics` to compute display severity and drop disabled codes, where `origin` is the file's `vlie_salsa::source_origin`. A diagnostic of a whole compilation or of a class file has no file and resolves as hand-written (`DiagnosticsConfig::resolve_severity`).
+- **Consumer severity resolution**: `vlie check` and `vlie lsp` apply `DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)` after `all_diagnostics` to compute display severity and drop disabled codes, where `origin` is the file's `vlie_salsa::source_origin`. LSP selects the diagnostic configuration from the file's containing workspace folder (`SPC-0266`). A diagnostic of a whole compilation or of a class file resolves as hand-written (`DiagnosticsConfig::resolve_severity`), using the compilation's folder configuration.
 - **LSP availability gating (`SPC-0262`)**: For clients supporting dynamic capability registration, `vlie-lsp/src/registration.rs` registers `textDocument/diagnostic` once `AvailabilityLevel::FullSemantic` is reached. `file_diagnostics_from_reports` renders the driver's per-view reports.
 
 ## Failure paths

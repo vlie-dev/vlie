@@ -1619,10 +1619,11 @@ A Java reader can't tell `int n = 1;` that nothing reassigns from one a loop wri
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/delivery.rs, crates/vlie-lsp/src/server/tests.rs, crates/vlie-testsuite/tests/folder_diagnostics.rs, crates/vlie-analysis/src/configuration.rs]
 
-With several workspace folders open, the LSP server MUST report each file's diagnostics at the severities of the `.vlie.toml` of the folder that holds the file.
+With several workspace folders open, the LSP server MUST report each file's diagnostics at the severities of the `.vlie.toml` of the deepest workspace folder that holds the file, with the first folder as the fallback for files outside the workspace.
 
 `vlie check` reads a file's severities from its own project, so a folder that silences a code there sees the code silenced in the editor too, and the first folder's configuration doesn't decide every other folder's.
 
@@ -1642,9 +1643,9 @@ A smart cast changes which members a name has at one use and not another, and a 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/tests/it/delivery.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/tests/it/delivery.rs, crates/vlie-lsp/src/workspace.rs, crates/vlie-vfs/src/watcher.rs]
 
 When the `.vlie.toml` file that the LSP server reads changes on disk, the server MUST reload and apply the updated configuration to every subsequent analysis and diagnostic result without requiring a server restart.
 
@@ -1751,7 +1752,7 @@ The server MUST advertise only newline and `}` as on-type formatting triggers. I
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/delivery.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
 
 The language server MUST deliver each compilation-level diagnostic of a build module on the module's build descriptor, its `pom.xml`, its Gradle build file, or `.vlie/project.json` where it has neither, with an empty range at the start of the file, in push and in workspace pull delivery.
 
