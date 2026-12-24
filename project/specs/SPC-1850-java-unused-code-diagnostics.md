@@ -23,7 +23,8 @@ advisory diagnostics about unused code, implementing
 `J50001 UnusedImport` for unused single-type and single-static imports
 (`REQ-9918`), `J50002 UnusedLocalVariable` for locals nothing reads
 (`REQ-6594`), and `J50003 DeadStore` for writes no read sees
-(`REQ-6595`). Compiler-parity unused and redundant code warnings that
+(`REQ-6595`). The theme's Kotlin code, `K50001 KUnusedImport`, is in
+`SPC-1950`. Compiler-parity unused and redundant code warnings that
 mirror `javac` live in theme `29` (`SPC-1829`). The whole-catalog
 contract lives in `SPC-1000`, and configurable lint mechanics live in
 `SPC-0250`.

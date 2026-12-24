@@ -70,10 +70,10 @@ flowchart TD
 A check's placement follows what it inspects, and each check has one
 implementation (`REQ-1419`, `REQ-7140`):
 
-| Place             | Owns                                                                                                              | Language | Implemented surface                                                                                                 |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
-| The `vlie` binary | Language and JDK/stdlib compiler-parity checks, built-in advisory checks, and core semantic analyses (`REQ-1423`) | Rust     | Compiler parity and sixteen built-in advisories (`J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `K46001`) |
-| Processor plugins | The members a Java annotation processor generates, and the diagnostics it reports                                 | Starlark | The bundled `extensions/lombok/` and project plugins in `.vlie/extensions/`                                         |
+| Place             | Owns                                                                                                              | Language | Implemented surface                                                                                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| The `vlie` binary | Language and JDK/stdlib compiler-parity checks, built-in advisory checks, and core semantic analyses (`REQ-1423`) | Rust     | Compiler parity and seventeen built-in advisories (`J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `K46001`, `K50001`) |
+| Processor plugins | The members a Java annotation processor generates, and the diagnostics it reports                                 | Starlark | The bundled `extensions/lombok/` and project plugins in `.vlie/extensions/`                                                     |
 
 `Manifest::parse` accepts `kinds = ["plugin"]` only, so an extension of
 any other kind is refused. Project configuration under `[lint.rules]` is
@@ -98,10 +98,10 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   pull mode (`textDocument/diagnostic` with a content-hashed
   `resultId`).
 - **Built-in language and JDK/stdlib diagnostics (`REQ-1423`)**: All
-  implemented Java and Kotlin compiler-parity checks and the sixteen
+  implemented Java and Kotlin compiler-parity checks and the seventeen
   implemented built-in advisories (`J43001`–`J43006`, `J50001`–`J50003`,
-  `J54001`–`J54006`, `K46001`) run in Rust inside the core analysis
-  crates.
+  `J54001`–`J54006`, `K46001`, `K50001`) run in Rust inside the core
+  analysis crates.
 - **Bundled and project Starlark processor plugins**:
 - `crates/vlie-starlark` parses and validates `vlie-extension.toml`
   manifests (API versions `2.0.0` and `1.5.0`, `kinds = ["plugin"]`,

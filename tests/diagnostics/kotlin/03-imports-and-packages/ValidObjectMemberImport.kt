@@ -6,3 +6,5 @@ object Obj {
 }
 // ===== file: main.kt =====
 import a.b.Obj.f
+
+fun g() = f()

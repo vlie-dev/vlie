@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin's body-level HIR checks.
+//! Kotlin's body-level and file-level HIR checks.
 
-use super::HirCheck;
+use super::{HirCheck, HirFileCheck};
 
 mod literal_misuse;
+mod unused_imports;
 
 /// Every Kotlin body-level HIR check.
 pub(super) fn body_checks() -> &'static [&'static dyn HirCheck] {
@@ -14,4 +15,9 @@ pub(super) fn body_checks() -> &'static [&'static dyn HirCheck] {
         &literal_misuse::EmptyRange,
         &literal_misuse::TrimMarginBlankPrefix,
     ]
+}
+
+/// Every Kotlin file-level HIR check.
+pub(super) fn file_checks() -> &'static [&'static dyn HirFileCheck] {
+    &[&unused_imports::UnusedImports]
 }

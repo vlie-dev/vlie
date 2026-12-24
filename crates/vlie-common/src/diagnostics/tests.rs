@@ -1240,8 +1240,8 @@ fn a_replacement_is_carried_beside_the_message() {
 
 /// REQ-3433: each language uses the four levels. Information and hint
 /// diagnostics are still few, so this records which (language, level) pairs
-/// some default level fills, and a new pair has to be added here; the pairs
-/// no descriptor fills yet are Kotlin information and hints.
+/// some default level fills, and a new pair has to be added here; the pair
+/// no descriptor fills yet is Kotlin hints.
 #[test]
 fn default_levels_cover_the_recorded_pairs() {
     let filled: BTreeSet<(&str, Severity)> = DiagnosticKind::ALL
@@ -1256,6 +1256,7 @@ fn default_levels_cover_the_recorded_pairs() {
         ("J", Severity::Hint),
         ("K", Severity::Error),
         ("K", Severity::Warning),
+        ("K", Severity::Information),
     ]
     .into_iter()
     .collect();

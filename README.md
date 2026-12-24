@@ -251,14 +251,14 @@ them in the `[format]` table of `.vlie.toml`, with `[format.java]` and
 `[format.kotlin]` for one language (`.kts` scripts follow Kotlin), or in
 `.editorconfig`; `.vlie.toml` wins. See the [configuration
 reference][configuration]. `vlie fmt --organize-imports` also organizes
-each file's imports before formatting it: it removes duplicate imports
-(and, in Java, unused ones) and orders the rest, and `--check` and
-`--diff` report both changes. To format a buffer from an editor or hook,
-pipe it through `vlie fmt --stdin --stdin-filepath path/to/File.java`:
-the settings of that path apply, and the file need not exist.
-`static_imports = "first"` (Java) and `alias_imports = "last"` (Kotlin)
-change where organize imports, add-import, completion imports, Fix all,
-and file moves put static and aliased imports.
+each file's imports before formatting it: it removes duplicate and
+unused imports and orders the rest, and `--check` and `--diff` report
+both changes. To format a buffer from an editor or hook, pipe it through
+`vlie fmt --stdin --stdin-filepath path/to/File.java`: the settings of
+that path apply, and the file need not exist. `static_imports = "first"`
+(Java) and `alias_imports = "last"` (Kotlin) change where organize
+imports, add-import, completion imports, Fix all, and file moves put
+static and aliased imports.
 
 ```toml
 [format]

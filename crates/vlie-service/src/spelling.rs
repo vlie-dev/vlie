@@ -18,7 +18,8 @@ use vlie_common::SyntaxKind;
 use vlie_def::jvm_names::{JvmName, JvmNameKind};
 use vlie_hir::{ConventionSite, ConventionSiteKind, DefId, DefKind, ExprId, InferenceResult};
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_resolve::ConventionName;
+pub(crate) use vlie_resolve::operator_functions;
+use vlie_resolve::{ConventionName, operator_tokens};
 use vlie_salsa::{Db, DeclOrigin};
 
 use crate::navigation::def_name;
@@ -319,57 +320,6 @@ pub(crate) fn is_operator_use(token: &SyntaxToken) -> bool {
     token
         .parent()
         .is_some_and(|node| operator_tokens(&node).any(|operator| operator == *token))
-}
-
-/// The tokens of the Kotlin operator expression `node` that can call a
-/// function by convention; none for any other node.
-fn operator_tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
-    let is_operator = matches!(
-        node.kind(),
-        SyntaxKind::KT_BINARY_EXPR
-            | SyntaxKind::KT_IN_EXPR
-            | SyntaxKind::KT_RANGE_EXPR
-            | SyntaxKind::KT_UNARY_EXPR
-            | SyntaxKind::KT_POSTFIX_EXPR
-            | SyntaxKind::KT_INDEX_EXPR
-            | SyntaxKind::KT_WHEN_CONDITION
-            | SyntaxKind::KT_ASSIGNMENT_STMT
-    );
-    is_operator
-        .then(|| node.children_with_tokens())
-        .into_iter()
-        .flatten()
-        .filter_map(rowan::NodeOrToken::into_token)
-        .filter(|token| !operator_functions(token.kind()).is_empty())
-}
-
-/// The functions a Kotlin operator token of `kind` can call by convention,
-/// whatever its operands; none for a token that is no such operator. The
-/// word filter reads it too, so a file that only writes the operator stays a
-/// candidate for a search of the function.
-pub(crate) fn operator_functions(kind: SyntaxKind) -> &'static [ConventionName] {
-    use ConventionName as C;
-    match kind {
-        SyntaxKind::PLUS => &[C::Plus, C::UnaryPlus],
-        SyntaxKind::MINUS => &[C::Minus, C::UnaryMinus],
-        SyntaxKind::STAR => &[C::Times],
-        SyntaxKind::SLASH => &[C::Div],
-        SyntaxKind::PERCENT => &[C::Rem],
-        SyntaxKind::BANG => &[C::Not],
-        SyntaxKind::PLUS_PLUS => &[C::Inc],
-        SyntaxKind::MINUS_MINUS => &[C::Dec],
-        SyntaxKind::RANGE => &[C::RangeTo],
-        SyntaxKind::RANGE_UNTIL => &[C::RangeUntil],
-        SyntaxKind::KT_IN_KW => &[C::Contains],
-        SyntaxKind::LT | SyntaxKind::GT | SyntaxKind::LT_EQ | SyntaxKind::GT_EQ => &[C::CompareTo],
-        SyntaxKind::L_BRACKET => &[C::Get, C::Set],
-        SyntaxKind::PLUS_EQ => &[C::PlusAssign, C::Plus],
-        SyntaxKind::MINUS_EQ => &[C::MinusAssign, C::Minus],
-        SyntaxKind::STAR_EQ => &[C::TimesAssign, C::Times],
-        SyntaxKind::SLASH_EQ => &[C::DivAssign, C::Div],
-        SyntaxKind::PERCENT_EQ => &[C::RemAssign, C::Rem],
-        _ => &[],
-    }
 }
 
 /// What inference resolved the expression `expr` to: its path, field,

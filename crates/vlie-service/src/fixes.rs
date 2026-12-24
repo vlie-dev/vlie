@@ -544,17 +544,17 @@ impl FixProvider for AddImport {
     }
 }
 
-/// Remove an import nothing uses (REQ-8771). Java only until Kotlin reports
-/// its unused imports, K50001 (ADR-0464).
+/// Remove an import nothing uses, in Java (J50001, REQ-8771) and Kotlin
+/// (K50001, REQ-9930).
 struct RemoveImport;
 
 impl FixProvider for RemoveImport {
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::UnusedImport]
+        &[DiagnosticKind::UnusedImport, DiagnosticKind::KUnusedImport]
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Java]
+        &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
     fn offer(
@@ -573,8 +573,8 @@ impl FixProvider for RemoveImport {
     }
 }
 
-/// Organize the import block (REQ-9931), in Java and Kotlin; a Kotlin
-/// file's unused imports join once K50001 reports them (BUG-0830).
+/// Organize the import block and remove its unused imports (REQ-9931), in
+/// Java and Kotlin.
 struct OrganizeImports;
 
 impl FixProvider for OrganizeImports {

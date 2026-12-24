@@ -16,7 +16,8 @@ class Foo {
 }
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K50001    KUnusedImport                        Import 'lib.Helper' is never used. Remove it.       7:1..7:18     "import lib.Helper"
 
 ## Lexer [Lib.kt]
 KT_PACKAGE_KW                7  "package"

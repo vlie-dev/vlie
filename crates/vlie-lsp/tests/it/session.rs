@@ -2321,6 +2321,38 @@ async fn will_rename_files_orders_each_files_imports_by_its_own_layout() {
     );
 }
 
+/// REQ-3313, REQ-9930: the Kotlin counterpart, where the layout places
+/// aliased imports.
+#[tokio::test]
+async fn will_rename_files_orders_each_kotlin_files_imports_by_its_own_layout() {
+    let user = "package x\n\nimport b.B as C\nimport p.A\n\nclass U(val a: A, val c: C)\n";
+    let files = [
+        ("p/A.kt", "package p\n\nclass A\n"),
+        ("x/U.kt", user),
+        (
+            "x/.vlie.toml",
+            "[format.kotlin]\nalias_imports = \"last\"\n",
+        ),
+        ("y/U.kt", &user.replace("package x", "package y")),
+        ("b/B.kt", "package b\n\nclass B\n"),
+    ];
+    let (mut client, workspace, uris) = session_on(&files, json!({})).await;
+    let old_dir = vlie_lsp::uri::from_path(&workspace.path().join("p")).0;
+    let new_dir = vlie_lsp::uri::from_path(&workspace.path().join("r")).0;
+    let edit = client
+        .request(
+            2,
+            "workspace/willRenameFiles",
+            json!({"files": [{"oldUri": old_dir, "newUri": new_dir}]}),
+        )
+        .await;
+    let ordered = |uri: &str| new_texts(&edit["result"], uri).concat();
+    let first = ordered(&uris[1]);
+    assert!(first.contains("import r.A\n\nimport b.B as C"), "{edit}");
+    let default = ordered(&uris[3]);
+    assert!(default.contains("import b.B as C\nimport r.A"), "{edit}");
+}
+
 /// Restart the session's server, which indexes the workspace again, and
 /// send `workspace/willRenameFiles` with `params` as id 3 while the client
 /// holds the new index's progress token back, so the request arrives
@@ -3741,72 +3773,92 @@ async fn inline_completion_suggests_the_first_candidate() {
 /// nearest candidate, not a remote type that would need an import.
 #[tokio::test]
 async fn completion_ranks_nearby_names_before_types_that_need_an_import() {
-    let edit = "package q;\nclass Edit {\n  int thinField;\n  void f(int thickLocal) { thi }\n}\n\
-                class Third {}\n";
-    let files = [
-        ("q/Edit.java", edit),
-        (
-            "p/util/ThisHelper.java",
-            "package p.util;\npublic class ThisHelper {}\n",
-        ),
-        (
-            "p/util/ThreadPool.java",
-            "package p.util;\npublic class ThreadPool {}\n",
-        ),
-    ];
-    let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
-    let at = position(edit, "{ thi");
-    let at = json!({"line": at["line"], "character": at["character"].as_u64().unwrap() + 5});
-    let mut items = Vec::new();
-    for id in 2..60 {
-        let found = client
+    let java = (
+        [
+            (
+                "q/Edit.java",
+                "package q;\nclass Edit {\n  int thinField;\n  void f(int thickLocal) { thi }\n}\n\
+                 class Third {}\n",
+            ),
+            (
+                "p/util/ThisHelper.java",
+                "package p.util;\npublic class ThisHelper {}\n",
+            ),
+            (
+                "p/util/ThreadPool.java",
+                "package p.util;\npublic class ThreadPool {}\n",
+            ),
+        ],
+        "{ thi",
+    );
+    let kotlin = (
+        [
+            (
+                "q/Edit.kt",
+                "package q\nclass Edit {\n  val thinField = 0\n  fun f(thickLocal: Int) { thi }\n}\n\
+                 class Third\n",
+            ),
+            ("p/util/ThisHelper.kt", "package p.util\nclass ThisHelper\n"),
+            ("p/util/ThreadPool.kt", "package p.util\nclass ThreadPool\n"),
+        ],
+        "{ thi",
+    );
+    for (files, needle) in [java, kotlin] {
+        let edit = files[0].1;
+        let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+        let at = position(edit, needle);
+        let at = json!({"line": at["line"], "character": at["character"].as_u64().unwrap() + 5});
+        let mut items = Vec::new();
+        for id in 2..60 {
+            let found = client
+                .request(
+                    id,
+                    "textDocument/completion",
+                    json!({"textDocument": {"uri": uris[0]}, "position": at}),
+                )
+                .await;
+            items = found["result"]["items"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if items.iter().any(|i| i["label"] == "ThisHelper") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+        let rank = |name: &str| {
+            labels
+                .iter()
+                .position(|l| *l == name)
+                .unwrap_or_else(|| panic!("{name} missing from {labels:?}"))
+        };
+        assert!(rank("this") < rank("ThisHelper"), "{labels:?}");
+        assert!(rank("thickLocal") < rank("ThisHelper"), "{labels:?}");
+        assert!(rank("thinField") < rank("ThisHelper"), "{labels:?}");
+        assert!(rank("thickLocal") < rank("thinField"), "{labels:?}");
+        assert!(rank("this") < rank("thinField"), "{labels:?}");
+        assert!(rank("thinField") < rank("Third"), "{labels:?}");
+        assert!(rank("Third") < rank("ThisHelper"), "{labels:?}");
+        let sort: Vec<&str> = items
+            .iter()
+            .filter_map(|i| i["sortText"].as_str())
+            .collect();
+        let expected: Vec<String> = (0..items.len()).map(|n| format!("{n:04}")).collect();
+        assert_eq!(sort, expected);
+        let inline = client
             .request(
-                id,
-                "textDocument/completion",
-                json!({"textDocument": {"uri": uris[0]}, "position": at}),
+                100,
+                "textDocument/inlineCompletion",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "position": at,
+                    "context": {"triggerKind": 2}
+                }),
             )
             .await;
-        items = found["result"]["items"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        if items.iter().any(|i| i["label"] == "ThisHelper") {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(inline["result"][0]["insertText"], "thickLocal", "{inline}");
     }
-    let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
-    let rank = |name: &str| {
-        labels
-            .iter()
-            .position(|l| *l == name)
-            .unwrap_or_else(|| panic!("{name} missing from {labels:?}"))
-    };
-    assert!(rank("this") < rank("ThisHelper"), "{labels:?}");
-    assert!(rank("thickLocal") < rank("ThisHelper"), "{labels:?}");
-    assert!(rank("thinField") < rank("ThisHelper"), "{labels:?}");
-    assert!(rank("thickLocal") < rank("thinField"), "{labels:?}");
-    assert!(rank("this") < rank("thinField"), "{labels:?}");
-    assert!(rank("thinField") < rank("Third"), "{labels:?}");
-    assert!(rank("Third") < rank("ThisHelper"), "{labels:?}");
-    let sort: Vec<&str> = items
-        .iter()
-        .filter_map(|i| i["sortText"].as_str())
-        .collect();
-    let expected: Vec<String> = (0..items.len()).map(|n| format!("{n:04}")).collect();
-    assert_eq!(sort, expected);
-    let inline = client
-        .request(
-            100,
-            "textDocument/inlineCompletion",
-            json!({
-                "textDocument": {"uri": uris[0]},
-                "position": at,
-                "context": {"triggerKind": 2}
-            }),
-        )
-        .await;
-    assert_eq!(inline["result"][0]["insertText"], "thickLocal", "{inline}");
 }
 
 /// REQ-9930: completion ranks a Kotlin member by its uses once the
@@ -4075,35 +4127,41 @@ async fn structure_requests_answer_an_open_document() {
 
 #[tokio::test]
 async fn documentation_links_resolve_across_files_and_ignore_stale_text() {
-    let files = [
-        ("A.java", "/** {@link B} http://x */ class A {}"),
-        ("B.java", "class B {}"),
-    ];
-    let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
-    let links = client
-        .request(
-            2,
-            "textDocument/documentLink",
-            json!({"textDocument": {"uri": uris[0]}}),
-        )
-        .await;
-    let lazy = &links["result"][0];
-    assert!(
-        lazy["target"].is_null() && lazy["data"].is_object(),
-        "{links}"
-    );
-    assert_eq!(links["result"][1]["target"], "http://x");
-    let resolved = client
-        .request(3, "documentLink/resolve", lazy.clone())
-        .await;
-    assert_eq!(resolved["result"]["target"], format!("{}#L1,7", uris[1]));
-    let mut stale = lazy.clone();
-    stale["data"]["hash"] = json!("stale");
-    let answer = client
-        .request(4, "documentLink/resolve", stale.clone())
-        .await;
-    assert!(answer["result"]["target"].is_null(), "{answer}");
-    assert_eq!(answer["result"]["data"], stale["data"]);
+    for (names, a, b) in [
+        (
+            ["A.java", "B.java"],
+            "/** {@link B} http://x */ class A {}",
+            "class B {}",
+        ),
+        (["A.kt", "B.kt"], "/** [B] http://x */ class A", "class B"),
+    ] {
+        let files = [(names[0], a), (names[1], b)];
+        let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+        let links = client
+            .request(
+                2,
+                "textDocument/documentLink",
+                json!({"textDocument": {"uri": uris[0]}}),
+            )
+            .await;
+        let lazy = &links["result"][0];
+        assert!(
+            lazy["target"].is_null() && lazy["data"].is_object(),
+            "{links}"
+        );
+        assert_eq!(links["result"][1]["target"], "http://x");
+        let resolved = client
+            .request(3, "documentLink/resolve", lazy.clone())
+            .await;
+        assert_eq!(resolved["result"]["target"], format!("{}#L1,7", uris[1]));
+        let mut stale = lazy.clone();
+        stale["data"]["hash"] = json!("stale");
+        let answer = client
+            .request(4, "documentLink/resolve", stale.clone())
+            .await;
+        assert!(answer["result"]["target"].is_null(), "{answer}");
+        assert_eq!(answer["result"]["data"], stale["data"]);
+    }
 }
 
 /// Definition leads to a declaration in another, unopened file, under the
@@ -4136,9 +4194,8 @@ async fn definition_crosses_files() {
 /// generated-source directory, with no project model.
 #[tokio::test]
 async fn definition_reaches_generated_sources_in_an_unsynced_workspace() {
-    let a_text = "class A { Maven m; Gradle g; }\n";
-    let files = [
-        ("src/A.java", a_text),
+    let java = [
+        ("src/A.java", "class A { Maven m; Gradle g; }\n"),
         (
             "target/generated-sources/annotations/Maven.java",
             "class Maven {}\n",
@@ -4148,17 +4205,31 @@ async fn definition_reaches_generated_sources_in_an_unsynced_workspace() {
             "class Gradle {}\n",
         ),
     ];
-    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
-    let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
-    for (id, needle, target) in [(2, "Maven", &uris[1]), (3, "Gradle", &uris[2])] {
-        let found = client
-            .request(
-                id,
-                "textDocument/definition",
-                json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, needle)}),
-            )
-            .await;
-        assert_eq!(found["result"][0]["targetUri"], json!(target), "{found}");
+    let kotlin = [
+        ("src/A.kt", "class A(val m: Maven, val g: Gradle)\n"),
+        (
+            "target/generated-sources/annotations/Maven.kt",
+            "class Maven\n",
+        ),
+        (
+            "build/generated/sources/annotationProcessor/Gradle.kt",
+            "class Gradle\n",
+        ),
+    ];
+    for files in [java, kotlin] {
+        let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+        let a_text = files[0].1;
+        let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+        for (id, needle, target) in [(2, "Maven", &uris[1]), (3, "Gradle", &uris[2])] {
+            let found = client
+                .request(
+                    id,
+                    "textDocument/definition",
+                    json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, needle)}),
+                )
+                .await;
+            assert_eq!(found["result"][0]["targetUri"], json!(target), "{found}");
+        }
     }
 }
 
@@ -5056,44 +5127,57 @@ fn action_titled(listed: &Value, title: &str) -> Value {
 
 mod quick_fixes;
 
-/// A client cannot move a published fix or invent a trigger (REQ-1462, REQ-1467).
+/// A client cannot move a published fix or invent a trigger (REQ-1462,
+/// REQ-1467), in Java and Kotlin.
 #[tokio::test]
 async fn a_stale_client_diagnostic_offers_no_quick_fix() {
-    let user = ("A.java", "import p.Helper;\nclass A {}\n");
-    let helper = ("p/Helper.java", "package p; public class Helper {}");
-    let mut session = ActionSession::open(
-        "java",
-        &[helper],
-        user,
-        serde_json::from_str(RESOLVING).unwrap(),
-    )
-    .await;
-    assert_eq!(session.shown.as_array().unwrap().len(), 1);
-    assert_eq!(session.shown[0]["code"], "J50001");
-    let at = position(user.1, "A {}");
-    let range = json!({"start": at, "end": {"line": 1, "character": 7}});
-    let mut moved = session.shown[0].clone();
-    moved["range"] = range.clone();
-    let stale = json!({"code": "J06007", "message": "Unresolved type 'Helper'", "range": range});
-    let listed = session
-        .client
-        .request(
-            2,
-            "textDocument/codeAction",
-            json!({
-                "textDocument": {"uri": session.uri},
-                "range": range, "context": {"diagnostics": [stale, moved], "only": ["quickfix"]}
-            }),
-        )
-        .await;
-    assert_eq!(listed["result"], json!([]), "{listed}");
-    let real = session
-        .list(3, position(user.1, "Helper"), Some(&["quickfix"]))
-        .await;
-    assert_eq!(real["result"].as_array().unwrap().len(), 1);
-    let action = action_titled(&real, "Remove unused import 'p.Helper'");
-    assert_eq!(action["diagnostics"], session.shown);
-    assert_eq!(session.applied(4, &action).await, "class A {}\n");
+    for (language, unused, unresolved, user, helper) in [
+        (
+            "java",
+            "J50001",
+            "J06007",
+            ("A.java", "import p.Helper;\nclass A {}\n"),
+            ("p/Helper.java", "package p; public class Helper {}"),
+        ),
+        (
+            "kotlin",
+            "K50001",
+            "K06001",
+            ("A.kt", "import p.Helper\nclass A {}\n"),
+            ("p/Helper.kt", "package p\n\nclass Helper\n"),
+        ),
+    ] {
+        let caps = serde_json::from_str(RESOLVING).unwrap();
+        let mut session = ActionSession::open(language, &[helper], user, caps).await;
+        assert_eq!(session.shown.as_array().unwrap().len(), 1, "{language}");
+        assert_eq!(session.shown[0]["code"], unused);
+        let at = position(user.1, "A {}");
+        let range = json!({"start": at, "end": {"line": 1, "character": 7}});
+        let mut moved = session.shown[0].clone();
+        moved["range"] = range.clone();
+        let stale =
+            json!({"code": unresolved, "message": "Unresolved type 'Helper'", "range": range});
+        let listed = session
+            .client
+            .request(
+                2,
+                "textDocument/codeAction",
+                json!({
+                    "textDocument": {"uri": session.uri},
+                    "range": range,
+                    "context": {"diagnostics": [stale, moved], "only": ["quickfix"]}
+                }),
+            )
+            .await;
+        assert_eq!(listed["result"], json!([]), "{language}: {listed}");
+        let real = session
+            .list(3, position(user.1, "Helper"), Some(&["quickfix"]))
+            .await;
+        assert_eq!(real["result"].as_array().unwrap().len(), 1, "{language}");
+        let action = action_titled(&real, "Remove unused import 'p.Helper'");
+        assert_eq!(action["diagnostics"], session.shown);
+        assert_eq!(session.applied(4, &action).await, "class A {}\n");
+    }
 }
 
 /// REQ-9931, REQ-9932: organize imports and fix-all are source actions an
@@ -5169,6 +5253,39 @@ async fn organize_imports_and_fix_all_are_source_actions() {
             Some(1),
             "{language}: {listed}"
         );
+    }
+}
+
+/// REQ-9930, REQ-9931, REQ-9932: organize imports and fix-all remove the
+/// unused imports, in Java and Kotlin.
+#[tokio::test]
+async fn organize_imports_and_fix_all_remove_unused_imports() {
+    for (language, helper, user, expected) in [
+        (
+            "java",
+            ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+            ("A.java", "import p.Helper;\nclass A {}\n"),
+            "class A {}\n",
+        ),
+        (
+            "kotlin",
+            ("p/Helper.kt", "package p\n\nclass Helper\n"),
+            ("A.kt", "import p.Helper\nclass A {}\n"),
+            "class A {}\n",
+        ),
+    ] {
+        let caps = serde_json::from_str(RESOLVING).unwrap();
+        let mut session = ActionSession::open(language, &[helper], user, caps).await;
+        let at = json!({"line": 0, "character": 0});
+        let listed = session.list(2, at, Some(&["source"])).await;
+        for (id, title) in [(3, "Organize imports"), (4, "Fix all")] {
+            let action = action_titled(&listed, title);
+            assert_eq!(
+                session.applied(id, &action).await,
+                expected,
+                "{language}: {title}"
+            );
+        }
     }
 }
 
@@ -5608,68 +5725,100 @@ async fn an_action_carries_the_diagnostic_the_client_was_sent() {
     }
 }
 
-/// REQ-9925: a code the configuration turns off offers no fix. J50001 is
-/// Java's; Kotlin gets the counterpart with K50001 (ADR-0464).
+/// REQ-9925, REQ-9930: a code the configuration turns off offers no fix,
+/// J50001 in Java and K50001 in Kotlin.
 #[tokio::test]
 async fn a_disabled_code_offers_no_fix() {
-    let config = (".vlie.toml", "[lint.rules]\n\"J50001\" = \"off\"\n");
-    let helper = ("p/Helper.java", "package p;\npublic class Helper {}\n");
-    // The unresolved name keeps a diagnostic shown once J50001 is off.
-    let user = ("A.java", "import p.Helper;\nclass A { Missing m; }\n");
-    let (shown, listed) = shown_and_listed("java", &[helper, config], user, 8).await;
-    assert!(
-        shown
-            .as_array()
-            .is_some_and(|all| all.iter().all(|d| d["code"] != "J50001")),
-        "{shown}"
-    );
-    assert!(
-        listed["result"].as_array().is_none_or(|actions| actions
-            .iter()
-            .all(|a| a["title"] != "Remove unused import 'p.Helper'")),
-        "{listed}"
-    );
-    // With the default configuration the same import offers its removal.
-    let (_, listed) = shown_and_listed("java", &[helper], user, 8).await;
-    assert!(
-        listed["result"].as_array().is_some_and(|actions| actions
-            .iter()
-            .any(|a| a["title"] == "Remove unused import 'p.Helper'")),
-        "{listed}"
-    );
+    for (language, code, helper, user) in [
+        (
+            "java",
+            "J50001",
+            ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+            ("A.java", "import p.Helper;\nclass A { Missing m; }\n"),
+        ),
+        (
+            "kotlin",
+            "K50001",
+            ("p/Helper.kt", "package p\n\nclass Helper\n"),
+            (
+                "A.kt",
+                "import p.Helper\nclass A { val m: Missing? = null }\n",
+            ),
+        ),
+    ] {
+        let off = format!("[lint.rules]\n\"{code}\" = \"off\"\n");
+        let config = (".vlie.toml", off.as_str());
+        // The unresolved name keeps a diagnostic shown once the code is off.
+        let (shown, listed) = shown_and_listed(language, &[helper, config], user, 8).await;
+        assert!(
+            shown
+                .as_array()
+                .is_some_and(|all| all.iter().all(|d| d["code"] != code)),
+            "{shown}"
+        );
+        assert!(
+            listed["result"].as_array().is_none_or(|actions| actions
+                .iter()
+                .all(|a| a["title"] != "Remove unused import 'p.Helper'")),
+            "{listed}"
+        );
+        // With the default configuration the same import offers its removal.
+        let (_, listed) = shown_and_listed(language, &[helper], user, 8).await;
+        assert!(
+            listed["result"].as_array().is_some_and(|actions| actions
+                .iter()
+                .any(|a| a["title"] == "Remove unused import 'p.Helper'")),
+            "{language}: {listed}"
+        );
+    }
 }
 
-/// REQ-9921, ADR-0456: a Java remove-import action listed, then resolved
-/// after a line is added above the import, deletes the import at its new
-/// place, not the text its old offsets now cover.
+/// REQ-9921, ADR-0456: a remove-import action listed, then resolved after a
+/// line is added above the import, deletes the import at its new place, not
+/// the text its old offsets now cover, in Java and Kotlin.
 #[tokio::test]
-async fn a_java_action_resolved_after_an_edit_edits_the_current_text() {
-    let (_, resolved) = action_round_trip(
-        "java",
-        ("p/Helper.java", "package p;\npublic class Helper {}\n"),
-        ("A.java", "import p.Helper;\nclass A {}\n"),
-        8,
-        "Remove unused import 'p.Helper'",
-        RESOLVING,
-        Some("// moved\nimport p.Helper;\nclass A {}\n"),
-    )
-    .await;
-    let edit = resolved["result"]["edit"]["changes"]
-        .as_object()
-        .and_then(|changes| changes.values().next())
-        .map(|edits| edits[0].clone())
-        .unwrap_or_else(|| panic!("{resolved}"));
-    assert_eq!(
-        edit["range"]["start"],
-        json!({"line": 1, "character": 0}),
-        "{edit}"
-    );
-    assert_eq!(
-        edit["range"]["end"],
-        json!({"line": 2, "character": 0}),
-        "{edit}"
-    );
-    assert_eq!(edit["newText"], "");
+async fn a_remove_import_action_resolved_after_an_edit_edits_the_current_text() {
+    for (language, helper, user, moved) in [
+        (
+            "java",
+            ("p/Helper.java", "package p;\npublic class Helper {}\n"),
+            ("A.java", "import p.Helper;\nclass A {}\n"),
+            "// moved\nimport p.Helper;\nclass A {}\n",
+        ),
+        (
+            "kotlin",
+            ("p/Helper.kt", "package p\n\nclass Helper\n"),
+            ("A.kt", "import p.Helper\nclass A {}\n"),
+            "// moved\nimport p.Helper\nclass A {}\n",
+        ),
+    ] {
+        let (_, resolved) = action_round_trip(
+            language,
+            helper,
+            user,
+            8,
+            "Remove unused import 'p.Helper'",
+            RESOLVING,
+            Some(moved),
+        )
+        .await;
+        let edit = resolved["result"]["edit"]["changes"]
+            .as_object()
+            .and_then(|changes| changes.values().next())
+            .map(|edits| edits[0].clone())
+            .unwrap_or_else(|| panic!("{language}: {resolved}"));
+        assert_eq!(
+            edit["range"]["start"],
+            json!({"line": 1, "character": 0}),
+            "{language}: {edit}"
+        );
+        assert_eq!(
+            edit["range"]["end"],
+            json!({"line": 2, "character": 0}),
+            "{language}: {edit}"
+        );
+        assert_eq!(edit["newText"], "", "{language}");
+    }
 }
 
 /// REQ-9921: an action resolved after an edit that removed what it fixes
@@ -5955,14 +6104,15 @@ async fn hierarchy_items_round_trip() {
 /// REQ-9827: workspace symbols stream before the empty final result.
 #[tokio::test]
 async fn workspace_symbols_stream_before_the_response() {
-    let files = [("A.java", "class Widget {}\n")];
-    let (mut client, _workspace, _uris) = session_on(&files, json!({})).await;
-    let query = json!({"query": "Widget"});
-    let whole = client.request(2, "workspace/symbol", query.clone()).await;
-    assert_eq!(whole["result"][0]["name"], json!("Widget"), "{whole}");
-    let (answer, partial) = client.streamed(3, "workspace/symbol", query).await;
-    assert_eq!(answer["result"], json!([]), "{answer}");
-    assert_eq!(partial, [whole["result"].clone()]);
+    for file in [("A.java", "class Widget {}\n"), ("A.kt", "class Widget\n")] {
+        let (mut client, _workspace, _uris) = session_on(&[file], json!({})).await;
+        let query = json!({"query": "Widget"});
+        let whole = client.request(2, "workspace/symbol", query.clone()).await;
+        assert_eq!(whole["result"][0]["name"], json!("Widget"), "{whole}");
+        let (answer, partial) = client.streamed(3, "workspace/symbol", query).await;
+        assert_eq!(answer["result"], json!([]), "{answer}");
+        assert_eq!(partial, [whole["result"].clone()]);
+    }
 }
 
 /// REQ-9878: past the last parameter, `activeParameter` is `null` for a
@@ -7677,92 +7827,105 @@ fn column_in(line: &str, byte: usize, encoding: &str) -> usize {
 /// `B`, and each range is the one the encoding counts.
 #[tokio::test]
 async fn navigation_counts_columns_in_the_negotiated_encoding() {
-    let first = "class A { String s = \"😀\"; B one; B two; }";
-    let text = format!("{first}\nclass B {{}}\n");
-    let uses: Vec<usize> = first
-        .match_indices("B one")
-        .map(|(i, _)| i)
-        .chain(first.match_indices("B two").map(|(i, _)| i))
-        .collect();
-    assert_eq!(uses.len(), 2);
-    for encoding in ["utf-16", "utf-8", "utf-32"] {
-        let capabilities = json!({
-            "general": {"positionEncodings": [encoding]},
-            "textDocument": {"definition": {"linkSupport": true}}
-        });
-        let (mut client, _workspace, uris) = session_on(&[("A.java", &text)], capabilities).await;
-        let uri = &uris[0];
-        let col = |byte: usize| column_in(first, byte, encoding);
-        let range_of = |byte: usize, len: usize| {
-            json!({"start": {"line": 0, "character": col(byte)},
+    for (name, first, declaration, needles) in [
+        (
+            "A.java",
+            "class A { String s = \"😀\"; B one; B two; }",
+            "class B {}",
+            ["B one", "B two"],
+        ),
+        (
+            "A.kt",
+            "class A { val s = \"😀\"; lateinit var one: B; lateinit var two: B }",
+            "class B",
+            ["B; lateinit", "B }"],
+        ),
+    ] {
+        let text = format!("{first}\n{declaration}\n");
+        let uses: Vec<usize> = needles
+            .iter()
+            .flat_map(|needle| first.match_indices(needle).map(|(i, _)| i))
+            .collect();
+        assert_eq!(uses.len(), 2);
+        for encoding in ["utf-16", "utf-8", "utf-32"] {
+            let capabilities = json!({
+                "general": {"positionEncodings": [encoding]},
+                "textDocument": {"definition": {"linkSupport": true}}
+            });
+            let (mut client, _workspace, uris) = session_on(&[(name, &text)], capabilities).await;
+            let uri = &uris[0];
+            let col = |byte: usize| column_in(first, byte, encoding);
+            let range_of = |byte: usize, len: usize| {
+                json!({"start": {"line": 0, "character": col(byte)},
                    "end": {"line": 0, "character": col(byte + len)}})
-        };
-        let at = |byte: usize| json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": col(byte)}});
+            };
+            let at = |byte: usize| json!({"textDocument": {"uri": uri}, "position": {"line": 0, "character": col(byte)}});
 
-        let defined = client
-            .request(2, "textDocument/definition", at(uses[0]))
-            .await;
-        let link = &defined["result"][0];
-        assert_eq!(
-            link["originSelectionRange"],
-            range_of(uses[0], 1),
-            "{encoding}: {defined}"
-        );
-        assert_eq!(
-            link["targetSelectionRange"],
-            json!({"start": {"line": 1, "character": 6}, "end": {"line": 1, "character": 7}}),
-            "{encoding}: {defined}"
-        );
+            let defined = client
+                .request(2, "textDocument/definition", at(uses[0]))
+                .await;
+            let link = &defined["result"][0];
+            assert_eq!(
+                link["originSelectionRange"],
+                range_of(uses[0], 1),
+                "{encoding}: {defined}"
+            );
+            assert_eq!(
+                link["targetSelectionRange"],
+                json!({"start": {"line": 1, "character": 6}, "end": {"line": 1, "character": 7}}),
+                "{encoding}: {defined}"
+            );
 
-        let mut params = at(uses[1]);
-        params["context"] = json!({"includeDeclaration": false});
-        let referenced = client.request(3, "textDocument/references", params).await;
-        let mut found: Vec<Value> = referenced["result"]
-            .as_array()
-            .unwrap_or_else(|| panic!("{encoding}: {referenced}"))
-            .iter()
-            .map(|l| l["range"].clone())
-            .collect();
-        found.sort_by_key(|r| r["start"]["character"].as_u64());
-        assert_eq!(
-            found,
-            [range_of(uses[0], 1), range_of(uses[1], 1)],
-            "{encoding}: {referenced}"
-        );
+            let mut params = at(uses[1]);
+            params["context"] = json!({"includeDeclaration": false});
+            let referenced = client.request(3, "textDocument/references", params).await;
+            let mut found: Vec<Value> = referenced["result"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{encoding}: {referenced}"))
+                .iter()
+                .map(|l| l["range"].clone())
+                .collect();
+            found.sort_by_key(|r| r["start"]["character"].as_u64());
+            assert_eq!(
+                found,
+                [range_of(uses[0], 1), range_of(uses[1], 1)],
+                "{encoding}: {referenced}"
+            );
 
-        let highlighted = client
-            .request(4, "textDocument/documentHighlight", at(uses[1]))
-            .await;
-        let mut marked: Vec<Value> = highlighted["result"]
-            .as_array()
-            .unwrap_or_else(|| panic!("{encoding}: {highlighted}"))
-            .iter()
-            .filter(|h| h["range"]["start"]["line"] == 0)
-            .map(|h| h["range"].clone())
-            .collect();
-        marked.sort_by_key(|r| r["start"]["character"].as_u64());
-        assert_eq!(
-            marked,
-            [range_of(uses[0], 1), range_of(uses[1], 1)],
-            "{encoding}: {highlighted}"
-        );
+            let highlighted = client
+                .request(4, "textDocument/documentHighlight", at(uses[1]))
+                .await;
+            let mut marked: Vec<Value> = highlighted["result"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{encoding}: {highlighted}"))
+                .iter()
+                .filter(|h| h["range"]["start"]["line"] == 0)
+                .map(|h| h["range"].clone())
+                .collect();
+            marked.sort_by_key(|r| r["start"]["character"].as_u64());
+            assert_eq!(
+                marked,
+                [range_of(uses[0], 1), range_of(uses[1], 1)],
+                "{encoding}: {highlighted}"
+            );
 
-        let mut params = at(uses[0]);
-        params["newName"] = json!("Bee");
-        let renamed = client.request(5, "textDocument/rename", params).await;
-        let mut edits: Vec<Value> = renamed["result"]["changes"][uri]
-            .as_array()
-            .unwrap_or_else(|| panic!("{encoding}: {renamed}"))
-            .iter()
-            .filter(|e| e["range"]["start"]["line"] == 0)
-            .map(|e| e["range"].clone())
-            .collect();
-        edits.sort_by_key(|r| r["start"]["character"].as_u64());
-        assert_eq!(
-            edits,
-            [range_of(uses[0], 1), range_of(uses[1], 1)],
-            "{encoding}: {renamed}"
-        );
+            let mut params = at(uses[0]);
+            params["newName"] = json!("Bee");
+            let renamed = client.request(5, "textDocument/rename", params).await;
+            let mut edits: Vec<Value> = renamed["result"]["changes"][uri]
+                .as_array()
+                .unwrap_or_else(|| panic!("{encoding}: {renamed}"))
+                .iter()
+                .filter(|e| e["range"]["start"]["line"] == 0)
+                .map(|e| e["range"].clone())
+                .collect();
+            edits.sort_by_key(|r| r["start"]["character"].as_u64());
+            assert_eq!(
+                edits,
+                [range_of(uses[0], 1), range_of(uses[1], 1)],
+                "{encoding}: {renamed}"
+            );
+        }
     }
 }
 

@@ -181,8 +181,8 @@ as qualifiers (`REQ-2901`):
   `path_resolution`, `field_resolution`, `inference`, and
   `expr_range`/`stmt_range`/`node_range`. A file-level `HirFileCheck`
   (`builtin_hir_file_checks(language)`, in
-  `crates/vlie-analysis/src/hir/java/`; Kotlin has none, since inference
-  reports what needs a receiver's type) runs once per file with the
+  `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per
+  file with the
   `SemanticContext` for the declarations it reads and calls
   `vlie_infer::inference` itself; it carries the rules that aggregate
   across bodies or report a file's first use of a feature: the
@@ -192,7 +192,9 @@ as qualifiers (`REQ-2901`):
   constructor (`J09015`), deprecation of the constructor an anonymous
   class calls (`J30001`, `J30002`), and the enum-constant forward
   references and early construction-context member uses (`J24001`,
-  `J24002`).
+  `J24002`). Kotlin's one file check is the unused-import rule
+  (`K50001`, `SPC-1950`), which reads what every body of the file calls
+  by convention.
 
 **Multiplexed pass-query invariant (`REQ-2904`)**: Each built-in tier
 driver (`syntax_check_diagnostics`, `semantic_diagnostics`,

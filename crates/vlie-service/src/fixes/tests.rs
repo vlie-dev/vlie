@@ -678,18 +678,26 @@ fn a_panicking_provider_is_skipped() {
     assert_eq!(titles, ["Import 'p.Helper'"]);
 }
 
-/// REQ-9930: a provider offers only in the languages it serves, so the
-/// Java-only remove-import offers nothing for a Kotlin file.
+/// REQ-9930: removing an unused Kotlin import deletes its line, an alias
+/// included.
 #[test]
-fn a_provider_offers_only_in_its_languages() {
-    let text = "package p\nimport java.util.List\nclass A";
+fn an_unused_kotlin_import_is_removed_with_its_line() {
+    let text = "package p\n\nimport java.util.Map\nimport java.util.List as L\n\nclass A\n";
     let (db, file) = TestDb::single_kotlin(text);
-    let unused = Diagnostic::with_args(
-        DiagnosticKind::UnusedImport,
-        TextRange::at(TextSize::from(10), TextSize::of("import java.util.List")),
+    let statement = "import java.util.List as L";
+    let diagnostic = Diagnostic::with_args(
+        DiagnosticKind::KUnusedImport,
+        TextRange::at(
+            TextSize::from(text.find(statement).unwrap() as u32),
+            TextSize::of(statement),
+        ),
         [SmolStr::new("java.util.List")],
     );
-    assert!(code_actions(db.db(), file, &[unused]).is_empty());
+    let actions = code_actions(db.db(), file, &[diagnostic]);
+    assert_eq!(actions[0].title, "Remove unused import 'java.util.List'");
+    let fix = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let after = crate::transaction::apply(text, &fix.file_edits[0].edits);
+    assert_eq!(after, "package p\n\nimport java.util.Map\n\nclass A\n");
 }
 
 /// REQ-8771: removing an unused import deletes its line and leaves no

@@ -304,6 +304,7 @@ pub fn builtin_hir_checks(language: Language) -> &'static [&'static dyn HirCheck
 pub fn builtin_hir_file_checks(language: Language) -> &'static [&'static dyn HirFileCheck] {
     match language {
         Language::Java => java::file_checks(),
+        Language::Kotlin | Language::KotlinScript => kotlin::file_checks(),
         _ => &[],
     }
 }

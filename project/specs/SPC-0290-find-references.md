@@ -145,7 +145,7 @@ flowchart TD
    dropped). It also adds the name in each Kotlin short template entry,
    without its dollar prefix or backticks, and the functions each Kotlin
    operator token can call by convention
-   (`spelling::operator_functions`: `plus` and `unaryPlus` for `+`,
+   (`vlie_resolve::operator_functions`: `plus` and `unaryPlus` for `+`,
    `get` and `set` for `[`, `contains` for `in`), because a file that
    writes `a + b` never spells `plus`. For the same reason it adds the
    functions that a `for` loop, a `by` delegate, a destructuring
