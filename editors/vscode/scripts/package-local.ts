@@ -18,6 +18,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   rmSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -101,7 +102,7 @@ if (import.meta.main) {
   try {
     mkdirSync(out, { recursive: true });
     if (values.server) {
-      const server = resolve(values.server);
+      const server = realpathSync(values.server);
       checkVersion(execFileSync(server, ["version"], { encoding: "utf8" }), version);
       const platform = localPlatform(
         process.platform,
@@ -112,6 +113,17 @@ if (import.meta.main) {
       if (!existsSync(engine)) {
         throw new Error(
           `${engine} is missing. \`vlie\` runs the \`vlied\` beside it, so build both.`,
+        );
+      }
+      const clientInfo = JSON.parse(
+        execFileSync(server, ["version", "--json"], { encoding: "utf8" }),
+      ) as {
+        build_id?: unknown;
+      };
+      const engineBuild = execFileSync(engine, ["--build-id"], { encoding: "utf8" }).trim();
+      if (!engineBuild || clientInfo.build_id !== engineBuild) {
+        throw new Error(
+          `${engine} reports build ${engineBuild}, expected ${String(clientInfo.build_id)}.`,
         );
       }
       rmSync(serverDir, { recursive: true, force: true });
@@ -160,7 +172,9 @@ if (import.meta.main) {
       ] as const) {
         const target = join(serverDir, name);
         copyFileSync(from, target);
-        chmodSync(target, 0o755);
+        if (!platform.startsWith("win32")) {
+          chmodSync(target, 0o755);
+        }
       }
       execFileSync("node", ["scripts/check-package.ts"], {
         cwd: root,

@@ -6,7 +6,6 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 description = "The Vlie engine, which the vlie client runs"
-build = "../../build.rs"
 
 [[bin]]
 name = "vlied"

@@ -122,11 +122,11 @@ Users rely on a single version number to know which server release a plugin runs
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vscode/test/package.test.ts, tools/test-release-workflow.py, editors/vim/coc-vlie/test/server.test.ts]
 
-Pushing a release tag `v<version>` MUST trigger CI to build the `vlie` and `vlied` binaries for every supported platform and publish each platform release archive together with its SHA-256 checksum as an asset of the GitHub release for that tag.
+Pushing a release tag `v<version>` MUST trigger CI to build the `vlie` and `vlied` binaries for every supported platform, package the pair together, and publish each platform release archive together with its SHA-256 checksum as an asset of the GitHub release for that tag.
 
 Editor plugins download the server binaries from those GitHub release assets and verify their checksums before execution wherever the editor's extension API exposes the archive, so omitting any supported platform or checksum breaks installation on that platform.
 

@@ -78,7 +78,8 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     copyFileSync(join(root, "test/fixtures/stub-vlie.cjs"), server);
     chmodSync(server, 0o755);
     if (engine) {
-      writeFileSync(join(fixtures, "vlied"), "engine\n");
+      copyFileSync(join(root, "test/fixtures/vlied"), join(fixtures, "vlied"));
+      chmodSync(join(fixtures, "vlied"), 0o755);
     }
     return { server, notices: join(fixtures, "THIRD-PARTY-NOTICES.txt") };
   };
@@ -163,6 +164,15 @@ printf 'generated notices\n'
     expect(existsSync(adjacentNotices)).toBe(false);
     expect(existsSync(join(root, "server"))).toBe(false);
   }, 120_000);
+
+  it("rejects a sibling from another build", () => {
+    const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
+    const { server } = stageServer(out);
+    writeFileSync(join(out, "test/fixtures/vlied"), "#!/bin/sh\necho other-build\n");
+    const result = run(["--server", server, "--out", out]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/other-build, expected fixture-build/);
+  });
 
   it("stops before packaging when the binary reports another version", () => {
     const out = mkdtempSync(join(tmpdir(), "vlie-local-"));

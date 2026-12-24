@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The store's format version, in a file of its own because the build script
-//! of `vlie` and `vlied` compiles it too, to put it into their `build_id`.
+//! in the root package compiles it into the `build_id` both executables use.
 
 /// The layout of the store itself: the table set and the value framing.
 ///

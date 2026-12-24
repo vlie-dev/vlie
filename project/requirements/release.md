@@ -164,11 +164,11 @@ Providing a self-contained local packaging command lets contributors build and t
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [editors/vscode/test/package-local.test.ts]
 
-A local VSIX build MUST refuse to bundle a `vlie` binary whose reported `vlie version` differs from the extension's version.
+A local VSIX build MUST refuse to bundle a `vlie` binary whose reported `vlie version` differs from the extension's version. The build MUST also reject a missing sibling `vlied` or a pair with different build IDs.
 
 Because the extension emits a version-mismatch warning only for an externally supplied server, bundling a mismatched binary would silently run an incompatible server without alerting the user.
 
@@ -180,10 +180,10 @@ Because the extension emits a version-mismatch warning only for an externally su
 - verification: judgement
 - verifier: person
 
-When a tag `v<version>` whose version is the workspace version is pushed, the release workflow MUST publish a GitHub release holding, for each of `linux-x64-glibc`, `linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-x64`, `darwin-arm64`, `win32-x64` and `win32-arm64`, the archive `vlie-<version>-<platform>.tar.gz`, or `.zip` for a `win32` platform, with the `dist`-profile `vlie` binary at its root, beside a `<archive>.sha256` file for each archive and one `SHA256SUMS` covering the archives and the eight native VSIX packages.
+When a tag `v<version>` whose version is the workspace version is pushed, the release workflow MUST publish a GitHub release holding, for each of `linux-x64-glibc`, `linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-x64`, `darwin-arm64`, `win32-x64` and `win32-arm64`, the archive `vlie-<version>-<platform>.tar.gz`, or `.zip` for a `win32` platform, with both `dist`-profile executables, `vlie` and `vlied`, at its root, beside a `<archive>.sha256` file for each archive and one `SHA256SUMS` covering the archives and the eight native VSIX packages.
 
 Before publication, the release workflow MUST exercise each of the eight
-release binaries on its native architecture. The binary MUST report the
+release binaries on its native architecture by running the paired executables. The client MUST report the
 expected Java and Kotlin diagnostics through `vlie check --no-sync` with
 exit status 1 and through LSP stdio diagnostic pulls after initialization.
 It MUST complete LSP shutdown and exit with status 0. The macOS and Windows

@@ -154,8 +154,8 @@ During pre-alpha, GitHub Releases distributes the server and VSIX files, and
 npm carries the `coc-vlie` extension. The release workflow publishes a
 `coc-vlie` pre-release under the `next` tag and a stable version under `latest`.
 A manual release workflow run produces development artifacts for inspection.
-Every release server binary is built with profile-guided optimization, and the
-Linux ones also with BOLT (`tools/pgo.sh`); developer builds use neither. Start
+Every release engine (`vlied`) is built with profile-guided optimization,
+and the Linux engines also with BOLT (`tools/pgo.sh`); developer builds use neither. Start
 a manual run with `measure` set to time the optimized binary against the plain
 `dist` binary on the training projects.
 

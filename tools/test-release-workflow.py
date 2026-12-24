@@ -370,13 +370,42 @@ sys.exit(3 if mode == "lsp-exit" else 0)
         self.assertIn("if: endsWith(matrix.target, '-musl')", alpine)
         self.assertIn("docker run --rm --network none", alpine)
         self.assertIn("python3 /smoke/release-smoke.py /usr/local/bin/vlie", alpine)
-        self.assertLess(build.index("Lay out the binary with BOLT"), build.index(alpine))
-        self.assertLess(build.index("tools/release-smoke.ps1"), build.index("Keep the unsigned binary"))
-        self.assertLess(build.index("tools/release-smoke.sh"), build.index("Keep the final binary"))
+        self.assertLess(build.index("Lay out the engine with BOLT"), build.index(alpine))
+        self.assertLess(build.index("tools/release-smoke.ps1"), build.index("Keep the unsigned binaries"))
+        self.assertLess(build.index("tools/release-smoke.sh"), build.index("Keep the final binaries"))
         self.assertIn('tools/verify-macos-release.sh "$download"', jobs["verify-macos"])
-        self.assertIn("./tools/release-smoke.ps1 -Binary (Join-Path $stage 'vlie.exe')", jobs["verify-windows"])
+        self.assertIn("./tools/release-smoke.ps1 -Binary", jobs["verify-windows"])
         self.assertIn("needs: [meta, build, sign-windows, check-windows]", jobs["package"])
         self.assertIn("needs: [meta, bundle, verify, verify-macos, verify-windows]", jobs["release"])
+
+
+class ServerPairVerification(unittest.TestCase):
+    def test_accepts_matching_build_ids_from_native_windows_tools(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            for name, body in {
+                "vlie.exe": r"""if [ "$2" = "--json" ]; then
+  printf '{"build_id":"fixture-build"}\r\n'
+else
+  printf 'vlie 1.2.3\r\n'
+fi""",
+                "vlied.exe": r"printf 'fixture-build\r\n'",
+                "jq": r"""read -r json
+case "$json" in
+  *'"build_id":"fixture-build"'*) printf 'fixture-build\r\n' ;;
+  *) exit 1 ;;
+esac""",
+            }.items():
+                stub = directory / name
+                stub.write_text(f"#!/bin/sh\n{body}\n")
+                stub.chmod(0o755)
+            result = subprocess.run(
+                ["bash", TOOLS / "verify-server-pair.sh", directory / "vlie.exe",
+                 directory / "vlied.exe", "1.2.3"],
+                env={**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}"},
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class MacosVerification(unittest.TestCase):
@@ -392,17 +421,25 @@ class MacosVerification(unittest.TestCase):
         "uname": 'echo "${STUB_ARCH:-arm64}"',
         "sw_vers": "echo 15.0",
         "xattr": "exit 0",
+        "lipo": 'case "$2" in */vlied) echo "${STUB_FILE_ARCH:-arm64}" ;; *) echo arm64 ;; esac',
         "codesign": """
 case "$*" in
   *--display*) printf '%s' "$STUB_SIGNATURE" >&2 ;;
   *--test-requirement*)
+    case "$*" in */vlied) [ "${STUB_FAIL:-}" != engine_notarization ] || exit 1 ;; esac
     case "$*" in *--check-notarization*) ;; *) exit 1 ;; esac
     [ "${STUB_FAIL:-}" != notarization ] ;;
   *) [ "${STUB_FAIL:-}" != signature ] ;;
 esac""",
     }
 
-    def verify(self, *status, binary="echo 'vlie 1.2.3'", checksum=None, **env):
+    CLIENT = """if [ "$2" = "--json" ]; then
+  echo '{"build_id":"fixture-build"}'
+else
+  echo 'vlie 1.2.3'
+fi"""
+
+    def verify(self, *status, binary=CLIENT, engine="echo fixture-build", checksum=None, **env):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             for name, body in self.STUBS.items():
@@ -411,15 +448,24 @@ esac""",
                 stub.chmod(0o755)
             verifier = root / "verify-macos-release.sh"
             verifier.write_bytes((TOOLS / verifier.name).read_bytes())
+            pair_check = root / "verify-server-pair.sh"
+            pair_check.write_bytes((TOOLS / pair_check.name).read_bytes())
+            pair_check.chmod(0o755)
             smoke = root / "release-smoke.sh"
             smoke.write_text('#!/bin/sh\ntest -x "$1" && test "${STUB_FAIL:-}" != smoke\n')
             smoke.chmod(0o755)
             archive = root / "vlie-1.2.3-darwin-arm64.tar.gz"
-            script = f"#!/bin/sh\n{binary}\n".encode()
             with tarfile.open(archive, "w:gz") as tar:
-                member = tarfile.TarInfo("vlie")
-                member.size, member.mode = len(script), 0o755
-                tar.addfile(member, io.BytesIO(script))
+                for name, body in {
+                    "LICENSE": "license",
+                    "THIRD-PARTY-NOTICES.txt": "notices",
+                    "vlie": f"#!/bin/sh\n{binary}\n",
+                    "vlied": f"#!/bin/sh\n{engine}\n",
+                }.items():
+                    data = body.encode()
+                    member = tarfile.TarInfo(name)
+                    member.size, member.mode = len(data), 0o755
+                    tar.addfile(member, io.BytesIO(data))
             digest = checksum or hashlib.sha256(archive.read_bytes()).hexdigest()
             (root / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n")
             return subprocess.run(
@@ -454,14 +500,26 @@ esac""",
             "has not notarized": {"STUB_FAIL": "notarization"},
             "release smoke test failed": {"STUB_FAIL": "smoke"},
             "printed 'vlie 9.9.9'": {"binary": "echo 'vlie 9.9.9'"},
-            "vlie version did not run": {"binary": "kill -9 $$"},
+            "vlie version failed": {"binary": "exit 2"},
         }
         for message, options in cases.items():
             with self.subTest(message):
                 result = self.verify(**options)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn("::error::darwin-arm64: ", result.stdout)
-                self.assertIn(message, result.stdout)
+                output = result.stdout + result.stderr
+                self.assertIn("::error::", output)
+                self.assertIn(message, output)
+
+    def test_rejects_an_engine_with_the_wrong_build_architecture_or_notarization(self):
+        for message, options in [
+            ("expected 'fixture-build'", {"engine": "echo incompatible-build"}),
+            ("vlied is not built for arm64", {"STUB_FILE_ARCH": "x86_64"}),
+            ("Apple has not notarized the binary", {"STUB_FAIL": "engine_notarization"}),
+        ]:
+            with self.subTest(message):
+                result = self.verify(**options)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stdout + result.stderr)
 
     def test_checks_an_unsigned_binary_without_claiming_it_verified(self):
         result = self.verify("unsigned", STUB_FAIL="signature")
@@ -576,9 +634,13 @@ class ServerArchives(unittest.TestCase):
     def package(self, platform, *, about_output="  Crate: fixture 1.0.0\ncrate license text"):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
-            binary = root / "downloaded"
-            binary.write_bytes(b"binary")
-            binary.chmod(0o644)
+            binaries = root / "downloaded"
+            binaries.mkdir()
+            suffix = ".exe" if platform.startswith("win32-") else ""
+            for name in ("vlie", "vlied"):
+                binary = binaries / f"{name}{suffix}"
+                binary.write_bytes(name.encode())
+                binary.chmod(0o644)
             status = root / "status"
             status.write_text("signed and notarized\n")
             out = root / "dist"
@@ -595,6 +657,7 @@ class ServerArchives(unittest.TestCase):
 case "$1" in
   about)
     test "$3 $4 $5 $6" = "--locked --fail --target fixture-target" &&
+      test "$7 $8 $9 ${10}" = "--config about.toml --manifest-path crates/vlied/Cargo.toml" &&
       test -n "$ABOUT_OUTPUT" && printf '%s\n' "$ABOUT_OUTPUT"
     ;;
   metadata) printf '%s\n' "$CARGO_METADATA_FIXTURE" ;;
@@ -604,7 +667,7 @@ esac
 """)
             cargo.chmod(0o755)
             result = subprocess.run(
-                ["bash", TOOLS / "package-server-archive.sh", platform, "1.2.3", binary, status, out, "fixture-target"],
+                ["bash", TOOLS / "package-server-archive.sh", platform, "1.2.3", binaries, status, out, "fixture-target"],
                 env={
                     **os.environ,
                     "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
@@ -635,19 +698,37 @@ esac
         files, record, entries, modes = self.package("darwin-arm64")
         self.assertEqual(files, ["darwin-arm64.signing", "vlie-1.2.3-darwin-arm64.tar.gz"])
         self.assertEqual(record, "signed and notarized\n")
-        self.assertEqual(sorted(entries), ["LICENSE", "THIRD-PARTY-NOTICES.txt", "vlie"])
+        self.assertEqual(sorted(entries), ["LICENSE", "THIRD-PARTY-NOTICES.txt", "vlie", "vlied"])
         self.assertIn(b"crate license text", entries["THIRD-PARTY-NOTICES.txt"])
         self.assertIn(b"grammars/NOTICE", entries["THIRD-PARTY-NOTICES.txt"])
         self.assertIn(b"upstream attribution", entries["THIRD-PARTY-NOTICES.txt"])
-        self.assertEqual(entries["vlie"], b"binary")
-        self.assertEqual(modes["vlie"], (0o755, 0, 0))
+        for name in ("vlie", "vlied"):
+            self.assertEqual(entries[name], name.encode())
+            self.assertEqual(modes[name], (0o755, 0, 0))
 
     def test_windows_archive_is_a_zip_of_vlie_exe_and_the_license(self):
         files, record, entries, _ = self.package("win32-arm64")
         self.assertEqual(files, ["vlie-1.2.3-win32-arm64.zip", "win32-arm64.signing"])
         self.assertEqual(record, "signed and notarized\n")
-        self.assertEqual(sorted(entries), ["LICENSE", "THIRD-PARTY-NOTICES.txt", "vlie.exe"])
-        self.assertEqual(entries["vlie.exe"], b"binary")
+        self.assertEqual(sorted(entries), ["LICENSE", "THIRD-PARTY-NOTICES.txt", "vlie.exe", "vlied.exe"])
+        self.assertEqual(entries["vlie.exe"], b"vlie")
+        self.assertEqual(entries["vlied.exe"], b"vlied")
+
+    def test_packages_the_complete_eight_target_matrix(self):
+        workflow = (TOOLS.parent / ".github/workflows/release.yml").read_text()
+        job = workflow.split("\n  package:\n")[1].split("\n  checksums:\n")[0]
+        platforms = re.findall(r"platform: ([\w-]+),", job)
+        self.assertEqual(len(set(platforms)), 8)
+        for platform in platforms:
+            with self.subTest(platform):
+                _, _, entries, modes = self.package(platform)
+                suffix = ".exe" if platform.startswith("win32-") else ""
+                self.assertEqual(sorted(entries), [
+                    "LICENSE", "THIRD-PARTY-NOTICES.txt", f"vlie{suffix}", f"vlied{suffix}",
+                ])
+                if not suffix:
+                    self.assertEqual(modes["vlie"], (0o755, 0, 0))
+                    self.assertEqual(modes["vlied"], (0o755, 0, 0))
 
     def test_license_generation_failure_prevents_packaging(self):
         error = self.package("darwin-arm64", about_output="")
@@ -685,13 +766,18 @@ class Inventories(unittest.TestCase):
     def metadata(self):
         packages = [
             {"id": "vlie", "name": "vlie", "version": "1.0.0", "license": "Apache-2.0", "source": None},
+            {"id": "vlied", "name": "vlied", "version": "1.0.0", "license": "Apache-2.0", "source": None},
             {"id": "serde", "name": "serde", "version": "1.0.1", "license": "MIT/Apache-2.0",
              "source": "registry+https://github.com/rust-lang/crates.io-index"},
             {"id": "cc", "name": "cc", "version": "2.0.0", "license": "MIT", "source": "registry+x"},
             {"id": "testonly", "name": "testonly", "version": "3.0.0", "license": "MIT", "source": "registry+x"},
         ]
         nodes = [
-            {"id": "vlie", "deps": [self.dep("serde", None), self.dep("cc", "build"), self.dep("testonly", "dev")]},
+            {"id": "vlie", "deps": []},
+            {"id": "vlied", "deps": [
+                self.dep("vlie", None), self.dep("serde", None),
+                self.dep("cc", "build"), self.dep("testonly", "dev"),
+            ]},
             {"id": "serde", "deps": []},
             {"id": "cc", "deps": []},
             {"id": "testonly", "deps": []},
@@ -702,14 +788,13 @@ class Inventories(unittest.TestCase):
         metadata, resolve = self.metadata()
         bom = SBOM["server"](metadata, resolve, "0.0.7")
         self.assertEqual(bom["bomFormat"], "CycloneDX")
-        self.assertEqual([c["name"] for c in bom["components"]], ["serde"])
+        self.assertEqual([c["name"] for c in bom["components"]], ["serde", "vlie", "vlied"])
         self.assertEqual(bom["components"][0]["purl"], "pkg:cargo/serde@1.0.1")
         self.assertEqual(bom["components"][0]["licenses"], [{"expression": "MIT OR Apache-2.0"}])
         self.assertEqual(bom["metadata"]["component"]["bom-ref"], "pkg:generic/vlie@0.0.7")
-        self.assertIn(
-            {"ref": "pkg:generic/vlie@0.0.7", "dependsOn": ["pkg:cargo/serde@1.0.1"]},
-            [d for d in bom["dependencies"] if d["ref"] == "pkg:generic/vlie@0.0.7"],
-        )
+        deps = {d["ref"]: d["dependsOn"] for d in bom["dependencies"]}
+        self.assertEqual(deps["pkg:generic/vlie@0.0.7"], ["pkg:cargo/vlie@1.0.0", "pkg:cargo/vlied@1.0.0"])
+        self.assertEqual(deps["pkg:cargo/vlied@1.0.0"], ["pkg:cargo/serde@1.0.1", "pkg:cargo/vlie@1.0.0"])
 
     def test_lock_checksums_attach_to_registry_crates(self):
         metadata, resolve = self.metadata()
@@ -741,7 +826,7 @@ class Inventories(unittest.TestCase):
     def test_linked_set_drops_packages_outside_the_vlie_resolution(self):
         metadata, resolve = self.metadata()
         bom = SBOM["server"](metadata, resolve, "0.0.7", linked={("vlie", "1.0.0")})
-        self.assertEqual(bom["components"], [])
+        self.assertEqual([c["name"] for c in bom["components"]], ["vlie", "vlied"])
         tree = "vlie v1.0.0 (/w)\nserde v1.0.1\nsyn v2.0.0 (proc-macro) (*)\n"
         self.assertEqual(
             SBOM["parse_tree"](tree), {("vlie", "1.0.0"), ("serde", "1.0.1"), ("syn", "2.0.0")}
@@ -1080,11 +1165,11 @@ class ProfileGuidedOptimization(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def vlie(self, status=1):
+    def engine(self, status=1):
         # Writes a raw profile when the instrumented build would.
-        return self.script("vlie", f"""
+        return self.script("vlied", f"""
 echo "$@" >> "{self.log}"
-case "$1" in version) echo 'vlie 1.2.3'; exit 0 ;; esac
+case "$1" in --build-id) echo fixture-build; exit 0 ;; esac
 if [ -n "$LLVM_PROFILE_FILE" ]; then
   echo raw > "$(echo "$LLVM_PROFILE_FILE" | sed "s/%p/$$/; s/%m/0/")"
 fi
@@ -1099,19 +1184,19 @@ exit {status}""")
 
     def test_training_runs_each_probe_project_and_writes_profiles(self):
         out = self.dir / "raw"
-        result = self.pgo("train", self.vlie(), out)
+        result = self.pgo("train", self.engine(), out)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         runs = self.log.read_text().splitlines()
         self.assertEqual([r.rsplit("/", 1)[1] for r in runs], ["pmd", "vavr", "jackson-databind"])
-        self.assertTrue(all(r.startswith("check --no-sync ") for r in runs))
+        self.assertTrue(all(r.startswith("--oneshot check --no-sync ") for r in runs))
         self.assertEqual(len(list(out.glob("*.profraw"))), 3)
 
     def test_training_fails_on_a_crash_or_a_missing_project_or_an_empty_profile(self):
-        result = self.pgo("train", self.vlie(status=2), self.dir / "raw")
+        result = self.pgo("train", self.engine(status=2), self.dir / "raw")
         self.assertEqual(result.returncode, 1)
         self.assertIn("exited 2 on pmd", result.stderr)
         (self.corpus / "vavr").rmdir()
-        result = self.pgo("train", self.vlie(), self.dir / "raw")
+        result = self.pgo("train", self.engine(), self.dir / "raw")
         self.assertEqual(result.returncode, 1)
         self.assertIn("training project vavr is missing", result.stderr)
         (self.corpus / "vavr").mkdir()
@@ -1192,7 +1277,7 @@ chmod +x "$out" """)
         binary.chmod(0o755)
         result = self.pgo("bolt", binary, **self.bolt_tools(optimized_status=3))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("exited 3 on 'vlie version'", result.stderr)
+        self.assertIn("exited 3 on 'vlied --build-id'", result.stderr)
         self.assertEqual(binary.read_bytes(), self.ELF + b"\0original")
 
     def test_bolt_refuses_a_binary_that_is_not_elf(self):
@@ -1204,7 +1289,7 @@ chmod +x "$out" """)
         self.assertIn("ELF targets only", result.stderr)
 
     def test_compare_reports_both_binaries_and_a_ratio(self):
-        fast = self.vlie(status=0)
+        fast = self.engine(status=0)
         result = self.pgo("compare", fast, fast, 2)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("| baseline `dist` |", result.stdout)
@@ -1222,10 +1307,10 @@ chmod +x "$out" """)
             "tools/pgo.sh merge",
         ):
             self.assertIn(needle, text)
-        build = text[text.index("      - name: Build\n"):text.index("      - name: Install BOLT")]
+        build = text[text.index("      - name: Build the client and engine\n"):text.index("      - name: Install BOLT")]
         self.assertIn("--emit-relocs", build)
         self.assertIn('[ "$RUNNER_OS" = "Linux" ]', build)
-        for step in ("Install BOLT", "Lay out the binary with BOLT"):
+        for step in ("Install BOLT", "Lay out the engine with BOLT"):
             body = text[text.index(f"- name: {step}"):]
             self.assertIn("if: runner.os == 'Linux'", body.split("\n      - ")[0])
 

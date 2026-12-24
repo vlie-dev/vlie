@@ -86,10 +86,16 @@ A plugin spawns `vlie lsp` over stdio (JSON-RPC on stdin/stdout; the log on stde
 
 `vlie` runs the server as the `vlied` in its own directory, so a binary a plugin launches, bundled, downloaded or on `PATH`, serves only with that sibling from the same build. A lone `vlie` exits `2` with a broken-installation error on stderr (`SPC-0750`).
 
+VS Code and coc-vlie check for a sibling engine file before accepting a
+candidate. On Unix they resolve a client symlink and look for `vlied` beside
+the target. On Windows they look for `vlied.exe` beside the candidate path,
+including when that path is a symlink. The client uses the same lookup
+and compares the build IDs when it starts the engine.
+
 **Binary resolution order**:
 
 1. User-configured binary path (e.g., `vlie.server.path`).
-2. The binary bundled with the plugin or downloaded from the GitHub release tagged `v<version>` matching the plugin's exact version — never "latest" (`REQ-9967`, `REQ-9970`).
+2. The installation for the plugin's exact version (`REQ-9967`, `REQ-9970`). A plugin that downloads an archive uses the GitHub release tagged `v<version>` for its own version and never uses the latest release in its place. VS Code uses the pair bundled in the platform VSIX. coc-vlie uses its cache, the matching archive in the npm package, or a release download, in that order. Zed uses an unpacked installation in its working directory or downloads the matching release (`SPC-0888`).
 3. `vlie` on `PATH`.
 
 **Server environment variables**
@@ -163,7 +169,7 @@ Apart from `coc-vlie` and the Zed extension, each integration below starts `vlie
 - Emacs registers Java and Kotlin modes with Eglot and lsp-mode. `vlie-sync` restarts the active client on success, and `vlie-restart` restarts it directly.
 - Helix loads the Java and Kotlin server entries in `languages.toml`. Java formatting uses an external `clang-format` command.
 - Zed loads the `editors/zed/` WebAssembly extension, which starts `vlie lsp` for Java and Kotlin in the binary resolution order above and forwards `lsp.vlie` settings (`SPC-0888`).
-- Vim uses the `coc-vlie` extension for coc.nvim, which resolves the binary and downloads the matching release, or ALE linters over `vlie check` and `vlie lsp` (`SPC-0886`). The coc.nvim extension opens the Vlie output channel for **Show Log**.
+- Vim uses the `coc-vlie` extension for coc.nvim, which resolves the pair from an installation, its bundle, or the matching release, or ALE linters over `vlie check` and `vlie lsp` (`SPC-0886`). The coc.nvim extension opens the Vlie output channel for **Show Log**.
 - Sublime Text loads the `LSP-vlie` package through LSP and selects Java and Kotlin syntax scopes. The package supplies a restart command in the command palette and shares the workspace version.
 
 `mise run ci:clients` runs each part's contract test. The `clients` job in `.github/workflows/clients.yml` runs the thin-client contract tests whenever CI selects that workflow, including selections for the shared installed-client checks below. It also runs on the nightly schedule and manual dispatch.
