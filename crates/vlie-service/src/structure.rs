@@ -593,6 +593,33 @@ mod tests {
         assert_eq!(class.children[3].children[0].name, "ONE");
     }
 
+    #[test]
+    fn document_symbols_keep_methods_after_an_open_java_body() {
+        let text = "class A {\n  void a() { int x;\n  public void b() {}\n  void c() {}\n}\n";
+        let (db, file) = java(text);
+        let symbols = document_symbols(db.db(), &file);
+        assert_eq!(symbols.len(), 1);
+        let children: Vec<_> = symbols[0]
+            .children
+            .iter()
+            .map(|symbol| {
+                (
+                    symbol.name.as_str(),
+                    symbol.kind,
+                    &text[symbol.selection_range],
+                )
+            })
+            .collect();
+        assert_eq!(
+            children,
+            [
+                ("a", SymbolKind::Method, "a"),
+                ("b", SymbolKind::Method, "b"),
+                ("c", SymbolKind::Method, "c"),
+            ]
+        );
+    }
+
     /// BUG-0920: a member its class implies, which shares the class's own
     /// location, is listed at the header parameter that declares it, or not
     /// at all, never with the whole class as its range and name.

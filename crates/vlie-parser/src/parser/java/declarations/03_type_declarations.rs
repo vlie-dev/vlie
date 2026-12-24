@@ -239,9 +239,8 @@ fn skip_balanced_parens(p: &Parser, start: usize) -> Option<usize> {
     }
 }
 
-/// Token index immediately after an annotation `@Name(.Name)*[(...)]` at `start`,
-/// or `None` if malformed.
-fn skip_annotation_at(p: &Parser, start: usize) -> Option<usize> {
+/// Token index after a qualified annotation name, starting at its `@`.
+pub(crate) fn annotation_name_end(p: &Parser, start: usize) -> Option<usize> {
     if p.nth(start) != SyntaxKind::AT || p.nth(start + 1) != SyntaxKind::IDENT {
         return None;
     }
@@ -249,6 +248,13 @@ fn skip_annotation_at(p: &Parser, start: usize) -> Option<usize> {
     while p.nth(i) == SyntaxKind::DOT && p.nth(i + 1) == SyntaxKind::IDENT {
         i += 2;
     }
+    Some(i)
+}
+
+/// Token index immediately after an annotation `@Name(.Name)*[(...)]` at `start`,
+/// or `None` if malformed.
+fn skip_annotation_at(p: &Parser, start: usize) -> Option<usize> {
+    let mut i = annotation_name_end(p, start)?;
     if p.nth(i) == SyntaxKind::L_PAREN {
         i = skip_balanced_parens(p, i)?;
     }
@@ -420,8 +426,8 @@ fn skip_angle_brackets(p: &Parser, start: usize) -> Option<usize> {
     }
 }
 
-/// Check if a SyntaxKind is a modifier keyword
-pub(super) fn is_modifier_keyword(kind: SyntaxKind) -> bool {
+/// Whether a token is a reserved Java modifier keyword.
+pub(crate) fn is_modifier_keyword(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::PUBLIC_KW

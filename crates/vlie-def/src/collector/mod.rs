@@ -1706,6 +1706,43 @@ fun g(x: Int = ) {}
     }
 
     #[test]
+    fn java_open_body_recovery_preserves_item_tree_parity() {
+        use vlie_common::SyntaxKind;
+        for (statement, prefix) in [
+            ("int x;", "@Override"),
+            ("int x;", "@p.A(value = {@p.B(1), @p.B(2)}) final"),
+            ("int x;", "final"),
+            ("int x;", "synchronized"),
+            ("if (true)", ""),
+            ("if (true) {} else", ""),
+            ("do", ""),
+            ("try", ""),
+            ("for (int i = 0;", ""),
+            ("label:", ""),
+            ("int x =", ""),
+            ("int[] x = {1, 2", ""),
+            ("int[][] x = new int[][] {{1}, {2", "@Override"),
+        ] {
+            let src = format!(
+                "class C {{ void a() {{ {statement}\n{prefix} public int hashCode() {{ return 1; }}\n\
+                 public long after(long value) {{ return value; }} }}"
+            );
+            let (diet, full, diet_tree, full_tree) = diet_and_full(&src, Language::Java);
+            assert_eq!(diet_tree, full_tree, "{src}");
+            for root in [&diet, &full] {
+                let methods = node_texts(root, SyntaxKind::METHOD_DECL);
+                assert_eq!(methods.len(), 3, "{src}");
+                let beginning = format!("{prefix} public");
+                assert!(
+                    methods[1].trim_start().starts_with(beginning.trim_start()),
+                    "{src}"
+                );
+                assert!(methods[1].contains("hashCode()"), "{src}");
+            }
+        }
+    }
+
+    #[test]
     fn java_static_final_initializer_diet_equals_full() {
         let src = "class K {\n    static final int A = 1 << 3;\n    static final String S = \"a\" + \"b\";\n    int f() { return A; }\n}\n";
         let (diet, full, diet_tree, full_tree) = diet_and_full(src, Language::Java);

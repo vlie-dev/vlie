@@ -275,7 +275,7 @@ diagnostics! {
     JExpectedSemicolon = "J01001" => javac["expected"], "A semicolon is required to end this statement. Add ';' after the expression.";
     JExpectedRParen = "J01002" => javac["expected", "expected2", "expected3"], "A closing parenthesis ')' is required to close this '(' construct. Add ')'.";
     JExpectedRBracket = "J01003" => javac["expected"], "A closing bracket ']' is required to close the array dimension. Add ']' after the index expression.";
-    JExpectedRBrace = "J01004" => javac["expected", "premature.eof"], "A closing brace '}' is required to close this block. Add '}'.";
+    JExpectedRBrace = "J01004" => javac["expected", "premature.eof", "illegal.start.of.expr"], "A closing brace '}' is required to close this block. Add '}'.";
     JExpectedComma = "J01005" => javac["expected", "expected2", "expected3", "class.method.or.field.expected"], "A comma is required to separate elements in this list. Add ',' between the items.";
     JExpectedIdent = "J01006" => javac["expected", "enum.constant.expected", "premature.eof", "expected.str", "expected.module"], "An identifier (name) is required here. Provide a valid name.";
     JExpectedType = "J01007" => javac["expected", "illegal.start.of.expr", "illegal.start.of.type"], "A type name is required here (e.g. a class or interface name). Provide a valid type.";

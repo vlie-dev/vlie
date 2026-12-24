@@ -133,7 +133,7 @@ Omitting declared-but-unproduced or duplicate composite kinds ensures consumers 
 
 ### Diet CST
 
-Diet mode replaces skipped bodies with lossless stub nodes (`BLOCK_STUB` and `EXPRESSION_BODY_STUB`) spanning the full byte range of the skipped tokens via brace-balanced or boundary-aware skipping (`REQ-8128`), keeping the declaration tree identical to a full parse (`REQ-8131`).
+Diet mode replaces skipped bodies with lossless stub nodes (`BLOCK_STUB` and `EXPRESSION_BODY_STUB`) spanning the full byte range of the skipped tokens via brace-balanced or boundary-aware skipping (`REQ-8128`), keeping the declaration tree identical to a full parse (`REQ-8131`). For Java member bodies, the shared recovery boundary leaves the next member’s annotations and modifiers outside the full block and the stub alike (`SPC-0440`).
 
 Java skip matrix (`REQ-8129`):
 

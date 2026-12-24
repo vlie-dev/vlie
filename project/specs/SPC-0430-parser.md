@@ -2,7 +2,7 @@
 id: SPC-0430
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1680,
@@ -276,7 +276,7 @@ Kotlin infix binding powers (`kotlin/expressions/05_infix_binding_power.rs`):
 | `BLOCK_STUB`           | `{ ... }` | Java method/constructor bodies and static/instance initializers; Kotlin non-inline function, constructor, `init`, and accessor bodies |
 | `EXPRESSION_BODY_STUB` | `= expr`  | Kotlin non-inline expression bodies, non-`const` property `= expr` initializers, and property `by` delegate expressions               |
 
-Abstract methods and bodyless declarations produce no stub (`REQ-1690`). Kotlin `inline fun` bodies (both block and expression bodies) stay parsed in full in `ParseMode::Diet` (`REQ-1691`) because call sites need inline bodies for inlining and non-local return analysis; every declaration inside such a body, including local properties and delegates, parses as it does in a full parse, and the body reparse of a diet `KT_BLOCK` keeps that context. The `const` and `inline` modifiers that select these paths are read from the modifier list the parser consumes, behind any annotation form or `context(...)` clause. `diet_skip_block` matches braces into `BLOCK_STUB`.
+Abstract methods and bodyless declarations produce no stub (`REQ-1690`). Kotlin `inline fun` bodies (both block and expression bodies) stay parsed in full in `ParseMode::Diet` (`REQ-1691`) because call sites need inline bodies for inlining and non-local return analysis; every declaration inside such a body, including local properties and delegates, parses as it does in a full parse, and the body reparse of a diet `KT_BLOCK` keeps that context. The `const` and `inline` modifiers that select these paths are read from the modifier list the parser consumes, behind any annotation form or `context(...)` clause. Kotlin block stubs match braces through `diet_skip_block`. Java member-body stubs and full bodies use the same access-modifier recovery boundary, including the following member’s annotation and modifier prefix (`SPC-0440`).
 
 Kotlin expression bodies, non-`const` property initializers, accessor expression bodies, and property delegates share one diet scanner (`diet_skip_expression`) that tracks `()`, `[]`, and `{}` nesting and ends a stub where the full parser ends the expression. If the first token after `=` or `by` is a declaration keyword that cannot start an expression, such as `val` or `class`, the scanner leaves that token for the enclosing declaration list; the same keyword later in the expression ends it unless it follows `.`, `?.`, or `::`, where it is a member name. At the outer level `;`, an unmatched closer, or EOF ends the stub. A newline ends it when the expression is complete and the next token cannot continue it: the previous token must be able to end an expression, so an operator, `?:`, `as`, `else`, the `)` closing an `if`, `while`, `for`, `when`, or `catch` header, or a trailing `and`/`or`/`shl`-style infix name keeps the scan going, and the next token must be neither a token `is_continuation_op` accepts nor `else`, `catch`, or `finally`. An expression such as `object : T {}` can therefore start on the line after `=`, and a script statement or sibling accessor on the next line stays outside the stub. A declaration after an empty body or delegate stays available to item-tree extraction (`REQ-3002`).
 

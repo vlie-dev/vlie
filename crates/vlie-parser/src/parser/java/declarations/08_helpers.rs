@@ -101,11 +101,6 @@ pub(crate) fn parse_type_list(p: &mut Parser, kind: SyntaxKind, missing_type_dia
     m.complete(p, kind);
 }
 
-/// Parse a method, constructor or initializer body.
-pub(crate) fn parse_body(p: &mut Parser) {
-    crate::parser::java::statements::parse_body(p);
-}
-
 /// Parse optional C-style array dimensions after a name, including annotations:
 /// `name[]`, `name @A []`, `name @A [] @B []`
 pub(crate) fn parse_extra_dims_public(p: &mut Parser) {

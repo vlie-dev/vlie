@@ -253,6 +253,122 @@ public class Hello {
     }
 
     #[test]
+    fn both_modes_report_the_brace_at_the_access_modifier_after_a_prefix() {
+        for statement in ["int x;", "if (true)", "for (int i = 0;", "int[] x = {1, 2"] {
+            let source = format!(
+                "class C {{ void a() {{ {statement}\n@Override final public int hashCode() {{\
+                 return 1; }} }}"
+            );
+            let expected = source.find("public").unwrap();
+            for mode in [ParseMode::Full, ParseMode::Diet] {
+                let parse = parse_java(&source, mode);
+                let braces: Vec<_> = parse
+                    .errors()
+                    .iter()
+                    .filter(|error| error.kind == DiagnosticKind::JExpectedRBrace)
+                    .map(|error| usize::from(error.range.start()))
+                    .collect();
+                assert_eq!(braces, [expected], "{mode:?} {source}");
+                assert_eq!(parse.tree().syntax().text().to_string(), source);
+            }
+        }
+    }
+
+    #[test]
+    fn both_modes_keep_modifiers_in_closed_body_constructs() {
+        let source = "class C { void a(Object value) { try {} catch (public Exception e) {}\n\
+                      boolean matches = value instanceof private String s\n\
+                      || value instanceof Box(protected Integer i);\n\
+                      @Override public int hashCode() { return 1; } }";
+        let expected = source.rfind("public").unwrap();
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let parse = parse_java(source, mode);
+            let braces: Vec<_> = parse
+                .errors()
+                .iter()
+                .filter(|error| error.kind == DiagnosticKind::JExpectedRBrace)
+                .map(|error| usize::from(error.range.start()))
+                .collect();
+            assert_eq!(braces, [expected], "{mode:?}");
+            let tree = parse.tree();
+            assert_eq!(tree.syntax().text().to_string(), source);
+            assert_eq!(
+                tree.syntax()
+                    .descendants()
+                    .filter(|node| node.kind() == SyntaxKind::METHOD_DECL)
+                    .count(),
+                2,
+                "{mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn both_modes_keep_access_modifiers_in_anonymous_classes_in_arrays() {
+        let source = "class C { void a() { Object[] x = { new Object() {\
+                      public int hashCode() { return 1; } } }; } public void b() {} }";
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let parse = parse_java(source, mode);
+            assert!(parse.errors().is_empty(), "{mode:?} {:?}", parse.errors());
+            let class_body = parse
+                .tree()
+                .syntax()
+                .descendants()
+                .find(|node| node.kind() == SyntaxKind::CLASS_BODY)
+                .unwrap();
+            assert_eq!(
+                class_body
+                    .children()
+                    .filter(|n| n.kind() == SyntaxKind::METHOD_DECL)
+                    .count(),
+                2
+            );
+        }
+    }
+
+    #[test]
+    fn diet_open_body_ends_at_the_next_member() {
+        for (header, kind, modifier) in [
+            ("class A { void a()", SyntaxKind::METHOD_DECL, "public"),
+            ("class A { A()", SyntaxKind::CONSTRUCTOR_DECL, "protected"),
+            (
+                "record A(int component) { A",
+                SyntaxKind::CONSTRUCTOR_DECL,
+                "private",
+            ),
+            ("class A { static", SyntaxKind::INITIALIZER_BLOCK, "public"),
+        ] {
+            let source = format!(
+                "{header} {{ final int x = 1; abstract class Local {{ private int value; }}\n\
+                 {modifier} void b() {{}}\n}}"
+            );
+            let parse = parse_java(&source, ParseMode::Diet);
+            let tree = parse.tree();
+            assert_eq!(tree.syntax().text().to_string(), source);
+            let body = tree
+                .syntax()
+                .descendants()
+                .find(|node| node.kind() == SyntaxKind::CLASS_BODY)
+                .unwrap();
+            let members: Vec<_> = body.children().collect();
+            assert_eq!(members.len(), 2, "{source}");
+            assert_eq!(members[0].kind(), kind);
+            assert_eq!(members[1].kind(), SyntaxKind::METHOD_DECL);
+            let stub = members[0]
+                .children()
+                .find(|node| node.kind() == SyntaxKind::BLOCK_STUB)
+                .unwrap();
+            let stop = source.rfind(modifier).unwrap();
+            assert!(usize::from(stub.text_range().end()) <= stop);
+            assert!(stub.text().to_string().contains("private int value;"));
+            assert_eq!(parse.errors().len(), 1, "{source}");
+            let diagnostic = &parse.errors()[0];
+            assert_eq!(diagnostic.kind, DiagnosticKind::JExpectedRBrace);
+            assert_eq!(usize::from(diagnostic.range.start()), stop);
+        }
+    }
+
+    #[test]
     fn no_panic_set_wildcard_return() {
         let source = r#"import java.util.Set;
 public class T {

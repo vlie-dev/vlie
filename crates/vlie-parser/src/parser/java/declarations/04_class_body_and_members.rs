@@ -4,6 +4,7 @@
 pub(super) use super::*;
 
 use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::statements::parse_body;
 use crate::parser::marker::Marker;
 
 // === Class Body and Members ===
@@ -319,11 +320,7 @@ pub(crate) fn parse_initializer_block(p: &mut Parser, is_static: bool) {
     if is_static {
         p.bump(); // static
     }
-    if p.is_diet() {
-        p.diet_skip_block();
-    } else {
-        parse_body(p);
-    }
+    parse_body(p);
     m.complete(p, SyntaxKind::INITIALIZER_BLOCK);
 }
 
@@ -408,11 +405,7 @@ pub(crate) fn parse_method_or_field_or_constructor(
     if owner == BodyOwner::Record && p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::L_BRACE {
         let m = modifiers.precede(p);
         parse_name(p, DiagnosticKind::JExpectedIdent);
-        if p.is_diet() {
-            p.diet_skip_block();
-        } else {
-            parse_body(p);
-        }
+        parse_body(p);
         m.complete(p, SyntaxKind::CONSTRUCTOR_DECL);
         return;
     }
@@ -528,11 +521,7 @@ pub(crate) fn parse_method_after_name(p: &mut Parser) {
 
     // Body or semicolon (abstract/native)
     if p.at(SyntaxKind::L_BRACE) {
-        if p.is_diet() {
-            p.diet_skip_block();
-        } else {
-            parse_body(p);
-        }
+        parse_body(p);
     } else if p.method_body_required {
         // Concrete method: body is required. Emit ERROR node + diagnostic.
         // HIR lowering sees ERROR → Some(Expr::Missing).
