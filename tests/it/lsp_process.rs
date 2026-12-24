@@ -601,7 +601,8 @@ fn an_invalid_log_filter_is_reported_to_every_client_that_sets_it() {
 }
 
 /// A workspace that threads of its session warn of: it has a dependency that
-/// is no archive, and an extension that doesn't load.
+/// is no archive, and an extension that doesn't load once the workspace is
+/// trusted.
 fn faulty_workspace() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -645,6 +646,12 @@ fn a_warning_of_a_worker_thread_reaches_its_own_editor_only() {
     let roots = workspaces
         .each_ref()
         .map(|dir| dir.path().canonicalize().unwrap());
+    // An untrusted workspace's extension is skipped, so it raises nothing.
+    for root in &roots {
+        let granted = home.vlie().args(["trust", "--grant"]).arg(root).output();
+        let granted = granted.unwrap();
+        assert!(granted.status.success(), "{granted:?}");
+    }
     let mut servers = roots.each_ref().map(|root| {
         let mut server = Server::start(&|| home.vlie());
         server.initialize(root, &Value::Null);
