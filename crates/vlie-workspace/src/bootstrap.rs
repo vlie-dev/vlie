@@ -229,6 +229,8 @@ pub(crate) struct FileView {
 pub struct WorkspaceScan {
     /// The canonical workspace root the scan read.
     workspace_root: PathBuf,
+    /// An existing build descriptor for configuration diagnostics.
+    workspace_descriptor: Option<PathBuf>,
     modules: Vec<ModuleRoots>,
     source_roots: Vec<PathBuf>,
     /// Each admitted source file in discovery order, with what reading it
@@ -727,6 +729,7 @@ pub fn discover_workspace(
             workspace_root: workspace_root
                 .canonicalize()
                 .unwrap_or_else(|_| workspace_root.to_path_buf()),
+            workspace_descriptor: resolved.workspace_descriptor,
             synced: resolved.synced_root_count > 0,
             modules: resolved.modules,
             source_roots,
@@ -847,6 +850,7 @@ pub fn apply_workspace_scan<D: Db>(
 ) -> BootstrapReport {
     let WorkspaceScan {
         workspace_root,
+        workspace_descriptor,
         modules,
         source_roots,
         discovered,
@@ -1081,6 +1085,8 @@ pub fn apply_workspace_scan<D: Db>(
             )
         })
         .unwrap_or_default();
+    let root_id = vlie_common::logical_path(&workspace_root);
+    descriptors.remove(&root_id);
     for module in &modules {
         if let (Some(id), Some(javac)) = (&module.id, &module.javac) {
             options.insert(id.clone(), Arc::clone(javac));
@@ -1122,6 +1128,9 @@ pub fn apply_workspace_scan<D: Db>(
         if let (Some(id), Some(descriptor)) = (&module.id, &module.descriptor) {
             descriptors.insert(id.clone(), descriptor.clone());
         }
+    }
+    if let Some(descriptor) = workspace_descriptor {
+        descriptors.insert(root_id, descriptor);
     }
     let processor_archives =
         processor_archives(options.values().chain(compilation_options.values()));
@@ -2630,6 +2639,14 @@ fn patch_archives(
         .collect()
 }
 
+/// The build descriptor visible before syncing, when the build has one.
+fn build_descriptor(root: &Path) -> Option<PathBuf> {
+    vlie_project::ProjectConfig::build_descriptor(root, None).or_else(|| {
+        let model = root.join(".vlie/project.json");
+        model.is_file().then_some(model)
+    })
+}
+
 /// Modules from convention-based detection (source roots + target versions):
 /// a directory-existence heuristic (`src/main/java` exists ⇒ it's a source
 /// root) that requires no successful build-tool invocation at all — so it
@@ -2694,7 +2711,7 @@ fn resolve_convention_modules(workspace_root: &Path, unsynced: bool) -> Vec<Modu
                     declared_java_module: None,
                     javac: None,
                     compilation_javac: BTreeMap::new(),
-                    descriptor: None,
+                    descriptor: build_descriptor(&m.path),
                     jar_releases: BTreeMap::new(),
                     unpinned: BTreeSet::new(),
                     unpinned_module: false,
@@ -2743,6 +2760,7 @@ fn resolve_convention_modules(workspace_root: &Path, unsynced: bool) -> Vec<Modu
 struct ResolvedModules {
     modules: Vec<ModuleRoots>,
     synced_root_count: usize,
+    workspace_descriptor: Option<PathBuf>,
     /// What reading the synced model warned of.
     model_warning: Option<String>,
 }
@@ -2750,6 +2768,16 @@ struct ResolvedModules {
 fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
     let SyncedModel { config, warning } = synced_model(workspace_root);
     let unsynced = config.is_none();
+    let workspace_descriptor = config.as_ref().map_or_else(
+        || build_descriptor(workspace_root),
+        |config| {
+            vlie_project::ProjectConfig::build_descriptor(
+                workspace_root,
+                config.build_system.as_deref(),
+            )
+            .or_else(|| Some(workspace_root.join(".vlie/project.json")))
+        },
+    );
     let mut modules = config
         .and_then(|config| synced_modules(workspace_root, &config))
         .unwrap_or_default();
@@ -2777,6 +2805,7 @@ fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
     ResolvedModules {
         modules,
         synced_root_count,
+        workspace_descriptor,
         model_warning: warning,
     }
 }
@@ -3460,6 +3489,23 @@ mod tests {
     /// (a custom Gradle `sourceSets` layout like `src/main/java21`, which the
     /// directory-existence convention heuristic has no way to discover)
     /// resolves correctly when the sync already named it.
+    #[test]
+    fn workspace_descriptor_follows_the_synced_build_system() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+        std::fs::write(root.join("build.gradle.kts"), "").unwrap();
+        std::fs::create_dir_all(root.join(".vlie")).unwrap();
+        std::fs::write(root.join(".vlie/project.json"), serde_json::json!({"version": 2, "build_system": "maven", "modules": [{"id": ":app", "path": ".", "source_roots": [{"path": "src/main/java", "kind": "source", "language": "java"}], "dependencies": []}]}).to_string()).unwrap();
+        write_java(root, "src/main/java/A.java", "class A {}");
+        let mut db = vlie_salsa::VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        bootstrap_workspace(&mut db, &mut vfs, root);
+        let root_id = vlie_common::logical_path(&root.canonicalize().unwrap());
+        let descriptors = db.compiler_options().unwrap().descriptors(&db);
+        assert_eq!(descriptors.get(&root_id), Some(&root.join("pom.xml")));
+    }
+
     #[test]
     fn bootstrap_uses_an_already_synced_project_models_non_standard_source_root() {
         let tmp = tempfile::TempDir::new().unwrap();

@@ -113,7 +113,7 @@ Position-less compilation-level diagnostics (`compilation_diagnostics`, `class_f
 2. Concatenates all eight file-level streams and trims primary and same-file related ranges to significant tokens.
 3. For Java: adjusts `JNotAStatement` `reported_at`, runs `drop_syntax_errors_javac_drops`, deduplicates first-use-per-file version-gate diagnostics, and deduplicates `J06010` source-path misses across earlier files of the compilation.
 4. For Kotlin: applies the `has_syntax_errors` filter.
-5. When `ClasspathCompleteness` marks a file incomplete, suppresses unresolved-symbol and missing-import-target diagnostics. This applies to catch-all files and convention-detected Maven or Gradle sources in workspaces with no loadable synced model.
+5. When `ClasspathCompleteness` marks a file incomplete, suppresses unresolved-symbol and missing-import-target diagnostics. This applies to catch-all files and convention-detected Maven or Gradle sources in workspaces with no loadable synced model. Compilation-level configuration advisories explain classpath incompleteness and absent platform libraries (SPC-1833, REQ-7514).
 6. When `DefaultBuild` marks a file outside the default build, retains warnings and drops `Error` diagnostics (`REQ-9760`).
 7. In `finish`: filters by `vlie_salsa::check_enabled`, applies file-local source suppressions via `suppression::suppressions`, and enforces Java's one-`Error`-per-`reported_at` rule (`REQ-1272`).
 8. `StageFailures::finish` appends internal errors for recovered panics and stably sorts the combined findings by `(range.start, range.end)` (`REQ-9893`). There is no per-file count cap (`REQ-1273`).

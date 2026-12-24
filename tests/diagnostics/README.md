@@ -201,3 +201,5 @@ When a diagnostic is implemented and final:
 4. Give the descriptor its javac key beside the code, `=> javac["key"]`.
 5. Replace the pending marker with the full code in the code's entry in its
    theme specification.
+
+Use `//! workspace-classpath: incomplete`, `no-jdk`, or `no-stdlib` to simulate a workspace configuration fault in a diagnostic fixture. Declare the expected positionless advisory in `//! compilation:`.

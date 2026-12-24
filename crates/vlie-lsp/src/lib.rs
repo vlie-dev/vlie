@@ -13,6 +13,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A descriptorless platform fault is announced once until it clears. | a pure data structure or algorithm | REQ-7514 | `delivery::tests::missing_platform_notice_is_delivered_once_until_the_fault_clears` |
 //! | Partial push diagnostic reports carry the marker on their items. | an error path that no source file can reach | REQ-1228 | `delivery::push::tests::partial_diagnostic_delivery_marks_published_items` |
 //! | Partial pull reports differ from complete reports even when their findings agree. | an error path that no source file can reach | REQ-1228 | `delivery::tests::partial_diagnostic_delivery_marks_each_item_and_changes_result_identity` |
 //! | A partial view marks the combined file report. | an error path that no source file can reach | REQ-1228 | `diagnostics::tests::one_partial_view_marks_the_entire_file_report` |

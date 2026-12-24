@@ -140,6 +140,8 @@ pub struct FixtureHeader {
     /// The compilation-level codes `compilation:` states, sorted
     /// (ADR-0545).
     pub compilation: Vec<String>,
+    /// Simulated workspace classpath fault for configuration advisories.
+    pub workspace_classpath: Option<String>,
     /// The Kotlin language version from `language-version:`.
     pub language_version: Option<KotlinVersion>,
     /// Kotlin compiler arguments from `options:` (feature switches and
@@ -290,6 +292,14 @@ impl FixtureHeader {
                         .parse::<u8>()
                         .map_err(|_| error(format!("invalid Java source level {value:?}")))?;
                     set_once(&mut header.source, JavaVersion(source), "source").map_err(error)?;
+                }
+                "workspace-classpath" if matches!(value, "incomplete" | "no-jdk" | "no-stdlib") => {
+                    set_once(
+                        &mut header.workspace_classpath,
+                        value.to_string(),
+                        "workspace-classpath",
+                    )
+                    .map_err(error)?;
                 }
                 "compilation" => {
                     for code in value.split([',', ' ']).filter(|c| !c.is_empty()) {

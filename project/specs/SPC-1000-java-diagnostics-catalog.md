@@ -24,7 +24,7 @@ states:
 
 | Field                         | Value                                                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **689** total (**546** `Error`, **140** `Warning`, **1** `Information`, **2** `Hint`): 672 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                           |
+| Implemented codes (`kind.rs`) | **691** total (**546** `Error`, **142** `Warning`, **1** `Information`, **2** `Hint`): 674 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                           |
 | Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes |
 | Emitting crates               | `vlie-parser` (lexer, parser, CST syntax analysis, version gates), `vlie-resolve` (import map, name resolution), `vlie-infer` (type inference, call resolution), `vlie-cfg` (control flow, dataflow, exhaustiveness), `vlie-analysis` (semantic analysis, JPMS module graph, compilation options, class-file checks, extension diagnostics, panic and depth recovery)              |
 
@@ -42,7 +42,7 @@ This parent specification defines the whole-catalog contract for every Java diag
 - Every built-in Java diagnostic is defined once in the `diagnostics!` table in `crates/vlie-common/src/diagnostics/kind.rs`.
 - Each Java diagnostic is emitted inside its stage's existing memoized per-file query (`syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `flow_diagnostics`, or `semantic_diagnostics`), reading facts owned by other layers through their memoized queries without recomputation and returning owned data only (never a `rowan` syntax node).
 - Each Java compiler-mirror descriptor and its theme specification record the `javac` 25 diagnostic key(s) reported for the input the code's rule describes (`REQ-9783`). In `kind.rs`, the counterpart sits beside the code (for example, `TypeMismatch = "J08001" => javac["prob.found.req"]`), and `crates/vlie-testsuite/tests/it/counterparts.rs` verifies both the descriptor and every theme specification's `javac ref:` entries against the recorded fixture verdicts.
-- Every Java descriptor states its compiler counterpart explicitly in `kind.rs` (`REQ-3417`): 671 descriptors map to `Counterpart::Javac`, and 18 descriptors map to `Counterpart::VlieOnly` — `J33058` (`ExtensionFailed`, a bundled processor-plugin failure warning with no `javac` key in compilation theme `33`), `J43001`–`J43006` in advisory theme `43`, `J54001`–`J54006` in advisory theme `54`, `J50001` (`UnusedImport`), `J50002` (`UnusedLocalVariable`) and `J50003` (`DeadStore`) in advisory theme `50`, and the internal-band diagnostics `J90001` (`JInternalError`) and `J90002` (`JInternalLimit`).
+- Every Java descriptor states its compiler counterpart explicitly in `kind.rs` (`REQ-3417`): 671 descriptors map to `Counterpart::Javac`, and 20 descriptors map to `Counterpart::VlieOnly` — `J33058`, `J33061`, and `J33062` (Vlie-only warnings in compilation theme `33`), `J43001`–`J43006` in advisory theme `43`, `J54001`–`J54006` in advisory theme `54`, `J50001` (`UnusedImport`), `J50002` (`UnusedLocalVariable`) and `J50003` (`DeadStore`) in advisory theme `50`, and the internal-band diagnostics `J90001` (`JInternalError`) and `J90002` (`JInternalLimit`).
 - Codes `J00023`, `J00025`, and `J00026` (inputs `javac` accepts), `J03004` (two single-static imports of one name, which `javac` accepts), `J00020` (the first unescaped `"""` closes a text block, and `J00019` and `J00004` own its `javac` keys), and `J14007` (`J01075` owns the `class.not.allowed` key) are permanently unassigned and never reused.
 
 ## Behaviour
@@ -59,7 +59,7 @@ The final three-digit sequence `NNN` is assigned when a diagnostic is implemente
 
 ### Themes
 
-A numbered theme holds either compiler rules (`00`–`33`, mirroring `javac` errors and warnings) or advisory checks (`40`–`83`, no compiler counterpart), never both. Themes `16`, `17`, `18`, `26`, and `64` are Kotlin-only and have no Java members.
+A numbered theme holds either compiler rules (`00`–`33`, mirroring `javac` errors and warnings) or advisory checks (`40`–`83`, no compiler counterpart), with Vlie-only compilation advisories `J33058`, `J33061`, and `J33062` in theme `33`. Themes `16`, `17`, `18`, `26`, and `64` are Kotlin-only and have no Java members.
 
 | `MM` | Theme                                | Kind          | Spec       | Implemented codes (`kind.rs`)    |
 | ---- | ------------------------------------ | ------------- | ---------- | -------------------------------- |
@@ -92,7 +92,7 @@ A numbered theme holds either compiler rules (`00`–`33`, mirroring `javac` err
 | `30` | Deprecation and opt-in               | compiler rule | `SPC-1830` | 5 (1 `Error`, 4 `Warning`)       |
 | `31` | Serialization rules                  | compiler rule | `SPC-1831` | 19 (19 `Warning`)                |
 | `32` | Suspicious construct warnings        | compiler rule | `SPC-1832` | 6 (6 `Warning`)                  |
-| `33` | Compilation                          | compiler rule | `SPC-1833` | 60 (26 `Error`, 34 `Warning`)    |
+| `33` | Compilation                          | compiler rule | `SPC-1833` | 62 (26 `Error`, 36 `Warning`)    |
 | `40` | Equality and comparison              | advisory      | —          | 0                                |
 | `41` | Numeric pitfalls                     | advisory      | —          | 0                                |
 | `42` | Strings, formats and patterns        | advisory      | —          | 0                                |
@@ -122,7 +122,7 @@ A numbered theme holds either compiler rules (`00`–`33`, mirroring `javac` err
 | `82` | Documentation comments               | advisory      | —          | 0                                |
 | `83` | Design                               | advisory      | —          | 0                                |
 
-Outside the numbered themes, the internal band (`90`) holds 2 `Error` codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the total in `crates/vlie-common/src/diagnostics/kind.rs` to **689** Java descriptors.
+Outside the numbered themes, the internal band (`90`) holds 2 `Error` codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the total in `crates/vlie-common/src/diagnostics/kind.rs` to **691** Java descriptors.
 
 ### Compiler parity
 
@@ -173,6 +173,6 @@ Each code card in a Java theme specification carries a header with the code and 
 
 ## Failure paths
 
-- **Counterpart coverage**: All 689 Java descriptors carry an explicit counterpart — 671 `Counterpart::Javac` descriptors and 18 `Counterpart::VlieOnly` descriptors (`J33058`, `J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `J90001`, `J90002`).
+- **Counterpart coverage**: All 691 Java descriptors carry an explicit counterpart — 671 `Counterpart::Javac` descriptors and 20 `Counterpart::VlieOnly` descriptors (`J33058`, `J33061`, `J33062`, `J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `J90001`, `J90002`).
 - **Permanent sequence holes**: Retired or unused numbers—including `J00020`, `J00023`, `J00025`, `J00026`, `J01013`, `J01014`, `J01055`, `J01067`, `J01074`, `J01096`, `J03004`, `J08035`–`J08039`, `J14007`, and `J14014`—remain unassigned permanent holes.
 - **Per-code requirement coverage**: Every Java `Error` descriptor other than `Counterpart::VlieOnly` internal codes (`J90001`, `J90002`) has at least one requirement in force naming its code, enforced by `crates/vlie-testsuite/tests/it/requirements.rs`.

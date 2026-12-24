@@ -5,9 +5,9 @@
 //! reports with no source position (ADR-0545).
 //!
 //! [`compilation_diagnostics`] gives the ones the inputs alone decide: it
-//! reads each build module's javac options and no file. [`werror_diagnostic`]
-//! gives `-Werror`'s, which depends on every file's findings, so only a caller
-//! that analyzed the whole compilation runs it.
+//! reads build-module options, workspace membership, and installed platform
+//! archives. [`werror_diagnostic`] gives `-Werror`'s, which depends on every
+//! file's findings, so only a caller that analyzed the whole compilation runs it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -17,25 +17,26 @@ use smol_str::SmolStr;
 use vlie_common::{Counterpart, Diagnostic, DiagnosticKind, Severity};
 use vlie_salsa::{Db, JavacOptions, is_java_name};
 
+use crate::configuration_diagnostics;
+
 /// A diagnostic of one build module's compilation, which has no position in
 /// any file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompilationDiagnostic {
-    /// The build module whose compilation reports it, or `None` for the
-    /// compilation of the files no build module with options owns.
+    /// The build module or workspace root that owns the descriptor, or `None`
+    /// when the compilation finding has no such owner.
     pub module: Option<SmolStr>,
     /// The diagnostic, with an empty range at offset 0.
     pub diagnostic: Diagnostic,
 }
 
-/// Every compilation-level diagnostic the build modules' javac options decide,
-/// by module, the default compilation first.
+/// Compilation-level configuration and compiler-option diagnostics, by module.
 #[salsa::tracked(returns(clone))]
 pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
     let Some(options) = db.compiler_options() else {
         // With no options, one compilation compiles every file with javac's
         // defaults, at the level the workspace states.
-        let mut out = Vec::new();
+        let mut out = configuration_diagnostics(db);
         let levels = module_levels(db, &Default::default());
         let defaults = JavacOptions::default();
         diagnose_level(db, &None, &defaults, levels.get(&None), &mut out);
@@ -79,7 +80,7 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
             })
             .collect();
     let placed = source_path_modules(db);
-    let mut out = Vec::new();
+    let mut out = configuration_diagnostics(db);
     let mut decided = Vec::new();
     let run = |key: Option<SmolStr>,
                group: &OptionGroup<'_>,

@@ -95,15 +95,28 @@ fn check(
     );
     // Each project has an error, so a check that ran exits with 1.
     assert_eq!(output.status.code(), Some(1), "{stderr}");
-    String::from_utf8_lossy(&output.stdout)
+    let mut platform = Vec::new();
+    let findings = String::from_utf8_lossy(&output.stdout)
         .lines()
-        .map(|line| {
+        .filter_map(|line| {
             let diagnostic: serde_json::Value =
                 serde_json::from_str(line).expect("a JSON diagnostic per line");
+            if diagnostic["code"] == "J33062" {
+                platform.push(diagnostic);
+                return None;
+            }
             let field = |name: &str| diagnostic[name].as_str().unwrap_or_default().to_owned();
-            (field("code"), field("file"))
+            Some((field("code"), field("file")))
         })
-        .collect()
+        .collect();
+    assert_eq!(platform.len(), 1, "{platform:?}");
+    assert!(
+        platform[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Kotlin stdlib")
+    );
+    findings
 }
 
 /// Whether `diagnostics` is the one unresolved call each project makes in

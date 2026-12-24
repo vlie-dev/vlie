@@ -1,0 +1,11 @@
+## Source
+//! tests: J33062 missing-kotlin-stdlib
+//! workspace-classpath: no-stdlib
+//! compilation: J33062
+class MissingKotlinStdlib
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33062 Workspace 'default' has compilations missing Kotlin stdlib. Configure the platform library to enable complete analysis.

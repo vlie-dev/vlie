@@ -77,9 +77,13 @@ signature, a trusted timestamp, and that signer.
 For a Maven or Gradle project with no synced model, `vlie check` prints a hint
 to run `vlie sync --trust` if the workspace is untrusted.
 Until a model is available, Vlie suppresses unresolved dependency errors and
-continues to check syntax and other source errors. In a trusted workspace,
+continues to check syntax and other source errors. The classpath configuration
+warning counts affected files per workspace root. Vlie also reports one
+workspace warning when any compilation lacks its JDK or Kotlin standard
+library. In a trusted workspace,
 `vlie check` syncs automatically on the first check and after build-file
 changes. Use `--no-sync` to skip automatic sync and the missing-model hint.
+The configuration advisory still reports affected files.
 
 To sync a project you trust and then analyze the resulting model:
 

@@ -77,6 +77,9 @@ const DATE: (&str, Language, &str) = (
 /// Files, as `(path, language, text)`, that run the check for `kind`.
 fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static str)] {
     match kind {
+        DiagnosticKind::IncompleteClasspath | DiagnosticKind::MissingPlatformLibrary => &[
+            ("test/Config.java", Language::Java, "class Config {}"),
+        ],
         DiagnosticKind::UnusedImport => &[
             (
                 "test/Helper.java",
@@ -903,7 +906,9 @@ fn java_release(kind: DiagnosticKind) -> Option<JavaVersion> {
 fn compilation_wide_check(kind: DiagnosticKind) -> bool {
     matches!(
         kind,
-        DiagnosticKind::AddOpensIgnored
+        DiagnosticKind::IncompleteClasspath
+            | DiagnosticKind::MissingPlatformLibrary
+            | DiagnosticKind::AddOpensIgnored
             | DiagnosticKind::PathElementNotFound
             | DiagnosticKind::BadNameForOptionIgnored
             | DiagnosticKind::ModuleForOptionNotFound
@@ -978,6 +983,17 @@ fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (
         })
         .collect();
     db.seal_workspace();
+    if matches!(
+        kind,
+        DiagnosticKind::IncompleteClasspath | DiagnosticKind::MissingPlatformLibrary
+    ) {
+        let inner = db.db_mut();
+        let incomplete = files.iter().map(|file| file.file_id(inner)).collect();
+        let completeness = vlie_salsa::ClasspathCompleteness::new(inner, incomplete);
+        inner.set_classpath_completeness(completeness);
+        let classpath = vlie_salsa::ClasspathInput::new(inner, Vec::new().into());
+        inner.set_classpath(classpath);
+    }
     // A preview-only warning arises only in a module that enables preview.
     let preview = matches!(
         kind,
@@ -1160,6 +1176,17 @@ fn a_configurable_check_that_is_off_runs_zero_times() {
             Setting::RuleOn
         };
         let (executions, reported) = run(kind, on);
+        if matches!(
+            kind,
+            DiagnosticKind::IncompleteClasspath | DiagnosticKind::MissingPlatformLibrary
+        ) {
+            assert_eq!(
+                reported,
+                1,
+                "{} enabled configuration advisory",
+                kind.code()
+            );
+        }
         if FLOW_WARNINGS.contains(&kind) {
             assert_eq!(reported, 1, "{} enabled in isolation", kind.code());
             assert_flow_override(kind, executions);

@@ -31,7 +31,7 @@ use gen_lsp_types::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_analysis::DriverEvent;
 use vlie_common::FileId;
-use vlie_salsa::{Db, DiagnosticsConfig};
+use vlie_salsa::{Db, DiagnosticsConfig, VlieDatabase};
 
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
@@ -82,6 +82,8 @@ pub struct Delivery {
     /// The result each build descriptor was last published with, in push
     /// mode (ADR-0545): no client opens one, so it has no file id or version.
     published_descriptors: FxHashMap<std::path::PathBuf, String>,
+    /// Active descriptorless configuration faults already shown to the user.
+    configuration_notices: FxHashSet<String>,
     /// The declaration hash of each open document the other open
     /// documents were last published against, in push mode: its hash when
     /// it opened, then at each full publication or save.
@@ -141,6 +143,7 @@ pub fn document_opened(state: &mut ServerState, file: FileId, mutated: bool) {
         Mode::Pull => warm(state, file),
     }
     if mutated {
+        configuration_notices(state);
         crate::refresh::request(state, crate::refresh::Cause::FilesChanged);
     }
     crate::refresh::document_changed(state, file);
@@ -233,6 +236,7 @@ fn dependents(state: &ServerState, file: FileId) -> FxHashSet<FileId> {
 /// asks a pull client to pull again, with the refreshes of a configuration
 /// change (REQ-9857, REQ-9950).
 pub fn configuration_changed(state: &mut ServerState) {
+    configuration_notices(state);
     if state.delivery.mode == Mode::Push {
         state.delivery.generation += 1;
         publish(state, Publish::All);
@@ -245,10 +249,74 @@ pub fn configuration_changed(state: &mut ServerState) {
 /// open documents once the debounce collects the burst of changes, and the
 /// dispatcher sends the refreshes of a file change.
 pub fn files_changed(state: &mut ServerState) {
+    configuration_notices(state);
     if state.delivery.mode == Mode::Push {
         schedule(state);
     }
     crate::refresh::request(state, crate::refresh::Cause::FilesChanged);
+}
+
+/// Notify the client once per active configuration fault without a descriptor.
+pub(crate) fn configuration_notices(state: &mut ServerState) {
+    if state.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
+        return;
+    }
+    crate::executor::spawn_job(
+        state,
+        "configuration diagnostics",
+        crate::executor::Reruns::ALWAYS,
+        |db| ConfigurationNotices(descriptorless_configuration(db)),
+    );
+}
+
+fn descriptorless_configuration(db: &VlieDatabase) -> Vec<vlie_common::Diagnostic> {
+    vlie_analysis::configuration_diagnostics(db)
+        .into_iter()
+        .filter_map(|found| {
+            let has_descriptor = found.module.as_ref().is_some_and(|module| {
+                db.compiler_options()
+                    .is_some_and(|options| options.descriptors(db).contains_key(module))
+            });
+            (!has_descriptor).then_some(found.diagnostic)
+        })
+        .collect()
+}
+
+struct ConfigurationNotices(Vec<vlie_common::Diagnostic>);
+
+fn newly_active_configuration(
+    active_notices: &mut FxHashSet<String>,
+    notices: ConfigurationNotices,
+) -> Vec<vlie_common::Diagnostic> {
+    let mut active = FxHashSet::default();
+    let new = notices
+        .0
+        .into_iter()
+        .filter(|diagnostic| {
+            let detail = if diagnostic.kind == vlie_common::DiagnosticKind::MissingPlatformLibrary {
+                diagnostic.args[1].as_str()
+            } else {
+                ""
+            };
+            let key = format!("{}:{}:{detail}", diagnostic.code(), diagnostic.args[0]);
+            active.insert(key.clone()) && !active_notices.contains(&key)
+        })
+        .collect();
+    *active_notices = active;
+    new
+}
+
+fn show_configuration_notices(state: &mut ServerState, notices: ConfigurationNotices) {
+    if state.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
+        return;
+    }
+    for diagnostic in newly_active_configuration(&mut state.delivery.configuration_notices, notices)
+    {
+        crate::window::show_warning(
+            &state.client,
+            format!("{}: {}", diagnostic.code(), diagnostic.message()),
+        );
+    }
 }
 
 /// The open documents got new file ids in a fresh file table, `renumbered`
@@ -464,6 +532,7 @@ fn workspace_item(
 
 /// Register the delivery handlers and events.
 pub fn register(router: &mut Router<ServerState>) {
+    crate::executor::on_job::<ConfigurationNotices>(router, show_configuration_notices);
     router
         .request::<DocumentDiagnosticRequest, _>(|state, params| {
             let pull = document_report(state, params);
@@ -819,6 +888,52 @@ mod tests {
             result = server.run_buffered(read.compat(), write.compat_write()) => panic!("{result:?}"),
             () = read_messages => {}
         }
+    }
+
+    #[test]
+    fn missing_platform_notice_is_delivered_once_until_the_fault_clears() {
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(workspace.path().join("A.java"), "class A {}").unwrap();
+        let mut db = VlieDatabase::new();
+        let mut vfs = vlie_vfs::Vfs::new();
+        vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, workspace.path());
+        let cp = vlie_salsa::ClasspathInput::new(&db, Vec::new().into());
+        db.set_classpath(cp);
+        db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let mut active = FxHashSet::default();
+        let notices = |db: &VlieDatabase| ConfigurationNotices(descriptorless_configuration(db));
+        let first = newly_active_configuration(&mut active, notices(&db));
+        assert!(first.iter().any(|d| d.code() == "J33062"));
+        assert!(newly_active_configuration(&mut active, notices(&db)).is_empty());
+        let installed = vlie_salsa::ClasspathInput::new(
+            &db,
+            vec![vlie_salsa::JarEntry::jdk_companion(
+                "rt.jar".into(),
+                [1; 16],
+            )]
+            .into(),
+        );
+        db.set_classpath(installed);
+        assert!(newly_active_configuration(&mut active, notices(&db)).is_empty());
+        db.set_classpath(cp);
+        let returned = newly_active_configuration(&mut active, notices(&db));
+        assert_eq!(returned.len(), 1);
+        assert_eq!(returned[0].code(), "J33062");
+        std::fs::write(workspace.path().join("pom.xml"), "<project/>").unwrap();
+        let mut db = VlieDatabase::new();
+        let mut vfs = vlie_vfs::Vfs::new();
+        vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, workspace.path());
+        let cp = vlie_salsa::ClasspathInput::new(&db, Vec::new().into());
+        db.set_classpath(cp);
+        db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        assert!(descriptorless_configuration(&db).is_empty());
+        let reports = compilation_reports(&db, None, Rendering::default());
+        assert!(
+            reports
+                .iter()
+                .any(|(path, report)| path.ends_with("pom.xml")
+                    && report.sources.iter().any(|d| d.code() == "J33062"))
+        );
     }
 
     fn open(state: &mut ServerState, path: &str, text: &str) -> FileId {

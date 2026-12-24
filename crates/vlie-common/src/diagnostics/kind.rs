@@ -2431,6 +2431,10 @@ diagnostics! {
     // ADR-0687: what a processor plugin reports, as its processor would.
     ExtensionError = "J33059" => javac["proc.messager"], "{1} (reported by the extension '{0}')";
     ExtensionWarning = "J33060" => javac["proc.messager"], "{1} (reported by the extension '{0}')", level = Warning, lint = "always";
+    /// Workspace dependencies are unknown for classpath-incomplete files.
+    IncompleteClasspath = "J33061" => vlie_only, "Workspace root '{0}' has unknown dependencies (affected file count {1}). Sync the build or use a supported source layout so a build module claims them.", level = Warning;
+    /// A compilation has no installed platform library.
+    MissingPlatformLibrary = "J33062" => vlie_only, "Workspace '{0}' has compilations missing {1}. Configure the platform library to enable complete analysis.", level = Warning;
     ProcessorBadConfigFile = "J33053" => javac["proc.bad.config.file"], "The class path's service file for annotation processors names '{0}', which the service loader rejects: {1}. javac stops. Correct the entry, or fix the class.";
     /// A `provides` implementation that isn't public (JLS 7.7.4).
     ServiceImplementationNotPublic = "J04008" => javac["not.def.public"], "Implementation '{0}' isn't public, so the service loader can't create it. Make it public.";

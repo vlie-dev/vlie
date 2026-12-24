@@ -872,6 +872,7 @@ impl ServerState {
         self.db.gc_sweep();
         crate::executor::indexed(self);
         crate::watch::indexed(self);
+        crate::delivery::configuration_notices(self);
         progress.end(format!("Indexed {total} files"));
         window::trace(self, format!("indexed {total} files"), || match &root {
             Some(root) => format!("root {}, {:?}", root.display(), started.elapsed()),
