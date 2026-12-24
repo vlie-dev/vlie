@@ -11,11 +11,11 @@ states:
 
 ## Status
 
-| Field                      | Value                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Field                      | Value                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Declared codes (`kind.rs`) | **361** total (**343** `Error`, **17** `Warning`, **1** `Information`, **0** `Hint`): 357 in compiler-rule themes `00`–`24`, `27`, `29`, and `32` (including 3 declared kinds without emitters (`K00018`, `K00019`, and `K06005`) and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), 1 in advisory theme `50` (`K50001`), and 2 in internal band `90` (`K90001`, `K90002`) |
-| Populated themes           | 28 compiler-rule themes (`00`–`24`, `27`, `29`, `32`), advisory themes `46` (`K46001`) and `50` (`K50001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26` and `30` and advisory themes `40`–`45`, `47`–`48`, `51`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                                                        |
-| Emitting crates            | `vlie-common` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                                                             |
+| Populated themes           | 28 compiler-rule themes (`00`–`24`, `27`, `29`, `32`), advisory themes `46` (`K46001`) and `50` (`K50001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26` and `30` and advisory themes `40`–`45`, `47`–`48`, `51`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                                                                        |
+| Emitting crates            | `vlie-common` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                                                                                                  |
 
 All 361 Kotlin descriptors are declared in `diagnostics!` in
 `crates/vlie-common/src/diagnostics/kind.rs`. All 357 compiler-rule
@@ -186,10 +186,10 @@ The ten default-on Kotlin warnings are `K01066`
 (`KDivisionByZero`, `DIVISION_BY_ZERO`), `K32003`
 (`KTrimMarginBlankPrefix`, `TRIM_MARGIN_BLANK_PREFIX`), and `K46001`
 (`KPlatformTypeCoercion`, `vlie_only`). The one Kotlin `Information`
-diagnostic is `K50001` (`KUnusedImport`, `vlie_only`, `tag = Unnecessary`,
-`SPC-1950`), on by default. The six default-off theme-29
-warnings (matching `kotlinc -Wextra`, each `tag = Unnecessary`) are
-`K29001` (`KUnusedVariable`, `UNUSED_VARIABLE`), `K29002`
+diagnostic is `K50001` (`KUnusedImport`, `vlie_only`,
+`tag = Unnecessary`, `SPC-1950`), on by default. The six default-off
+theme-29 warnings (matching `kotlinc -Wextra`, each `tag = Unnecessary`)
+are `K29001` (`KUnusedVariable`, `UNUSED_VARIABLE`), `K29002`
 (`KVariableNeverRead`, `VARIABLE_NEVER_READ`), `K29003`
 (`KAssignedValueIsNeverRead`, `ASSIGNED_VALUE_IS_NEVER_READ`), `K29004`
 (`KVariableInitializerIsRedundant`,

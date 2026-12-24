@@ -459,9 +459,8 @@ Before executing any configurable check, the owning stage calls
 - Kotlin checks count executions only when enabled for `K01066`,
   `K03006`, `K09018`, `K11010`, `K12012`, `K19008`, `K20003`,
   `K29001`–`K29006`, `K32001`–`K32003`, `K46001` and `K50001`. The same
-  rule applies
-  to `UnusedImport`, `UnusedLocalVariable`, `DeadStore` and every
-  configurable Java diagnostic.
+  rule applies to `UnusedImport`, `UnusedLocalVariable`, `DeadStore` and
+  every configurable Java diagnostic.
 - For `K12012` (`KNullableTypeMultiple`), the parser still produces the
   same CST regardless of configuration; gating applies when
   `syntax_diagnostics` decides whether to report it.

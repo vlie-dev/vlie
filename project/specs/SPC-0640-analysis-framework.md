@@ -182,10 +182,9 @@ as qualifiers (`REQ-2901`):
   `expr_range`/`stmt_range`/`node_range`. A file-level `HirFileCheck`
   (`builtin_hir_file_checks(language)`, in
   `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per
-  file with the
-  `SemanticContext` for the declarations it reads and calls
-  `vlie_infer::inference` itself; it carries the rules that aggregate
-  across bodies or report a file's first use of a feature: the
+  file with the `SemanticContext` for the declarations it reads and
+  calls `vlie_infer::inference` itself; it carries the rules that
+  aggregate across bodies or report a file's first use of a feature: the
   type-dependent Java version gates and preview use (`J27006`, `J27011`,
   `J27013`, `J27014`, `J27022`), synthetic-name conflicts (`J05016`),
   possible `this` escape (`J24011`), varargs of an anonymous class's

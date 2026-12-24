@@ -292,10 +292,10 @@ Default-level coverage across the descriptor table, which
 `default_levels_cover_the_recorded_pairs` in
 `crates/vlie-common/src/diagnostics/tests.rs` records exactly:
 
-| Language | `Error`   | `Warning` | `Information`             | `Hint`                 |
-| -------- | --------- | --------- | ------------------------- | ---------------------- |
-| Java     | Populated | Populated | 1 (`J50001 UnusedImport`) | 2 (`J43006`, `J54006`) |
-| Kotlin   | Populated | Populated | 1 (`K50001 KUnusedImport`) | None                  |
+| Language | `Error`   | `Warning` | `Information`              | `Hint`                 |
+| -------- | --------- | --------- | -------------------------- | ---------------------- |
+| Java     | Populated | Populated | 1 (`J50001 UnusedImport`)  | 2 (`J43006`, `J54006`) |
+| Kotlin   | Populated | Populated | 1 (`K50001 KUnusedImport`) | None                   |
 
 ### Ranges, related locations, and tags
 
