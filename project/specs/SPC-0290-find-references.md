@@ -144,6 +144,9 @@ Maintaining the word index costs extra disk and memory and must stay synchronize
 
 ### Performance targets
 
+The nightly release benchmark checks the Java private-symbol target at p95
+using the facts-derived positions and answer validation in SPC-0830.
+
 | Scope                          | Target                    |
 | ------------------------------ | ------------------------- |
 | Private symbol                 | Under 20 ms (`REQ-3900`)  |

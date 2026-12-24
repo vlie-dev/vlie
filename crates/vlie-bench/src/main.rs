@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Local benchmarks and the reference workspace memory gate.
+//! Local benchmarks, the reference workspace memory gate, and the nightly LSP gate.
 //! Run them through `cargo xtask bench`, which forwards its arguments here
 //! (ADR-0408).
 
@@ -32,7 +32,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run benchmarks or the reference workspace memory gate.
+    /// Run benchmarks, the reference workspace memory gate, or the nightly LSP gate.
     Bench(bench::BenchArgs),
 }
 

@@ -710,7 +710,7 @@ Type inference MUST apply the implicit boxing and widening coercions wherever th
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp/tokens.rs]
+- tests: [crates/vlie-bench/src/bench/lsp/tokens.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
 

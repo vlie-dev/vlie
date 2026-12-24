@@ -19,6 +19,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 use super::{REQUEST_TIMEOUT, file_uri, source_files};
+use crate::bench::budgets::Budget as Threshold;
 use crate::lsp_client::Client;
 
 /// The line count a measured file is chosen by, and how far from it a file
@@ -48,14 +49,23 @@ const RANGE_WARM: &str = "semanticTokens/range, warm";
 /// REQ-1380's for a cold full request, REQ-8385's for its computation,
 /// REQ-1381's for a cached delta.
 pub(super) const ROWS: &[(&str, Option<f64>)] = &[
-    (FULL_COLD, Some(0.030)),
-    (COMPUTE_COLD, Some(0.020)),
+    (FULL_COLD, Some(Threshold::ColdFullTokens.seconds())),
+    (COMPUTE_COLD, Some(Threshold::SemanticTokens.seconds())),
     (FULL_WARM, None),
     (DELTA_COLD, None),
-    (DELTA_WARM, Some(0.005)),
+    (DELTA_WARM, Some(Threshold::CachedDeltaTokens.seconds())),
     (RANGE_COLD, None),
     (RANGE_WARM, None),
 ];
+
+/// Computation must stay strictly below its budget; latency includes its bound.
+pub(super) fn over(row: &str, p95: f64, limit: f64) -> bool {
+    if row == COMPUTE_COLD {
+        p95 >= limit
+    } else {
+        p95 > limit
+    }
+}
 
 /// Each row's latencies in seconds.
 pub(super) type Samples = Vec<(&'static str, f64)>;
@@ -118,6 +128,12 @@ pub(super) fn sample(
         for row in [RANGE_COLD, RANGE_WARM] {
             samples.push((row, document.range(start)?));
         }
+    }
+    if document.edited {
+        document.edit()?;
+    }
+    if document.uri != open {
+        document.client.close(&document.uri)?;
     }
     Ok(samples)
 }
@@ -364,7 +380,20 @@ mod tests {
         let (mut client, received) = server(fault);
         let samples = sample(&mut client, &file, "", rounds);
         std::fs::remove_file(&file).unwrap();
-        let log = received.try_iter().collect();
+        let log = if samples.is_ok() {
+            let mut log = Vec::new();
+            loop {
+                let message = received.recv_timeout(Duration::from_secs(5)).unwrap();
+                let closed = message["method"] == "textDocument/didClose";
+                log.push(message);
+                if closed {
+                    break;
+                }
+            }
+            log
+        } else {
+            received.try_iter().collect()
+        };
         (samples, log)
     }
 
@@ -404,7 +433,7 @@ mod tests {
                 &["semanticTokens/range", "semanticTokens/range"],
             ]
             .concat();
-            assert_eq!(methods, [one.clone(), one].concat());
+            assert_eq!(methods, [one.clone(), one, vec!["didClose"]].concat());
 
             let typed: Vec<&str> = log
                 .iter()

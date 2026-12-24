@@ -243,6 +243,17 @@ The server's default memory limit is 1907 MiB. With documents open, it starts
 releasing idle index pages at three quarters of that limit. Set the limit
 with `[analysis].memory_limit` in `.vlie.toml`.
 
+Nightly CI also checks interactive latency, full-document formatting, and 5,000-edit memory growth on
+pinned Java and Kotlin corpus projects. With the release benchmark binaries
+built and the corpus project prepared, reproduce the Java check with:
+
+```sh
+target/release/vlie-bench bench lsp --project hikaricp --runs 1 --gate
+```
+
+The same command with `--project kittinunf-result` measures Kotlin. The gate
+writes benchmark records under `target/bench/` and fails on a budget breach.
+
 Release versions carry their stage in a SemVer suffix, such as
 `0.0.2-pre-alpha`, `0.1.0-alpha`, `0.22.0-beta`, or `0.23.0-rc`. Stable
 versions such as `1.0.0` have no suffix. VS Code uses the numeric version in

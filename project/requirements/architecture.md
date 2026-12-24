@@ -192,7 +192,7 @@ Vlie SHOULD start cold in under one second.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/report.rs]
+- tests: [crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/report.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
 
 Warm interactive responses SHOULD complete in under 50 ms.
 

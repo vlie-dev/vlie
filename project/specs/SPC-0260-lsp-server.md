@@ -283,7 +283,7 @@ The server advertises `capabilities.experimental.vlie.requests = ["vlie/syntaxTr
 
 ### Performance budgets
 
-This table is the single authoritative home for LSP latency budgets (other specifications cite it rather than duplicating values). Each request class has a p95 target for documents up to 5,000 lines, measured by `cargo xtask bench lsp`; missing a budget is treated as a defect to fix rather than a reason to raise the budget:
+This table is the single authoritative home for LSP latency budgets (other specifications cite it rather than duplicating values). Each request class has a p95 target for documents up to 5,000 lines (1,000 for semantic tokens and formatting), measured by `cargo xtask bench lsp`; the nightly gate in SPC-0830 checks the measured budgets and editing-session memory growth; missing a budget is treated as a defect to fix rather than a reason to raise the budget:
 
 | Class                    | Requests                                                                                                                                                          | Budget                                                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -291,6 +291,8 @@ This table is the single authoritative home for LSP latency budgets (other speci
 | One document's semantics | hover, definition, type definition, declaration, implementation, highlight, inlay hint, code action, prepare rename, inline value, code lens, document diagnostic | 50 ms at `FullSemantic` (`REQ-9882`); hover: under 50 ms warm (`REQ-1478`), 100 ms at most (`REQ-1365`) |
 | Typing                   | completion, signature help                                                                                                                                        | 50 ms (`REQ-1345`, `REQ-1366`)                                                                          |
 | Private references       | references on a private symbol within a single file                                                                                                               | under 20 ms at p95 (`REQ-3900`)                                                                         |
+| Semantic tokens          | cold full tokens and cached delta for a 1,000-line file                                                                                                           | 30 ms cold full (`REQ-1380`), 5 ms cached delta (`REQ-1381`), computation under 20 ms (`REQ-8385`)      |
+| Formatting               | full document formatting on a file of up to 1,000 lines                                                                                                           | under 100 ms (`REQ-3902`)                                                                               |
 | Workspace                | all other references, workspace symbol, call hierarchy, workspace diagnostic                                                                                      | streamed through partial results (`REQ-9827`)                                                           |
 
 ### Memory reclamation (`REQ-4014`, `REQ-4016`)

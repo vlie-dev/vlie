@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use serde_json::{Value, json};
 
-use super::{Class, REQUEST_TIMEOUT, report};
+use super::{Class, REQUEST_TIMEOUT};
 use crate::facts::schema::Pos;
 use crate::lsp_client::Client;
 
@@ -55,6 +55,11 @@ pub(super) const METHODS: &[(&str, Class, Shape)] = &[
         Shape::Position,
     ),
     ("textDocument/hover", Class::Semantics, Shape::Position),
+    (
+        "textDocument/formatting",
+        Class::Formatting,
+        Shape::Document,
+    ),
     ("textDocument/definition", Class::Semantics, Shape::Position),
     (
         "textDocument/typeDefinition",
@@ -112,7 +117,7 @@ pub(super) const METHODS: &[(&str, Class, Shape)] = &[
 pub(super) struct Sampled {
     /// Each method's latencies in seconds.
     pub samples: BTreeMap<&'static str, Vec<f64>>,
-    /// The error replies of each method with a hard limit, which are left
+    /// Unexpected error replies of each method, which are left
     /// out of its latencies: a fast error isn't a fast answer.
     pub errors: BTreeMap<&'static str, usize>,
     /// The private-references requests that got no valid answer.
@@ -155,6 +160,23 @@ fn answers_at(answer: &std::result::Result<Value, Value>, uri: &str, here: &Valu
     found.iter().all(|location| location["uri"] == uri) && found.iter().any(holds)
 }
 
+/// REQ-1450 permits prepareRename to refuse declarations the editor cannot
+/// change. Other request failures, including unavailable analysis, remain errors.
+fn expected_refusal(method: &str, error: &Value) -> bool {
+    method == "textDocument/prepareRename"
+        && error["code"] == -32803
+        && matches!(
+            error["message"].as_str(),
+            Some(
+                "can't rename a library declaration"
+                    | "can't rename a library declaration or its override"
+                    | "can't rename a generated declaration"
+                    | "can't rename a program's `main`"
+                    | "can't rename `toString`, which the standard library calls"
+            )
+        )
+}
+
 /// Send every method's requests for the open document `uri`, asking for
 /// references to a private symbol at each of `private`.
 pub(super) fn sample(
@@ -163,11 +185,18 @@ pub(super) fn sample(
     text: &str,
     positions: usize,
     private: &[Pos],
+    short_uri: Option<&str>,
 ) -> Result<Sampled> {
     let at = identifiers(text, positions);
     let whole = json!({"start": {"line": 0, "character": 0}, "end": position(text, text.len())});
     let mut sampled = Sampled::default();
     for &(name, class, shape) in METHODS {
+        let uri = if class == Class::Formatting {
+            let Some(uri) = short_uri else { continue };
+            uri
+        } else {
+            uri
+        };
         // Each point's byte offset, for the request that names a word, and
         // its protocol position.
         let points: Vec<(usize, Value)> = match shape {
@@ -208,6 +237,9 @@ pub(super) fn sample(
                     "textDocument": document, "range": {"start": here, "end": here},
                     "context": {"diagnostics": []}
                 }),
+                ("textDocument/formatting", _) => json!({
+                    "textDocument": document, "options": {"tabSize": 4, "insertSpaces": true}
+                }),
                 ("textDocument/selectionRange", _) => {
                     json!({"textDocument": document, "positions": [here]})
                 }
@@ -219,7 +251,8 @@ pub(super) fn sample(
             };
             let response = client.request(method, params, REQUEST_TIMEOUT)?;
             if let Err(error) = &response.result
-                && report::hard_limit(method).is_some()
+                && class != Class::PrivateReferences
+                && !expected_refusal(method, error)
             {
                 let count = sampled.errors.entry(method).or_default();
                 if *count == 0 {
@@ -231,7 +264,9 @@ pub(super) fn sample(
             // A workspace answer is a list a user waits on whole, so it's
             // timed to its last byte (REQ-3932).
             let took = match class {
-                Class::PrivateReferences | Class::Workspace => response.to_last_byte(),
+                Class::PrivateReferences | Class::Workspace | Class::Formatting => {
+                    response.to_last_byte()
+                }
                 _ => response.latency(),
             };
             sampled.keep(
@@ -311,7 +346,7 @@ fn word_at(text: &str, offset: usize) -> String {
 }
 
 /// The protocol position of byte `offset`, in UTF-16 code units.
-fn position(text: &str, offset: usize) -> Value {
+pub(super) fn position(text: &str, offset: usize) -> Value {
     let before = &text[..offset.min(text.len())];
     let line = before.matches('\n').count();
     let start = before.rfind('\n').map_or(0, |n| n + 1);
@@ -320,7 +355,7 @@ fn position(text: &str, offset: usize) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
 
@@ -329,6 +364,19 @@ mod tests {
     /// A server over a socket that answers hover with an error when `fail`
     /// is set, and every other request with null.
     fn server(fail: bool) -> Client {
+        test_server(move |request| {
+            if fail && request["method"] == "textDocument/hover" {
+                Err(json!({"code": -32603, "message": "failed"}))
+            } else {
+                Ok(Value::Null)
+            }
+        })
+    }
+
+    /// Serve deterministic responses to the benchmark client over a socket.
+    pub(in crate::bench::lsp) fn test_server(
+        mut respond: impl FnMut(&Value) -> Result<Value, Value> + Send + 'static,
+    ) -> Client {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (mut stream, _) = listener.accept().unwrap();
@@ -351,11 +399,13 @@ mod tests {
                 let mut body = vec![0; length];
                 input.read_exact(&mut body).unwrap();
                 let request: Value = serde_json::from_slice(&body).unwrap();
+                if request.get("id").is_none() {
+                    continue;
+                }
                 let mut reply = json!({"jsonrpc": "2.0", "id": request["id"]});
-                if fail && request["method"] == "textDocument/hover" {
-                    reply["error"] = json!({"code": -32603, "message": "failed"});
-                } else {
-                    reply["result"] = Value::Null;
+                match respond(&request) {
+                    Ok(value) => reply["result"] = value,
+                    Err(error) => reply["error"] = error,
                 }
                 let reply = reply.to_string();
                 let frame = format!("Content-Length: {}\r\n\r\n{reply}", reply.len());
@@ -380,11 +430,11 @@ mod tests {
             ("file:///Crate.kt", "class Crate { val weight = 1 }"),
         ] {
             let asked = identifiers(text, 20).len();
-            let answered = sample(&mut server(false), uri, text, 20, &[]).unwrap();
+            let answered = sample(&mut server(false), uri, text, 20, &[], Some(uri)).unwrap();
             assert_eq!(answered.samples["textDocument/hover"].len(), asked, "{uri}");
             assert!(answered.errors.is_empty(), "{uri}");
 
-            let failed = sample(&mut server(true), uri, text, 20, &[]).unwrap();
+            let failed = sample(&mut server(true), uri, text, 20, &[], Some(uri)).unwrap();
             assert!(!failed.samples.contains_key("textDocument/hover"), "{uri}");
             assert_eq!(failed.errors["textDocument/hover"], asked, "{uri}");
             assert_eq!(
@@ -393,6 +443,33 @@ mod tests {
                 "{uri}"
             );
         }
+    }
+
+    #[test]
+    fn formatting_uses_short_document_and_editor_options() {
+        let short = "file:///Short.java";
+        let mut client = test_server(move |request| {
+            if request["method"] == "textDocument/formatting" {
+                assert_eq!(request["params"]["textDocument"]["uri"], short);
+                assert_eq!(
+                    request["params"]["options"],
+                    json!({"tabSize":4,"insertSpaces":true})
+                );
+                Ok(json!([]))
+            } else {
+                Ok(Value::Null)
+            }
+        });
+        let result = sample(
+            &mut client,
+            "file:///Large.java",
+            "class Box {}",
+            20,
+            &[],
+            Some(short),
+        )
+        .unwrap();
+        assert_eq!(result.samples["textDocument/formatting"].len(), 5);
     }
 
     #[test]
