@@ -17,6 +17,7 @@ use vlie_common::Language;
 use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
+use vlie_parser::positioning::token_at_offset;
 use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin};
 
 use crate::document::SyntaxDocument;
@@ -276,8 +277,8 @@ fn whole_tokens(root: &SyntaxNode, range: TextRange) -> Option<TextRange> {
     let range = range
         .intersect(root.text_range())
         .filter(|r| !r.is_empty())?;
-    let first = root.token_at_offset(range.start()).right_biased()?;
-    let last = root.token_at_offset(range.end()).left_biased()?;
+    let first = token_at_offset(root, range.start()).right_biased()?;
+    let last = token_at_offset(root, range.end()).left_biased()?;
     Some(first.text_range().cover(last.text_range()))
 }
 
