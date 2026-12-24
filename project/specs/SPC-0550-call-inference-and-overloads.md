@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-5700,
@@ -131,7 +131,7 @@ A Kotlin call `a.b.f()` whose first name means no value or type is a call of the
 - `most_specific_inherited_result` implements JLS §15.12.2.5 (`Types.mergeAbstracts`) to pick the abstract superinterface method with the most specific return type among override-equivalent signatures.
 - Kotlin explicit-receiver calls run only the strict first pass before consulting the scope tower for extensions, falling back to the permissive second pass only when no extension matches.
 - **Read-only applicability and check-phase poly re-typing (JLS §18.5.1–§18.5.2)**: During Java overload selection, `walk/overload.rs::is_applicable` (`solve_for_applicability` / `nested_call_fits`) checks nested generic calls, diamonds, and reference conditionals read-only (`&InferenceContext`) without writing provisional expression types or diagnostics. After selection chooses a winner, the check phase invokes `retype_and_record_poly_argument` (`retype_poly_argument`) to re-type poly arguments against the selected candidate's formal parameter and record final expression types (REQ-2322, REQ-2323).
-- **Field and property access (`walk/resolve.rs::infer_field_access`)**: Handles captured receivers, type-parameter bounds, primitive dereference (`J08003`), Java array `.length` (including `J04004`), package-qualified static prefixes, Kotlin multi-file facades, inherited fields via `parameterized_supertypes`, and Java `getX`/`isX` getters read as Kotlin properties (`java_getter_as_property`, REQ-9917).
+- **Field and property access (`walk/resolve.rs::infer_field_access`)**: Handles captured receivers, type-parameter bounds, primitive dereference (`J08003`), Java array `.length` (including `J04004`), package-qualified static prefixes, Kotlin multi-file facades, inherited fields via `parameterized_supertypes`, and Java `getX`/`isX` getters read as Kotlin properties (`java_getter_as_property`, REQ-9917). A Kotlin package-qualified selection can resolve to a non-extension property declared in workspace source. A value or type with the leading segment's name hides the package. Inference records the declaring file facade and member index for the property and uses its type from the declaring file.
 - **Lexical nested-type resolution (JLS §6.5.5)**: `resolve_type_ref_with_owner` and `resolve_type_ref_with_type_params` search the declaring class's nested types and lexically enclosing classes outward before imports and packages (REQ-2324).
 
 ### Varargs

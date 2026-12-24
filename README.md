@@ -28,6 +28,9 @@ the source languages Vlie supports.
 Kotlin analysis honors Java source nullability annotations on record accessors,
 including accessors that return a varargs component's array.
 
+When an editor requests a Kotlin file move across packages, Vlie updates imports
+and package-qualified references to top-level functions and properties.
+
 The compiler-oracle suites compare selected cases against `javac` and `kotlinc`.
 See [the project record](project/README.md) for precise behavior and coverage.
 

@@ -8,9 +8,9 @@
 //! named after, through rename (REQ-9865). A file moved to another
 //! directory changes package (REQ-9866): its package declaration changes,
 //! every import of a top-level name it declares follows it, and a file left
-//! in the old package that uses a moved type, or a moved file that uses a
-//! type left behind, gains the import the shared package used to make
-//! unnecessary. The editor moves the file itself, so the edit moves none.
+//! that uses a type or Kotlin top-level callable through its old package
+//! gains an import when needed. A package-qualified use follows the
+//! declaration to its new package. The editor moves the files.
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -22,6 +22,7 @@ use vlie_salsa::{Db, SourceFile};
 
 use crate::formatting::ImportLayout;
 use crate::imports::{ImportBlock, ImportGroup};
+use crate::references::{Reference, ReferenceKind};
 use crate::rename::{RenameError, rename};
 use crate::structure::SymbolKind;
 use crate::transaction::RefactoringTransaction;
@@ -121,36 +122,49 @@ pub fn moved_files(
     // an import wherever the file now is but the name's new package; so
     // does a file that imported the old package on demand.
     for name in &names {
-        let Some(symbol) = name
-            .symbol
-            .as_ref()
-            .filter(|s| matches!(s, DefKind::Type(_)))
-        else {
+        let Some(symbol) = &name.symbol else {
             continue;
         };
         let old_package = &old_packages[&name.file];
-        for user in crate::references::find_references(db, symbol, false)
-            .into_iter()
-            .map(|r| r.file)
-            .collect::<FxHashSet<_>>()
-        {
+        let callable = is_callable(symbol);
+        let references = crate::references::find_references(db, symbol, false);
+        for uses in references.chunk_by(|a, b| a.file == b.file) {
+            let user = uses[0].file;
             let Some(source) = db.lookup_file(user) else {
                 continue;
             };
             let user_package = package_of(db, source);
-            let shared = user_package == *old_package;
-            let imports_star = ImportBlock::of(db, source)
-                .imports()
-                .iter()
-                .any(|i| i.path == format!("{old_package}.*"));
-            let lands = new_package_of(user).unwrap_or(user_package);
-            if (shared || imports_star) && lands != name.new_package {
+            let lands = new_package_of(user).unwrap_or_else(|| user_package.clone());
+            if lands == name.new_package {
+                continue;
+            }
+            let shared = user_package == *old_package
+                || ImportBlock::of(db, source)
+                    .imports()
+                    .iter()
+                    .any(|i| i.path == format!("{old_package}.*"));
+            if (!callable && shared)
+                || (callable
+                    && uses
+                        .iter()
+                        .filter(|r| is_kotlin_use(db, source, r))
+                        .any(|r| {
+                            if package_qualifier(db, source, r, old_package, true).is_some() {
+                                name.new_package.is_empty()
+                            } else {
+                                shared
+                            }
+                        }))
+            {
                 added.entry(user).or_default().push(name.new.clone());
             }
         }
     }
-    // A moved file used the types left in its old package unimported.
+    // A moved file used the declarations left in its old package unimported.
     for (&id, old_package) in &old_packages {
+        let Some(moved_file) = db.lookup_file(id) else {
+            continue;
+        };
         for &other in &files {
             if moved_ids.contains(&other) {
                 continue;
@@ -162,12 +176,18 @@ pub fn moved_files(
                 continue;
             }
             for (name, symbol) in top_level(db, source) {
-                let Some(symbol) = symbol.filter(|s| matches!(s, DefKind::Type(_))) else {
+                let Some(symbol) = symbol else {
                     continue;
                 };
                 let used = crate::references::find_references(db, &symbol, false)
                     .iter()
-                    .any(|r| r.file == id);
+                    .filter(|r| r.file == id)
+                    .any(|r| {
+                        !is_callable(&symbol)
+                            || (is_kotlin_use(db, moved_file, r)
+                                && package_qualifier(db, moved_file, r, old_package, true)
+                                    .is_none())
+                    });
                 if used {
                     added
                         .entry(id)
@@ -225,46 +245,28 @@ pub fn moved_files(
             edits.entry(id).or_default().push((range, new_text));
         }
     }
-    // A use that spells the moved type's old package before its name names
-    // the new one (BUG-0840); one inside a rewritten import moved with it.
+    // A use that names a declaration's old package now names its new one.
+    // The import edit already handles any such uses inside imports.
     for name in &names {
-        let Some(symbol) = name
-            .symbol
-            .as_ref()
-            .filter(|s| matches!(s, DefKind::Type(_)))
-        else {
+        let Some(symbol) = &name.symbol else {
             continue;
         };
         let old_package = &old_packages[&name.file];
         if old_package.is_empty() {
             continue;
         }
-        let qualifier = format!("{old_package}.");
+        let callable = is_callable(symbol);
         for reference in crate::references::find_references(db, symbol, false) {
             let Some(source) = db.lookup_file(reference.file) else {
                 continue;
             };
-            let text = source.content(db);
-            let end = usize::from(reference.range.start());
-            let Some(start) = end.checked_sub(qualifier.len()) else {
+            if callable && !is_kotlin_use(db, source, &reference) {
+                continue;
+            }
+            let Some(range) = package_qualifier(db, source, &reference, old_package, callable)
+            else {
                 continue;
             };
-            // The qualifier is matched before anything is sliced at
-            // `start`, which may fall inside a character otherwise.
-            if text.get(start..end) != Some(qualifier.as_str()) {
-                continue;
-            }
-            let whole = text[..start]
-                .chars()
-                .next_back()
-                .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '$' || c == '.'));
-            if !whole {
-                continue;
-            }
-            let range = TextRange::new(
-                TextSize::try_from(start).unwrap_or_default(),
-                reference.range.start(),
-            );
             let inside = rewritten
                 .get(&reference.file)
                 .is_some_and(|ranges| ranges.iter().any(|r| r.contains_range(range)));
@@ -272,7 +274,7 @@ pub fn moved_files(
                 edits
                     .entry(reference.file)
                     .or_default()
-                    // A type moved into the default package is named bare.
+                    // A declaration in the default package is named bare.
                     .push((
                         range,
                         if name.new_package.is_empty() {
@@ -366,24 +368,68 @@ fn is_type(kind: SymbolKind) -> bool {
     )
 }
 
-/// The top-level names `file` declares, each with its symbol where one
-/// resolves, and a Kotlin file's facade class, which Java names.
+fn is_callable(symbol: &DefKind<'_>) -> bool {
+    matches!(symbol, DefKind::Function(_) | DefKind::Property(_))
+}
+
+fn is_kotlin_use(db: &dyn Db, source: SourceFile, reference: &Reference) -> bool {
+    source.language(db).is_kotlin()
+        && matches!(reference.kind, ReferenceKind::Read | ReferenceKind::Write)
+}
+
+/// The old package immediately before a reference name. An extension use
+/// can have a receiver with the same spelling as the declaration's package.
+fn package_qualifier(
+    db: &dyn Db,
+    source: SourceFile,
+    reference: &Reference,
+    package: &str,
+    callable: bool,
+) -> Option<TextRange> {
+    if package.is_empty() {
+        return None;
+    }
+    let text = source.content(db);
+    let end = usize::from(reference.range.start());
+    let start = end.checked_sub(package.len() + 1)?;
+    let qualifier = text.get(start..end)?;
+    if qualifier.strip_suffix('.') != Some(package)
+        || text[..start]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$' || c == '.')
+    {
+        return None;
+    }
+    let start = TextSize::try_from(start).ok()?;
+    if callable
+        && crate::navigation::symbol_at(db, source, start)
+            .is_some_and(|symbol| !matches!(symbol, DefKind::Package(_)))
+    {
+        return None;
+    }
+    Some(TextRange::new(start, reference.range.start()))
+}
+
+/// The top-level declarations of `file`, including every overload, and
+/// its Kotlin facade class, which Java names.
 fn top_level(db: &dyn Db, file: SourceFile) -> Vec<(SmolStr, Option<DefKind<'_>>)> {
-    let mut seen = FxHashSet::default();
     let package = package_of(db, file);
     let mut names: Vec<(SmolStr, Option<DefKind<'_>>)> =
         crate::workspace_symbols::file_symbols(db, file)
             .iter()
             .filter(|s| s.container == package)
-            .filter(|s| seen.insert(s.name.clone()))
             .map(|s| {
-                let symbol = crate::navigation::symbol_at(db, file, s.selection_range.start());
+                let symbol = crate::navigation::symbol_at(db, file, s.selection_range.start())
+                    .filter(|s| matches!(s, DefKind::Type(_)) || is_callable(s));
                 (s.name.clone(), symbol)
             })
             .collect();
     if let Some(facade) = vlie_def::source_facade(db, file)
         && let Some(name) = facade.fqn(db).class_path.last().cloned()
-        && seen.insert(name.clone())
+        && !names
+            .iter()
+            .any(|(declared, symbol)| *declared == name && matches!(symbol, Some(DefKind::Type(_))))
     {
         names.push((name, Some(DefKind::Type(facade))));
     }

@@ -2,7 +2,7 @@
 id: SPC-1590
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states: [REQ-5951]
 ---
 
@@ -10,7 +10,7 @@ states: [REQ-5951]
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 39 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/`, 25 of which fire `K08001`.
+- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 40 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/`, 26 of which fire `K08001`.
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in `let_binding_type`).
 
@@ -38,6 +38,7 @@ Every descriptor in this theme has severity `Error` and carries `Counterpart::Ko
 - The assignability check takes Kotlin's SAM rule (`SamRule::Kotlin`, `SPC-0510`): a lambda or callable reference initializer converts to a Kotlin `fun interface` or a Java interface with one abstract method, and to no Kotlin interface declared without `fun`. For a Kotlin `interface Plain`, `val p: Plain = { }` reports a mismatch with actual `() -> Unit` and `val p: Plain = task::act` one with actual `() -> Unit`, as kotlinc's `INITIALIZER_TYPE_MISMATCH` does. A lambda written without a parameter list converts to an interface whose method takes one parameter, so `val c: Check = { it.isEmpty() }` for a `fun interface Check` with one parameter is clean.
 - An implicitly typed lambda initializer, `val m: Measure = { value -> 1 }` for a Kotlin `interface Measure` declared without `fun`, still has the inference variable Case C gave it, which `unify` would bind to `Measure`. `deferred_lambda_meets_no_interface` checks it before `unify` and reports `K08001` at the lambda with actual `(???) -> ???`, one `???` for each parameter, as kotlinc's actual of unknown parameter and result types. The variable stays unbound, so `K10006` reports the parameter.
 - A property selected from an object expression supplies its declared type to this check. For `val o = object { val z: String = "OK" }`, `o.z` is assignable to `String` and the check reports a mismatch when the declared type is `Int`.
+- A package-qualified read of a Kotlin source property supplies the property's type to the initializer check.
 - Skipped when the mismatch is purely due to nullability (non-null forms are assignable; handed off to theme `12`).
 - A generic type is compared with its arguments: `Cell<String?>` is no `Cell<String>`, and a read-only `List<String>` is no `MutableList<String>`.
 - An `if`, `when`, `try` or elvis initializer is also accepted when each of its results fits the declared type, whatever supertype the results share.

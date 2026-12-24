@@ -192,6 +192,41 @@ fn moved_texts_in(
     applied(&db, &moved, &sources)
 }
 
+#[test]
+fn kotlin_top_level_references_follow_a_file_move() {
+    let kotlin = moved_texts(
+        Language::Kotlin,
+        &[
+            (
+                "src/p/A.kt",
+                "package p\n\nfun make() = 1\nfun make(n: Int) = helper(n) + offset\nval size = 2\n",
+            ),
+            (
+                "src/p/B.kt",
+                "package p\n\nfun helper() = 1\nfun helper(n: Int) = n\nval offset = 2\nval samePackage = make(1) + size\n",
+            ),
+            (
+                "src/q/Star.kt",
+                "package q\n\nimport p.*\n\nval fromStar = make(1) + size\n",
+            ),
+            (
+                "src/q/Qualified.kt",
+                "package q\n\nval qualified = p.make() + p.make(1) + p.size\n",
+            ),
+        ],
+        &[(0, Some("r"), None)],
+    );
+    assert_eq!(
+        kotlin,
+        [
+            "package r\n\nimport p.helper\nimport p.offset\n\nfun make() = 1\nfun make(n: Int) = helper(n) + offset\nval size = 2\n",
+            "package p\n\nimport r.make\nimport r.size\n\nfun helper() = 1\nfun helper(n: Int) = n\nval offset = 2\nval samePackage = make(1) + size\n",
+            "package q\n\nimport p.*\nimport r.make\nimport r.size\n\nval fromStar = make(1) + size\n",
+            "package q\n\nval qualified = r.make() + r.make(1) + r.size\n",
+        ]
+    );
+}
+
 /// BUG-0840, REQ-9866: a name qualified by the moved type's old package
 /// follows the type to its new package, in Java and Kotlin.
 #[test]

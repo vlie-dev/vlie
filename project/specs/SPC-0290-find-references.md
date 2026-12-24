@@ -2,7 +2,7 @@
 id: SPC-0290
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1334,
@@ -118,9 +118,9 @@ Maintaining the word index costs extra disk and memory and must stay synchronize
 ### Per-file semantic indexing (`file_references` and `file_usages`)
 
 - **`file_references`** (`crates/vlie-service/src/references.rs`) indexes one file revision by `DefKind`:
-- **Body references**: Walks every body in `navigation::file_bodies(db, file)` (including Java annotation element-value bodies per `REQ-1334`), reading `spelling::resolutions` (path, field, method-ref, call, constructor, and type-name resolutions from `vlie_infer::inference`). Each reference records `ReferenceKind::Write` if the CST expression is the LHS of an assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the operand of `++`/`--`, and `ReferenceKind::Read` otherwise, plus `UsageContext { receiver, expected }` for completion ranking. A property a Kotlin class's `ClassInit` body declares as a binding, in the class body or by a `val`/`var` primary-constructor parameter, is mapped by `navigation::class_property` to the class's `DefKind::Property`, so its uses in other properties' initializers and `init` blocks are references of the property. A Kotlin assignment target is inferred like any other operand, so it is a `Write` reference.
+- **Body references**: Walks every body in `navigation::file_bodies(db, file)` (including Java annotation element-value bodies per `REQ-1334`), reading `spelling::resolutions` (path, field, method-ref, call, constructor, and type-name resolutions from `vlie_infer::inference`). Each reference records `ReferenceKind::Write` if the CST expression is the LHS of an assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the operand of `++`/`--`, and `ReferenceKind::Read` otherwise, plus `UsageContext { receiver, expected }` for completion ranking. A property a Kotlin class's `ClassInit` body declares as a binding, in the class body or by a `val`/`var` primary-constructor parameter, is mapped by `navigation::class_property` to the class's `DefKind::Property`, so its uses in other properties' initializers and `init` blocks are references of the property. A Kotlin assignment target is inferred like any other operand, so it is a `Write` reference. A package-qualified Kotlin source property is indexed by the member of the declaring file facade that inference resolves.
 - **Type and import references**: Walks non-nested type references and imports segment by segment with `resolve_segments`, emitting `ReferenceKind::Import` or `ReferenceKind::TypeRef`.
-- **`file_usages`** (`crates/vlie-service/src/usages.rs`) projects non-local references into `FileUsages { fingerprint, usages }` keyed by `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`, plus `@<archive-hex>` for library owners). `UsageIndex` stores the list in LMDB `Table::Usage` (format version 7), with separate keys for compilation views of a shared source.
+- **`file_usages`** (`crates/vlie-service/src/usages.rs`) projects non-local references into `FileUsages { fingerprint, usages }` keyed by `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`, plus `@<archive-hex>` for library owners). `UsageIndex` stores the list in LMDB `Table::Usage` (format version 9), with separate keys for compilation views of a shared source.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind` because `DefKind` contains process-local Salsa interned IDs that do not survive restarts; locals are excluded from `Table::Usage` because only their declaring file can name them.
 - `for_key` and `usage_counts` read current `FileUsages` directly from the memory map. Callers that need an owned list use `file_usages`, which deserializes a matching archive without running inference.
 - When absent or stale, `file_usages` recomputes from `file_references`.
