@@ -197,6 +197,21 @@ or `console` block on one line. Run `cargo test -p vlie --bin vlie skills_check`
 for the focused check. Both `mise run verify-fast` and `mise run verify` select
 the binary tests when skill files change. See the [Agent Skills contract](project/specs/SPC-0750-cli-command-surface.md#agent-skills).
 
+The full CI gate checks server RSS and batch peak RSS on a generated
+50,000-file Java and Kotlin workspace. The check runs locally on Linux
+with the project JDK, Kotlin standard library, and GNU `time` available.
+
+```sh
+cargo build --locked --release -p vlie --bin vlie -p vlie-bench --bin vlie-bench
+target/release/vlie-bench bench memory --binary target/release/vlie
+```
+
+Each checkpoint reports the largest Salsa memo families, Salsa's lower-bound
+attributed bytes, and the remaining RSS.
+The server's default memory limit is 476 MiB. With documents open, it starts
+releasing idle index pages at three quarters of that limit. Set the limit
+with `[analysis].memory_limit` in `.vlie.toml`.
+
 Release versions carry their stage in a SemVer suffix, such as
 `0.0.2-pre-alpha`, `0.1.0-alpha`, `0.22.0-beta`, or `0.23.0-rc`. Stable
 versions such as `1.0.0` have no suffix. VS Code uses the numeric version in

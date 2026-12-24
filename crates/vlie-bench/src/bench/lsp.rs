@@ -455,7 +455,7 @@ pub(crate) fn percentile(samples: &[f64], quantile: f64) -> f64 {
 /// relative `--dir`, one with a space or a Windows path names the directory
 /// the server indexes. Canonicalizing on Windows adds the `\\?\` prefix,
 /// which no `file:` URI carries, so it's dropped.
-fn file_uri(path: &Path) -> String {
+pub(super) fn file_uri(path: &Path) -> String {
     let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let text = canonical.to_string_lossy();
     let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
@@ -465,7 +465,7 @@ fn file_uri(path: &Path) -> String {
 /// The result an editor with no settings gives the server's request: one
 /// null per item `workspace/configuration` asks for, and null to every other
 /// request.
-fn reply_to(request: &Value) -> Value {
+pub(super) fn reply_to(request: &Value) -> Value {
     match request["method"].as_str() {
         Some("workspace/configuration") => {
             let items = request["params"]["items"].as_array().map_or(0, Vec::len);

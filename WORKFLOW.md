@@ -44,6 +44,10 @@ analyses held the runners the merge queue needs. Scheduled corpus and compiler-o
 runs cover a broader set of source projects. Use `workflow_dispatch` for a full main
 verification run before tagging.
 
+Full CI also runs the reference workspace memory gate in the release build
+profile. The job summary records the three server RSS checkpoints and the
+batch peak RSS against the budgets in SPC-0830.
+
 A push to `main` links to a successful merge group CI run for the exact
 commit when available. CI runs the full gate when the commit needs verification.
 

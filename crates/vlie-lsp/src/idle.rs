@@ -10,7 +10,10 @@
 //! only `&mut` to the database, so every reclamation runs there: a sweep
 //! every 64 edits, and on a tick each second the idle actions one quiet
 //! period has come to, chosen by how long the client has been quiet and
-//! whether a document is open.
+//! whether a document is open. The loop also releases mapped workspace
+//! pages under pressure between requests, without cancelling work.
+
+mod mapped_pages;
 
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -20,11 +23,14 @@ use std::time::{Duration, Instant};
 use rustc_hash::FxHashSet;
 use tokio::sync::Notify;
 use vlie_common::MemoBudget;
+use vlie_common::config_defaults::MEMORY_LIMIT_MIB;
 use vlie_salsa::VlieDatabase;
 
 use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
+
+use self::mapped_pages::release_open_store_pages;
 
 /// How many `didChange` notifications pass between two sweeps.
 const EDITS_PER_SWEEP: u32 = 64;
@@ -41,8 +47,6 @@ const MEASURE_AFTER: Duration = Duration::from_secs(5 * 60);
 const STRUCT_CEILING: usize = 250_000;
 /// Memos past which a quiet server rebuilds its database.
 const MEMO_CEILING: usize = 100_000;
-/// Headroom above the 100,000-file cold indexing peak measured in SPC-0830.
-const DEFAULT_MEMORY_MIB: usize = vlie_common::config_defaults::MEMORY_LIMIT_MIB;
 
 /// Where reclamation stands in the current quiet period.
 pub(crate) struct Idle {
@@ -59,6 +63,8 @@ pub(crate) struct Idle {
     diet_trees: Option<usize>,
     /// `[analysis] memory_limit`, in MiB of resident memory. Zero turns it off.
     memory_limit: usize,
+    /// Delay another attempt if mapped pages could not relieve pressure.
+    retry_page_release: Option<Instant>,
     /// Resident memory left after the last rebuild that could not bring the
     /// server under its limit, across quiet periods.
     pressure_floor: Option<u64>,
@@ -77,7 +83,8 @@ impl Default for Idle {
             done: FxHashSet::default(),
             budget: budget(None),
             diet_trees: None,
-            memory_limit: DEFAULT_MEMORY_MIB,
+            memory_limit: MEMORY_LIMIT_MIB,
+            retry_page_release: None,
             pressure_floor: None,
             parked: Arc::new(AtomicBool::new(false)),
             wake: Arc::new(Notify::new()),
@@ -190,7 +197,9 @@ fn budget(memo_scale: Option<usize>) -> MemoBudget {
 /// The router's hook: the client sent a request or a notification.
 fn activity(state: &mut ServerState, method: &str) {
     if is_activity(method) {
-        state.idle.active(Instant::now());
+        let now = Instant::now();
+        state.idle.active(now);
+        release_open_store_pages(state, now);
     }
 }
 
@@ -201,9 +210,10 @@ pub(crate) fn size_memos(state: &mut ServerState) {
     state.idle.budget = budget(analysis.and_then(|a| a.memo_scale));
     let limit = analysis
         .and_then(|a| a.memory_limit)
-        .unwrap_or(DEFAULT_MEMORY_MIB);
+        .unwrap_or(MEMORY_LIMIT_MIB);
     if limit != state.idle.memory_limit {
         state.idle.memory_limit = limit;
+        state.idle.retry_page_release = None;
         state.idle.pressure_floor = None;
     }
     state.idle.diet_trees = analysis.and_then(|a| a.diet_trees);
@@ -235,7 +245,7 @@ fn set_capacities(db: &mut VlieDatabase, budget: MemoBudget, diet_trees: Option<
 /// snapshot is outstanding, or indexing, a usage collection or a build sync
 /// runs, the first two of which take snapshots again and the last of which
 /// indexes the workspace again when it ends.
-fn busy(state: &ServerState) -> bool {
+pub(crate) fn busy(state: &ServerState) -> bool {
     state.db.outstanding_snapshots() > 0
         || state.indexing.is_some()
         || state.usages.is_running()
@@ -289,6 +299,9 @@ pub(crate) fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
         rebuild(state);
         flush(state);
         state.idle.rebuilt(vlie_common::memory::current_rss());
+    }
+    if action == Action::Flush {
+        crate::window::trace(state, "idle memory flushed", String::new);
     }
     if state.idle.finished() {
         state.idle.parked.store(true, Ordering::Release);
@@ -370,7 +383,9 @@ pub(crate) fn start(state: &ServerState) {
 pub fn register(router: &mut Router<ServerState>) {
     router.on_activity(activity);
     router.event::<IdleTick>(|state, IdleTick| {
-        tick(state, Instant::now());
+        let now = Instant::now();
+        release_open_store_pages(state, now);
+        tick(state, now);
         ControlFlow::Continue(())
     });
 }
@@ -578,6 +593,13 @@ mod tests {
         idle.rebuilt(Some(120 << 20));
         assert!(!idle.memory_pressure(90 << 20));
         assert!(idle.memory_pressure(101 << 20));
+    }
+
+    #[test]
+    fn default_pressure_triggers_before_the_server_memory_budget() {
+        let mut idle = Idle::default();
+        assert!(!idle.memory_pressure(476 << 20));
+        assert!(idle.memory_pressure(499_999_999));
     }
 
     #[tokio::test]

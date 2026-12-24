@@ -618,6 +618,31 @@ jobs:
       # build, which keeps the Build job focused on tests and binaries.
       - run: cargo test --workspace --doc
 
+  memory:
+    name: Memory budgets
+    needs: [changes, build]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-memory-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - *mise
+      - *jdk
+      - *download-kotlin-stdlib
+      - *set-kotlin-stdlib
+      - name: Build release binaries
+        run: cargo build --locked --release -p vlie --bin vlie -p vlie-bench --bin vlie-bench
+      - name: Check server and batch RSS
+        shell: bash
+        run: |
+          target/release/vlie-bench bench memory --binary target/release/vlie \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Runs the same `mise` tasks a contributor runs, at the versions `mise.toml`
   # pins, so the two can't disagree.
   lint-md:
@@ -655,6 +680,7 @@ jobs:
       - test
       - gold
       - jobs-invariance
+      - memory
       - docs
       - lint-md
       - dependency-policy
@@ -684,7 +710,7 @@ jobs:
           expected=(changes)
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != 'dependabot[bot]' ]; then expected+=(contribution); fi
           if [ "$QUICK" = true ]; then expected+=(fmt codegen lint-md workflow-tools fuzz-extension-manifest); fi
-          if [ "$RUST" = true ]; then expected+=(check clippy build test gold jobs-invariance docs); fi
+          if [ "$RUST" = true ]; then expected+=(check clippy build test gold jobs-invariance docs memory); fi
           if [ "$DENY" = true ]; then expected+=(dependency-policy); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
           if [ "$VSCODE" = true ]; then expected+=(vscode); fi

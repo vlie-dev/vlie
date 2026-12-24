@@ -15,12 +15,14 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
+
+mod process;
 
 /// One message from the server, with the instants its first and last byte
 /// arrived.
@@ -114,80 +116,6 @@ impl Client {
         if let Some(trace) = &mut self.trace {
             let _ = writeln!(trace, "{}", json!({"dir": direction, "message": message}));
         }
-    }
-
-    /// Start `command` and talk to it over its standard streams, writing its
-    /// error output to `stderr` when one is given.
-    pub(crate) fn spawn(
-        mut command: Command,
-        stderr: Option<&Path>,
-        responder: Responder,
-    ) -> Result<Self> {
-        let errors = match stderr {
-            Some(path) => Stdio::from(
-                std::fs::File::create(path)
-                    .with_context(|| format!("creating {}", path.display()))?,
-            ),
-            None => Stdio::null(),
-        };
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(errors)
-            .spawn()
-            .with_context(|| format!("starting {:?}", command.get_program()))?;
-        let stdin = child.stdin.take().context("the server's stdin")?;
-        let stdout = child.stdout.take().context("the server's stdout")?;
-        let mut client = Self::over(stdout, stdin, responder);
-        client.child = Some(child);
-        Ok(client)
-    }
-
-    /// Start `command`, which connects back to `listener`, and talk to it over
-    /// the accepted socket (REQ-3977). Waits up to `timeout` for the
-    /// connection.
-    pub(crate) fn spawn_socket(
-        mut command: Command,
-        stderr: Option<&Path>,
-        listener: std::net::TcpListener,
-        timeout: Duration,
-        responder: Responder,
-    ) -> Result<Self> {
-        let errors = match stderr {
-            Some(path) => Stdio::from(
-                std::fs::File::create(path)
-                    .with_context(|| format!("creating {}", path.display()))?,
-            ),
-            None => Stdio::null(),
-        };
-        let mut child = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(errors)
-            .spawn()
-            .with_context(|| format!("starting {:?}", command.get_program()))?;
-        listener.set_nonblocking(true)?;
-        let deadline = Instant::now() + timeout;
-        let stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() > deadline || child.try_wait()?.is_some() {
-                        let _ = child.kill();
-                        return Err(WaitError::Timeout.into());
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(e) => return Err(e.into()),
-            }
-        };
-        // The client takes one connection, so stop listening once it is made.
-        drop(listener);
-        stream.set_nonblocking(false)?;
-        stream.set_nodelay(true)?;
-        let mut client = Self::over(stream.try_clone()?, stream, responder);
-        client.child = Some(child);
-        Ok(client)
     }
 
     /// A client over a stream pair, read by its own thread.
@@ -411,24 +339,6 @@ impl Client {
         params["contentChanges"] = changes;
         self.notify("textDocument/didChange", params)
     }
-
-    /// Ask the server to shut down and exit, and wait up to ten seconds for
-    /// its process to end before killing it.
-    pub(crate) fn finish(mut self) {
-        let _ = self.request("shutdown", Value::Null, Duration::from_secs(10));
-        let _ = self.notify("exit", Value::Null);
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            if let Ok(Some(_)) = child.try_wait() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let _ = child.kill();
-    }
 }
 
 /// Read `reader` until it ends, handing each framed message to `deliver`
@@ -506,20 +416,21 @@ fn frame_header(buffer: &[u8]) -> Option<(usize, usize)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{BufRead, BufReader};
     use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc::Sender;
 
     use super::*;
 
-    fn frame(value: &Value) -> Vec<u8> {
+    /// Encode a fake server message with its LSP framing.
+    pub(crate) fn frame(value: &Value) -> Vec<u8> {
         let body = value.to_string();
         format!("Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
     }
 
     /// Reads one framed message from a fake server's input.
-    fn read_frame(reader: &mut impl BufRead) -> Option<Value> {
+    pub(crate) fn read_frame(reader: &mut impl BufRead) -> Option<Value> {
         let mut length = None;
         loop {
             let mut line = String::new();
@@ -548,7 +459,7 @@ mod tests {
     }
 
     /// A connected client and the server end of its socket.
-    fn connected() -> (Client, TcpStream) {
+    pub(crate) fn connected() -> (Client, TcpStream) {
         let (client_end, server_end) = connected_streams();
         let client = Client::over(
             client_end.try_clone().unwrap(),

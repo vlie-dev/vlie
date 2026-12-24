@@ -37,7 +37,7 @@
 # jobs = 0
 # memo_scale = 1
 # diet_trees = 1024
-# memory_limit = 4096
+# memory_limit = 476
 
 ## Extension ids (lowercase letters, digits, "-" and "_"), such as "lombok".
 ## An id in disable wins over the same id in enable.

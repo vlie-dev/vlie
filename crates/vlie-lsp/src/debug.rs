@@ -86,6 +86,33 @@ pub struct Metrics {
     /// `VLIE_PHASES` turned the phase spans on, because they cost two clock
     /// reads a span and stay off by default (REQ-8261).
     pub phase_times_ms: Option<BTreeMap<String, f64>>,
+    /// RSS and memo attribution when requested and the database is idle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<Memory>,
+}
+
+/// One process RSS sample and the Salsa query memory it can attribute.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Memory {
+    /// Total resident process memory, sampled before walking the database.
+    pub rss_bytes: u64,
+    /// Process RSS high-water mark, when the platform exposes it.
+    pub peak_rss_bytes: Option<u64>,
+    /// Nonempty query memo families, ordered by bytes descending, then name.
+    pub queries: Vec<QueryMemory>,
+}
+
+/// The memory Salsa can attribute to one query's memos.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryMemory {
+    /// Salsa's query name.
+    pub query: String,
+    /// Number of memos.
+    pub memos: usize,
+    /// Inline values, Salsa metadata, and any heap bytes Salsa can measure.
+    pub bytes: usize,
 }
 
 /// The methods of every custom request the server answers, as the
@@ -102,7 +129,40 @@ pub fn experimental() -> Value {
     json!({"vlie": {"requests": CUSTOM_REQUESTS}})
 }
 
-fn metrics(state: &ServerState) -> Metrics {
+fn memory(state: &mut ServerState) -> Option<Memory> {
+    // Salsa walks the storage under exclusive access. An inspection must
+    // never cancel a request or a job, or wait for one on the main loop.
+    if crate::idle::busy(state) {
+        return None;
+    }
+    let rss_bytes = vlie_common::memory::current_rss()?;
+    let peak_rss_bytes = vlie_common::memory::peak_rss();
+    let db: &mut dyn salsa::Database = &mut state.db;
+    let mut queries: Vec<_> = db
+        .memory_usage()
+        .queries
+        .into_iter()
+        .filter(|(_, memo)| memo.count() != 0)
+        .map(|(name, memo)| QueryMemory {
+            query: name.into(),
+            memos: memo.count(),
+            bytes: memo.size_of_fields()
+                + memo.size_of_metadata()
+                + memo.heap_size_of_fields().unwrap_or_default(),
+        })
+        .collect();
+    queries.sort_unstable_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.query.cmp(&b.query)));
+    Some(Memory {
+        rss_bytes,
+        peak_rss_bytes,
+        queries,
+    })
+}
+
+fn metrics(state: &mut ServerState, params: Option<&Value>) -> Metrics {
+    let memory = params
+        .filter(|params| params["memory"] == true)
+        .and_then(|_| memory(state));
     let phase_times_ms = vlie_common::phase_spans::is_enabled().then(|| {
         vlie_common::phase_spans::phase_times()
             .into_iter()
@@ -120,6 +180,7 @@ fn metrics(state: &ServerState) -> Metrics {
             .map(|count| (count.name.to_owned(), count.value))
             .collect(),
         phase_times_ms,
+        memory,
     }
 }
 
@@ -142,5 +203,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 |db, document, _| Some(format!("{:#?}", document.syntax().declarations(db).0)),
             )
         })
-        .request::<MetricsRequest, _>(|state, _| std::future::ready(Ok(metrics(state))));
+        .request::<MetricsRequest, _>(|state, params| {
+            std::future::ready(Ok(metrics(state, params.as_ref())))
+        });
 }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The benchmarks: time and memory measured locally, never on CI (ADR-0406).
+//! Local benchmarks and the reference workspace memory gate.
 //! Run them through `cargo xtask bench`, which forwards its arguments here
 //! (ADR-0408).
 
@@ -32,7 +32,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Measure time and memory locally: `check`, `edit`, `parse` and `compare`.
+    /// Run benchmarks or the reference workspace memory gate.
     Bench(bench::BenchArgs),
 }
 

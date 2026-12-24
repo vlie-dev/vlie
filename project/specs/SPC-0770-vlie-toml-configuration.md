@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-3300,
@@ -112,7 +112,7 @@ The four severity words match LSP's `DiagnosticSeverity` levels (`SPC-0230`). `"
 | `jobs`         | `usize` | `0`     | Analysis worker count (`0` auto-detects); overridden by `--jobs` and `VLIE_JOBS` (`SPC-0750`).                                                                                                                                                                                                                                                                                           |
 | `memo_scale`   | `usize` | `1`     | Multiplier on query LRU memo capacities (`vlie_common::memo_capacity`, `REQ-3309`). `0` is clamped to `1` (`scale.max(1)`, unlike `diet_trees = 0`, which disables eviction). At `memo_scale = 1` up to 16 workers, skipping `set_lru_capacity` avoids ~9.8M Salsa allocations from re-asserting declared caps; above 16 workers, the pool-derived term raises capacities automatically. |
 | `diet_trees`   | `usize` | `1024`  | LRU cap on retained diet CSTs for closed files (`0` keeps all); overrides the pool-derived diet-tree capacity (`REQ-9897`).                                                                                                                                                                                                                                                              |
-| `memory_limit` | `usize` | `4096`  | Resident memory threshold in MiB with all documents closed. The server releases idle index pages before deciding whether to rebuild. A rebuild that leaves RSS above the threshold delays another rebuild until RSS grows by an eighth of the threshold. Zero disables the check.                                                                                                        |
+| `memory_limit` | `usize` | `476`   | Resident memory limit in MiB. The server releases idle index pages at three quarters of the limit with documents open. With documents closed, it can also rebuild above the limit. Zero disables both RSS checks (`SPC-0260`).                                                                                                                                                           |
 
 #### `[extensions]`
 

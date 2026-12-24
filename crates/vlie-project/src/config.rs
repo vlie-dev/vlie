@@ -69,7 +69,7 @@ pub struct AnalysisSection {
     /// the memory of closed files and costs only a reparse when a dropped
     /// tree is needed again (REQ-9897).
     pub diet_trees: Option<usize>,
-    /// Closed-file resident memory threshold in MiB. Zero disables it.
+    /// Language-server resident memory limit in MiB. Zero disables the RSS checks.
     pub memory_limit: Option<usize>,
 }
 
