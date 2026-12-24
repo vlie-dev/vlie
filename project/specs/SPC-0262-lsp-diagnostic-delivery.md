@@ -58,7 +58,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ```mermaid
 flowchart LR
- ANA["vlie_analysis driver & compilation_diagnostics"] --> DIAG["vlie_lsp::diagnostics (file_diagnostics_from_reports, compilation_reports)"]
+ ANA["vlie_analysis driver & compilation_diagnostics"] --> DIAG["vlie_lsp::diagnostics (file_diagnostics_from_reports, descriptor_reports)"]
  DIAG --> PULL["Pull mode (textDocument/diagnostic, workspace/diagnostic)"]
  DIAG --> PUSH["Push mode (200 ms debounced publishDiagnostics)"]
  REF["vlie_lsp::refresh (50 ms coalesce)"] --> PULL
@@ -260,6 +260,22 @@ flowchart LR
   through `window/showMessage` once per active fault in both delivery
   modes. `-Werror` (`J33002`) is intentionally omitted because delivery
   does not evaluate compilation-wide warning totals.
+- **Stale-model diagnostic (`staleness.rs`,
+  `diagnostics.rs::descriptor_reports`, `REQ-1132`)**: A
+  `"model freshness"` disk job computes each workspace folder's
+  `check_model` (`SPC-0160`) when indexing installs a scan, when a path
+  its build inputs cover changes (`SPC-0266`), and when a sync ends
+  without reloading. Delivery publishes `J33063` with an empty range at
+  `0:0` on each anchor of a stale folder, beside any compilation
+  diagnostic of that file, in push, document pull and workspace pull. A
+  file that stops being a build file with something on it gets an empty
+  report: push clears what it published there, and a workspace pull
+  answers empty for a file the client holds a result for that it no
+  longer reports. A client holds one list per file, so while a build
+  file is open, or closed with source diagnostics still rechecked, such
+  as a `build.gradle.kts`, its one report holds both its source
+  diagnostics and what goes on it as a build file. Closing a build file
+  schedules a publication of the latter again.
 
 ## Failure paths
 

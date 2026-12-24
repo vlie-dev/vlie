@@ -1739,6 +1739,44 @@ fn check_watch_honors_min_severity() {
     assert!(batch.iter().all(|d| d["severity"] == "error"), "{batch:?}");
 }
 
+/// REQ-1132: a watch of a stale model reports it in the initial report only,
+/// and `--no-sync` starts no build for it.
+#[cfg(unix)]
+#[test]
+fn check_watch_reports_a_stale_model_once() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let a = root.join("A.java");
+    std::fs::write(&a, "class A { boolean bad = 1; }\n").unwrap();
+    let build = root.join("build.gradle");
+    std::fs::write(&build, "plugins { id 'java' }\n").unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(&wrapper, "#!/bin/sh\ntouch ran.marker\n").unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut model: vlie_project::ProjectConfig = serde_json::from_str(
+        r#"{"version":2,"build_system":"gradle","modules":[{"id":":app","path":".",
+            "source_roots":[{"path":".","kind":"source","language":"java"}]}]}"#,
+    )
+    .unwrap();
+    model.build_files = Some(vlie_project::collect_build_file_hashes(root, Some(&model)));
+    vlie_project::write_project_config(root, &model).unwrap();
+    std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
+
+    let stale = |d: &&serde_json::Value| d["code"] == "J33063";
+    let watch = Watch::start(root, &["--no-sync"]);
+    let initial = watch.drain();
+    assert_eq!(initial.iter().filter(stale).count(), 1, "{initial:?}");
+
+    std::fs::write(&a, "class A { boolean bad = 1; int more; }\n").unwrap();
+    let first = watch.next().expect("the batch reports the error");
+    let mut batch = vec![first];
+    batch.extend(watch.drain());
+    assert_eq!(batch.iter().filter(stale).count(), 0, "{batch:?}");
+    assert!(!root.join("ran.marker").exists());
+}
+
 /// REQ-3210: `--file` limits a watch's initial report and each change batch
 /// to that file, however many others change.
 #[test]

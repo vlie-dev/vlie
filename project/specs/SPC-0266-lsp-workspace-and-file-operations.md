@@ -162,19 +162,37 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   registers watchers (replacing any prior registration under
   `"vlie:watched-files"`) for `**/*.{java,kt,kts}`, build files
   (`build.gradle`, `build.gradle.kts`, `settings.gradle`,
-  `settings.gradle.kts`, `pom.xml`), `**/.vlie.toml`, and extension
-  config files. Clients supporting relative patterns receive
-  folder-relative globs and explicit relative watchers for covered
-  external configurations. Other clients receive glob patterns including
-  the paths of covered external configurations.
+  `settings.gradle.kts`, `pom.xml`), the other inputs a sync
+  conventionally reads (`*.gradle`, `*.versions.toml`,
+  `gradle.properties`, `gradle-wrapper.properties`, `maven.config`,
+  `extensions.xml`, everything under `buildSrc/`), the published model
+  `.vlie/project.json`, `**/.vlie.toml`, and extension config files.
+  Clients supporting relative patterns receive folder-relative globs and
+  explicit relative watchers for covered external configurations. Other
+  clients receive glob patterns including the paths of covered external
+  configurations.
 - **Native fallback watcher**: When the client does not support dynamic
   watcher registration, `watch_natively` starts
   `vlie_vfs::NativeWatcher::forwarding` over all workspace roots and
-  external imported extension config files, excluding `.git` and
-  `.vlie`. For an external project configuration it watches the parent
-  directory non-recursively, forwarding that file's events even when the
-  file is deleted and recreated. Sibling events outside the workspace
-  pass only if they name another covered configuration.
+  external imported extension config files, excluding `.git` and every
+  `.vlie` path but the published model. For an external project
+  configuration it watches the parent directory non-recursively,
+  forwarding that file's events even when the file is deleted and
+  recreated. Sibling events outside the workspace pass only if they name
+  another covered configuration.
+- **Build inputs (`watch_inputs`, `REQ-1132`)**: Each freshness check
+  returns the folder's `BuildInputs` (`SPC-0160`), which name files of
+  any name and places outside the folders. The server covers what the
+  standing patterns miss: a client registers again with a watcher for
+  each such file and for each build directory outside the folders, and
+  the native watcher watches them, arming the files again after each
+  check because an editor that replaces a file ends its watch. When the
+  covered set changes, every folder is checked once more, so a change
+  made before the watch began is seen. A reported path triggers a check
+  of every folder whose inputs it affects (`staleness::changed`): an
+  input file, a directory that holds one, or a new build file or
+  directory in a build tree. Watched-file events and the `didCreate`,
+  `didRename` and `didDelete` file operations all go through it.
 - **Watch before the walk (`REQ-8633`)**: `ServerState::index` calls
   `watch::begin` before it starts the source scan, so the client's
   watchers are registered, or the native watcher runs, and the disk

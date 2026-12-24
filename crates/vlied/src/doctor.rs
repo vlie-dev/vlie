@@ -9,9 +9,8 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Value, json};
 use vlie::cli::OutputFormat;
-use vlie_project::sync::{
-    Launcher, LauncherInspection, LauncherJvm, ModelFreshness, ModelInspection,
-};
+use vlie_project::Freshness;
+use vlie_project::sync::{Launcher, LauncherInspection, LauncherJvm, ModelInspection};
 use vlie_project::{BuildSystem, ProjectConfig};
 use vlie_stubs::{JdkSource, check_jdk_readable, inspect_jdk};
 
@@ -417,7 +416,7 @@ fn trust(root: &Path) -> Section {
 }
 
 fn model_section(inspection: &ModelInspection) -> Section {
-    let (status, summary, freshness, hint, error) = match (&inspection.model, inspection.freshness)
+    let (status, summary, freshness, hint, error) = match (&inspection.model, &inspection.freshness)
     {
         (Err(error), _) => (
             Status::Error,
@@ -433,14 +432,14 @@ fn model_section(inspection: &ModelInspection) -> Section {
             Some("Run vlie sync in a trusted workspace to write the model."),
             None,
         ),
-        (_, Some(ModelFreshness::Stale)) => (
+        (_, Some(Freshness::Stale { .. })) => (
             Status::Warning,
             "Model is stale.",
             "stale",
             Some("Run vlie sync in a trusted workspace to refresh the model."),
             None,
         ),
-        (_, Some(ModelFreshness::Unrecorded)) => (
+        (_, Some(Freshness::Unknown)) => (
             Status::Warning,
             "Model has no recorded build-file hashes.",
             "unrecorded",

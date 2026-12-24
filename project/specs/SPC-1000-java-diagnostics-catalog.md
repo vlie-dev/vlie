@@ -22,11 +22,11 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                              |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **691** total (**546** `Error`, **142** `Warning`, **1** `Information`, **2** `Hint`): 674 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                           |
-| Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes |
-| Emitting crates               | `vlie-parser` (lexer, parser, CST syntax analysis, version gates), `vlie-resolve` (import map, name resolution), `vlie-infer` (type inference, call resolution), `vlie-cfg` (control flow, dataflow, exhaustiveness), `vlie-analysis` (semantic analysis, JPMS module graph, compilation options, class-file checks, extension diagnostics, panic and depth recovery)              |
+| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implemented codes (`kind.rs`) | **692** total (**546** `Error`, **142** `Warning`, **2** `Information`, **2** `Hint`): 675 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                                                                                                              |
+| Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes                                                                                    |
+| Emitting crates               | `vlie-parser` (lexer, parser, CST syntax analysis, version gates), `vlie-resolve` (import map, name resolution), `vlie-infer` (type inference, call resolution), `vlie-cfg` (control flow, dataflow, exhaustiveness), `vlie-analysis` (semantic analysis, JPMS module graph, compilation options, class-file checks, extension diagnostics, panic and depth recovery); `J33063` alone comes from the `vlie` CLI and `vlie-lsp`, on `vlie-project`'s freshness verdict |
 
 All 29 populated compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`,
 `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50`
@@ -64,8 +64,10 @@ scheme lives in `SPC-0780`.
   null-safety type system of its own (`REQ-9743`).
 - Every built-in Java diagnostic is defined once in the `diagnostics!`
   table in `crates/vlie-common/src/diagnostics/kind.rs`.
-- Each Java diagnostic is emitted inside its stage's existing memoized
-  per-file query (`syntax_diagnostics`, `resolution_diagnostics`,
+- Apart from `J33063`, the project-model notice the CLI and the language
+  server emit on build files outside any query (`SPC-0160`), each Java
+  diagnostic is emitted inside its stage's existing memoized per-file
+  query (`syntax_diagnostics`, `resolution_diagnostics`,
   `type_diagnostics`, `flow_diagnostics`, or `semantic_diagnostics`),
   reading facts owned by other layers through their memoized queries
   without recomputation and returning owned data only (never a `rowan`
@@ -80,8 +82,9 @@ scheme lives in `SPC-0780`.
   against the recorded fixture verdicts.
 - Every Java descriptor states its compiler counterpart explicitly in
   `kind.rs` (`REQ-3417`): 671 descriptors map to `Counterpart::Javac`,
-  and 20 descriptors map to `Counterpart::VlieOnly` — `J33058`,
+  and 21 descriptors map to `Counterpart::VlieOnly` — `J33058`,
   `J33061`, and `J33062` (Vlie-only warnings in compilation theme `33`),
+  `J33063` (the stale project-model notice in theme `33`),
   `J43001`–`J43006` in advisory theme `43`, `J54001`–`J54006` in
   advisory theme `54`, `J50001` (`UnusedImport`), `J50002`
   (`UnusedLocalVariable`) and `J50003` (`DeadStore`) in advisory theme
@@ -123,70 +126,70 @@ counterpart), with Vlie-only compilation advisories `J33058`, `J33061`,
 and `J33062` in theme `33`. Themes `16`, `17`, `18`, `26`, and `64` are
 Kotlin-only and have no Java members.
 
-| `MM` | Theme                                | Kind          | Spec       | Implemented codes (`kind.rs`)    |
-| ---- | ------------------------------------ | ------------- | ---------- | -------------------------------- |
-| `00` | Lexical                              | compiler rule | `SPC-1020` | 29 (27 `Error`, 2 `Warning`)     |
-| `01` | Syntax                               | compiler rule | `SPC-1040` | 101 (100 `Error`, 1 `Warning`)   |
-| `02` | Modifiers and declaration shape      | compiler rule | `SPC-1060` | 17 (16 `Error`, 1 `Warning`)     |
-| `03` | Imports and packages                 | compiler rule | `SPC-1080` | 6 (6 `Error`)                    |
-| `04` | Visibility and access                | compiler rule | `SPC-1100` | 12 (11 `Error`, 1 `Warning`)     |
-| `05` | Redeclaration and conflicts          | compiler rule | `SPC-1120` | 16 (15 `Error`, 1 `Warning`)     |
-| `06` | Resolution                           | compiler rule | `SPC-1140` | 10 (10 `Error`)                  |
-| `07` | Context and receivers                | compiler rule | `SPC-1160` | 19 (17 `Error`, 2 `Warning`)     |
-| `08` | Type compatibility                   | compiler rule | `SPC-1180` | 43 (42 `Error`, 1 `Warning`)     |
-| `09` | Generics and type arguments          | compiler rule | `SPC-1200` | 21 (12 `Error`, 9 `Warning`)     |
-| `10` | Type inference                       | compiler rule | `SPC-1220` | 8 (8 `Error`)                    |
-| `11` | Call application                     | compiler rule | `SPC-1240` | 17 (15 `Error`, 2 `Warning`)     |
-| `12` | Nullability                          | compiler rule | `SPC-1260` | 0 (no Java members, `REQ-9743`)  |
-| `13` | Overriding and inheritance           | compiler rule | `SPC-1280` | 30 (25 `Error`, 5 `Warning`)     |
-| `14` | Class-kind semantics                 | compiler rule | `SPC-1300` | 39 (39 `Error`)                  |
-| `15` | Annotations                          | compiler rule | `SPC-1320` | 44 (41 `Error`, 3 `Warning`)     |
-| `19` | Control-flow jumps                   | compiler rule | `SPC-1340` | 9 (8 `Error`, 1 `Warning`)       |
-| `20` | Reachability and returns             | compiler rule | `SPC-1360` | 8 (7 `Error`, 1 `Warning`)       |
-| `21` | Definite assignment and finality     | compiler rule | `SPC-1380` | 10 (10 `Error`)                  |
-| `22` | Exhaustiveness                       | compiler rule | `SPC-1400` | 19 (19 `Error`)                  |
-| `23` | Exceptions                           | compiler rule | `SPC-1420` | 10 (8 `Error`, 2 `Warning`)      |
-| `24` | Initialization and construction      | compiler rule | `SPC-1440` | 15 (11 `Error`, 4 `Warning`)     |
-| `25` | Modules / JPMS                       | compiler rule | `SPC-1460` | 47 (35 `Error`, 12 `Warning`)    |
-| `27` | Language-version and feature gates   | compiler rule | `SPC-1480` | 24 (17 `Error`, 7 `Warning`)     |
-| `28` | Documentation comment syntax         | compiler rule | `SPC-1828` | 22 (18 `Error`, 4 `Warning`)     |
-| `29` | Unused and redundant code warnings   | compiler rule | `SPC-1829` | 6 (6 `Warning`)                  |
-| `30` | Deprecation and opt-in               | compiler rule | `SPC-1830` | 5 (1 `Error`, 4 `Warning`)       |
-| `31` | Serialization rules                  | compiler rule | `SPC-1831` | 19 (19 `Warning`)                |
-| `32` | Suspicious construct warnings        | compiler rule | `SPC-1832` | 6 (6 `Warning`)                  |
-| `33` | Compilation                          | compiler rule | `SPC-1833` | 62 (26 `Error`, 36 `Warning`)    |
-| `40` | Equality and comparison              | advisory      | —          | 0                                |
-| `41` | Numeric pitfalls                     | advisory      | —          | 0                                |
-| `42` | Strings, formats and patterns        | advisory      | —          | 0                                |
-| `43` | Collections, arrays and optionals    | advisory      | `SPC-1843` | 6 (5 `Warning`, 1 `Hint`)        |
-| `44` | Control flow and conditions          | advisory      | —          | 0                                |
-| `45` | Ignored results and API misuse       | advisory      | —          | 0                                |
-| `46` | Nullness                             | advisory      | —          | 0                                |
-| `47` | Shadowing and hiding                 | advisory      | —          | 0                                |
-| `48` | Inheritance and initialization order | advisory      | —          | 0                                |
-| `49` | Exception handling                   | advisory      | —          | 0                                |
-| `50` | Unused code                          | advisory      | `SPC-1850` | 3 (2 `Warning`, 1 `Information`) |
-| `51` | Redundant declarations               | advisory      | —          | 0                                |
-| `52` | Redundant syntax and qualifiers      | advisory      | —          | 0                                |
-| `53` | Simplifiable expressions             | advisory      | —          | 0                                |
-| `54` | Simplifiable library calls           | advisory      | `SPC-1854` | 6 (5 `Warning`, 1 `Hint`)        |
-| `60` | Naming conventions                   | advisory      | —          | 0                                |
-| `61` | Formatting and declaration style     | advisory      | —          | 0                                |
-| `62` | Discouraged constructs               | advisory      | —          | 0                                |
-| `63` | Idiomatic alternatives               | advisory      | —          | 0                                |
-| `70` | Performance                          | advisory      | —          | 0                                |
-| `71` | Concurrency                          | advisory      | —          | 0                                |
-| `72` | Resources                            | advisory      | —          | 0                                |
-| `73` | Serialization                        | advisory      | —          | 0                                |
-| `74` | Security                             | advisory      | —          | 0                                |
-| `80` | Legacy API migration                 | advisory      | —          | 0                                |
-| `81` | Platform and API usage               | advisory      | —          | 0                                |
-| `82` | Documentation comments               | advisory      | —          | 0                                |
-| `83` | Design                               | advisory      | —          | 0                                |
+| `MM` | Theme                                | Kind          | Spec       | Implemented codes (`kind.rs`)                  |
+| ---- | ------------------------------------ | ------------- | ---------- | ---------------------------------------------- |
+| `00` | Lexical                              | compiler rule | `SPC-1020` | 29 (27 `Error`, 2 `Warning`)                   |
+| `01` | Syntax                               | compiler rule | `SPC-1040` | 101 (100 `Error`, 1 `Warning`)                 |
+| `02` | Modifiers and declaration shape      | compiler rule | `SPC-1060` | 17 (16 `Error`, 1 `Warning`)                   |
+| `03` | Imports and packages                 | compiler rule | `SPC-1080` | 6 (6 `Error`)                                  |
+| `04` | Visibility and access                | compiler rule | `SPC-1100` | 12 (11 `Error`, 1 `Warning`)                   |
+| `05` | Redeclaration and conflicts          | compiler rule | `SPC-1120` | 16 (15 `Error`, 1 `Warning`)                   |
+| `06` | Resolution                           | compiler rule | `SPC-1140` | 10 (10 `Error`)                                |
+| `07` | Context and receivers                | compiler rule | `SPC-1160` | 19 (17 `Error`, 2 `Warning`)                   |
+| `08` | Type compatibility                   | compiler rule | `SPC-1180` | 43 (42 `Error`, 1 `Warning`)                   |
+| `09` | Generics and type arguments          | compiler rule | `SPC-1200` | 21 (12 `Error`, 9 `Warning`)                   |
+| `10` | Type inference                       | compiler rule | `SPC-1220` | 8 (8 `Error`)                                  |
+| `11` | Call application                     | compiler rule | `SPC-1240` | 17 (15 `Error`, 2 `Warning`)                   |
+| `12` | Nullability                          | compiler rule | `SPC-1260` | 0 (no Java members, `REQ-9743`)                |
+| `13` | Overriding and inheritance           | compiler rule | `SPC-1280` | 30 (25 `Error`, 5 `Warning`)                   |
+| `14` | Class-kind semantics                 | compiler rule | `SPC-1300` | 39 (39 `Error`)                                |
+| `15` | Annotations                          | compiler rule | `SPC-1320` | 44 (41 `Error`, 3 `Warning`)                   |
+| `19` | Control-flow jumps                   | compiler rule | `SPC-1340` | 9 (8 `Error`, 1 `Warning`)                     |
+| `20` | Reachability and returns             | compiler rule | `SPC-1360` | 8 (7 `Error`, 1 `Warning`)                     |
+| `21` | Definite assignment and finality     | compiler rule | `SPC-1380` | 10 (10 `Error`)                                |
+| `22` | Exhaustiveness                       | compiler rule | `SPC-1400` | 19 (19 `Error`)                                |
+| `23` | Exceptions                           | compiler rule | `SPC-1420` | 10 (8 `Error`, 2 `Warning`)                    |
+| `24` | Initialization and construction      | compiler rule | `SPC-1440` | 15 (11 `Error`, 4 `Warning`)                   |
+| `25` | Modules / JPMS                       | compiler rule | `SPC-1460` | 47 (35 `Error`, 12 `Warning`)                  |
+| `27` | Language-version and feature gates   | compiler rule | `SPC-1480` | 24 (17 `Error`, 7 `Warning`)                   |
+| `28` | Documentation comment syntax         | compiler rule | `SPC-1828` | 22 (18 `Error`, 4 `Warning`)                   |
+| `29` | Unused and redundant code warnings   | compiler rule | `SPC-1829` | 6 (6 `Warning`)                                |
+| `30` | Deprecation and opt-in               | compiler rule | `SPC-1830` | 5 (1 `Error`, 4 `Warning`)                     |
+| `31` | Serialization rules                  | compiler rule | `SPC-1831` | 19 (19 `Warning`)                              |
+| `32` | Suspicious construct warnings        | compiler rule | `SPC-1832` | 6 (6 `Warning`)                                |
+| `33` | Compilation                          | compiler rule | `SPC-1833` | 63 (26 `Error`, 36 `Warning`, 1 `Information`) |
+| `40` | Equality and comparison              | advisory      | —          | 0                                              |
+| `41` | Numeric pitfalls                     | advisory      | —          | 0                                              |
+| `42` | Strings, formats and patterns        | advisory      | —          | 0                                              |
+| `43` | Collections, arrays and optionals    | advisory      | `SPC-1843` | 6 (5 `Warning`, 1 `Hint`)                      |
+| `44` | Control flow and conditions          | advisory      | —          | 0                                              |
+| `45` | Ignored results and API misuse       | advisory      | —          | 0                                              |
+| `46` | Nullness                             | advisory      | —          | 0                                              |
+| `47` | Shadowing and hiding                 | advisory      | —          | 0                                              |
+| `48` | Inheritance and initialization order | advisory      | —          | 0                                              |
+| `49` | Exception handling                   | advisory      | —          | 0                                              |
+| `50` | Unused code                          | advisory      | `SPC-1850` | 3 (2 `Warning`, 1 `Information`)               |
+| `51` | Redundant declarations               | advisory      | —          | 0                                              |
+| `52` | Redundant syntax and qualifiers      | advisory      | —          | 0                                              |
+| `53` | Simplifiable expressions             | advisory      | —          | 0                                              |
+| `54` | Simplifiable library calls           | advisory      | `SPC-1854` | 6 (5 `Warning`, 1 `Hint`)                      |
+| `60` | Naming conventions                   | advisory      | —          | 0                                              |
+| `61` | Formatting and declaration style     | advisory      | —          | 0                                              |
+| `62` | Discouraged constructs               | advisory      | —          | 0                                              |
+| `63` | Idiomatic alternatives               | advisory      | —          | 0                                              |
+| `70` | Performance                          | advisory      | —          | 0                                              |
+| `71` | Concurrency                          | advisory      | —          | 0                                              |
+| `72` | Resources                            | advisory      | —          | 0                                              |
+| `73` | Serialization                        | advisory      | —          | 0                                              |
+| `74` | Security                             | advisory      | —          | 0                                              |
+| `80` | Legacy API migration                 | advisory      | —          | 0                                              |
+| `81` | Platform and API usage               | advisory      | —          | 0                                              |
+| `82` | Documentation comments               | advisory      | —          | 0                                              |
+| `83` | Design                               | advisory      | —          | 0                                              |
 
 Outside the numbered themes, the internal band (`90`) holds 2 `Error`
 codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the
-total in `crates/vlie-common/src/diagnostics/kind.rs` to **691** Java
+total in `crates/vlie-common/src/diagnostics/kind.rs` to **692** Java
 descriptors.
 
 ### Compiler parity
@@ -351,11 +354,11 @@ their severity and lint category explicitly.
 
 ## Failure paths
 
-- **Counterpart coverage**: All 691 Java descriptors carry an explicit
-  counterpart — 671 `Counterpart::Javac` descriptors and 20
+- **Counterpart coverage**: All 692 Java descriptors carry an explicit
+  counterpart — 671 `Counterpart::Javac` descriptors and 21
   `Counterpart::VlieOnly` descriptors (`J33058`, `J33061`, `J33062`,
-  `J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `J90001`,
-  `J90002`).
+  `J33063`, `J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`,
+  `J90001`, `J90002`).
 - **Permanent sequence holes**: Retired or unused numbers—including
   `J00020`, `J00023`, `J00025`, `J00026`, `J01013`, `J01014`, `J01055`,
   `J01067`, `J01074`, `J01096`, `J03004`, `J08035`–`J08039`, `J14007`,

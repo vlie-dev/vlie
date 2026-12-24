@@ -5,11 +5,12 @@
 //! model stale, which tool syncs it again, and what a failed sync leaves.
 
 use std::fs;
+use std::path::PathBuf;
 
 use vlie_project::{
-    BuildSystemOverride, ModelSyncOutcome, ProjectConfig, SyncCheckMode, SyncError,
-    collect_build_file_hashes, ensure_model_current, load_project_config, sync,
-    write_project_config,
+    BuildSystemOverride, Freshness, ModelSyncOutcome, ProjectConfig, SyncCheckMode, SyncError,
+    check_model, collect_build_file_hashes, ensure_model_current, load_project_config,
+    model_freshness, stale_anchors, sync, write_project_config,
 };
 
 use crate::support::{
@@ -148,7 +149,9 @@ fn ensure_model_current_handles_unsynced_legacy_stale_failed_and_no_sync() {
     );
     assert_eq!(
         ensure_model_current(root, &options, SyncCheckMode::NoSync).unwrap(),
-        ModelSyncOutcome::Skipped
+        ModelSyncOutcome::Skipped(Freshness::Stale {
+            changed: vec![root.join("build.gradle.kts")]
+        })
     );
     assert_eq!(line_count(&runs), 1);
 
@@ -159,14 +162,17 @@ fn ensure_model_current_handles_unsynced_legacy_stale_failed_and_no_sync() {
 
     // A broken build fails once; the second check answers from the record.
     workspace.write("build.gradle.kts", "BROKEN\n");
-    let ModelSyncOutcome::SyncFailed { error } = check(&workspace) else {
+    let ModelSyncOutcome::SyncFailed { error, .. } = check(&workspace) else {
         panic!("the broken build's sync must fail");
     };
     assert!(error.contains("broken script"), "{error}");
     assert_eq!(line_count(&runs), 3);
     assert_eq!(
         check(&workspace),
-        ModelSyncOutcome::FailedSyncCached { error }
+        ModelSyncOutcome::FailedSyncCached {
+            error,
+            stale: vec![root.join("build.gradle.kts")]
+        }
     );
     assert_eq!(line_count(&runs), 3);
     // The last synced model stays on disk.
@@ -195,12 +201,18 @@ fn first_sync_reuses_failure_until_build_files_change() {
     let check =
         || ensure_model_current(root, &options, SyncCheckMode::AutoSyncIncludingFirst).unwrap();
 
-    let ModelSyncOutcome::SyncFailed { error } = check() else {
+    let ModelSyncOutcome::SyncFailed { error, .. } = check() else {
         panic!("the first sync must report the build failure");
     };
     assert!(error.contains("broken script"), "{error}");
     assert!(load_project_config(root).unwrap().is_none());
-    assert_eq!(check(), ModelSyncOutcome::FailedSyncCached { error });
+    assert_eq!(
+        check(),
+        ModelSyncOutcome::FailedSyncCached {
+            error,
+            stale: Vec::new()
+        }
+    );
     assert_eq!(line_count(&runs), 1);
 
     workspace.write("build.gradle.kts", "plugins { java }\n");
@@ -236,7 +248,7 @@ fn a_broken_pom_fails_once_with_mavens_reason_and_keeps_the_last_model() {
     assert_eq!(check(&workspace), ModelSyncOutcome::Current);
 
     workspace.write("pom.xml", "<project>BROKEN\n");
-    let ModelSyncOutcome::SyncFailed { error } = check(&workspace) else {
+    let ModelSyncOutcome::SyncFailed { error, .. } = check(&workspace) else {
         panic!("a sync Maven reported nothing for must fail");
     };
     assert!(
@@ -250,7 +262,10 @@ fn a_broken_pom_fails_once_with_mavens_reason_and_keeps_the_last_model() {
 
     assert_eq!(
         check(&workspace),
-        ModelSyncOutcome::FailedSyncCached { error }
+        ModelSyncOutcome::FailedSyncCached {
+            error,
+            stale: vec![root.join("pom.xml")]
+        }
     );
     assert_eq!(
         line_count(&runs),
@@ -350,7 +365,7 @@ fn a_failure_that_cannot_be_recorded_is_reported_with_the_reason() {
     );
     workspace.write("build.gradle.kts", "plugins { java }\n// broken\n");
 
-    let ModelSyncOutcome::SyncFailed { error } = check(&workspace) else {
+    let ModelSyncOutcome::SyncFailed { error, .. } = check(&workspace) else {
         panic!("the broken build's sync must fail");
     };
     assert!(error.contains("broken script"), "{error}");
@@ -362,7 +377,7 @@ fn a_failure_that_cannot_be_recorded_is_reported_with_the_reason() {
 
     // With the record still unwritable, no build starts, and the check says
     // why instead of failing the same way in silence.
-    let ModelSyncOutcome::SyncFailed { error } = check(&workspace) else {
+    let ModelSyncOutcome::SyncFailed { error, .. } = check(&workspace) else {
         panic!("a sync that can't record its run must fail");
     };
     assert!(
@@ -399,4 +414,202 @@ fn a_failure_that_cannot_be_recorded_is_reported_with_the_reason() {
         ModelSyncOutcome::FailedSyncCached { .. }
     ));
     assert_eq!(line_count(&runs), 3);
+}
+
+/// A model recording the hashes of `workspace`'s build files now.
+fn recorded(workspace: &Workspace) -> ProjectConfig {
+    recorded_at(&workspace.root)
+}
+
+/// A model recording the hashes of the build files of `root` now.
+fn recorded_at(root: &std::path::Path) -> ProjectConfig {
+    let mut model: ProjectConfig =
+        serde_json::from_str(EMPTY_GRADLE_MODEL).expect("the empty model parses");
+    model.build_files = Some(collect_build_file_hashes(root, Some(&model)));
+    model
+}
+
+/// REQ-1132: a model is current until a build file is edited, added or
+/// removed, and names each such file.
+#[test]
+fn a_model_is_stale_once_a_build_file_is_edited_added_or_removed() {
+    let workspace = Workspace::new();
+    let root = &workspace.root;
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    workspace.write("gradle.properties", "a=b\n");
+    let model = recorded(&workspace);
+    assert_eq!(model_freshness(root, &model), Freshness::Current);
+
+    workspace.write("build.gradle.kts", "plugins { application }\n");
+    workspace.write("settings.gradle.kts", "rootProject.name = \"a\"\n");
+    fs::remove_file(root.join("gradle.properties")).unwrap();
+    let changed: Vec<PathBuf> = [
+        "build.gradle.kts",
+        "gradle.properties",
+        "settings.gradle.kts",
+    ]
+    .map(|name| root.join(name))
+    .into();
+    let freshness = model_freshness(root, &model);
+    assert_eq!(freshness, Freshness::Stale { changed });
+    assert_eq!(
+        stale_anchors(root, freshness.changed()),
+        ["build.gradle.kts", "settings.gradle.kts"].map(|name| root.join(name)),
+        "a removed file holds no diagnostic"
+    );
+}
+
+/// REQ-1132: when every change is a removal, the diagnostic goes on the
+/// root's build descriptor, or on the model where the build is gone.
+#[test]
+fn a_removal_is_anchored_at_the_root_descriptor() {
+    let workspace = Workspace::new();
+    let root = &workspace.root;
+    let gone = [root.join("gradle.properties")];
+    assert_eq!(
+        stale_anchors(root, &gone),
+        [root.join(".vlie/project.json")]
+    );
+    workspace.write("build.gradle", "plugins { id 'java' }\n");
+    assert_eq!(stale_anchors(root, &gone), [root.join("build.gradle")]);
+    assert!(stale_anchors(root, &[]).is_empty());
+}
+
+/// REQ-1132: a model without hashes is stale when a build file is newer than
+/// its sync time, and nothing is known without one.
+#[test]
+fn a_legacy_model_is_compared_by_modification_time() {
+    let workspace = Workspace::new();
+    let root = &workspace.root;
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    let mut model: ProjectConfig = serde_json::from_str(EMPTY_GRADLE_MODEL).unwrap();
+    assert_eq!(model_freshness(root, &model), Freshness::Unknown);
+
+    model.synced_at = Some("2999-01-01T00:00:00Z".into());
+    assert_eq!(model_freshness(root, &model), Freshness::Current);
+
+    model.synced_at = Some("2000-01-01T00:00:00.123456789Z".into());
+    assert_eq!(
+        model_freshness(root, &model),
+        Freshness::Stale {
+            changed: vec![root.join("build.gradle.kts")]
+        }
+    );
+}
+
+/// REQ-1132, REQ-0756: `--no-sync` reports a stale model in an untrusted
+/// workspace, and runs no build and takes no lock.
+#[test]
+fn no_sync_reports_a_stale_model_without_running_a_build() {
+    let workspace = Workspace::new();
+    let root = &workspace.root;
+    let runs = root.join("sync-count.txt");
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    gradle_wrapper(root, &runs, "", EMPTY_GRADLE_MODEL);
+    let no_sync = || {
+        ensure_model_current(root, &workspace.options(), SyncCheckMode::NoSync)
+            .expect("`--no-sync` refuses nothing")
+    };
+    assert_eq!(no_sync(), ModelSyncOutcome::Skipped(Freshness::Unknown));
+    assert!(no_sync().stale_build_files().is_empty());
+
+    write_project_config(root, &recorded(&workspace)).unwrap();
+    assert_eq!(no_sync(), ModelSyncOutcome::Skipped(Freshness::Current));
+
+    workspace.write("build.gradle.kts", "plugins { application }\n");
+    assert_eq!(
+        no_sync().stale_build_files(),
+        [root.join("build.gradle.kts")]
+    );
+    assert_eq!(line_count(&runs), 0);
+    assert!(!root.join(".vlie/sync.lock").exists());
+}
+
+/// REQ-1132: a check that waited while another sync published a model, and
+/// then finds its own build failing, names what differs from that model, not
+/// from the one it read first.
+#[test]
+fn a_failure_after_waiting_names_what_changed_since_the_published_model() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    write_script(&root.join("gradlew"), "#!/bin/sh\nexit 1\n");
+    write_project_config(root, &recorded(&workspace)).unwrap();
+    workspace.write("build.gradle.kts", "plugins { application }\n");
+
+    let lock = fs::File::create(root.join(".vlie/sync.lock")).unwrap();
+    lock.lock().unwrap();
+    let outcome = std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| check(&workspace));
+        // Long enough for the check to compare once and wait for the lock.
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        write_project_config(root, &recorded(&workspace)).unwrap();
+        workspace.write("settings.gradle.kts", "rootProject.name = \"a\"\n");
+        lock.unlock().unwrap();
+        waiting.join().unwrap()
+    });
+    assert!(
+        matches!(outcome, ModelSyncOutcome::SyncFailed { .. }),
+        "{outcome:?}"
+    );
+    let settings = [root.join("settings.gradle.kts")];
+    assert_eq!(outcome.stale_build_files(), settings);
+    let cached = check(&workspace);
+    assert!(
+        matches!(cached, ModelSyncOutcome::FailedSyncCached { .. }),
+        "{cached:?}"
+    );
+    assert_eq!(cached.stale_build_files(), settings);
+}
+
+/// REQ-1132: what a watcher must cover are the inputs the hashes are read
+/// from: files of any name, declared files that are missing, and directories
+/// outside the folder.
+#[test]
+fn a_change_to_any_build_input_is_recognized() {
+    let workspace = Workspace::new();
+    let root = workspace.root.join("app");
+    let write = |rel: &str, text: &str| workspace.write(rel, text);
+    write(
+        "app/settings.gradle",
+        "includeBuild('../shared')\n\
+         dependencyResolutionManagement { versionCatalogs { \
+         create('c') { from(files('gradle/custom-deps.toml')) } } }\n",
+    );
+    write("app/build.gradle", "apply from: 'scripts/later.txt'\n");
+    write(
+        "app/pom.xml",
+        "<project><parent><relativePath>../company.xml</relativePath></parent></project>",
+    );
+    write("company.xml", "<project/>");
+    write("shared/build.gradle", "plugins { id 'java' }\n");
+    write("app/buildSrc/src/main/resources/conventions.txt", "1\n");
+    let model = recorded_at(&root);
+    let (_, inputs) = check_model(&root, Some(&model));
+
+    let base = &workspace.root;
+    for input in [
+        "company.xml",
+        // Declared, and not there yet.
+        "app/gradle/custom-deps.toml",
+        "app/scripts/later.txt",
+        "app/buildSrc/src/main/resources/conventions.txt",
+        "app/buildSrc/src/main/resources/added.txt",
+        // A removed or moved directory takes its build files along.
+        "shared",
+        "app/buildSrc",
+        "shared/sub/build.gradle",
+        "app/.vlie/project.json",
+    ] {
+        assert!(inputs.affected_by(&base.join(input)), "{input}");
+    }
+    for other in [
+        "app/src/main/java/App.java",
+        "app/notes.txt",
+        "app/build/tmp/build.gradle",
+        "app/.vlie/sync.lock",
+        "elsewhere/build.gradle",
+    ] {
+        assert!(!inputs.affected_by(&base.join(other)), "{other}");
+    }
 }

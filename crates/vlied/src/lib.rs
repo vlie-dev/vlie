@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use vlie::cli::OutputFormat;
 use vlie_common::counters::WorkCount;
-use vlie_common::{Diagnostic, FileId, Language, Severity};
+use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, Severity};
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
@@ -1196,6 +1196,9 @@ pub struct WatchOptions<'a> {
     pub only: Option<&'a Path>,
     /// The least severe level reported (`--min-severity`).
     pub min_severity: Option<Severity>,
+    /// The build files changed since the last sync, when no sync brought the
+    /// model up to date: the initial batch says the model is stale (REQ-1132).
+    pub stale_build_files: &'a [PathBuf],
 }
 
 /// Writes one batch's rendered diagnostics to `output_path`, or to `stdout`
@@ -1670,6 +1673,37 @@ fn collect_with_timings(
     let mut diagnostics = merge_views(db, vfs, diagnostics);
     diagnostics.extend(compilation);
     Ok((diagnostics, timings))
+}
+
+/// The info diagnostic that the project model of `project_root` is stale
+/// (REQ-1132), on the first of `changed`, the build files changed since the
+/// last sync, that still exists. `None` when none changed, or when
+/// `min_severity` reports nothing as low as information.
+pub fn stale_model_diagnostic(
+    project_root: &Path,
+    changed: &[PathBuf],
+    min_severity: Option<Severity>,
+) -> Option<FileDiagnostic> {
+    let kind = DiagnosticKind::ProjectModelStale;
+    let severity = kind.default_severity();
+    if min_severity.is_some_and(|least| severity > least) {
+        return None;
+    }
+    let anchor = vlie_project::stale_anchors(project_root, changed)
+        .into_iter()
+        .next()?;
+    Some(FileDiagnostic {
+        path: relativize(&anchor, project_root),
+        source: Arc::from(""),
+        language: Language::Java,
+        diagnostic: Diagnostic::of_compilation(kind, []),
+        severity,
+        related: Vec::new(),
+        fixes: Vec::new(),
+        compilations: Vec::new(),
+        partial: false,
+        module: None,
+    })
 }
 
 /// The diagnostics of each build module's compilation as a whole (ADR-0545,
@@ -3511,6 +3545,7 @@ public class MyBundle {
         let watch_err = run_check_watch(
             tmp.path(),
             WatchOptions {
+                stale_build_files: &[],
                 config_path: None,
                 format: OutputFormat::Compact,
                 color: false,
@@ -3588,6 +3623,7 @@ public class MyBundle {
         let result = run_check_watch(
             tmp.path(),
             WatchOptions {
+                stale_build_files: &[],
                 config_path: None,
                 format: OutputFormat::Json,
                 color: false,
@@ -3661,6 +3697,7 @@ public class MyBundle {
         let watch_res = run_check_watch(
             tmp.path(),
             WatchOptions {
+                stale_build_files: &[],
                 config_path: None,
                 format: OutputFormat::Text,
                 color: false,

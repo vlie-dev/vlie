@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use vlie_vfs::{BackgroundScanner, DiskReader, DiskSender, NativeWatcher, ScannerHandle};
 
 use self::session::WatchSession;
-use crate::{Loaded, WatchOptions, emit_watch_output, load, version};
+use crate::{Loaded, WatchOptions, emit_watch_output, load, stale_model_diagnostic, version};
 
 /// Why `vlie check --watch` stopped.
 #[derive(Debug, thiserror::Error)]
@@ -103,9 +103,14 @@ pub fn run_check_watch(
     let (mut session, senders) = WatchSession::new(loaded, project_dir, options.only);
 
     let initial_files = session.scope(&files_indexed);
-    let Some(initial) = session.check(&initial_files, &interrupted)? else {
+    let Some(mut initial) = session.check(&initial_files, &interrupted)? else {
         return Ok(());
     };
+    initial.extend(stale_model_diagnostic(
+        project_dir,
+        options.stale_build_files,
+        options.min_severity,
+    ));
 
     // Arm both change sources before announcing readiness, so an edit right
     // afterward is never missed.
@@ -296,6 +301,7 @@ mod tests {
         std::fs::write(tmp.path().join(".vlie.toml"), "[analysis]\njobs = 3\n").unwrap();
         let threads = |jobs| {
             let options = WatchOptions {
+                stale_build_files: &[],
                 config_path: None,
                 format: vlie::cli::OutputFormat::Text,
                 color: false,

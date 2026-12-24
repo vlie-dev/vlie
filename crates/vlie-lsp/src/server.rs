@@ -279,6 +279,7 @@ pub struct ServerState {
     pub(crate) configuration_requests: u64,
     /// The build syncs in flight, one per folder.
     pub(crate) syncs: crate::sync::Syncs,
+    pub(crate) staleness: crate::staleness::Staleness,
     /// The documents whose text an unfinished change left unknown.
     pub(crate) poisoned: crate::poison::Poisoned,
     /// Unwinds a test's document change after it was applied.
@@ -352,6 +353,7 @@ impl ServerState {
             synced_while_indexing: FxHashSet::default(),
             configuration_requests: 0,
             syncs: crate::sync::Syncs::default(),
+            staleness: crate::staleness::Staleness::default(),
             poisoned: crate::poison::Poisoned::default(),
             #[cfg(test)]
             change_fault: None,
@@ -810,6 +812,7 @@ impl ServerState {
         self.db.set_availability(AvailabilityLevel::FullyParsed);
         self.level_reached();
         self.schedule_open_diagnostics();
+        crate::staleness::refresh(self, roots.clone());
 
         report_step(&progress, total, "loading the classpath");
         let failed = progress.clone();
@@ -1205,6 +1208,7 @@ pub fn register(router: &mut Router<ServerState>) {
     crate::watch::register(router);
     crate::disk_sync::register(router);
     crate::sync::register(router);
+    crate::staleness::register(router);
     crate::executor::register(router);
     crate::refresh::register(router);
     delivery::register(router);

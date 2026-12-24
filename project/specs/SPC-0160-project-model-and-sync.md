@@ -76,11 +76,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                      |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Partially implemented                                                                                                                                                      |
-| Owning crate         | `vlie-project` (`detector.rs`, `convention.rs`, `resolve.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,config,options,tool,hashes,inputs,run,gradle,maven,nested,capture}.rs`) |
-| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-def`, `vlie-analysis`                                                                                                                |
+| Field                | Value                                                                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Partially implemented                                                                                                                                                                             |
+| Owning crate         | `vlie-project` (`detector.rs`, `convention.rs`, `resolve.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,config,options,tool,hashes,freshness,build_inputs,inputs,run,gradle,maven,nested,capture}.rs`) |
+| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-def`, `vlie-analysis`                                                                                                                                       |
 
 ## Scope
 
@@ -136,20 +136,20 @@ vlie check [--no-sync] [<project-dir>]
 Vlie never statically evaluates Gradle or Maven build scripts (REQ-1125)
 and never runs a workspace's build scripts until the user trusts that
 workspace (REQ-0756). Untrusted workspaces never run automatic builds
-(REQ-1126). In a trusted workspace with a synced `.vlie/project.json`
-that records `build_files`, `vlie check` compares xxHash3 build-file
-hashes before answering and runs a locked sync automatically when hashes
-differ unless `--no-sync` is passed (REQ-0678); a trusted Maven or
-Gradle project with a build descriptor and no model uses the same
-automatic sync path unless `--no-sync` is passed. Unchanged models and
-legacy models without `build_files` load directly from
-`.vlie/project.json` without invoking the build tool (REQ-8722). In
-`vlie lsp`, sync defaults to `SyncMode::Ask`, supports opt-in automatic
-sync via `vlie.sync = "automatic"` for trusted folders (REQ-9824), and
-refuses sync without prompting after a build-file change in untrusted
-folders. A never-synced Maven or Gradle folder is offered its first sync
-when the session starts or the folder is added (REQ-9953, `SPC-0264`).
-Half-succeeded sync runs are not cached as complete models.
+(REQ-1126). In a trusted workspace with a synced `.vlie/project.json`,
+`vlie check` compares its build files before answering (xxHash3 hashes,
+or modification times for a model without them) and runs a locked sync
+automatically when the model is stale unless `--no-sync` is passed
+(REQ-0678); a trusted Maven or Gradle project with a build descriptor
+and no model uses the same automatic sync path unless `--no-sync` is
+passed. Unchanged models, and every model under `--no-sync`, load
+directly from `.vlie/project.json` without invoking the build tool
+(REQ-8722). In `vlie lsp`, sync defaults to `SyncMode::Ask`, supports
+opt-in automatic sync via `vlie.sync = "automatic"` for trusted folders
+(REQ-9824), and refuses sync without prompting after a build-file change
+in untrusted folders. A never-synced Maven or Gradle folder is offered
+its first sync when the session starts or the folder is added (REQ-9953,
+`SPC-0264`). Half-succeeded sync runs are not cached as complete models.
 
 `SyncOptions` (`crates/vlie-project/src/sync/options.rs`) carries the
 flags. `--resync` (`SyncOptions::resync`) syncs from scratch: it reuses
@@ -256,7 +256,7 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   `vlie trust --revoke [<dir>]`); `vlie-starlark` exposes no trust-grant
   or trust-mutation host function.
 
-### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/mod.rs`)
+### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/freshness.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/mod.rs`)
 
 `collect_build_file_hashes` computes deterministic 64-bit xxHash3 hex
 digests (`{:016x}`). Keys use the canonical file path with `/`
@@ -376,17 +376,49 @@ share one build-then-publish path (`run_sync`):
   the snapshot it failed on still matches. A sync that arrives after the
   last run ended waited for none and always runs its build, so repeating
   `vlie sync` refreshes a model whose build files didn't change.
-- `ensure_model_current(root, options, mode)` returns `Skipped` for
-  `SyncCheckMode::NoSync`, `NotSynced` when there is no loadable model
-  and first-sync handling does not apply, and `Current` when
-  `build_files` is `None` (legacy model) or matches current hashes. When
-  hashes differ, it checks workspace trust first (returning
-  `Err(SyncError::Untrusted)` immediately when untrusted), then acquires
-  `.vlie/sync.lock`, re-checks `.vlie/project.json` (so waiting
-  concurrent callers never double-sync) and the run record (returning
-  `FailedSyncCached` with the recorded error while the build files still
-  match the snapshot the failed run began with), and otherwise runs a
-  fresh sync returning `Synced` or `SyncFailed`. With
+- **Freshness verdict (`sync/freshness.rs`, `REQ-1132`)**:
+  `check_model(root, model)`, and `model_freshness` for the verdict
+  alone, return `Freshness::Current`, `Stale { changed }` or `Unknown`,
+  runs no build tool and takes no lock. With recorded `build_files`,
+  `changed` holds every build file that was edited, added or removed
+  since the sync. A model without `build_files` is compared by time:
+  each build file modified after the model's `synced_at` (RFC 3339) is
+  in `changed`, and the verdict is `Unknown` when `synced_at` is absent
+  or doesn't parse, as in a Maven model. `check_model` also returns the
+  `BuildInputs` the hashes were read from (`sync/build_inputs.rs`):
+  every file read or declared, found or not, under each path that names
+  it, the published model, and the build trees walked.
+  `BuildInputs::affected_by` says whether a changed path can alter the
+  verdict. `stale_anchors(root, changed)` picks where the diagnostic
+  goes: the changed files that exist, or, when every change is a
+  removal, the root's `pom.xml`, Gradle build or settings file, else
+  `.vlie/project.json`.
+- **Stale-model diagnostic (`REQ-1132`)**: `J33063 ProjectModelStale`,
+  "Project model is stale. Run `vlie sync`.", is an information
+  diagnostic at `0:0` of a build file. `.vlie.toml` can't disable or
+  re-level it. `vlie check` reports it once per run, on the first
+  anchor, when it answers from a stale model without a successful sync:
+  under `--no-sync`, after a failed sync and after a cached failure
+  (`ModelSyncOutcome::stale_build_files`); `--min-severity warning` and
+  `error` drop it, and `--watch` reports it in the initial batch.
+  `vlie lsp` publishes it on every anchor of every stale workspace
+  folder, under any `vlie.sync` setting and in untrusted folders, until
+  the folder's model matches its build files again (`SPC-0262`).
+- `ensure_model_current(root, options, mode)` compares with
+  `model_freshness`. `SyncCheckMode::NoSync` returns `Skipped` with the
+  verdict (`Unknown` without a loadable model) and does nothing else.
+  Otherwise it returns `NotSynced` when there is no loadable model and
+  first-sync handling does not apply, and `Current` when the verdict is
+  `Current` or `Unknown`. When the model is stale, it checks workspace
+  trust first (returning `Err(SyncError::Untrusted)` immediately when
+  untrusted), then acquires `.vlie/sync.lock`, compares the reread
+  `.vlie/project.json` again (so waiting concurrent callers never
+  double-sync) and reads the run record (returning `FailedSyncCached`
+  with the recorded error while the build files still match the snapshot
+  the failed run began with), and otherwise runs a fresh sync returning
+  `Synced` or `SyncFailed`. `SyncFailed` and `FailedSyncCached` carry
+  the build files that differ from the model read under the lock, the
+  one a failure leaves in use, none for a first sync. With
   `SyncCheckMode::AutoSyncIncludingFirst` (used by `vlie check`), a
   missing model at a Maven or Gradle build descriptor triggers the same
   lock, model recheck, and failure reuse. A first successful publish
@@ -397,11 +429,11 @@ share one build-then-publish path (`run_sync`):
   `RunUnrecorded` failure, so a check that can't cache a failure says
   why the build runs again.
 
-`vlie doctor` uses the same initial build-file comparison as
-`ensure_model_current`. It reads the published model and last sync run
-record without locking or syncing. It distinguishes missing hashes from
-matching hashes and reports the last recorded failure alongside the
-published model's failed builds.
+`vlie doctor` uses the same freshness verdict as `ensure_model_current`.
+It reads the published model and last sync run record without locking or
+syncing. It distinguishes an unknown verdict from a current one and
+reports the last recorded failure alongside the published model's failed
+builds.
 
 Doctor inspects the initial build launcher JVM from `JAVA_HOME` or the
 `java` executable on `PATH`. The capture plugin uses its own JDK

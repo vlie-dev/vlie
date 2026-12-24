@@ -7693,3 +7693,384 @@ async fn an_invalid_format_table_falls_back_to_the_defaults() {
         "class A {\n   int x;\n}\n"
     );
 }
+
+/// The next diagnostics the server publishes on the file whose path ends in
+/// `file` that satisfy `wanted`.
+async fn published_on(
+    client: &mut TestClient,
+    file: &str,
+    wanted: impl Fn(&[Value]) -> bool,
+) -> Vec<Value> {
+    let deadline = deadline();
+    loop {
+        let pushed = client
+            .notification_by("textDocument/publishDiagnostics", deadline)
+            .await;
+        let uri = pushed["params"]["uri"].as_str().unwrap_or_default();
+        if !uri.ends_with(file) {
+            continue;
+        }
+        let diagnostics = pushed["params"]["diagnostics"].as_array().unwrap();
+        if wanted(diagnostics) {
+            return diagnostics.clone();
+        }
+    }
+}
+
+/// Whether `diagnostics` hold the stale-model notice.
+fn stale_notice(diagnostics: &[Value]) -> bool {
+    diagnostics.iter().any(|d| d["code"] == "J33063")
+}
+
+/// A session with `capabilities` over the folder at `root`, indexed.
+async fn stale_session(root: &std::path::Path, capabilities: Value, trusted: bool) -> TestClient {
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": vlie_lsp::uri::from_path(root).0,
+                "capabilities": capabilities,
+                "initializationOptions": {"trusted": trusted},
+                "trace": "messages"
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client.indexed().await;
+    client
+}
+
+/// The codes a pull of the file at `path` answers with.
+async fn pulled_codes(client: &mut TestClient, id: i64, path: &std::path::Path) -> Vec<Value> {
+    let pulled = client
+        .request(
+            id,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": vlie_lsp::uri::from_path(path).0}}),
+        )
+        .await;
+    pulled["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{pulled}"))
+        .iter()
+        .map(|d| d["code"].clone())
+        .collect()
+}
+
+/// Publish a model recording the hashes of the build files of `root` now, as
+/// `vlie sync` does. Its module claims the sources, so the classpath is
+/// complete and the stale notice is the only thing on a build file.
+fn publish_model(root: &std::path::Path) -> Value {
+    let mut model: vlie_project::ProjectConfig = serde_json::from_value(json!({
+        "version": 3, "build_system": "gradle", "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": [{"path": ".", "kind": "source", "language": "java"}]
+        }]
+    }))
+    .unwrap();
+    model.build_files = Some(vlie_project::collect_build_file_hashes(root, Some(&model)));
+    vlie_project::write_project_config(root, &model).unwrap();
+    json!({"changes": [{
+        "uri": vlie_lsp::uri::from_path(&root.join(".vlie/project.json")).0, "type": 2
+    }]})
+}
+
+/// REQ-1132: a build file changed since the last sync carries the stale-model
+/// info diagnostic, in a trusted folder whose user hasn't answered the sync
+/// prompt and in an untrusted one, until a sync publishes matching hashes.
+#[tokio::test]
+async fn a_stale_model_is_reported_on_the_changed_build_file_until_a_sync() {
+    for trusted in [true, false] {
+        let (mut client, workspace) = build_file_session(trusted).await;
+        let root = workspace.path();
+        let build = root.join("build.gradle");
+        std::fs::write(&build, "plugins { id 'java' }\n").unwrap();
+        let synced = publish_model(root);
+        client
+            .notify("workspace/didChangeWatchedFiles", synced)
+            .await;
+
+        std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
+        client
+            .notify(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes": [{"uri": vlie_lsp::uri::from_path(&build).0, "type": 2}]}),
+            )
+            .await;
+        let stale = published_on(&mut client, "/build.gradle", stale_notice).await;
+        assert_eq!(stale.len(), 1, "trusted {trusted}: {stale:?}");
+        assert_eq!(stale[0]["code"], "J33063");
+        assert_eq!(stale[0]["severity"], 3, "information");
+        assert_eq!(
+            stale[0]["message"],
+            "Project model is stale. Run `vlie sync`."
+        );
+        assert!(!root.join("ran.marker").exists());
+
+        let synced = publish_model(root);
+        client
+            .notify("workspace/didChangeWatchedFiles", synced)
+            .await;
+        published_on(&mut client, "/build.gradle", |found| found.is_empty()).await;
+    }
+}
+
+/// REQ-1132: a folder whose model is already stale when the session starts
+/// reports it, and a pull of the build file answers with it.
+#[tokio::test]
+async fn a_pull_of_a_build_file_answers_with_the_stale_model() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    let build = root.join("build.gradle");
+    std::fs::write(&build, "plugins { id 'java' }\n").unwrap();
+    publish_model(root);
+    std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": vlie_lsp::uri::from_path(root).0,
+                "capabilities": {"textDocument": {"diagnostic": {}}},
+                "trace": "messages"
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client.indexed().await;
+    let document = json!({"textDocument": {"uri": vlie_lsp::uri::from_path(&build).0}});
+    let deadline = deadline();
+    for id in 2.. {
+        // The check runs off the main loop, so it may land after indexing.
+        let pulled = client
+            .request(id, "textDocument/diagnostic", document.clone())
+            .await;
+        if pulled["result"]["items"][0]["code"] == "J33063" {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{pulled}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let all = client
+        .request(
+            10_000,
+            "workspace/diagnostic",
+            json!({"previousResultIds": []}),
+        )
+        .await;
+    let listed: Vec<&Value> = all["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| {
+            item["uri"]
+                .as_str()
+                .is_some_and(|uri| uri.ends_with("/build.gradle"))
+        })
+        .collect();
+    assert_eq!(listed.len(), 1, "{all}");
+    assert_eq!(listed[0]["items"][0]["code"], "J33063");
+
+    let synced = publish_model(root);
+    client
+        .notify("workspace/didChangeWatchedFiles", synced)
+        .await;
+    let previous = json!({"previousResultIds": [
+        {"uri": listed[0]["uri"], "value": listed[0]["resultId"]}
+    ]});
+    for id in 10_001.. {
+        let all = client
+            .request(id, "workspace/diagnostic", previous.clone())
+            .await;
+        let cleared = all["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| {
+                item["uri"] == listed[0]["uri"]
+                    && item["items"].as_array().is_some_and(Vec::is_empty)
+            });
+        if cleared {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{all}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(pulled_codes(&mut client, 20_000, &build).await.is_empty());
+}
+
+/// REQ-1132: declining the sync prompt leaves the notice on every changed
+/// build file, and an accepted sync, run by the wrapper, clears them.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_declined_prompt_keeps_the_notice_until_an_accepted_sync() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let build = root.join("build.gradle");
+    let settings = root.join("settings.gradle");
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(&build, "plugins { id 'java' }\n").unwrap();
+    std::fs::write(&settings, "rootProject.name = 'a'\n").unwrap();
+    let model = json!({"version": 2, "build_system": "gradle", "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [{"path": ".", "kind": "source", "language": "java"}]
+    }]});
+    std::fs::write(
+        root.join("gradlew"),
+        format!(
+            "#!/bin/sh\n\
+             case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+             mkdir -p .vlie\n\
+             printf '%s' '{model}' > .vlie/sync-output.json\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    publish_model(root);
+    let capabilities =
+        json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}});
+    let mut client = stale_session(root, capabilities, true).await;
+    client.withheld.push("window/showMessageRequest".to_owned());
+
+    std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
+    std::fs::write(&settings, "rootProject.name = 'b'\n").unwrap();
+    let changed = |path: &std::path::Path| json!({"changes": [{"uri": vlie_lsp::uri::from_path(path).0, "type": 2}]});
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(&build))
+        .await;
+    let asked = client.server_request("window/showMessageRequest").await;
+    client.answer(&asked, &Value::Null);
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(&settings))
+        .await;
+    let asked = client.server_request("window/showMessageRequest").await;
+    published_on(&mut client, "/settings.gradle", stale_notice).await;
+    assert_eq!(pulled_codes(&mut client, 2, &build).await, ["J33063"]);
+    assert_eq!(pulled_codes(&mut client, 3, &settings).await, ["J33063"]);
+
+    client.answer(&asked, &json!({"title": "Sync"}));
+    published_on(&mut client, "/settings.gradle", |found| found.is_empty()).await;
+    assert!(pulled_codes(&mut client, 4, &build).await.is_empty());
+    assert!(pulled_codes(&mut client, 5, &settings).await.is_empty());
+}
+
+/// REQ-1132, REQ-8799: a Kotlin build script keeps the notice beside its
+/// source diagnostics while open and gets it back once closed, until the
+/// model matches again.
+#[tokio::test]
+async fn a_kotlin_build_script_keeps_the_notice_across_open_and_close() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let build = root.join("build.gradle.kts");
+    let text = "val broken = (\n";
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(&build, "plugins { java }\n").unwrap();
+    publish_model(root);
+    std::fs::write(&build, text).unwrap();
+    let capabilities =
+        json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}});
+    let mut client = stale_session(root, capabilities, false).await;
+    published_on(&mut client, "/build.gradle.kts", stale_notice).await;
+
+    let uri = vlie_lsp::uri::from_path(&build).0;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "kotlin", "version": 1, "text": text}}),
+        )
+        .await;
+    published_on(&mut client, "/build.gradle.kts", |found| {
+        stale_notice(found) && found.len() > 1
+    })
+    .await;
+    client
+        .notify(
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+    published_on(&mut client, "/build.gradle.kts", |found| found.is_empty()).await;
+    published_on(&mut client, "/build.gradle.kts", stale_notice).await;
+
+    let synced = publish_model(root);
+    client
+        .notify("workspace/didChangeWatchedFiles", synced)
+        .await;
+    published_on(&mut client, "/build.gradle.kts", |found| {
+        !stale_notice(found)
+    })
+    .await;
+}
+
+/// REQ-1132: for a client with no file watchers, the server's own watcher
+/// sees a change to a version catalog of any name and to an included build
+/// outside the folder.
+#[tokio::test]
+async fn the_server_watches_every_build_input_for_a_client_that_cant() {
+    let base = tempfile::tempdir().unwrap();
+    let root = base.path().join("app");
+    let shared = base.path().join("shared");
+    std::fs::create_dir_all(root.join("gradle")).unwrap();
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "includeBuild('../shared')\n\
+         dependencyResolutionManagement { versionCatalogs { \
+         create('c') { from(files('gradle/custom-deps.toml')) } } }\n",
+    )
+    .unwrap();
+    let catalog = root.join("gradle/custom-deps.toml");
+    std::fs::write(&catalog, "[libraries]\n").unwrap();
+    std::fs::write(shared.join("build.gradle"), "plugins { id 'java' }\n").unwrap();
+    publish_model(&root);
+    let mut client = stale_session(&root, json!({}), false).await;
+    // The watchers cover the inputs once the first check has read them, which
+    // a change to a conventional input shows.
+    let properties = root.join("gradle.properties");
+    std::fs::write(&properties, "a=1\n").unwrap();
+    published_on(&mut client, "/gradle.properties", stale_notice).await;
+    publish_model(&root);
+    published_on(&mut client, "/gradle.properties", |found| found.is_empty()).await;
+
+    std::fs::write(&catalog, "[libraries]\n# changed\n").unwrap();
+    published_on(&mut client, "/custom-deps.toml", stale_notice).await;
+    publish_model(&root);
+    published_on(&mut client, "/custom-deps.toml", |found| found.is_empty()).await;
+
+    std::fs::write(shared.join("build.gradle"), "plugins { id 'base' }\n").unwrap();
+    published_on(&mut client, "/shared/build.gradle", stale_notice).await;
+}
+
+/// REQ-1132: a client that watches files is asked for the build inputs its
+/// standing patterns miss.
+#[tokio::test]
+async fn a_client_is_asked_to_watch_custom_and_external_inputs() {
+    let base = tempfile::tempdir().unwrap();
+    let root = base.path().join("app");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("pom.xml"),
+        "<project><parent><relativePath>../company.xml</relativePath></parent></project>",
+    )
+    .unwrap();
+    std::fs::write(base.path().join("company.xml"), "<project/>").unwrap();
+    publish_model(&root);
+    let capabilities =
+        json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}});
+    let mut client = stale_session(&root, capabilities, false).await;
+    loop {
+        let registration = client.server_request("client/registerCapability").await;
+        if registration.to_string().contains("company.xml") {
+            break;
+        }
+    }
+}

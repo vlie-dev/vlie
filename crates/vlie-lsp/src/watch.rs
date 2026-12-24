@@ -18,6 +18,7 @@
 //! the order they arrived (REQ-8633). A reload or a later indexing drops the
 //! buffer, because the scan that follows reads the disk after those changes.
 
+use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,12 +30,13 @@ use gen_lsp_types::{
 };
 use parking_lot::RwLock;
 use serde_json::{Value, json};
+use vlie_project::BuildInputs;
 use vlie_vfs::{
     BackgroundScanner, Debouncer, DiskSender, NativeWatcher, RawFileEvent, ScanSnapshot,
     ScanTrigger, ScannerHandle, Vfs,
 };
 
-use crate::disk_sync::{is_build_file, is_source};
+use crate::disk_sync::is_source;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
@@ -76,6 +78,11 @@ pub(crate) struct Watch {
     /// The configuration paths the running watchers cover. The native watcher
     /// reads the shared set for every event, so changes take effect in place.
     config: Arc<RwLock<ConfigWatch>>,
+    /// Each folder's build inputs (REQ-1132). The native watcher reads them
+    /// for every event.
+    inputs: Arc<RwLock<Vec<Arc<BuildInputs>>>>,
+    /// What the running watchers cover of them beyond the folders' patterns.
+    input_watch: InputWatch,
     /// The changes reported while indexing reads the workspace, which are
     /// replayed once the scan is installed (REQ-8633).
     buffered: Vec<RawFileEvent>,
@@ -93,6 +100,8 @@ impl Default for Watch {
             trigger: None,
             sink: None,
             config: Arc::default(),
+            inputs: Arc::default(),
+            input_watch: InputWatch::default(),
             buffered: Vec::new(),
         }
     }
@@ -294,6 +303,7 @@ fn register_client_watchers(state: &ServerState, relative: bool) {
         relative,
         &state.watch.config.read().project_files,
     );
+    watchers.extend(input_watchers(&state.watch.input_watch, relative));
     watchers.extend(extension_config_watchers(
         &state.roots,
         relative,
@@ -390,7 +400,11 @@ fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
         .iter()
         .flat_map(|root| [root.clone(), Vfs::canonical_path(root)])
         .collect();
+    let inputs = state.watch.inputs.clone();
     let keep = move |path: &Path| {
+        if inputs.read().iter().any(|inputs| inputs.affected_by(path)) {
+            return true;
+        }
         let config = config.read();
         let external_parent_event = config.project_files.iter().any(|file| {
             file.parent()
@@ -433,6 +447,20 @@ fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
             window::log_error(
                 &state.client,
                 format!("the file watcher can't watch {}: {e}", file.display()),
+            );
+        }
+    }
+    let extra = &state.watch.input_watch;
+    for path in extra
+        .trees
+        .iter()
+        .chain(&extra.files)
+        .filter(|p| p.exists())
+    {
+        if let Err(e) = watcher.watch(path) {
+            window::log_error(
+                &state.client,
+                format!("the file watcher can't watch {}: {e}", path.display()),
             );
         }
     }
@@ -496,6 +524,9 @@ fn spawn_background_scanner(state: &mut ServerState, disk_tx: DiskSender) -> boo
 /// build file, the configuration, or a directory, which may hold sources;
 /// never the server's own store, which it writes itself.
 fn watched_by_server(path: &Path) -> bool {
+    if crate::staleness::is_published_model(path) {
+        return true;
+    }
     if path
         .components()
         .any(|c| matches!(c.as_os_str().to_str(), Some(".git" | ".vlie")))
@@ -503,11 +534,107 @@ fn watched_by_server(path: &Path) -> bool {
         return false;
     }
     is_source(path)
-        || is_build_file(path)
+        || crate::staleness::is_conventional_input(path)
         || path
             .file_name()
             .is_some_and(|name| name == vlie_project::CONFIG_FILE_NAME)
         || path.extension().is_none()
+}
+
+/// The build inputs no folder's patterns reach: a file of another name, and
+/// anything outside every folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct InputWatch {
+    files: BTreeSet<PathBuf>,
+    trees: BTreeSet<PathBuf>,
+}
+
+impl InputWatch {
+    fn of(roots: &[PathBuf], inputs: &[Arc<BuildInputs>]) -> Self {
+        // The inputs are canonical paths, and a folder need not be.
+        let roots: Vec<PathBuf> = roots
+            .iter()
+            .flat_map(|root| [root.clone(), vlie_vfs::Vfs::canonical_path(root)])
+            .collect();
+        let inside = |path: &Path| roots.iter().any(|root| path.starts_with(root));
+        InputWatch {
+            files: inputs
+                .iter()
+                .flat_map(|inputs| inputs.files())
+                .filter(|path| {
+                    !inside(path)
+                        || !(is_source(path) || crate::staleness::is_conventional_input(path))
+                })
+                .map(Path::to_path_buf)
+                .collect(),
+            trees: inputs
+                .iter()
+                .flat_map(|inputs| inputs.trees())
+                .filter(|path| !inside(path))
+                .map(Path::to_path_buf)
+                .collect(),
+        }
+    }
+}
+
+/// The client's watchers for `watch`.
+fn input_watchers(watch: &InputWatch, relative: bool) -> Vec<Value> {
+    let under = |base: &Path, pattern: &str| {
+        if relative {
+            json!({"globPattern": {"baseUri": uri::from_path(base).0, "pattern": pattern}})
+        } else {
+            json!({"globPattern": format!("{}/{pattern}", base.display())})
+        }
+    };
+    let mut out = Vec::new();
+    for tree in &watch.trees {
+        if tree.ends_with("buildSrc") {
+            out.push(under(tree, "**/*"));
+        } else {
+            out.push(under(
+                tree,
+                "**/{pom.xml,*.gradle,*.gradle.kts,*.versions.toml,gradle.properties,gradle-wrapper.properties,maven.config,extensions.xml}",
+            ));
+            out.push(under(tree, "**/buildSrc/**"));
+        }
+    }
+    for file in &watch.files {
+        if let (Some(dir), Some(name)) = (file.parent(), file.file_name()) {
+            out.push(under(dir, &name.to_string_lossy()));
+        }
+    }
+    out
+}
+
+/// Cover `inputs`, the build inputs each folder has now. Returns whether the
+/// watchers had to start covering something else.
+pub(crate) fn watch_inputs(state: &mut ServerState, inputs: Vec<Arc<BuildInputs>>) -> bool {
+    let now = InputWatch::of(&state.roots, &inputs);
+    *state.watch.inputs.write() = inputs;
+    let before = std::mem::replace(&mut state.watch.input_watch, now.clone());
+    let negotiated = state.client.filter().negotiated();
+    if negotiated.watched_files_registration {
+        if before != now {
+            register_client_watchers(state, negotiated.watched_files_relative);
+        }
+    } else if let Some(native) = state.watch.native.as_mut() {
+        // A watched file that an editor replaced is watched no longer, so
+        // each check arms the files again.
+        for file in &before.files {
+            // The watch may be gone with the file it was on.
+            let _ = native.unwatch(file);
+        }
+        let new_trees = now.trees.difference(&before.trees);
+        for path in new_trees.chain(&now.files).filter(|path| path.exists()) {
+            if let Err(e) = native.watch(path) {
+                window::log_error(
+                    &state.client,
+                    format!("the file watcher can't watch {}: {e}", path.display()),
+                );
+            }
+        }
+    }
+    before != now
 }
 
 /// Register the handlers of the server's own watcher and scanner.
@@ -683,6 +810,11 @@ fn watchers(
     let globs = [
         "**/*.{java,kt,kts}",
         "**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,pom.xml}",
+        // What else a sync reads, and the model it writes (REQ-1132).
+        "**/{*.gradle,*.versions.toml,gradle.properties,gradle-wrapper.properties}",
+        "**/{maven.config,extensions.xml}",
+        "**/buildSrc/**",
+        "**/.vlie/project.json",
         "**/.vlie.toml",
     ];
     if !relative || roots.is_empty() {
@@ -731,9 +863,9 @@ mod tests {
     fn a_config_above_every_folder_is_watched() {
         let roots = [PathBuf::from("/w/app")];
         let above = watchers(&roots, true, &[PathBuf::from("/w/.vlie.toml")].into());
-        assert_eq!(above.len(), 4);
+        assert_eq!(above.len(), 8);
         assert_eq!(
-            above[3]["globPattern"],
+            above[7]["globPattern"],
             json!({"baseUri": uri::from_path(Path::new("/w")).0, "pattern": ".vlie.toml"})
         );
         let roots = [PathBuf::from("/w/app"), PathBuf::from("/other/app")];
@@ -743,7 +875,7 @@ mod tests {
         ]
         .into();
         let both = watchers(&roots, true, &configs);
-        assert_eq!(both.len(), 8);
+        assert_eq!(both.len(), 16);
         for config in configs {
             let directory = config.parent().unwrap();
             assert!(both.iter().any(|watcher| watcher["globPattern"]
@@ -751,7 +883,7 @@ mod tests {
         }
         let roots = [PathBuf::from("/w/app")];
         let inside = watchers(&roots, true, &[PathBuf::from("/w/app/.vlie.toml")].into());
-        assert_eq!(inside.len(), 3);
+        assert_eq!(inside.len(), 7);
         assert_eq!(
             watchers(&roots, false, &[PathBuf::from("/w/.vlie.toml")].into())
                 .last()

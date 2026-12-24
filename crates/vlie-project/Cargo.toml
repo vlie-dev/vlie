@@ -24,6 +24,8 @@ regex-lite = "0.1"
 rustc-hash = { workspace = true }
 xxhash-rust = { workspace = true }
 dirs = "7"
+# RFC 3339 parsing of a model's `synced_at` (Unlicense or MIT).
+jiff = { version = "1", default-features = false, features = ["std"] }
 roxmltree = "0.21.1"
 zip = { workspace = true }
 

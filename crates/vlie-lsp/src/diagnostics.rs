@@ -9,6 +9,9 @@
 //! is a hash of its items, so an unchanged report is recognized whatever
 //! revision produced it (REQ-9855).
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
 use gen_lsp_types::{
     Code, CodeDescription, Diagnostic as LspDiagnostic, DiagnosticRelatedInformation,
     DiagnosticSeverity, DiagnosticTag as LspDiagnosticTag, Location, MarkupContent, MarkupKind,
@@ -16,7 +19,7 @@ use gen_lsp_types::{
 };
 use salsa::Database;
 use vlie_analysis::UnitReport;
-use vlie_common::{Diagnostic, DiagnosticTag, Severity};
+use vlie_common::{Diagnostic, DiagnosticKind, DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
 use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 
@@ -47,6 +50,16 @@ pub struct FileReport {
 }
 
 impl FileReport {
+    /// Add `items`, whose diagnostics are `sources`, after the report's own.
+    fn append(&mut self, items: Vec<LspDiagnostic>, sources: Vec<Diagnostic>) {
+        if items.is_empty() {
+            return;
+        }
+        self.items.extend(items);
+        self.sources.extend(sources);
+        self.result_id = result_id(&self.items);
+    }
+
     /// The report of a file the server has no diagnostics for.
     pub fn empty() -> Self {
         FileReport {
@@ -220,6 +233,70 @@ pub fn compilation_reports(
             (path, report)
         })
         .collect()
+}
+
+/// What goes on a build file rather than in source: each build module's
+/// compilation diagnostics, and the notice that a folder's model is stale
+/// (REQ-1132) on each file of `stale`.
+#[must_use]
+pub fn descriptor_reports(
+    db: &VlieDatabase,
+    rendering: Rendering,
+    stale: &BTreeSet<PathBuf>,
+) -> Descriptors {
+    let mut reports: BTreeMap<PathBuf, FileReport> =
+        compilation_reports(db, rendering).into_iter().collect();
+    let lines = LineIndex::new("");
+    let codec = PositionCodec::new(rendering.encoding, "", &lines);
+    let diagnostic = Diagnostic::of_compilation(DiagnosticKind::ProjectModelStale, []);
+    for path in stale {
+        let key = reports
+            .keys()
+            .find(|held| same_file(held, path))
+            .unwrap_or(path)
+            .clone();
+        let report = reports.entry(key).or_insert_with(FileReport::empty);
+        let severity = diagnostic.kind.default_severity();
+        let item = convert(&diagnostic, severity, &codec, rendering.markup);
+        report.append(vec![item], vec![diagnostic.clone()]);
+    }
+    Descriptors(reports)
+}
+
+/// The reports of [`descriptor_reports`], by build file.
+#[derive(Default)]
+pub struct Descriptors(BTreeMap<PathBuf, FileReport>);
+
+impl Descriptors {
+    /// Take the report of the file at `path`, however the path spells it.
+    pub fn take(&mut self, path: &Path) -> Option<FileReport> {
+        let key = self.0.keys().find(|held| same_file(held, path))?.clone();
+        self.0.remove(&key)
+    }
+
+    /// Add to `report`, the diagnostics of the source file at `path`, what
+    /// goes on it as a build file, because a client holds one list per file.
+    pub fn merge_into(&mut self, path: &Path, report: &mut FileReport) {
+        if let Some(found) = self.take(path) {
+            report.append(found.items, found.sources);
+        }
+    }
+
+    /// The reports left, by build file.
+    pub fn into_reports(self) -> impl Iterator<Item = (PathBuf, FileReport)> {
+        self.0.into_iter()
+    }
+}
+
+/// Whether `a` and `b` name one file. A build file that is also a Kotlin
+/// script is named by the editor's path and by the workspace's.
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || (a.file_name() == b.file_name()
+            && matches!(
+                (a.canonicalize(), b.canonicalize()),
+                (Ok(a), Ok(b)) if a == b
+            ))
 }
 
 /// Each diagnostic the precomputed views of one file report, once, at its

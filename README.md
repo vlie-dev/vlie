@@ -121,7 +121,10 @@ also reports one workspace warning when any compilation lacks its JDK or
 Kotlin standard library. In a trusted workspace, `vlie check` syncs
 automatically on the first check and after build-file changes. Use
 `--no-sync` to skip automatic sync and the missing-model hint. The
-configuration advisory still reports affected files.
+configuration advisory still reports affected files. When build files
+changed since the last sync and no sync ran or it failed, `vlie check`
+and the language server report "Project model is stale. Run
+`vlie sync`." on a changed build file.
 
 To sync a project you trust and then analyze the resulting model:
 
