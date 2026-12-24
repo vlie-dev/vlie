@@ -54,7 +54,7 @@ pub use supertypes::{
     InferredSupertypes, direct_supertypes, is_raw_class_type, parameterized_supertypes,
 };
 pub use type_printer::{TypePart, TypePrinter};
-pub use walk::{ExtensionOverload, extension_overloads};
+pub use walk::{ExtensionKind, ExtensionOverload, extension_overloads, extensions_accepting};
 
 /// The type arguments inference solved for the own type parameters of the
 /// method or constructor `member_index` of `owner`, which the call `expr` in
