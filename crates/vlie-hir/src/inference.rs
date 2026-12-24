@@ -288,6 +288,10 @@ pub struct ImplicitReturnRead<'db> {
 /// record patterns pay 8 bytes inline and zero heap allocations (ADR-0774).
 #[derive(Clone, PartialEq)]
 pub struct InferenceExtras<'db> {
+    /// The type arguments inferred for each generic call's own type
+    /// parameters, in declaration order. An argument inference couldn't
+    /// decide is the error type.
+    pub method_type_args: SparseMap<ExprId<'db>, Box<[Type<'db>]>>,
     /// Method reference expression resolutions.
     pub method_ref_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
     /// The constructor a Java class instance creation, `this(...)`, or
@@ -403,7 +407,8 @@ pub enum CompoundAssignOperator {
 impl<'db> InferenceExtras<'db> {
     /// Returns `true` when every rare table is empty.
     pub fn is_empty(&self) -> bool {
-        self.method_ref_resolutions.is_empty()
+        self.method_type_args.is_empty()
+            && self.method_ref_resolutions.is_empty()
             && self.constructor_resolutions.is_empty()
             && self.type_ref_resolutions.is_empty()
             && self.type_names.is_empty()
@@ -481,6 +486,14 @@ impl<'db> InferenceResult<'db> {
     #[inline]
     pub fn has_extras(&self) -> bool {
         self.extras.is_some()
+    }
+
+    /// Returns the type arguments inferred for the generic call `expr`, one
+    /// per type parameter of the callee.
+    #[inline]
+    pub fn method_type_args(&self, expr: ExprId<'db>) -> Option<&[Type<'db>]> {
+        let args = self.extras.as_deref()?.method_type_args.get(expr)?;
+        Some(args)
     }
 
     /// Returns the resolved target of method reference `expr`, if any.

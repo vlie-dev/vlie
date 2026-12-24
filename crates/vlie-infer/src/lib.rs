@@ -38,7 +38,8 @@ pub use delegates::{DelegatedMethod, delegated_methods};
 pub use member_parameters::{
     MemberParameters, clash_parameters, erased_parameter_names, erased_parameter_names_given,
     implementation_return_substitutable, kotlin_member_type, member_field_type, member_parameters,
-    member_throws, parameter_erasure, potentially_ambiguous, same_parameter_erasures,
+    member_throws, method_type_param_names, parameter_erasure, potentially_ambiguous,
+    receiver_type_arguments, same_parameter_erasures,
 };
 pub use override_return::ReturnSubstitution;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface};

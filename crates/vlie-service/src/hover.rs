@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
+use rustc_hash::FxHashMap;
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::{FileAstId, MemberDeclKind, MemberItem, PrimitiveType, TypeRef, WildcardBound};
 use vlie_hir::{DefKind, MemberId};
@@ -1137,7 +1138,11 @@ fn source_parameters(
 /// One parameter as its language writes it: `Type name` in Java and
 /// `name: Type` in Kotlin.
 pub(crate) fn param_text(name: Option<&str>, ty: &TypeRef, kotlin: bool) -> String {
-    let ty = type_ref_text(ty, kotlin);
+    declaration_text(name, type_ref_text(ty, kotlin), kotlin)
+}
+
+/// A parameter of type `ty` as the language declares it.
+pub(crate) fn declaration_text(name: Option<&str>, ty: String, kotlin: bool) -> String {
     match (name, kotlin) {
         (Some(name), true) => format!("{name}: {ty}"),
         (Some(name), false) => format!("{ty} {name}"),
@@ -1145,8 +1150,28 @@ pub(crate) fn param_text(name: Option<&str>, ty: &TypeRef, kotlin: bool) -> Stri
     }
 }
 
+/// The type arguments that stand for type parameters, by the parameter's
+/// name.
+pub(crate) type TypeArguments = FxHashMap<String, String>;
+
 /// A declared type as the language writes it, with short names.
 pub(crate) fn type_ref_text(ty: &TypeRef, kotlin: bool) -> String {
+    instantiated_text(ty, kotlin, &TypeArguments::default())
+}
+
+/// [`type_ref_text`], with each type parameter `arguments` names written as
+/// its argument.
+pub(crate) fn instantiated_text(ty: &TypeRef, kotlin: bool, arguments: &TypeArguments) -> String {
+    let text = |ty: &TypeRef| instantiated_text(ty, kotlin, arguments);
+    let argument = |name: &str, nullable: vlie_types::Nullability| {
+        arguments.get(name).map(|argument| {
+            let mut out = argument.clone();
+            if kotlin && nullable == vlie_types::Nullability::Nullable && !out.ends_with('?') {
+                out.push('?');
+            }
+            out
+        })
+    };
     match ty {
         TypeRef::Named {
             name,
@@ -1154,10 +1179,14 @@ pub(crate) fn type_ref_text(ty: &TypeRef, kotlin: bool) -> String {
             nullable,
             ..
         } => {
+            if type_args.is_empty()
+                && let Some(argument) = argument(name.as_str(), *nullable)
+            {
+                return argument;
+            }
             let mut out = name.to_string();
             if !type_args.is_empty() {
-                let args: Vec<String> =
-                    type_args.iter().map(|a| type_ref_text(a, kotlin)).collect();
+                let args: Vec<String> = type_args.iter().map(&text).collect();
                 out.push('<');
                 out.push_str(&args.join(", "));
                 out.push('>');
@@ -1168,6 +1197,9 @@ pub(crate) fn type_ref_text(ty: &TypeRef, kotlin: bool) -> String {
             out
         }
         TypeRef::TypeVariable { name, nullable } => {
+            if let Some(argument) = argument(name.as_str(), *nullable) {
+                return argument;
+            }
             let mut out = name.to_string();
             if kotlin && *nullable == vlie_types::Nullability::Nullable {
                 out.push('?');
@@ -1181,9 +1213,9 @@ pub(crate) fn type_ref_text(ty: &TypeRef, kotlin: bool) -> String {
                 } else {
                     ""
                 };
-                format!("Array<{}>{suffix}", type_ref_text(element, kotlin))
+                format!("Array<{}>{suffix}", text(element))
             } else {
-                format!("{}[]", type_ref_text(element, kotlin))
+                format!("{}[]", text(element))
             }
         }
         TypeRef::Primitive(p) => primitive_text(*p, kotlin).to_owned(),
@@ -1193,36 +1225,28 @@ pub(crate) fn type_ref_text(ty: &TypeRef, kotlin: bool) -> String {
             ret,
             ..
         } => {
-            let params: Vec<String> = params.iter().map(|p| type_ref_text(p, kotlin)).collect();
+            let params: Vec<String> = params.iter().map(&text).collect();
             let receiver = receiver
                 .as_ref()
-                .map(|r| format!("{}.", type_ref_text(r, kotlin)))
+                .map(|r| format!("{}.", text(r)))
                 .unwrap_or_default();
-            format!(
-                "{receiver}({}) -> {}",
-                params.join(", "),
-                type_ref_text(ret, kotlin)
-            )
+            format!("{receiver}({}) -> {}", params.join(", "), text(ret))
         }
         TypeRef::Wildcard { bound } => match (bound, kotlin) {
             (None, true) => "*".to_owned(),
             (None, false) => "?".to_owned(),
             (Some((WildcardBound::Extends, t)), true) => {
-                format!("out {}", type_ref_text(t, kotlin))
+                format!("out {}", text(t))
             }
             (Some((WildcardBound::Extends, t)), false) => {
-                format!("? extends {}", type_ref_text(t, kotlin))
+                format!("? extends {}", text(t))
             }
-            (Some((_, t)), true) => format!("in {}", type_ref_text(t, kotlin)),
-            (Some((_, t)), false) => format!("? super {}", type_ref_text(t, kotlin)),
+            (Some((_, t)), true) => format!("in {}", text(t)),
+            (Some((_, t)), false) => format!("? super {}", text(t)),
         },
-        TypeRef::Annotated { inner, .. } => type_ref_text(inner, kotlin),
-        TypeRef::DefinitelyNonNull(inner) => format!("{} & Any", type_ref_text(inner, kotlin)),
-        TypeRef::Intersection(parts) => parts
-            .iter()
-            .map(|p| type_ref_text(p, kotlin))
-            .collect::<Vec<_>>()
-            .join(" & "),
+        TypeRef::Annotated { inner, .. } => text(inner),
+        TypeRef::DefinitelyNonNull(inner) => format!("{} & Any", text(inner)),
+        TypeRef::Intersection(parts) => parts.iter().map(&text).collect::<Vec<_>>().join(" & "),
         TypeRef::Error => "?".to_owned(),
     }
 }

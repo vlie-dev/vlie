@@ -1547,7 +1547,27 @@ impl<'db> InferenceContext<'db> {
         } else {
             Vec::new()
         };
+        let method_type_args = SparseMap::from_entries(
+            self.in_progress
+                .method_type_args
+                .into_iter()
+                .map(|(call, (_, args))| {
+                    let args = args
+                        .into_iter()
+                        .map(|ty| {
+                            if ty.has_solver_state(db) {
+                                Type::new_error(db)
+                            } else {
+                                ty
+                            }
+                        })
+                        .collect();
+                    (call, args)
+                })
+                .collect(),
+        );
         let extras = InferenceExtras {
+            method_type_args,
             method_ref_resolutions,
             constructor_resolutions,
             type_ref_resolutions: type_ref_resolutions.into_boxed_slice(),
