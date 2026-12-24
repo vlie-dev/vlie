@@ -320,7 +320,11 @@ fail silently).
   creates an inner class (REQ-6912). The constructor's parameters give
   the arguments of a call, of a supertype call and of an object
   expression their expected types, except a parameter that names one of
-  the class's type parameters (REQ-6939).
+  the class's type parameters (REQ-6939). A uniquely selected
+  constructor of an ordinary call is recorded in
+  `constructor_resolutions` by its owning type and member index
+  (SPC-0550). A call of an implicit default constructor records a class
+  target in `path_resolutions`.
 - **Java getters by bare name** (`implicit_java_getter`): In Kotlin a
   bare `name` reads the getter `getName()` of an implicit receiver of a
   Java class, before any declaration outside that receiver (REQ-9917).

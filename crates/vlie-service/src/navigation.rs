@@ -480,6 +480,7 @@ pub fn name_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<TextRa
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     use_at(&root, offset)
+        .filter(|token| !constructor_keyword(token))
         .or_else(|| delegation_at(&root, offset))
         .map(|token| token.text_range())
 }
@@ -580,6 +581,18 @@ fn delegation_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
         .right_biased()
         .filter(is_delegation)
         .or_else(|| at.left_biased().filter(is_delegation))
+}
+
+/// The contextual constructor keyword is a navigation anchor, without
+/// spelling an identifier that can be renamed.
+pub(crate) fn constructor_keyword(token: &SyntaxToken) -> bool {
+    token.text() == "constructor"
+        && token.parent().is_some_and(|node| {
+            matches!(
+                node.kind(),
+                SyntaxKind::KT_PRIMARY_CONSTRUCTOR | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+            )
+        })
 }
 
 /// Whether the identifier `token` spells `name`, in backticks or not.
@@ -1448,31 +1461,36 @@ pub(crate) fn declaration_node(
 }
 
 /// The declaration node `ast_id` names in `file`, with its own name as the
-/// focus, or the whole node when it has no name, such as a Kotlin primary
-/// constructor.
+/// focus. An unnamed primary constructor shares its class's name.
 pub(crate) fn location_target(
     db: &dyn Db,
     file: FileId,
     ast_id: vlie_def::FileAstId,
 ) -> Option<NavTarget> {
     let node = &declaration_node(db, file, ast_id)?;
-    // A Kotlin primary constructor is named by its class.
-    let named = match node.kind() {
-        SyntaxKind::KT_PRIMARY_CONSTRUCTOR => node.parent().unwrap_or_else(|| node.clone()),
-        _ => node.clone(),
-    };
+    let full_range = crate::structure::declaration_range(node);
+    if node.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR
+        && header_name(node).is_none()
+        && let Some(name) = node.parent().and_then(|class| header_name(&class))
+    {
+        let focus_range = name.text_range();
+        return Some(NavTarget {
+            file,
+            full_range: TextRange::new(focus_range.start(), full_range.end()),
+            focus_range,
+        });
+    }
     let focus = if node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR {
         node.children_with_tokens()
             .filter_map(rowan::NodeOrToken::into_token)
             .find(|token| token.text() == "constructor")
     } else {
-        header_name(&named)
+        header_name(node)
     };
-    let focus_range = focus.map_or(node.text_range(), |t| t.text_range());
     Some(NavTarget {
         file,
-        full_range: crate::structure::declaration_range(node),
-        focus_range,
+        full_range,
+        focus_range: focus.map_or(node.text_range(), |t| t.text_range()),
     })
 }
 

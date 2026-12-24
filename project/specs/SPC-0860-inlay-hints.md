@@ -129,8 +129,8 @@ argument (`REQ-9935`):
   signatures with names from `MethodParameters`, a class file's
   `LocalVariableTable`, `@kotlin.Metadata`, or the class's attached
   source archive (`SPC-0310`). Missing names leave empty slots and
-  produce no hint. A Kotlin constructor call with only a constructed
-  type uses the unique constructor matching the argument count.
+  produce no hint. Kotlin constructor calls use the constructor that
+  inference selects.
 - Each parameter hint's `HintPart` carries the callee's `SymbolId`
   (resolved via `declared_symbol`).
 - Kotlin named arguments, arguments past the parameter list, and vararg

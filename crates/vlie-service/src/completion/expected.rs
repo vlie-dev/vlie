@@ -263,13 +263,7 @@ fn argument_type<'db>(
             continue;
         };
         let inference = vlie_infer::inference(db, func);
-        let member = crate::signature::call_member(
-            db,
-            access.file,
-            &inference,
-            expr,
-            &body.body.exprs[expr],
-        )?;
+        let member = crate::signature::call_member(&inference, expr)?;
         let (_, ty) = parameters(db, access.view, member).into_iter().nth(index)?;
         return resolve(access, Some(member.owner), &ty);
     }

@@ -184,10 +184,13 @@ flowchart LR
   each reference names.
 - For methods and properties, includes the declaration focus range of
   every member of the override family.
-- For `DefKind::Type`, adds declaration focus ranges of all declared
-  constructors, and checks `class_file_rename`: if a top-level class's
-  current name equals its file stem, schedules moving `<OldName>.<ext>`
-  to `<NewName>.<ext>`.
+- For `DefKind::Type`, the class reference query supplies uses of every
+  constructor, including implicit default constructions. Rename also
+  adds Java constructor declaration names. Kotlin constructor
+  declaration references use the class's identifier. The contextual
+  constructor keyword serves as a navigation anchor. It checks
+  `class_file_rename` and schedules a file move when a top-level class
+  name equals its file stem.
 - Sorts and deduplicates all `(FileId, TextRange)` pairs.
 
 1. **Check reference-site shadowing (`shadowing`)** (`REQ-1452`):

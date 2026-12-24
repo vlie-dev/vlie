@@ -94,7 +94,10 @@ impl<'db> KotlinCandidate<'db> {
                     })
                 });
             }
-            apply_argument_mapping(ctx, &mut signature, call, args);
+            let mapped = apply_argument_mapping(ctx, &mut signature, call, args);
+            if signature.method_name == vlie_def::CONSTRUCTOR_NAME {
+                valid &= mapped;
+            }
         }
         let effective_params = valid
             .then(|| {
@@ -615,7 +618,8 @@ impl<'db> KotlinSelection<'db> {
                 || winner.rank() < other.rank()
                 || (winner.effective_params == other.effective_params
                     && winner.rank() == other.rank()
-                    && ((winner.signature.kotlin_mapping.is_none()
+                    && ((winner.signature.method_name != vlie_def::CONSTRUCTOR_NAME
+                        && winner.signature.kotlin_mapping.is_none()
                         && other.signature.kotlin_mapping.is_none()
                         && winner.parameters == other.parameters
                         && winner.signature.params == other.signature.params)

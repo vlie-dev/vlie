@@ -231,7 +231,7 @@ current archive or a fresh semantic query.
   non-local references into `FileUsages { stamp, usages }` keyed by
   `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`,
   plus `@<archive-hex>` for library owners). `UsageIndex` stores the
-  list in LMDB `Table::Usage` (format version 13), with separate keys
+  list in LMDB `Table::Usage` (format version 14), with separate keys
   for compilation views of a shared source.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
   because `DefKind` contains process-local Salsa interned IDs that do
@@ -315,23 +315,34 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
   tokens, both `navigation::symbol_at` (`in_body`) and
   `references::file_references` (`body_references`) share the inference
   resolution lists in `spelling.rs`: `raw_resolutions` (including
-  `constructor_resolution` on `new` expressions) and
-  `operator_resolutions_of` on Kotlin operators. Both normalize the
-  symbols to the declared view and match the token via `Spellings::of`
-  and `use_token` or `operator_use`, so definition, find references,
-  highlights, and rename agree on what those expression names denote. A
-  Kotlin operator, an index expression and an `in` condition name their
-  function with no identifier, so the operator token is the use and an
-  operand spelled like the function isn't one. Rename refuses a function
-  an operator calls (`SPC-0360`). An infix call's name is its middle
-  identifier. The call `v()` of a value names the value: a member
-  through `call_resolutions`, a local through
-  `InferenceResult::value_callee`, as lowering gives the callee no
-  expression of its own. Find references on the value's `invoke` answers
-  the same range from the call's convention site. Of the convention
-  sites, only the `by` of a delegated property selects its function for
-  definition and highlights, `getValue` first; at any other site the
-  source names something else, which the cursor selects.
+  `constructor_resolution` on Java `new` expressions and Kotlin
+  constructor calls) and `operator_resolutions_of` on Kotlin operators.
+  Both normalize the symbols to the declared view and match the token
+  via `Spellings::of` and `use_token` or `operator_use`, so definition,
+  find references, highlights, and rename agree on what those expression
+  names denote. The matcher strips Kotlin identifier backticks before
+  comparing a token with a symbol’s spellings. A Kotlin operator, an
+  index expression and an `in` condition name their function with no
+  identifier, so the operator token is the use and an operand spelled
+  like the function isn't one. Rename refuses a function an operator
+  calls (`SPC-0360`). An infix call's name is its middle identifier. The
+  call `v()` of a value names the value: a member through
+  `call_resolutions`, a local through `InferenceResult::value_callee`,
+  as lowering gives the callee no expression of its own. Find references
+  on the value's `invoke` answers the same range from the call's
+  convention site. Of the convention sites, only the `by` of a delegated
+  property selects its function for definition and highlights,
+  `getValue` first; at any other site the source names something else,
+  which the cursor selects.
+- **Kotlin constructor calls**: The callee identifier is a read of the
+  selected constructor. Each overload has its own uses across Kotlin and
+  Java source. An implicit default construction names its class. A
+  constructor of a Kotlin source class uses the class name as its
+  declaration reference. References of a source class include the uses
+  of its constructors as type references, deduplicated against existing
+  type references. Document highlights use the same class and
+  constructor name ranges. Incoming calls use the selected constructor's
+  read references.
 - **Document highlights**: `vlie_service::highlights` marks the
   same-file uses from `file_references` together with the same-file
   declaration focus range (`def_target`), falling back to lexical

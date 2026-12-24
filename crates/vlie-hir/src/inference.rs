@@ -307,8 +307,8 @@ pub struct InferenceExtras<'db> {
     pub call_candidates: SparseMap<ExprId<'db>, Box<[DefId<'db>]>>,
     /// Method reference expression resolutions.
     pub method_ref_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
-    /// The constructor a Java class instance creation, `this(...)`, or
-    /// `super(...)` invokes when overload selection picks one.
+    /// The constructor a Java creation or explicit constructor invocation,
+    /// or a Kotlin constructor call, invokes when overload selection picks one.
     pub constructor_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
     /// Resolved types of explicit type references, sorted by [`TypeRefSource`].
     pub type_ref_resolutions: Box<[(TypeRefSource<'db>, Type<'db>)]>,

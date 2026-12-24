@@ -99,6 +99,9 @@ Notes on specific methods:
   from the member's `nullability` and `param_nullability` when the stub
   states one (from Kotlin metadata or a nullability annotation), and the
   class's `nullability_default` otherwise.
+- `member_kotlin_value_params` reads parameter names, default flags, and
+  vararg flags from Kotlin function and constructor metadata. It
+  excludes extension receivers.
 - `TypeDecl::all_supertypes_resolved` checks the resolved superclass and
   interface list separately against the source declaration or class-file
   stub. An implicit superclass cannot account for an unresolved

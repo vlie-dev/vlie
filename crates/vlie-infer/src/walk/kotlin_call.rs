@@ -253,15 +253,17 @@ pub(super) fn type_receiver_call<'db>(
 /// Put a scope-resolved Kotlin candidate's formals in argument order before
 /// applicability. Omitted defaults supply no formal at the call site. A
 /// vararg supplies its element to each positional argument or spread and its
-/// array to an unspread named argument.
+/// array to an unspread named argument. Returns whether the arguments map
+/// to the declaration's parameters. Where parameter names are unavailable,
+/// positional arguments proceed to the ordinary applicability check.
 pub(super) fn apply_argument_mapping<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &mut Candidate<'db>,
     call: vlie_hir::ExprId<'db>,
     args: &[vlie_hir::ExprId<'db>],
-) {
+) -> bool {
     let last_argument = super::call::last_argument_of(ctx, call);
-    map_arguments(ctx, candidate, call, args, last_argument);
+    map_arguments(ctx, candidate, call, args, last_argument)
 }
 
 /// [`apply_argument_mapping`] for a call whose last argument is passed as
@@ -272,37 +274,65 @@ pub(super) fn map_arguments<'db>(
     call: vlie_hir::ExprId<'db>,
     args: &[vlie_hir::ExprId<'db>],
     last_argument: vlie_def::LastArgument,
-) {
-    if candidate.params.is_empty() {
-        return;
-    }
+) -> bool {
+    let arg_names = super::call::call_arg_names(ctx, call);
     let source = kt_candidate_params(ctx, &candidate.name);
     let from_source = source.is_some();
-    let Some(params) = source.or_else(|| classpath_parameters(ctx, &candidate.name)) else {
-        return;
+    let constructor = candidate.method_name == vlie_def::CONSTRUCTOR_NAME;
+    let params = match source.or_else(|| classpath_parameters(ctx, &candidate.name)) {
+        Some(params) => params,
+        None if constructor && arg_names.iter().all(Option::is_none) => {
+            // Java constructors supply positional parameters, with a possible
+            // trailing vararg and no Kotlin defaults or named arguments.
+            (0..candidate.params.len())
+                .map(|index| vlie_def::KotlinValueParam {
+                    name: smol_str::SmolStr::default(),
+                    has_default: false,
+                    is_vararg: candidate.varargs && index == candidate.fixed_arity(),
+                })
+                .collect()
+        }
+        None => return arg_names.iter().all(Option::is_none),
     };
     if params.len() != candidate.params.len() {
-        return;
+        return false;
     }
-    let arg_names = super::call::call_arg_names(ctx, call);
     let Some(mapping) =
         vlie_def::map_kotlin_call_args(&params, args.len(), &arg_names, last_argument)
     else {
-        return;
+        return false;
     };
     let vararg = params.iter().position(|param| param.is_vararg);
     let fixed = vararg.unwrap_or(params.len());
+    if constructor
+        && mapping.iter().zip(args).any(|(parameter, &arg)| {
+            if let vlie_hir::Expr::Spread(inner) = ctx.bwsm.body.exprs[arg] {
+                parameter.is_some()
+                    || matches!(ctx.expr_ty(inner), InferTy::Resolved(ty)
+                        if ty.nullability(ctx.db) == Nullability::Nullable
+                        || (!ty.has_error(ctx.db)
+                            && crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_none()))
+            } else {
+                false
+            }
+        })
+    {
+        return false;
+    }
     // Ordered positional calls already fit the formals of a fixed-arity
-    // declaration or a declaration with a trailing vararg.
+    // declaration or a function with a trailing vararg. Constructors need
+    // element formals for every supplied vararg argument because Kotlin's
+    // phased applicability check otherwise leaves those elements unchecked.
     let ordered = mapping
         .iter()
         .enumerate()
         .all(|(index, param)| *param == (index < fixed).then_some(index));
     if ordered
         && candidate.takes_arity(args.len())
-        && (vararg.is_none() || candidate.varargs && arg_names.iter().all(Option::is_none))
+        && (vararg.is_none()
+            || !constructor && candidate.varargs && arg_names.iter().all(Option::is_none))
     {
-        return;
+        return true;
     }
 
     let vararg_is_bound = mapping.contains(&None);
@@ -341,7 +371,7 @@ pub(super) fn map_arguments<'db>(
         })
         .collect::<Option<Vec<_>>>()
     else {
-        return;
+        return false;
     };
     candidate.params = mapped_params;
     candidate.kotlin_mapping = Some(KotlinArgumentMapping {
@@ -349,6 +379,7 @@ pub(super) fn map_arguments<'db>(
         varargs: vararg.is_some(),
     });
     candidate.varargs = false;
+    true
 }
 
 /// The value parameters of a Kotlin library function, excluding its receiver.

@@ -1297,6 +1297,10 @@ pub(super) fn infer_call_combine<'db>(
     type_args: &[vlie_def::TypeRef],
 ) -> InferTy<'db> {
     begin_call(ctx, expr_id);
+    if !super::flow::is_java(ctx) {
+        ctx.in_progress.constructor_resolutions.remove(&expr_id);
+        ctx.in_progress.path_resolutions.remove(expr_id);
+    }
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
     let refused = ctx.in_progress.refused_call_candidates.remove(&expr_id);
     if !super::flow::is_java(ctx)
@@ -4115,6 +4119,8 @@ fn infer_constructor_call<'db>(
     selected: Option<&super::candidate::Candidate<'db>>,
 ) -> InferTy<'db> {
     let expr_id = call.expr_id;
+    // A reattributed call can reach the class after taking a factory.
+    ctx.in_progress.call_resolutions.remove(expr_id);
     let name = ctx.selected_name_range(expr_id);
     super::resolve::report_inaccessible_type(ctx, tid, name);
     let decl = ctx.type_decl(tid);
@@ -4127,8 +4133,10 @@ fn infer_constructor_call<'db>(
         .map_or_else(|| decl.modifiers(ctx.db), |class| class.modifiers);
     let is_class = matches!(
         kind,
-        vlie_def::DeclKind::Class | vlie_def::DeclKind::ValueClass
+        vlie_def::DeclKind::Class | vlie_def::DeclKind::ValueClass | vlie_def::DeclKind::Record
     );
+    let annotation = kind == vlie_def::DeclKind::AnnotationDecl && !owner_is_java(ctx, tid);
+    let constructible = is_class || annotation;
     let class = InferTy::Resolved(Type::new(
         ctx.db,
         TypeKind::Applied {
@@ -4138,7 +4146,7 @@ fn infer_constructor_call<'db>(
         },
         Nullability::NotNull,
     ));
-    let constructors = is_class
+    let constructors = constructible
         .then(|| creation_constructors(ctx, tid, true))
         .flatten();
     let selection = selected.is_none().then(|| {
@@ -4224,64 +4232,32 @@ fn infer_constructor_call<'db>(
                 .map(|candidate| candidate.name.clone()),
         );
     }
-    if let Some(ResolvedName::Member {
-        owner,
-        member_index,
-    }) = selected.map(|candidate| &candidate.name)
-        && matches!(tid.origin(ctx.db), DeclOrigin::Bytecode)
-    {
-        ctx.in_progress
-            .constructor_resolutions
-            .insert(expr_id, (*owner, *member_index));
-    } else {
-        record_constructor_call(ctx, expr_id, tid, call.args.len());
-    }
     let Some(constructors) = constructors else {
         return class;
     };
     if let Some(constructor) = selected {
+        if !ctx.in_progress.call_candidates.contains_key(&expr_id) {
+            match constructor.name {
+                ResolvedName::Member {
+                    owner,
+                    member_index,
+                } => {
+                    ctx.in_progress
+                        .constructor_resolutions
+                        .insert(expr_id, (owner, member_index));
+                }
+                ResolvedName::Type(owner) => {
+                    ctx.in_progress
+                        .path_resolutions
+                        .insert(expr_id, ResolvedName::Type(owner));
+                }
+                _ => {}
+            }
+        }
         return generic_class_type(ctx, call, tid, constructor).unwrap_or(class);
     }
     report_hidden_constructors(ctx, call, tid, &constructors);
     class
-}
-
-/// Records the constructor of the Kotlin library class `tid` that the
-/// construction `expr_id` with `arg_count` arguments calls, when exactly one
-/// constructor takes that many arguments. A class with several constructors
-/// of that arity records none. A source class records none: its uses stay
-/// references to the class.
-fn record_constructor_call<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    tid: TypeId<'db>,
-    arg_count: usize,
-) {
-    if matches!(tid.origin(ctx.db), DeclOrigin::Source(_)) {
-        return;
-    }
-    let decl = ctx.type_decl(tid);
-    let members = decl.members(ctx.db);
-    let mut taking = members
-        .iter()
-        .filter_map(|member| match &member.kind {
-            vlie_def::MemberDeclKind::Constructor { params, .. } => Some((member, params)),
-            _ => None,
-        })
-        .filter(|(_, params)| {
-            let required = params
-                .iter()
-                .filter(|param| !param.has_default && !param.is_vararg)
-                .count();
-            let variadic = params.iter().any(|param| param.is_vararg);
-            arg_count >= required && (variadic || arg_count <= params.len())
-        })
-        .map(|(member, _)| member.member_index);
-    if let (Some(index), None) = (taking.next(), taking.next()) {
-        ctx.in_progress
-            .constructor_resolutions
-            .insert(expr_id, (tid, index));
-    }
 }
 
 /// The type of the Kotlin constructor call `call` of the generic class
@@ -5943,8 +5919,16 @@ fn creation_constructors<'db>(
         item.kind == vlie_def::ClassKind::Class
     } else {
         let decl = ctx.type_decl(base);
+        let kotlin_metadata = !super::flow::is_java(ctx) && decl.is_kotlin_class(ctx.db);
         for member in decl.members(ctx.db).iter() {
-            if matches!(member.kind, vlie_def::MemberDeclKind::Constructor { .. }) {
+            // Kotlin metadata names the declared constructors. JVM overloads
+            // generated for defaults or @JvmOverloads are Java entry points.
+            if matches!(member.kind, vlie_def::MemberDeclKind::Constructor { .. })
+                && (!kotlin_metadata
+                    || decl
+                        .member_kotlin_value_params(ctx.db, member.member_index)
+                        .is_some())
+            {
                 consider(member.member_index, member.visibility);
             }
         }

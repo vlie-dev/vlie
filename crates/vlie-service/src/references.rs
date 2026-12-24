@@ -16,7 +16,7 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_hir::DefKind;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
 use crate::navigation::def_target;
 use crate::spelling::Spellings;
@@ -46,6 +46,41 @@ pub struct Reference {
 /// omits a name the file spells (REQ-7431).
 fn may_spell(db: &dyn Db, file: SourceFile, names: &[SmolStr]) -> bool {
     crate::word_filter::may_spell(db, file, names)
+}
+
+/// The name that a declaration contributes to references and highlights.
+/// Kotlin constructors are spelled with the class name at their call sites;
+/// their contextual declaration keyword is only a navigation anchor.
+pub(crate) fn reference_declaration(
+    db: &dyn Db,
+    symbol: &DefKind<'_>,
+) -> Option<crate::navigation::NavTarget> {
+    if let DefKind::Constructor(member) = symbol
+        && let DeclOrigin::Source(file) = member.owner.origin(db)
+        && db
+            .lookup_file(file)
+            .is_some_and(|source| source.language(db).is_kotlin())
+    {
+        return def_target(db, &DefKind::Type(member.owner));
+    }
+    def_target(db, symbol)
+}
+
+/// Constructor uses also name a source class at its construction sites.
+/// They share the identifier that declares the class.
+pub(crate) fn class_constructors<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Vec<DefKind<'db>> {
+    let DefKind::Type(owner) = *symbol else {
+        return Vec::new();
+    };
+    if !matches!(owner.origin(db), DeclOrigin::Source(_)) {
+        return Vec::new();
+    }
+    vlie_def::type_decl(db, owner)
+        .members(db)
+        .iter()
+        .filter(|member| matches!(member.kind, vlie_def::MemberDeclKind::Constructor { .. }))
+        .map(|member| DefKind::Constructor(vlie_hir::MemberId::new(owner, member.member_index)))
+        .collect()
 }
 
 /// The references to `symbol` across the workspace, and its declaration
@@ -102,7 +137,7 @@ pub(crate) fn find_references_with_members<'db>(
         return;
     }
     let declaration = include_declaration
-        .then(|| def_target(db, symbol))
+        .then(|| reference_declaration(db, symbol))
         .flatten()
         .map(|target| Reference {
             file: target.file,
@@ -116,6 +151,7 @@ pub(crate) fn find_references_with_members<'db>(
     // a Java getter is read as a property.
     let searches: Vec<_> = override_family(db, symbol)
         .into_iter()
+        .chain(class_constructors(db, symbol))
         .map(|member| {
             // The persisted property key has no extension receiver. When
             // declarations share a name, use the semantic per-file identity.
@@ -181,10 +217,26 @@ pub(crate) fn find_references_with_members<'db>(
             if !may_spell(db, source, names) {
                 continue;
             }
+            // Class references include constructor call sites as type uses,
+            // including the type references Java creations already index.
+            let reference_kind = |kind| {
+                if matches!(symbol, DefKind::Type(_)) && matches!(member, DefKind::Constructor(_)) {
+                    ReferenceKind::TypeRef
+                } else {
+                    kind
+                }
+            };
             match key {
                 Some(key) => {
                     crate::usages::for_key(db, source, key, |range, kind| {
-                        batch.push((Reference { file, range, kind }, *member));
+                        batch.push((
+                            Reference {
+                                file,
+                                range,
+                                kind: reference_kind(kind),
+                            },
+                            *member,
+                        ));
                     });
                 }
                 None => {
@@ -196,7 +248,16 @@ pub(crate) fn find_references_with_members<'db>(
                             .filter(|(_, kind)| {
                                 include_declaration || *kind != ReferenceKind::Declaration
                             })
-                            .map(|&(range, kind)| (Reference { file, range, kind }, *member)),
+                            .map(|&(range, kind)| {
+                                (
+                                    Reference {
+                                        file,
+                                        range,
+                                        kind: reference_kind(kind),
+                                    },
+                                    *member,
+                                )
+                            }),
                     );
                 }
             }
