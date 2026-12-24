@@ -358,6 +358,7 @@ When an edit shifts a token boundary outside the edited range, the lexer MUST fa
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session/changes.rs, crates/vlie-lsp/src/document/tests.rs, crates/vlie-parser/src/token_cache/tests.rs]
 
 When several edits arrive for one file together, the lexer MUST coalesce them before re-lexing.
 

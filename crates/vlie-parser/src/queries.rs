@@ -385,9 +385,10 @@ fn reparse_from(
 /// parses as the base the next [`full_cst`] and [`diet_cst`] reparse from
 /// (REQ-9883, REQ-9912).
 ///
-/// The caller is the change pipeline's handler for an editor's change event;
-/// a reload from disk or a batch of edits sets the content directly instead,
-/// and clears the base so the next parse starts fresh.
+/// The caller is the change pipeline's handler for an editor's change event,
+/// which coalesces the ranged changes of one notification into `edit`. A
+/// reload from disk or a whole-document change sets the content directly
+/// instead, and clears the base so the next parse starts fresh.
 pub fn edit_open_document<D: Db>(db: &mut D, file: SourceFile, edit: &crate::TextEdit) {
     use salsa::Setter;
     let old = full_cst(db, file);
