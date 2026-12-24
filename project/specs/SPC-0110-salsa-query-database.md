@@ -467,7 +467,13 @@ during extension discovery (`SPC-0330`).
 
 Any `set_*` mutation bumps the revision and sets Salsa's cancellation
 flag; concurrent read snapshots unwind with `salsa::Cancelled` at the
-next tracked-query checkpoint.
+next tracked-query checkpoint. A finite daemon call additionally
+installs a `CallCancellation` on its database. Each clone registers its
+own Salsa cancellation token with that call, and a fresh database
+created within the call registers itself. The call checks its stop flag
+between units even when a Salsa write resets a handle's local
+cancellation token. Finishing the call releases the registered tokens
+before another call can use the database (`SPC-0755`).
 
 - **Unwind required**: No Cargo profile (`dev`, `debugging`, `release`,
   or `dist`, which inherits from `release`) sets `panic = "abort"`

@@ -95,7 +95,10 @@ any memory-triggered rebuild finish (`SPC-0260`).
   once for all sessions, an archive that can't be read, is reported once
   to each session whose classpath names it. A process that serves one
   session uses no scope, so every event is that session's. The daemon's
-  own events (target `vlied::daemon`) go to its log and to no session.
+  own events (target `vlied::daemon`) go to its log and to no session. A
+  finite check uses `Scope::for_command`, which routes driver error
+  events through the CLI's plain stderr filter and preserves the
+  explicit CLI warning and status reports.
 - **Stderr log (`crates/vlied/src/logs.rs::install_lsp_log`,
   `REQ-9955`)**: `vlie lsp` installs a `tracing_subscriber` writing
   plain, non-ANSI text to stderr so stdout remains reserved for

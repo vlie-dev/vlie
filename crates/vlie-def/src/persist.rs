@@ -501,6 +501,7 @@ pub fn attach(
     let reader: Arc<dyn PersistedReader> = Arc::new(StoreReader(Arc::clone(store)));
     let mut count = 0;
     for &file in files {
+        vlie_common::cancellation::checkpoint();
         let entry = StoreEntry::of(db, file);
         let content_hash = entry.content_hash;
         if content_hash.is_unknown() {

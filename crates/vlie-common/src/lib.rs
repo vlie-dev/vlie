@@ -18,6 +18,7 @@
 //! | A header key is hashed however it is spaced | pure algorithm | REQ-9425 | `verdict::tests::the_source_hash_reads_a_key_however_it_is_spaced` |
 
 pub mod alloc_stats;
+pub mod cancellation;
 pub mod config_defaults;
 pub mod context;
 pub mod counters;
@@ -51,7 +52,7 @@ pub use diagnostics::{
     SourceOrigin, TextReplacement, ThemeKind, TypeName, debug_assert_declared_codes,
     javac_default_lint,
 };
-pub use file_id::{ContentHash, FileId};
+pub use file_id::{ContentHash, FileId, FileStamp};
 pub use fixture::{
     FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, carries_javac_verdict, class_path_jars,
     module_path_jars, patch_archives, patch_module_args, split_multi_file_fixture,

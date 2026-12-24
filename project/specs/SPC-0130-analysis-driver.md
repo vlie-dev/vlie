@@ -387,10 +387,12 @@ The driver supports cancellation of in-flight batches in two modes
 
 - **Batch and streaming modes**. A revision or local cancellation stops
   workers from claiming further work and returns
-  `Err(DriverError::Cancelled)` (`REQ-7392`). A streaming caller can
-  already have received a prefix of that revision. The LSP propagates
-  cancellation to its snapshot executor, which handles retries and
-  protocol errors (`SPC-0260`).
+  `Err(DriverError::Cancelled)` (`REQ-7392`). For a finite daemon call,
+  workers check the call’s stop flag at each unit boundary, and their
+  cloned Salsa handles register tokens with that call (`SPC-0110`,
+  `SPC-0755`). A streaming caller can already have received a prefix of
+  that revision. The LSP propagates cancellation to its snapshot
+  executor, which handles retries and protocol errors (`SPC-0260`).
 - **Server mode (`diagnostics_resuming`)**: Each round takes a snapshot
   from `snapshot` (returning `Err(DriverError::Cancelled)` if `None`)
   and runs every unit at `level`, without aborting siblings on a

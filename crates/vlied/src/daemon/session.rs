@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! A language server session inside the daemon, with a state, a thread and a
-//! runtime of its own.
+//! An in-process call with its outcome and cancellation handle. A language
+//! server session has a state, a thread and a runtime of its own.
 
 use std::io::{self, Write as _};
 use std::panic::AssertUnwindSafe;
@@ -16,11 +16,19 @@ use vlie_lsp::logging::Scope;
 use super::call::{Body, Running};
 use super::pipes;
 
-/// A running session.
+/// A running in-process call.
 pub(super) struct Session {
-    outcome: oneshot::Receiver<Outcome>,
-    /// Ends the session when it is sent or dropped.
-    stop: Option<oneshot::Sender<()>>,
+    pub(super) outcome: oneshot::Receiver<Outcome>,
+    /// Interrupts the in-process call.
+    pub(super) stop: Option<Stop>,
+}
+
+/// The cancellation mechanism belonging to a running call.
+pub(super) enum Stop {
+    /// Dropping the sender ends a language server session.
+    Lsp(oneshot::Sender<()>),
+    /// Signal a finite workspace call.
+    Check(std::sync::Arc<vlied::CallCancellation>),
 }
 
 impl Session {
@@ -54,7 +62,7 @@ impl Session {
         Ok(Running {
             body: Body::Session(Session {
                 outcome,
-                stop: Some(stop),
+                stop: Some(Stop::Lsp(stop)),
             }),
             input: Box::new(input),
             outputs: vec![
@@ -71,7 +79,11 @@ impl Session {
 
     /// Ends the session where it stands.
     pub(super) fn stop(&mut self) {
-        self.stop = None;
+        match self.stop.take() {
+            Some(Stop::Lsp(sender)) => drop(sender),
+            Some(Stop::Check(cancellation)) => cancellation.cancel(),
+            None => {}
+        }
     }
 }
 
@@ -119,7 +131,7 @@ fn run(
 }
 
 /// How an interrupt ends a server without a daemon.
-fn interrupted() -> Outcome {
+pub(super) fn interrupted() -> Outcome {
     #[cfg(unix)]
     return Outcome::Signaled(libc::SIGINT);
     #[cfg(windows)]

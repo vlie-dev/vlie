@@ -163,6 +163,10 @@ pub enum Commands {
             conflicts_with_all = ["watch", "min_severity", "fail_on", "output"]
         )]
         dump_cst: bool,
+
+        /// Exercise a retained check's failure and interrupt boundaries.
+        #[arg(long, value_enum, hide = true, conflicts_with_all = ["watch", "dump_cst"])]
+        session_probe: Option<SessionProbe>,
     },
     /// Format Java and Kotlin source files.
     Fmt {
@@ -238,9 +242,33 @@ pub enum Commands {
     },
 }
 
+/// Hidden probes used by the daemon integration tests.
+#[derive(Copy, Clone, Debug, clap::ValueEnum)]
+pub enum SessionProbe {
+    /// Unwind after preparing the workspace.
+    Panic,
+    /// Wait at the prepared check boundary until the caller interrupts.
+    Wait,
+}
+
 /// The `vlie bench` scenarios.
 #[derive(Subcommand)]
 pub enum BenchScenario {
+    /// Execute one read-only workspace query for the daemon latency benchmark.
+    #[command(hide = true)]
+    Query {
+        /// Workspace to query.
+        project_dir: PathBuf,
+        /// Service operation to measure.
+        #[arg(value_enum)]
+        operation: QueryOperation,
+        /// Source file containing the referenced member.
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Byte offset of the member's name.
+        #[arg(long)]
+        offset: Option<u32>,
+    },
     /// Index one large workspace and report its memory and latency numbers.
     Workspace {
         /// The workspace root, holding `.vlie/project.json`.
@@ -255,6 +283,17 @@ pub enum BenchScenario {
         #[arg(long, hide = true)]
         child: Option<String>,
     },
+}
+
+/// Service operations measured by the warm daemon benchmark.
+#[derive(Copy, Clone, Debug, clap::ValueEnum)]
+pub enum QueryOperation {
+    /// References to the symbol at a source byte offset.
+    References,
+    /// Preview a rename of the symbol at a source byte offset.
+    Rename,
+    /// Broad workspace symbol search.
+    Symbols,
 }
 
 /// The output format `--format` selects.

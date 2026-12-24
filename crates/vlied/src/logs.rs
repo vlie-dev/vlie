@@ -88,12 +88,31 @@ pub(crate) fn install_lsp_log(default: &str) -> Option<String> {
         .with_writer(|| vlie_lsp::logging::Stderr)
         .with_ansi(false)
         .with_filter(tracing_subscriber::filter::dynamic_filter_fn(
-            |metadata, _| !vlie_lsp::logging::sent_typed(metadata),
-        ));
+            |metadata, _| {
+                !vlie_lsp::logging::Scope::is_command() && !vlie_lsp::logging::sent_typed(metadata)
+            },
+        ))
+        .with_filter(filter.clone());
+    // Finite checks print their own status and warnings. Only driver errors
+    // enter their log, in the plain format of `install_check_log`.
+    let command = tracing_subscriber::fmt::layer()
+        .with_writer(|| vlie_lsp::logging::Stderr)
+        .with_ansi(false)
+        .with_target(false)
+        .without_time()
+        .with_level(false)
+        .with_filter(
+            tracing_subscriber::filter::dynamic_filter_fn(|metadata, _| {
+                vlie_lsp::logging::Scope::is_command()
+                    && metadata.target().starts_with("vlie_analysis::driver")
+                    && *metadata.level() == tracing::Level::ERROR
+            })
+            .with_max_level_hint(tracing::level_filters::LevelFilter::ERROR),
+        );
     let subscriber = tracing_subscriber::registry()
-        .with(filter)
         .with(stderr)
-        .with(vlie_lsp::logging::ClientLog);
+        .with(command)
+        .with(vlie_lsp::logging::ClientLog.with_filter(filter));
     if let Err(e) = tracing::subscriber::set_global_default(subscriber) {
         report(format_args!(
             "The language server's log isn't installed: {e}"

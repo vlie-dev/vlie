@@ -4,10 +4,15 @@
 //! What the daemon's own process is, and so which calls it can answer itself:
 //! those that would run the same in a process of their own (`REQ-0768`).
 
+use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
+use vlied::WorkspaceSession;
 
 use vlie::daemon::Call;
 
@@ -28,19 +33,36 @@ const PATH_VARIABLES: &[&str] = &[
     "XDG_CONFIG_HOME",
 ];
 
+/// The filesystem identity that keys a daemon workspace session.
+#[derive(PartialEq, Eq, Hash)]
+pub(super) struct CanonicalRoot(PathBuf);
+
+impl CanonicalRoot {
+    /// Resolve a root, including symlink aliases, before indexing it.
+    pub(super) fn new(path: &Path) -> std::io::Result<Self> {
+        path.canonicalize().map(Self)
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
 /// What the daemon's process was started as.
-pub(super) struct Host {
+pub(super) struct DaemonHost {
+    workspaces: Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>,
     launch: Launch,
     /// What the log had to say about the environment's filter. A session here
     /// has the same environment, and its client is to hear of it too.
     log_notice: Option<String>,
 }
 
-impl Host {
+impl DaemonHost {
     /// Reads this process's own state. Call it before another thread starts,
     /// as [`vlie::daemon::umask`] asks.
     pub(super) fn of_this_process(log_notice: Option<String>) -> Self {
         Self {
+            workspaces: Mutex::default(),
             launch: Launch {
                 engine: std::env::current_exe()
                     .ok()
@@ -62,8 +84,47 @@ impl Host {
         })
     }
 
+    /// One session per canonical root, with a lock held only for work on that root.
+    pub(super) fn workspace(&self, root: CanonicalRoot) -> Arc<WorkspaceSlot> {
+        // The map contains only session handles; no workspace code runs under its lock.
+        self.workspaces.lock().entry(root).or_default().clone()
+    }
+
     pub(super) fn log_notice(&self) -> Option<&str> {
         self.log_notice.as_deref()
+    }
+}
+
+/// A serialized workspace, including the recovery boundary for every call.
+pub(super) struct WorkspaceSlot(Mutex<WorkspaceSession>);
+
+impl Default for WorkspaceSlot {
+    fn default() -> Self {
+        Self(Mutex::new(WorkspaceSession::retained()))
+    }
+}
+
+impl WorkspaceSlot {
+    pub(super) fn run<T>(
+        &self,
+        cancellation: &vlied::CallCancellation,
+        work: impl FnOnce(&mut WorkspaceSession) -> T,
+    ) -> std::thread::Result<Option<T>> {
+        let mut workspace = loop {
+            if cancellation.is_cancelled() {
+                return Ok(None);
+            }
+            if let Some(workspace) = self.0.try_lock_for(std::time::Duration::from_millis(10)) {
+                break workspace;
+            }
+        };
+        // Any panicked session is replaced before its lock is released, so
+        // no caller can observe the partially modified captured state.
+        let answer = vlie_common::isolation::catch(AssertUnwindSafe(|| work(&mut workspace)));
+        if answer.is_err() {
+            *workspace = WorkspaceSession::retained();
+        }
+        answer.map(Some)
     }
 }
 
@@ -130,6 +191,62 @@ impl EngineFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panicked_workspace_is_rebuilt_and_others_stay_warm() {
+        let host = DaemonHost::of_this_process(None);
+        let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+        let slots: Vec<_> = dirs
+            .iter()
+            .map(|dir| {
+                std::fs::write(dir.path().join("A.java"), "class A {}").unwrap();
+                host.workspace(CanonicalRoot::new(dir.path()).unwrap())
+            })
+            .collect();
+        let alias = host.workspace(CanonicalRoot::new(&dirs[0].path().join(".")).unwrap());
+        assert!(Arc::ptr_eq(&alias, &slots[0]));
+        let check = |slot: &WorkspaceSlot, dir: &Path| {
+            slot.run(&vlied::CallCancellation::default(), |workspace| {
+                workspace
+                    .check(
+                        vlied::CheckRequest {
+                            project_dir: dir,
+                            config_path: None,
+                            jobs_flag: Some(1),
+                            only: None,
+                            min_severity: None,
+                            reporting: vlied::CheckReporting {
+                                measure: vlied::Measure::default(),
+                                format: vlie::cli::OutputFormat::Text,
+                            },
+                        },
+                        |_| {},
+                    )
+                    .unwrap()
+                    .timings
+                    .warm
+            })
+            .unwrap()
+            .unwrap()
+        };
+        for (slot, dir) in slots.iter().zip(&dirs) {
+            assert!(!check(slot, dir.path()));
+        }
+        std::thread::scope(|scope| {
+            let panicked = scope.spawn(|| {
+                slots[0].run(&vlied::CallCancellation::default(), |_| {
+                    panic!("injected workspace panic")
+                })
+            });
+            let second = scope.spawn(|| check(&slots[1], dirs[1].path()));
+            let third = scope.spawn(|| check(&slots[2], dirs[2].path()));
+            assert!(panicked.join().unwrap().is_err());
+            assert!(second.join().unwrap());
+            assert!(third.join().unwrap());
+        });
+        assert!(!check(&slots[0], dirs[0].path()));
+        assert!(check(&slots[0], dirs[0].path()));
+    }
 
     /// REQ-0768: a call whose engine, environment or umask differs isn't
     /// answered by this process, and neither is one whose environment leads to

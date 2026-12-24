@@ -51,15 +51,34 @@ pub struct Discovery {
 }
 
 impl Discovery {
+    /// The updated source layout of a single-root discovery.
+    pub fn layout(&self) -> Option<&crate::SourceLayout> {
+        self.roots.first().map(|root| &root.scan.layout)
+    }
+
     /// Discover each root of `roots` as bootstrap does, with `reader`'s
     /// exclusions and size limit. This walks every root and reads each
     /// source file once to find byte-identical copies, so a caller with
     /// requests to answer runs it off its main loop.
     pub fn of(roots: &[PathBuf], reader: &DiskReader) -> Self {
-        let roots: Vec<DiscoveredWorkspace> = roots
-            .iter()
-            .map(|root| discover_workspace(root, reader))
-            .collect();
+        Self::from_roots(
+            roots
+                .iter()
+                .map(|root| discover_workspace(root, reader))
+                .collect(),
+        )
+    }
+
+    /// Reconcile after a synchronous scan, reusing its validated source hashes.
+    pub fn from_snapshot(root: &Path, snapshot: &vlie_vfs::ScanSnapshot) -> Self {
+        Self::from_roots(vec![crate::bootstrap::discover_workspace_with_snapshot(
+            root,
+            &snapshot.reader,
+            Some(snapshot),
+        )])
+    }
+
+    fn from_roots(roots: Vec<DiscoveredWorkspace>) -> Self {
         let unread = roots
             .iter()
             .flat_map(|root| &root.scan.unread)

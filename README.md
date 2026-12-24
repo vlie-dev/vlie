@@ -136,10 +136,13 @@ checkout; to build a source tree without one, set `VLIE_BUILD_COMMIT` to
 its revision.
 
 `vlie check`, `fmt`, `sync`, `trust` and `lsp` run in a background
-`vlied`, which `vlie` starts on first use, one per user and build. It
-exits after ten minutes without a client. To change that, set the
-seconds in `config.toml` in `$XDG_CONFIG_HOME/vlie` (by default
-`~/.config/vlie`), or in `VLIE_DAEMON_IDLE_SECS`:
+`vlied`, which `vlie` starts on first use, one per user and build.
+Compatible checks reuse warm analysis for their workspace and verify
+source files and extensions against disk before answering. Workspaces
+have isolated analysis state. It exits after ten minutes without a
+client. To change that, set the seconds in `config.toml` in
+`$XDG_CONFIG_HOME/vlie` (by default `~/.config/vlie`), or in
+`VLIE_DAEMON_IDLE_SECS`:
 
 ```toml
 [daemon]

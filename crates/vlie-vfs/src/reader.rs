@@ -225,6 +225,7 @@ impl DiskReader {
     /// regular file, such as a directory or a pipe, which a read could
     /// wait on without end.
     pub fn read(&self, path: &Path) -> std::io::Result<DiskRead> {
+        vlie_common::cancellation::checkpoint();
         let metadata = std::fs::metadata(path)?;
         if !metadata.is_file() {
             return Err(std::io::Error::new(

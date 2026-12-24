@@ -14,7 +14,10 @@
 //! or a restart would see another order and resolve everything again
 //! (REQ-9895).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use vlie_common::{ContentHash, Undecodable};
 
 use vlie_project::sync::SourceFilter;
 use vlie_salsa::FileId;
@@ -32,6 +35,8 @@ pub(crate) struct SourceOrder {
 struct LayoutRoot {
     /// The workspace folder whose scan walked the root.
     folder: usize,
+    /// The root as named by the model or convention detection.
+    requested: PathBuf,
     /// The canonical root, as the walk read it.
     path: PathBuf,
     /// Whether the build names the root, so the build-output exclusions
@@ -48,10 +53,68 @@ struct LayoutRoot {
 /// files), its root's rank and its path under the root.
 type Order<'a> = (usize, bool, usize, &'a Path);
 
+/// Only the decoded identity discovery needs when comparing source copies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SourceFingerprint {
+    Loaded {
+        hash: ContentHash,
+        undecodable: Option<Arc<Undecodable>>,
+    },
+    TooLarge,
+    Unreadable(std::io::ErrorKind),
+}
+
+impl SourceFingerprint {
+    pub(crate) fn read(reader: &DiskReader, path: &Path) -> Self {
+        match reader.read(path) {
+            Ok(vlie_vfs::DiskRead::Loaded {
+                hash, undecodable, ..
+            }) => Self::Loaded { hash, undecodable },
+            Ok(vlie_vfs::DiskRead::TooLarge) => Self::TooLarge,
+            Err(error) => Self::Unreadable(error.kind()),
+        }
+    }
+
+    pub(crate) fn from_known(known: &vlie_vfs::KnownFile) -> Option<Self> {
+        (!known.hash.is_unknown()).then(|| Self::Loaded {
+            hash: known.hash,
+            undecodable: known.undecodable.clone(),
+        })
+    }
+}
+
 impl SourceOrder {
+    pub(crate) fn roots_match(&self) -> bool {
+        self.roots.iter().all(|root| {
+            root.requested
+                .canonicalize()
+                .unwrap_or_else(|_| root.requested.clone())
+                == root.path
+        })
+    }
+
+    /// Walk the same roots and compiler filters as discovery, including paths
+    /// that deduplication may have omitted. No source text is read.
+    pub(crate) fn candidate_paths(&self) -> BTreeSet<PathBuf> {
+        let mut unread = Vec::new();
+        let paths = self.roots.iter().flat_map(|root| {
+            crate::bootstrap::walk_source_files(&root.path, &mut unread)
+                .into_iter()
+                .filter(move |(path, language)| {
+                    (!root.java_only || *language == FileLanguage::Java)
+                        && root
+                            .filter
+                            .admits(path.strip_prefix(&root.path).unwrap_or(path))
+                })
+                .map(|(path, _)| path)
+        });
+        vlie_vfs::scan_source_names(paths).collect()
+    }
+
     /// Record a root the scan walks next.
     pub(crate) fn push_root(
         &mut self,
+        requested: PathBuf,
         path: PathBuf,
         trusted: bool,
         java_only: bool,
@@ -59,6 +122,7 @@ impl SourceOrder {
     ) {
         self.roots.push(LayoutRoot {
             folder: 0,
+            requested,
             path,
             trusted,
             java_only,

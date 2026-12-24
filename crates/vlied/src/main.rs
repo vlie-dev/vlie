@@ -231,6 +231,15 @@ fn terminal_state(handoff: &Handoff) -> TerminalState {
 }
 
 fn run(args: &[OsString], handoff: &Handoff) -> i32 {
+    run_command(args, handoff, None)
+}
+
+/// The same check command body serves daemon and standalone callers.
+fn run_command(
+    args: &[OsString],
+    handoff: &Handoff,
+    workspace: Option<(&mut vlied::WorkspaceSession, &std::path::Path)>,
+) -> i32 {
     let vlie::cli::Invocation {
         cli,
         color,
@@ -239,15 +248,17 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
         Ok(invocation) => invocation,
         Err(code) => return code,
     };
-    if matches!(cli.command, Some(Commands::Lsp { .. })) {
-        EXIT_ON_PANIC.store(false, std::sync::atomic::Ordering::Relaxed);
-    } else {
-        EXIT_ON_PANIC.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-    let watch = matches!(cli.command, Some(Commands::Check { watch: true, .. }));
-    if let Err(e) = vlie::handoff::follow_client(handoff, watch) {
-        report(format_args!("Error: can't follow the vlie process: {e}"));
-        return 2;
+    if workspace.is_none() {
+        if matches!(cli.command, Some(Commands::Lsp { .. })) {
+            EXIT_ON_PANIC.store(false, std::sync::atomic::Ordering::Relaxed);
+        } else {
+            EXIT_ON_PANIC.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let watch = matches!(cli.command, Some(Commands::Check { watch: true, .. }));
+        if let Err(e) = vlie::handoff::follow_client(handoff, watch) {
+            report(format_args!("Error: can't follow the vlie process: {e}"));
+            return 2;
+        }
     }
     let format = cli.format;
     let config = cli.config;
@@ -364,6 +375,7 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
             min_severity,
             fail_on,
             dump_cst,
+            session_probe,
         }) => {
             if dump_cst {
                 let Some(file) = file.as_deref() else {
@@ -390,17 +402,29 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
                     }
                 };
             }
-            let project_dir = if project_dir.as_os_str() == "." {
-                std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+            let daemon_call = workspace.is_some();
+            let mut oneshot = vlied::WorkspaceSession::default();
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let (session, directory) = workspace.unwrap_or((&mut oneshot, &cwd));
+            let project_display = if project_dir.as_os_str() == "." {
+                directory.to_path_buf()
             } else {
-                project_dir
+                project_dir.clone()
             };
+            let project_dir = if project_dir.as_os_str() == "." {
+                directory.to_path_buf()
+            } else {
+                directory.join(project_dir)
+            };
+            let config = config.map(|path| directory.join(path));
+            let file = file.map(|path| directory.join(path));
+            let output = output.map(|path| directory.join(path));
             let color = color && (output.is_none() || color_choice == ColorChoice::Always);
             // A missing or mistyped root would index nothing and pass as clean.
             if !project_dir.is_dir() {
                 return project_cli::report_failure(format_args!(
                     "project directory {} is not a directory",
-                    project_dir.display()
+                    project_display.display()
                 ));
             }
             let sync_outcome =
@@ -409,7 +433,11 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
                     Err(e) => return project_cli::report_sync_failure(&e),
                 };
 
-            let phases = logs::install_check_log();
+            let phases = if daemon_call {
+                std::env::var_os("VLIE_PHASES").is_some()
+            } else {
+                logs::install_check_log()
+            };
             if watch {
                 let watch_options = vlied::WatchOptions {
                     config_path: config.as_deref(),
@@ -435,17 +463,22 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
             let measure = vlied::Measure {
                 memos: std::env::var("VLIE_MEMORY").as_deref() == Ok("1"),
             };
-            let mut outcome = match vlied::run_check_for_output(
-                &project_dir,
-                config.as_deref(),
-                jobs,
-                file.as_deref(),
-                min_severity.map(severity),
-                vlied::CheckReporting { measure, format },
+            if daemon_call {
+                session.set_probe(session_probe);
+            }
+            let mut outcome = match session.check(
+                vlied::CheckRequest {
+                    project_dir: &project_dir,
+                    config_path: config.as_deref(),
+                    jobs_flag: jobs,
+                    only: file.as_deref(),
+                    min_severity: min_severity.map(severity),
+                    reporting: vlied::CheckReporting { measure, format },
+                },
                 |warning| report(format_args!("warning: {warning}")),
             ) {
                 Ok(outcome) => outcome,
-                Err(e) => return check_failure_exit(&e, &mut std::io::stderr()),
+                Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
             };
             outcome.diagnostics.extend(vlied::stale_model_diagnostic(
                 &project_dir,
@@ -456,7 +489,7 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
                 report(format_args!(
                     "Indexed {} file(s) under {}",
                     outcome.files_indexed,
-                    project_dir.display()
+                    project_display.display()
                 ));
                 let sync_note = project_cli::sync_timing_note(&sync_outcome);
                 let (t, s) = (&outcome.timings, &outcome.stats);
@@ -470,8 +503,9 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
                     s.jar_bytes as f64 / (1024.0 * 1024.0)
                 ));
                 report(format_args!(
-                    "Cold run {:.3}s = workspace {:.3}s + classpath {:.3}s + shared warmup {:.3}s \
+                    "{} run {:.3}s = workspace {:.3}s + classpath {:.3}s + shared warmup {:.3}s \
                      + prefetch {:.3}s + analysis {:.3}s, {}. {sync_note}",
+                    if t.warm { "Warm" } else { "Cold" },
                     t.total().as_secs_f64(),
                     t.workspace_bootstrap.as_secs_f64(),
                     t.classpath_bootstrap.as_secs_f64(),
@@ -678,6 +712,28 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
             })
             .join();
             0
+        }
+        Some(Commands::Bench {
+            scenario:
+                BenchScenario::Query {
+                    project_dir,
+                    operation,
+                    file,
+                    offset,
+                },
+        }) => {
+            let mut oneshot = vlied::WorkspaceSession::default();
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let (session, directory) = workspace.unwrap_or((&mut oneshot, &cwd));
+            let root = directory.join(project_dir);
+            let file = file.map(|file| directory.join(file));
+            match session.query(&root, operation, file.as_deref(), offset) {
+                Ok(vlied::QueryResult { count, warm }) => {
+                    report(format_args!("{} run", if warm { "Warm" } else { "Cold" }));
+                    emit(format_args!("{count}\n")).map_or_else(|code| code, |()| 0)
+                }
+                Err(error) => project_cli::report_failure(format_args!("{error}")),
+            }
         }
         Some(Commands::Bench {
             scenario:
