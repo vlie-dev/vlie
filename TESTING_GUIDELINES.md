@@ -206,13 +206,12 @@ section. Rename a listed test and its row in the same change.
   reader never panics on arbitrary bytes
   (`crates/vlie-stubs/tests/it/class_reader_properties.rs`); all of them run
   on CI.
-- `fuzz/`, a crate with a workspace of its own, holds four fuzz targets: the
-  three readers' `java_parser`, `kotlin_parser` and `class_reader`, and
-  `full_pipeline`, which runs one Java or Kotlin file through the whole
-  analysis driver and fails on any crash (REQ-9892). Run one locally
-  with `cargo +nightly fuzz run <target>`. `cargo fuzz` needs a nightly
-  toolchain, which you install yourself, because the pinned toolchain is
-  stable and no task installs one for you. Fuzz once per phase, and land each
+- The standalone workspace in `fuzz/` contains `java_parser`, `kotlin_parser`,
+  `class_reader`, and `full_pipeline`, which runs one Java or Kotlin file
+  through the whole analysis driver (REQ-9892). Run these locally with
+  `cargo +nightly fuzz run <target>`. The `extension_manifest` target also runs
+  in CI for 30 seconds. The [README](README.md) shows how to reproduce that run
+  with the bundled seed and pinned tools. Fuzz once per phase, and land each
   crash as a property test case or a gold fixture before fixing it (#83).
 - A change that adds or widens a memo comes with a test that mutates a Salsa
   input and queries again, because `vlie check` never mutates an input and a

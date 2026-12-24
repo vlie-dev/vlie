@@ -254,7 +254,8 @@ The edit sequence covers:
 - Java and Kotlin parser lossless/no-panic property tests over arbitrary ASCII and token soup (`crates/vlie-parser/tests/it/parser_properties.rs`).
 - Class-file reader panic-freedom property tests over arbitrary and mutated bytes (`crates/vlie-stubs/tests/it/class_reader_properties.rs`).
 - Exhaustive single-character edit incremental-reparse equivalence tests on fixed Java and Kotlin files in `Full` and `Diet` modes (`crates/vlie-parser/src/parser/reparse.rs`).
-- **Local fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace crate `vlie-fuzz` with four `libfuzzer-sys` targets: `java_parser`, `kotlin_parser`, `class_reader`, and `full_pipeline` (`REQ-9892`).
+- **Local fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace crate `vlie-fuzz` with `libfuzzer-sys` targets for `java_parser`, `kotlin_parser`, `class_reader`, and `full_pipeline` (`REQ-9892`).
+- **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest` target calls `Manifest::parse` with arbitrary UTF-8 and checks that a typed refusal renders a nonempty message. It also checks that adding an unknown top-level key to a valid manifest produces a TOML refusal. The `fuzz-extension-manifest` CI job runs it for 30 seconds with the bundled Lombok manifest as a seed. Mutated inputs go in a separate writable corpus.
 
 ## Failure paths
 

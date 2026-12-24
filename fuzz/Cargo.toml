@@ -4,25 +4,36 @@ version = "0.0.0"
 publish = false
 edition = "2024"
 
-# Fuzzing runs locally with `cargo fuzz` (ADR-0407 step 6), so the crate keeps
-# a workspace of its own and the main build never compiles it.
+# Keep fuzzing in a separate workspace so the main build never compiles it.
 [workspace]
 members = ["."]
 
 [package.metadata]
 cargo-fuzz = true
 
+[features]
+default = ["compiler-targets"]
+compiler-targets = [
+    "dep:vlie-analysis",
+    "dep:vlie-common",
+    "dep:vlie-parser",
+    "dep:vlie-salsa",
+    "dep:vlie-stubs",
+]
+
 [dependencies]
 libfuzzer-sys = "0.4"
-vlie-analysis = { path = "../crates/vlie-analysis" }
-vlie-common = { path = "../crates/vlie-common" }
-vlie-parser = { path = "../crates/vlie-parser" }
-vlie-salsa = { path = "../crates/vlie-salsa" }
-vlie-stubs = { path = "../crates/vlie-stubs" }
+vlie-analysis = { path = "../crates/vlie-analysis", optional = true }
+vlie-common = { path = "../crates/vlie-common", optional = true }
+vlie-parser = { path = "../crates/vlie-parser", optional = true }
+vlie-salsa = { path = "../crates/vlie-salsa", optional = true }
+vlie-starlark = { path = "../crates/vlie-starlark" }
+vlie-stubs = { path = "../crates/vlie-stubs", optional = true }
 
 [[bin]]
 name = "java_parser"
 path = "fuzz_targets/java_parser.rs"
+required-features = ["compiler-targets"]
 test = false
 doc = false
 bench = false
@@ -30,6 +41,7 @@ bench = false
 [[bin]]
 name = "kotlin_parser"
 path = "fuzz_targets/kotlin_parser.rs"
+required-features = ["compiler-targets"]
 test = false
 doc = false
 bench = false
@@ -37,6 +49,7 @@ bench = false
 [[bin]]
 name = "class_reader"
 path = "fuzz_targets/class_reader.rs"
+required-features = ["compiler-targets"]
 test = false
 doc = false
 bench = false
@@ -47,6 +60,14 @@ bench = false
 [[bin]]
 name = "full_pipeline"
 path = "fuzz_targets/full_pipeline.rs"
+required-features = ["compiler-targets"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "extension_manifest"
+path = "fuzz_targets/extension_manifest.rs"
 test = false
 doc = false
 bench = false

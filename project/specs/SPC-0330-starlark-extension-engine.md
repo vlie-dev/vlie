@@ -160,6 +160,11 @@ library_versions = ">=1.18.0, <1.19.0"
 - `plugin.config_import`: optional single alphabetic word (1–32 chars), such as `"import"`.
 - `enable`: must specify either `processor` (a valid dotted binary class name) or `always = true` (mutually exclusive). Optional `library` (`group:artifact`) and `library_versions` (SemVer range, defaulting to `*`) are parsed and validated by `Manifest::parse`, while activation checks `processor` or `always`.
 
+Invalid manifests return a typed `ManifestError` with a human-readable refusal
+reason. The `extension_manifest` fuzz target exercises the parser and checks
+refusal reasons and rejection of unknown keys on input seeded by the bundled manifest
+(see `SPC-0790`).
+
 ### Discovery and activation
 
 `vlie_workspace::extensions::collect_extensions` and `apply_extensions` build the `ExtensionSet` Salsa input for both `vlie check` (`src/lib.rs`) and `vlie lsp` (`crates/vlie-lsp/src/server.rs`):

@@ -1,0 +1,16 @@
+[extension]
+id = "lombok"
+version = "1.5.0"
+api = ">=1.5, <2.0"
+kinds = ["plugin"]
+description = "What Lombok 1.18 gives a Java class: its members, modifier changes, val and var, sneaky throws, helpers, extension methods, delegation and lombok.config"
+
+[plugin]
+entry = "lombok.star"
+config = ["lombok.config"]
+config_import = "import"
+
+[enable]
+processor = "lombok.launch.AnnotationProcessorHider$AnnotationProcessor"
+library = "org.projectlombok:lombok"
+library_versions = ">=1.18.0, <1.19.0"

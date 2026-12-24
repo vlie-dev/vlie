@@ -37,10 +37,9 @@ env:
   KOTLINX_SERIALIZATION_VERSION: "1.9.0"
   KOTLINX_SERIALIZATION_SHA256: "1f0afa172110e45a7231ef1b44ae8fd84c1ebaff96f3fc3ad68ef8c48120b59c"
 
-# Every Rust job installs the release `rust-toolchain.toml` pins, and every
-# other tool comes from `mise.toml`, with mise itself pinned here, so CI and a
-# local run use the same versions and no new release can fail `main` with no
-# commit to blame. Jobs run on Ubuntu 24.04, whose image still updates weekly.
+# Stable Rust comes from `rust-toolchain.toml`. This workflow pins the additional
+# fuzzing nightly and mise, which installs tools from `mise.toml`. Jobs run on
+# Ubuntu 24.04, whose image still updates weekly.
 # Only `main` saves the Rust cache, so manual runs on feature branches cannot
 # evict the shared `main` cache entries.
 #
@@ -222,6 +221,28 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check -p vlie --all-targets --features alloc-stats
 
+  fuzz-extension-manifest:
+    name: Fuzz extension manifest
+    needs: changes
+    if: needs.changes.outputs.quick == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - &mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.12.5
+          install: false
+      - run: rustup toolchain install nightly-2026-12-23 --profile minimal
+      - run: mise install rust cargo:cargo-fuzz
+      - name: Fuzz manifest parser for 30 seconds
+        run: |
+          mkdir -p fuzz/corpus/extension_manifest
+          mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
+            extension_manifest --no-default-features \
+            fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30
+
   # The code generator links no analysis crate and builds in seconds, so the
   # job keeps no cache.
   codegen:
@@ -288,11 +309,7 @@ jobs:
         with:
           shared-key: ci-build
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - &mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
-        with:
-          version: 2026.12.5
-          install: false
+      - *mise
       - name: Restore the Kotlin libraries
         id: kotlin-cache
         uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
@@ -629,6 +646,7 @@ jobs:
       - changes
       - contribution
       - workflow-tools
+      - fuzz-extension-manifest
       - fmt
       - codegen
       - check
@@ -665,7 +683,7 @@ jobs:
         run: |
           expected=(changes)
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != 'dependabot[bot]' ]; then expected+=(contribution); fi
-          if [ "$QUICK" = true ]; then expected+=(fmt codegen lint-md workflow-tools); fi
+          if [ "$QUICK" = true ]; then expected+=(fmt codegen lint-md workflow-tools fuzz-extension-manifest); fi
           if [ "$RUST" = true ]; then expected+=(check clippy build test gold jobs-invariance docs); fi
           if [ "$DENY" = true ]; then expected+=(dependency-policy); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
