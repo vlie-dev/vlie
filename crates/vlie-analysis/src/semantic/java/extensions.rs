@@ -13,9 +13,9 @@
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language, SyntaxKind};
-use vlie_parser::SyntaxNode;
-
+use vlie_def::DeclarationNodeTable;
 use vlie_def::extensions::ClassFact;
+use vlie_parser::SyntaxNode;
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -90,18 +90,24 @@ impl SemanticVisitor for ExtensionFailedVisitor {
                 _ => None,
             })
             .collect();
-        if decls.failures().is_empty() && decls.reports().is_empty() && uses.is_empty() {
+        let failures = if failed { decls.failures() } else { &[] };
+        let mut reports = decls
+            .reports()
+            .iter()
+            .filter(|report| if report.error { errors } else { warnings })
+            .peekable();
+        if failures.is_empty() && reports.peek().is_none() && uses.is_empty() {
             return;
         }
         let root = cx.cst_root();
-        for failure in decls.failures().iter().filter(|_| failed) {
-            let Some(node) = vlie_def::declaration_node(&root, failure.class, Language::Java)
-            else {
+        let declarations = DeclarationNodeTable::new(&root, Language::Java);
+        for failure in failures {
+            let Some(node) = declarations.get(failure.class) else {
                 continue;
             };
             out.push(Diagnostic::with_args(
                 DiagnosticKind::ExtensionFailed,
-                name_range(&node),
+                name_range(node),
                 [
                     failure.extension.clone(),
                     failure.class_name.clone(),
@@ -109,11 +115,8 @@ impl SemanticVisitor for ExtensionFailedVisitor {
                 ],
             ));
         }
-        let shown = |r: &&vlie_def::extensions::ExtensionReport| {
-            if r.error { errors } else { warnings }
-        };
-        for report in decls.reports().iter().filter(shown) {
-            let Some(node) = vlie_def::declaration_node(&root, report.at, Language::Java) else {
+        for report in reports {
+            let Some(node) = declarations.get(report.at) else {
                 continue;
             };
             let kind = if report.error {
@@ -127,14 +130,14 @@ impl SemanticVisitor for ExtensionFailedVisitor {
             // javac's `proc.messager` positions show.
             let annotation = report
                 .annotation
-                .and_then(|index| annotations_of(&node).nth(index as usize));
+                .and_then(|index| annotations_of(node).nth(index as usize));
             let range = match annotation {
                 Some(a) => a.text_range(),
-                None if node.kind() == SyntaxKind::FIELD_DECL => name_range(&node),
+                None if node.kind() == SyntaxKind::FIELD_DECL => name_range(node),
                 None => node
                     .children()
                     .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
-                    .map_or_else(|| name_range(&node), |m| m.text_range()),
+                    .map_or_else(|| name_range(node), |m| m.text_range()),
             };
             out.push(Diagnostic::with_args(
                 kind,
@@ -143,7 +146,7 @@ impl SemanticVisitor for ExtensionFailedVisitor {
             ));
         }
         if !uses.is_empty() {
-            report_uses(cx, &root, &uses, out);
+            report_uses(cx, &root, &declarations, &uses, out);
         }
     }
 }
@@ -191,6 +194,7 @@ fn written_segments(node: &SyntaxNode) -> Option<Vec<String>> {
 fn report_uses(
     cx: &SemanticContext<'_>,
     root: &SyntaxNode,
+    declarations: &DeclarationNodeTable,
     uses: &[Use<'_>],
     out: &mut Vec<Diagnostic>,
 ) {
@@ -198,7 +202,7 @@ fn report_uses(
     let classes: Vec<(vlie_def::FileAstId, rowan::TextRange)> = uses
         .iter()
         .filter_map(|u| {
-            let node = vlie_def::declaration_node(root, u.class, Language::Java)?;
+            let node = declarations.get(u.class)?;
             Some((u.class, node.text_range()))
         })
         .collect();

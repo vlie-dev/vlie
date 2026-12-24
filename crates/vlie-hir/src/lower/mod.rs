@@ -12,6 +12,7 @@ pub mod class_init;
 mod ctx;
 mod entry;
 mod inner;
+mod java_field_init;
 pub(crate) use inner::inner_class_members;
 mod util;
 
@@ -23,14 +24,12 @@ pub(crate) mod lower_kotlin;
 
 pub(crate) use ctx::LoweringCtx;
 pub(crate) use entry::record_sites;
-pub use entry::{
-    FieldInitBody, is_default_constructor, is_enum_constant, is_initializer, java_field_init_body,
-    java_local_class_field_inits, lower_function_body,
-};
+pub use entry::{is_default_constructor, is_enum_constant, is_initializer, lower_function_body};
 pub use inner::{
     anonymous_method_item, declaring_function, function_declaration_node, inner_field_item,
     inner_member_item, inner_method_info, inner_property_item, is_static_inner_member,
 };
+pub use java_field_init::{FieldInitBody, JavaFieldInitLowering};
 pub use lower_java::FieldInit;
 pub(crate) use util::{
     child_node, child_nodes, kt_value_arg_expr, kt_value_arg_name, node_ident_range,

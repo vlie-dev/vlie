@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: declaration-model
-revised: 2026-12-20
+revised: 2026-12-24
 ---
 
 # Declaration Model requirements
@@ -50,11 +50,11 @@ When an edit changes only a function body, the file's `ItemTree` MUST NOT change
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-def/src/ast_ids.rs, crates/vlie-testsuite/tests/layers.rs]
 
-The `FileAstId` allocation order of `ItemTreeCollector` over the diet CST MUST match the order of `declaration_nodes` over the full CST for every declaration kind. Skipping an ID in either walk makes `declaration_node` resolve later IDs to the wrong declarations.
+The `FileAstId` allocation order of `ItemTreeCollector` over the diet CST MUST match the order of `declaration_nodes` over the full CST for every declaration kind. Both `DeclarationNodeTable` and `declaration_node` MUST resolve each ID to the node at that index in the declaration sequence.
 
 ## REQ-3005
 

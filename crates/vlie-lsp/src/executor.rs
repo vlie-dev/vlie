@@ -62,7 +62,7 @@ pub(crate) use self::jobs::{
     on_each_job, on_job, on_job_if, spawn_disk_job, spawn_job, spawn_prepared, spawn_resuming_job,
 };
 pub use self::reruns::register;
-pub(crate) use self::reruns::{Rebuilds, Reruns, indexed, indexing_failed};
+pub(crate) use self::reruns::{Rebuilds, Reruns, indexed, indexing_failed, resume_waiting};
 pub(crate) use self::resuming::Snapshots;
 use self::resuming::{Resume, Resuming};
 pub(crate) use self::superseding::{CancelHandle, Superseding, Ticket};
@@ -487,7 +487,7 @@ where
 
 /// Run request `R`'s work on a snapshot, again on a newer one while a
 /// change cancels it and `reruns` allows it.
-fn run_on_snapshot<R, T, P, W>(
+pub(crate) fn run_on_snapshot<R, T, P, W>(
     state: &mut ServerState,
     prepare: P,
     reruns: Reruns,
