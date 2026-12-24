@@ -79,13 +79,13 @@ Theme `11` covers applying a Kotlin call to its arguments: wrong argument count,
 
 ### K11004 UnknownNamedArgument
 
-- Trigger: `diagnose_kt_named_arguments` finds a named argument whose label matches no declared Kotlin parameter name of the single candidate. (REQ-6104)
+- Trigger: `diagnose_kt_named_arguments` finds a named argument whose label matches no declared Kotlin parameter name when exactly one candidate exposes a fixed-arity Kotlin parameter list. A library extension supplies those names through Kotlin metadata. (REQ-6104)
 - Message: `"No parameter named '{0}' found on '{1}'. Use the correct parameter name, or a positional argument."`
 - Emission: inference (`crates/vlie-infer/src/walk/overload.rs`); FIR `NAMED_PARAMETER_NOT_FOUND`.
 
 ### K11005 ArgumentPassedTwice
 
-- Trigger: `diagnose_kt_named_arguments` finds a named argument targeting a parameter slot already bound by the positional prefix or another named argument. (REQ-6105)
+- Trigger: `diagnose_kt_named_arguments` finds a named argument targeting a parameter slot already bound by the positional prefix or another named argument when exactly one candidate exposes a fixed-arity Kotlin parameter list. A library extension supplies the list through Kotlin metadata. (REQ-6105)
 - Message: `"Argument for parameter '{0}' of '{1}' is already assigned. Remove the duplicate argument."`
 - Emission: inference (`crates/vlie-infer/src/walk/overload.rs`); FIR `ARGUMENT_PASSED_TWICE`.
 

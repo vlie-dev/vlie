@@ -93,11 +93,16 @@ pub(super) fn takes_shape<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
     candidates: &[vlie_resolve::ResolvedName<'db>],
+    expr: vlie_hir::ExprId<'db>,
     args: &[vlie_hir::ExprId<'db>],
 ) -> bool {
     let site = Site::Receiver(Receiver::written(receiver));
     candidates
         .iter()
-        .filter_map(|name| Candidate::of(ctx, name, site))
+        .filter_map(|name| {
+            let mut candidate = Candidate::of(ctx, name, site)?;
+            super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, expr, args);
+            Some(candidate)
+        })
         .any(|c| c.takes_arity(args.len()) && super::func::potentially_applicable(ctx, &c, args))
 }

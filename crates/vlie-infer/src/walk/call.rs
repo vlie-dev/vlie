@@ -2760,7 +2760,7 @@ fn infer_call<'db>(
         };
         for own in receivers {
             if let Some(java) = super::mapped_members::java_receiver(ctx, own, method_name)
-                && !super::mapped_members::takes_shape(ctx, own, &candidates, args)
+                && !super::mapped_members::takes_shape(ctx, own, &candidates, expr_id, args)
                 && let Some(result) = lookup_receiver_method(ctx, &call, java)
             {
                 return finish_receiver_call(ctx, &call, java, result);

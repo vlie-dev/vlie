@@ -80,7 +80,7 @@ When a Kotlin call's callee is a value whose fully known type is neither a funct
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt, tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt, tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt, tests/it/kotlin_source_sets.rs]
+- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt, tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt, tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt, tests/it/kotlin_source_sets.rs, tests/diagnostics/kotlin/06-resolution/StringContainsStringIsClean.kt, tests/diagnostics/kotlin/06-resolution/StringContainsCharIsClean.kt, tests/diagnostics/kotlin/06-resolution/StringContainsRegexIsClean.kt, crates/vlie-infer/src/lib.rs, tests/diagnostics/kotlin/06-resolution/LibraryExtensionIntExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionDoubleExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionOtherExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionArraySortIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionRegexSplitIsClean.kt]
 
 When two or more Kotlin overload candidates are applicable to a call's inferred argument types and Kotlin's specificity rules yield no unique most specific candidate, the type inference MUST report K06008 OverloadResolutionAmbiguity.
 

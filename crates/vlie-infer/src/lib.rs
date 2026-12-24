@@ -6937,6 +6937,61 @@ class A {
         jar
     }
 
+    #[test]
+    fn string_contains_resolves_to_the_matching_library_extension() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        for (argument, parameter, defaulted) in [
+            (r#""b""#, "kotlin.CharSequence", true),
+            (
+                r#"ignoreCase = false, other = "b""#,
+                "kotlin.CharSequence",
+                true,
+            ),
+            ("'b'", "kotlin.Char", true),
+            (r#"Regex("b")"#, "kotlin.text.Regex", false),
+        ] {
+            let source = format!(r#"fun check(): Boolean = "a".contains({argument})"#);
+            let (mut test_db, file) = TestDb::single_kotlin(&source);
+            if over_stdlib(&mut test_db, stdlib.clone()).is_none() {
+                return;
+            }
+            let db = test_db.db();
+            let result = inference(db, func_loc(db, file));
+            assert!(
+                result.diagnostics.is_empty(),
+                "unexpected diagnostics for contains({argument}): {:?}",
+                result.diagnostics
+            );
+            let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+            let selected = result.call_resolutions.iter().find_map(|(_, def)| {
+                let DefKind::Function(member) = def.kind else {
+                    return None;
+                };
+                let declaration = vlie_def::type_decl_in(db, view, member.owner);
+                let function = declaration.kotlin_member(member.index)?.function()?;
+                if function.name != "contains" {
+                    return None;
+                }
+                let receiver = function.receiver.as_ref()?.classifier.clone();
+                let first = function.value_parameters.first()?.ty.classifier.clone();
+                let takes_default = function.value_parameters.iter().any(|p| p.declares_default);
+                Some((receiver, first, takes_default))
+            });
+            use vlie_stubs::kotlin_model::KotlinClassifier::Class;
+            assert_eq!(
+                selected,
+                Some((
+                    Class("kotlin.CharSequence".into()),
+                    Class(parameter.into()),
+                    defaulted
+                )),
+                "wrong extension for contains({argument})"
+            );
+        }
+    }
+
     /// `Result.getOrNull` is a member of a value class, which the class file
     /// holds as a static `getOrNull-impl`. A Kotlin call finds the member by
     /// its Kotlin name, and its result is no `Unit`: passing it to a

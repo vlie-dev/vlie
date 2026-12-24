@@ -10,7 +10,7 @@
 //! of them here.
 
 use vlie_common::FileId;
-use vlie_def::{FunctionItem, Item, MemberItem};
+use vlie_def::{FunctionItem, Item, KotlinValueParam, MemberItem};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::DeclOrigin;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
@@ -140,6 +140,30 @@ pub(super) fn candidate<'db>(
         candidate.params.remove(0);
     }
     Some(candidate)
+}
+
+/// The source-level value parameters of a Kotlin extension read from a class file.
+pub(super) fn library_value_parameters<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<Vec<KotlinValueParam>> {
+    let (ResolvedName::Member {
+        owner,
+        member_index,
+    }
+    | ResolvedName::Extension {
+        receiver: owner,
+        member_index,
+    }) = *name
+    else {
+        return None;
+    };
+    let declaration = ctx.type_decl(owner);
+    let (has_receiver, _) = declaration.member_kotlin_param_shape(ctx.db, member_index)?;
+    if !has_receiver {
+        return None;
+    }
+    declaration.member_kotlin_value_params(ctx.db, member_index)
 }
 
 /// The function that the Kotlin call `call` on a value of type `receiver`
