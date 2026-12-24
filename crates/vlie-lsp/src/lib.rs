@@ -8,6 +8,15 @@
 //! Salsa cancellation, and priority. Tracing, the client-process monitor, and
 //! catch-unwind come from `async-lsp`; lifecycle, concurrency, cancellation,
 //! priority, and the typed router are Vlie's own.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Partial push diagnostic reports carry the marker on their items. | an error path that no source file can reach | REQ-1228 | `delivery::push::tests::partial_diagnostic_delivery_marks_published_items` |
+//! | Partial pull reports differ from complete reports even when their findings agree. | an error path that no source file can reach | REQ-1228 | `delivery::tests::partial_diagnostic_delivery_marks_each_item_and_changes_result_identity` |
+//! | A partial view marks the combined file report. | an error path that no source file can reach | REQ-1228 | `diagnostics::tests::one_partial_view_marks_the_entire_file_report` |
+//! | An incomplete report prevents import removal on offer and resolve. | an error path that no source file can reach | REQ-9931 | `actions::tests::partial_reports_refuse_import_removal_at_offer_and_resolve` |
 
 pub mod actions;
 pub mod assist;

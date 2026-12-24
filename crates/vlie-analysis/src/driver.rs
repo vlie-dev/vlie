@@ -21,14 +21,10 @@
 //!
 //! # Cancellation
 //!
-//! Salsa signals cancellation by unwinding with `salsa::Cancelled`. Every unit
-//! runs inside one catch that tells a cancellation from any other panic. One
-//! canceled unit abandons the whole batch — a half-collected diagnostic set is
-//! not a useful answer — while a unit that panics for any other reason reports
-//! one internal-error diagnostic and the batch goes on. Batch mode
-//! never triggers it, since nothing writes to the database during analysis; the
-//! LSP triggers it on every keystroke, and retrofitting it into a driver that
-//! assumed infallibility is a rewrite rather than an addition.
+//! Salsa signals cancellation by unwinding with `salsa::Cancelled`. The stage
+//! and unit boundaries distinguish cancellation from unexpected panics. A
+//! canceled unit abandons the batch, while a recovered panic marks its file's
+//! report partial and preserves the findings that completed.
 //!
 //! This is also why the release profile may not set `panic = "abort"`: it would
 //! turn every canceled request into a process death.
@@ -45,9 +41,10 @@ use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 pub struct UnitReport {
     /// The file these diagnostics belong to.
     pub unit: SourceFile,
-    /// Its diagnostics, raw and unsuppressed — severity resolution is the
-    /// caller's job, as it is for [`all_diagnostics`](crate::all_diagnostics).
+    /// Its composed diagnostics. Display severity resolution is the caller's job.
     pub diagnostics: Arc<[Diagnostic]>,
+    /// A panic interrupted some of the unit's diagnostic work.
+    pub partial: bool,
     /// Wall time for this unit alone.
     ///
     /// Salsa memoizes across units, so a shared dependency's cost lands on
@@ -84,11 +81,11 @@ impl std::error::Error for DriverError {}
 mod costs;
 mod longest_first;
 mod schedule;
-mod unit;
+pub(crate) mod unit;
 
 pub use costs::{CostKey, CostLedger, StoreCosts, order_by_cost, warm_shared_queries};
 pub use schedule::{Jobs, JobsSource, Schedule, resolve_jobs};
-use unit::{Unwound, catch_unit, log_panic, panicked_unit, run_unit};
+use unit::{Unwound, catch_unit, log_panic, run_unit};
 
 /// Every diagnostic for `units`, in the order `units` was given.
 ///
@@ -735,24 +732,29 @@ mod tests {
         assert!(matches!(result, Err(DriverError::Cancelled)));
     }
 
-    /// REQ-9887: after an edit inside another file's body, a file's
-    /// diagnostics come back as the same memoized value, so the requeued
-    /// round reuses its work instead of recomputing it.
+    /// REQ-9887: an unrelated body edit reuses a completed file's stage
+    /// memos when the driver composes the report for the next revision.
     #[test]
     fn an_edit_elsewhere_reuses_a_finished_units_diagnostics() {
-        use salsa::Setter;
+        use parking_lot::Mutex;
+        use salsa::{Setter, plumbing::AsId};
 
-        let (mut db, units) = files(&[
-            "class A { int f() { return 1; } }",
-            "class B { int g() { return 2; } }",
-        ]);
+        let logs = Arc::new(Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let units = [
+            db.add_java("class A { int f() { return true; } }").0,
+            db.add_java("class B { int g() { return 2; } }").0,
+        ];
+        db.seal_workspace();
         let before = diagnostics_for(db.db(), &units, &Schedule::Given, Jobs::Serial).unwrap();
+        assert_eq!(before[0].diagnostics[0].code(), "J08001");
 
-        let edited = "class B { int g() { return 3; } }";
+        let edited = "class B { int g() { try {} return false; } }";
         units[1]
             .set_content_hash(db.db_mut())
             .to(vlie_common::ContentHash::of(edited));
         units[1].set_content(db.db_mut()).to(Arc::from(edited));
+        *logs.lock() = Some(Vec::new());
         let after = diagnostics_resuming(
             || Some(db.db().clone()),
             &units,
@@ -762,7 +764,23 @@ mod tests {
         )
         .unwrap();
 
-        assert!(Arc::ptr_eq(&before[0].diagnostics, &after[0].diagnostics));
+        assert_eq!(before[0].diagnostics, after[0].diagnostics);
+        assert!(!after[0].partial);
+        let events = logs.lock().take().unwrap();
+        let executes = |stage: &str, file: SourceFile| {
+            let query = format!("{stage}({:?})", file.as_id());
+            events.iter().any(|event| event.contains(&query))
+        };
+        for stage in ["syntax_diagnostics", "type_diagnostics"] {
+            assert!(
+                executes(stage, units[1]),
+                "expected execution of {stage} for the edited file: {events:?}"
+            );
+            assert!(
+                !executes(stage, units[0]),
+                "recomputed {stage} for the unaffected file"
+            );
+        }
     }
 
     #[test]

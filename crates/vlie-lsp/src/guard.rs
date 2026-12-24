@@ -287,7 +287,7 @@ pub(crate) mod tests {
         /// A client that talks to nothing: the main loop it belongs to has no
         /// handlers, so the wire carries exactly what a [`ServerState`] built
         /// on the client sends.
-        fn capture() -> (Client, Wire) {
+        pub(crate) fn capture() -> (Client, Wire) {
             let (client_io, server_io) = tokio::io::duplex(1 << 16);
             let (server_read, server_write) = tokio::io::split(server_io);
             let (main_loop, socket) =

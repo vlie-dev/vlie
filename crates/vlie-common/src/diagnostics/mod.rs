@@ -28,7 +28,7 @@ mod tests;
 pub use category::{Category, ThemeKind};
 pub use descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
 pub use diagnostic::{
-    Diagnostic, DiagnosticContext, RelatedInformation, TextReplacement, TypeName,
+    Diagnostic, DiagnosticContext, DiagnosticReport, RelatedInformation, TextReplacement, TypeName,
     debug_assert_declared_codes,
 };
 pub use kind::DiagnosticKind;

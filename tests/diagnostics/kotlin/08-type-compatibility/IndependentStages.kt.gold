@@ -1,0 +1,10 @@
+## Source
+val count: Int = "text"
+//~^ K08001
+val result = missing
+//~^ K06004
+
+## Diagnostics
+  (count: 2)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  1:18..1:24    ""text""
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  3:14..3:21    "missing"

@@ -856,11 +856,11 @@ When a check cannot decide a case soundly, the check MUST NOT emit a diagnostic 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A consumer MUST be able to obtain every diagnostic for a file from one query.
+A consumer MUST be able to obtain every diagnostic for a file from one call to the diagnostic composer.
 
 ## REQ-9918
 

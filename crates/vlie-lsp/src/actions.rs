@@ -28,8 +28,8 @@ use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 use vlie_common::Diagnostic;
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_service::fixes::{ActionAnchor, ActionKind, FixData};
-use vlie_service::formatting::FormatOptions;
+use vlie_service::fixes::{ActionAnchor, ActionKind, CodeAction as OfferedAction, FixData};
+use vlie_service::formatting::{FormatOptions, ImportLayout};
 
 use crate::diagnostics::{FileReport, Shown};
 use crate::edits::EditContext;
@@ -246,7 +246,9 @@ fn resolve_edit<R: Request>(
     let format = FormatRequest::new(state, &uri, None);
     let computed = on_document::<R, _, _>(state, &uri, None, move |db, document, _| {
         let file = document.workspace()?;
-        let Some(fix) = current_fix(db, file, &shown, &data, &format) else {
+        let Some(fix) = current_fix(db, file, &data, || shown.report(db), &|| {
+            format.options().imports
+        }) else {
             return Some(Err(ResponseError::new(
                 ErrorCode::CONTENT_MODIFIED,
                 "the document no longer offers this action",
@@ -330,40 +332,68 @@ fn shown_in(
         .unzip()
 }
 
+/// Import removal needs all stages' findings. Organizing also removes
+/// duplicates, so it needs a complete report even with no unused imports.
+fn needs_complete_report(fix: &FixData) -> bool {
+    match fix {
+        FixData::OrganizeImports { .. } | FixData::RemoveImport { .. } => true,
+        FixData::FixAll { fixes } => fixes
+            .iter()
+            .any(|fix| matches!(fix, FixData::RemoveImport { .. })),
+        _ => false,
+    }
+}
+
+fn permitted_actions(
+    report: &FileReport,
+    actions: Vec<OfferedAction>,
+) -> impl Iterator<Item = OfferedAction> + use<> {
+    let partial = report.partial;
+    actions
+        .into_iter()
+        .filter(move |action| !partial || !needs_complete_report(&action.data))
+}
+
 /// Re-offer only the anchored quick fix or whole-file action. A declaration
 /// rewrite carries a symbol that its provider resolves on the current text.
 fn current_fix(
     db: &VlieDatabase,
     file: SourceFile,
-    shown: &Shown,
     data: &ResolveData,
-    format: &FormatRequest,
+    report: impl FnOnce() -> FileReport,
+    layout: &dyn Fn() -> ImportLayout,
 ) -> Option<FixData> {
     let ResolveItem::Action { title, fix, anchor } = &data.item else {
         return None;
     };
-    if data.is_current(file.content(db)) || matches!(fix, FixData::AddOverride { .. }) {
+    let needs_complete = needs_complete_report(fix);
+    if matches!(fix, FixData::AddOverride { .. })
+        || (data.is_current(file.content(db)) && !needs_complete)
+    {
         return Some(fix.clone());
     }
-    let report = shown.report(db);
+    let report = report();
+    if report.partial && needs_complete {
+        return None;
+    }
     let all = report.sources.as_slice();
     let diagnostics = match fix.kind() {
         ActionKind::QuickFix => std::slice::from_ref(anchor.as_ref()?.locate(all)?),
         ActionKind::OrganizeImports | ActionKind::FixAll => &[],
         _ => return None,
     };
-    vlie_service::fixes::code_actions(
+    let actions = vlie_service::fixes::code_actions(
         db,
         file,
         None,
         diagnostics,
         all,
         &|kind| kind == fix.kind(),
-        &|| format.options().imports,
-    )
-    .into_iter()
-    .find(|action| &action.title == title)
-    .map(|action| action.data)
+        layout,
+    );
+    permitted_actions(&report, actions)
+        .find(|action| &action.title == title)
+        .map(|action| action.data)
 }
 
 /// Register the code action handlers.
@@ -403,6 +433,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let hash = vlie_common::ContentHash::of(content);
                 let wanted = |kind| {
                     wanted(only.as_deref(), kind)
+                        && !(report.partial && kind == ActionKind::OrganizeImports)
                         && !(automatic && wanted(Some(&["source".to_owned()]), kind))
                 };
                 // Only an eager edit and the organize-imports offer need the
@@ -416,56 +447,56 @@ pub fn register(router: &mut Router<ServerState>) {
                     &report.sources,
                     &wanted,
                     &|| options.imports,
-                )
-                .into_iter()
-                .filter_map(|action| {
-                    let trigger = action.diagnostic.and_then(|i| sent.get(i));
-                    let data = ResolveData::new(
-                        &uri,
-                        &hash,
-                        ResolveItem::Action {
-                            title: action.title.clone(),
-                            fix: action.data.clone(),
-                            anchor: trigger.map(|(_, anchor)| anchor.clone()),
-                        },
-                    );
-                    let data = data.to_value()?;
-                    let mut value = json!({
-                        "title": action.title,
-                        "kind": kind_name(action.kind),
-                        "data": data,
-                    });
-                    // The capability filter drops it for a client
-                    // without `isPreferredSupport` (REQ-9933).
-                    if action.preferred {
-                        value["isPreferred"] = json!(true);
-                    }
-                    // The diagnostic exactly as the client was sent it.
-                    if let Some((diagnostic, _)) = trigger {
-                        value["diagnostics"] = json!([diagnostic]);
-                    }
-                    match delivery {
-                        Delivery::Resolve => {}
-                        Delivery::Command => {
-                            value["command"] = json!({
-                                "title": action.title,
-                                "command": APPLY_ACTION,
-                                "arguments": [data],
-                            });
+                );
+                let actions = permitted_actions(&report, actions)
+                    .filter_map(|action| {
+                        let trigger = action.diagnostic.and_then(|i| sent.get(i));
+                        let data = ResolveData::new(
+                            &uri,
+                            &hash,
+                            ResolveItem::Action {
+                                title: action.title.clone(),
+                                fix: action.data.clone(),
+                                anchor: trigger.map(|(_, anchor)| anchor.clone()),
+                            },
+                        );
+                        let data = data.to_value()?;
+                        let mut value = json!({
+                            "title": action.title,
+                            "kind": kind_name(action.kind),
+                            "data": data,
+                        });
+                        // The capability filter drops it for a client
+                        // without `isPreferredSupport` (REQ-9933).
+                        if action.preferred {
+                            value["isPreferred"] = json!(true);
                         }
-                        // An action whose edit can't be made isn't
-                        // offered.
-                        Delivery::Eager => {
-                            let edit =
-                                workspace_edit(db, file, &action.data, &options, &cx).ok()?;
-                            value["edit"] = serde_json::to_value(edit).ok()?;
+                        // The diagnostic exactly as the client was sent it.
+                        if let Some((diagnostic, _)) = trigger {
+                            value["diagnostics"] = json!([diagnostic]);
                         }
-                    }
-                    serde_json::from_value::<CodeAction>(value)
-                        .ok()
-                        .map(CodeActionResponse::CodeAction)
-                })
-                .collect::<Vec<_>>();
+                        match delivery {
+                            Delivery::Resolve => {}
+                            Delivery::Command => {
+                                value["command"] = json!({
+                                    "title": action.title,
+                                    "command": APPLY_ACTION,
+                                    "arguments": [data],
+                                });
+                            }
+                            // An action whose edit can't be made isn't
+                            // offered.
+                            Delivery::Eager => {
+                                let edit =
+                                    workspace_edit(db, file, &action.data, &options, &cx).ok()?;
+                                value["edit"] = serde_json::to_value(edit).ok()?;
+                            }
+                        }
+                        serde_json::from_value::<CodeAction>(value)
+                            .ok()
+                            .map(CodeActionResponse::CodeAction)
+                    })
+                    .collect::<Vec<_>>();
                 Some(actions)
             },
         )
@@ -486,6 +517,85 @@ pub fn register(router: &mut Router<ServerState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_reports_refuse_import_removal_at_offer_and_resolve() {
+        use gen_lsp_types::Uri;
+        use vlie_common::{ContentHash, DiagnosticKind};
+        use vlie_salsa::TestDb;
+
+        let text = "import java.util.List;\n\nclass A {}\n";
+        let (db, file) = TestDb::single_java(text);
+        let unused = Diagnostic::new(DiagnosticKind::UnusedImport, TextRange::up_to(22.into()));
+        let report = FileReport {
+            sources: vec![unused],
+            ..FileReport::empty()
+        };
+        let layout = || FormatOptions::default().imports;
+        let offer = |report: &FileReport| {
+            let actions = vlie_service::fixes::code_actions(
+                db.db(),
+                file,
+                None,
+                &report.sources,
+                &report.sources,
+                &|_| true,
+                &layout,
+            );
+            permitted_actions(report, actions).collect::<Vec<_>>()
+        };
+        let complete = offer(&report);
+        assert!(complete.iter().any(|action| matches!(
+            &action.data,
+            FixData::OrganizeImports { remove } if remove.len() == 1
+        )));
+        assert!(
+            complete
+                .iter()
+                .any(|action| matches!(action.data, FixData::RemoveImport { .. }))
+        );
+        assert!(
+            complete
+                .iter()
+                .any(|action| matches!(action.data, FixData::FixAll { .. }))
+        );
+
+        let partial = FileReport {
+            partial: true,
+            ..report.clone()
+        };
+        assert!(offer(&partial).is_empty());
+        for action in complete
+            .iter()
+            .filter(|action| needs_complete_report(&action.data))
+        {
+            for offered_text in [text, "class A {}"] {
+                let data = ResolveData::new(
+                    &Uri::from("file:///A.java"),
+                    &ContentHash::of(offered_text),
+                    ResolveItem::Action {
+                        title: action.title.clone(),
+                        fix: action.data.clone(),
+                        anchor: action.diagnostic.map(|_| ActionAnchor {
+                            code: DiagnosticKind::UnusedImport.code().into(),
+                            args: Vec::new(),
+                            ordinal: 0,
+                            count: 1,
+                        }),
+                    },
+                );
+                assert_eq!(
+                    current_fix(db.db(), file, &data, || report.clone(), &layout),
+                    Some(action.data.clone())
+                );
+                assert!(
+                    current_fix(db.db(), file, &data, || partial.clone(), &layout).is_none(),
+                    "{} from {offered_text:?}",
+                    action.title
+                );
+            }
+        }
+    }
 
     /// REQ-9872: a refactoring's edit is marked for a client that reads edit
     /// metadata, and no other edit is.

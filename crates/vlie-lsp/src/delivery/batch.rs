@@ -130,11 +130,7 @@ impl Batch {
     }
 
     pub(super) fn render(&self, db: &VlieDatabase, reports: &[UnitReport]) -> FileReport {
-        let views: Vec<_> = reports
-            .iter()
-            .map(|r| (r.unit, r.diagnostics.as_ref()))
-            .collect();
-        file_diagnostics_from_reports(db, &views, self.config, self.rendering)
+        file_diagnostics_from_reports(db, reports, self.config, self.rendering)
     }
 }
 #[cfg(test)]

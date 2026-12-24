@@ -2,12 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use smol_str::SmolStr;
 
 use super::DiagnosticKind;
 use super::descriptor::JavacStage;
 use crate::{FileId, SyntaxKind};
+
+/// The findings of the available stages of one file's analysis.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiagnosticReport {
+    /// Findings in source order, including internal errors for failed stages.
+    pub diagnostics: Arc<[Diagnostic]>,
+    /// An unexpected failure prevented some diagnostic work from completing.
+    pub partial: bool,
+}
 
 /// A diagnostic produced by any Vlie pipeline stage.
 ///

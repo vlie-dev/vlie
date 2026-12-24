@@ -10,10 +10,8 @@
 //! diagnostic request through it, so a file outside it can't reach the
 //! full-CST queries by accident.
 
-use std::sync::Arc;
-
 use rustc_hash::FxHashSet;
-use vlie_common::{Diagnostic, FileId};
+use vlie_common::{DiagnosticReport, FileId};
 use vlie_salsa::{Db, SourceFile};
 
 /// Why a file receives full-CST diagnostics.
@@ -89,8 +87,8 @@ pub fn compute_file_diagnostics(
     db: &dyn Db,
     file: SourceFile,
     scope: &DiagnosticScope,
-    full: impl FnOnce() -> Arc<[Diagnostic]>,
-) -> Arc<[Diagnostic]> {
+    full: impl FnOnce() -> DiagnosticReport,
+) -> DiagnosticReport {
     if scope.demand(file.file_id(db)).is_some() {
         return full();
     }
@@ -101,12 +99,16 @@ pub fn compute_file_diagnostics(
             .cloned(),
     );
     diagnostics.sort_by_key(|d| (d.range.start(), d.code()));
-    Arc::from(diagnostics)
+    DiagnosticReport {
+        diagnostics: diagnostics.into(),
+        partial: false,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::sync::Arc;
 
     use parking_lot::Mutex;
     use vlie_salsa::TestDb;
@@ -147,10 +149,14 @@ mod tests {
         let scope = DiagnosticScope::new().with_open([FileId::new(id.index() + 1)]);
         let found = compute_file_diagnostics(db.db(), file, &scope, || {
             called.set(true);
-            vlie_parser::queries::syntax_diagnostics(db.db(), file)
+            DiagnosticReport {
+                diagnostics: vlie_parser::queries::syntax_diagnostics(db.db(), file),
+                partial: true,
+            }
         });
         assert!(!called.get());
-        assert!(!found.is_empty(), "the lexer's finding is kept");
+        assert!(!found.partial);
+        assert!(!found.diagnostics.is_empty(), "the lexer's finding is kept");
         assert_eq!(executed(&logs, "syntax_check_diagnostics"), 0);
         assert_eq!(executed(&logs, "syntax_diagnostics"), 0);
         assert_eq!(executed(&logs, "full_cst"), 0);
@@ -169,10 +175,17 @@ mod tests {
             let called = Cell::new(false);
             let found = compute_file_diagnostics(db.db(), file, &scope, || {
                 called.set(true);
-                vlie_parser::queries::syntax_diagnostics(db.db(), file)
+                DiagnosticReport {
+                    diagnostics: vlie_parser::queries::syntax_diagnostics(db.db(), file),
+                    partial: true,
+                }
             });
             assert!(called.get());
-            assert!(!found.is_empty(), "the validator's finding is kept");
+            assert!(found.partial);
+            assert!(
+                !found.diagnostics.is_empty(),
+                "the validator's finding is kept"
+            );
         }
     }
 }

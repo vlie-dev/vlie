@@ -86,11 +86,14 @@ fn tag_names(tag: Option<DiagnosticTag>) -> &'static [&'static str] {
 /// The diagnostic's message, followed by ` [only in a, b]` when only some
 /// compilations of its file report it.
 pub(crate) fn labelled_message(d: &FileDiagnostic) -> String {
-    let message = d.diagnostic.message().into_owned();
-    if d.compilations.is_empty() {
-        return message;
+    let mut message = d.diagnostic.message().into_owned();
+    if !d.compilations.is_empty() {
+        let _ = write!(message, " [only in {}]", d.compilations.join(", "));
     }
-    format!("{message} [only in {}]", d.compilations.join(", "))
+    if d.partial {
+        message.push_str(" [partial analysis]");
+    }
+    message
 }
 
 /// Resolves every diagnostic's byte range to line/character positions and

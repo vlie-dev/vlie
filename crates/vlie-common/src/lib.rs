@@ -43,9 +43,10 @@ mod verdict;
 mod version;
 
 pub use diagnostics::{
-    Category, Counterpart, Diagnostic, DiagnosticContext, DiagnosticKind, DiagnosticTag,
-    JavacStage, LevelRule, RelatedInformation, Severity, SeverityOverrides, SourceOrigin,
-    TextReplacement, ThemeKind, TypeName, debug_assert_declared_codes, javac_default_lint,
+    Category, Counterpart, Diagnostic, DiagnosticContext, DiagnosticKind, DiagnosticReport,
+    DiagnosticTag, JavacStage, LevelRule, RelatedInformation, Severity, SeverityOverrides,
+    SourceOrigin, TextReplacement, ThemeKind, TypeName, debug_assert_declared_codes,
+    javac_default_lint,
 };
 pub use file_id::{ContentHash, FileId};
 pub use fixture::{

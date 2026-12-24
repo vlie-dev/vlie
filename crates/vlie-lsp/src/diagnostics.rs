@@ -15,6 +15,7 @@ use gen_lsp_types::{
     Message,
 };
 use salsa::Database;
+use vlie_analysis::UnitReport;
 use vlie_common::{Diagnostic, DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
 use vlie_salsa::{AvailabilityLevel, DiagnosticsConfig, SourceFile, VlieDatabase};
@@ -39,6 +40,8 @@ pub struct FileReport {
     /// Each item as the analysis reported it, in the same order, which a
     /// code action reads what it fixes from (ADR-0459).
     pub sources: Vec<Diagnostic>,
+    /// Whether analysis was interrupted in any compilation view of this file.
+    pub partial: bool,
     /// A hash of `items`, stable across revisions that produce them.
     pub result_id: String,
 }
@@ -49,6 +52,7 @@ impl FileReport {
         FileReport {
             items: Vec::new(),
             sources: Vec::new(),
+            partial: false,
             result_id: result_id(&[]),
         }
     }
@@ -106,11 +110,7 @@ pub fn file_diagnostics(
         |_, _| {},
     )
     .unwrap_or_else(|_| resume_cancellation(db));
-    let views: Vec<_> = reports
-        .iter()
-        .map(|r| (r.unit, r.diagnostics.as_ref()))
-        .collect();
-    file_diagnostics_from_reports(db, &views, config, rendering)
+    file_diagnostics_from_reports(db, &reports, config, rendering)
 }
 
 /// Re-enter the executor's cancellation boundary, preserving a pending write
@@ -124,14 +124,15 @@ pub(crate) fn resume_cancellation(db: &VlieDatabase) -> ! {
 /// Views come in VFS order with the physical source first.
 pub fn file_diagnostics_from_reports(
     db: &VlieDatabase,
-    views: &[(SourceFile, &[Diagnostic])],
+    views: &[UnitReport],
     config: Option<DiagnosticsConfig>,
     rendering: Rendering,
 ) -> FileReport {
-    let Some(&(file, _)) = views.first() else {
+    let Some(first) = views.first() else {
         return FileReport::empty();
     };
-    let text = file.content(db);
+    let partial = views.iter().any(|report| report.partial);
+    let text = first.unit.content(db);
     let lines = LineIndex::new(text);
     let codec = PositionCodec::new(rendering.encoding, text, &lines);
     let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) =
@@ -140,8 +141,17 @@ pub fn file_diagnostics_from_reports(
             .map(|(diagnostic, severity, compilations)| {
                 let mut item = convert(&diagnostic, severity, &codec, rendering.markup);
                 item.related_information = related_information(db, &diagnostic, rendering.encoding);
+                let message = match &mut item.message {
+                    Message::String(text) => text,
+                    Message::MarkupContent(markup) => &mut markup.value,
+                };
                 if !compilations.is_empty() {
-                    label(&mut item.message, &compilations);
+                    use std::fmt::Write as _;
+                    let _ = write!(message, " [only in {}]", compilations.join(", "));
+                }
+                if partial {
+                    message.push_str(" [partial analysis]");
+                    item.data = Some(serde_json::json!({ "partial": true }));
                 }
                 (item, diagnostic)
             })
@@ -150,6 +160,7 @@ pub fn file_diagnostics_from_reports(
     FileReport {
         items,
         sources,
+        partial,
         result_id,
     }
 }
@@ -208,6 +219,7 @@ pub fn compilation_reports(
             let report = FileReport {
                 items,
                 sources,
+                partial: false,
                 result_id,
             };
             (path, report)
@@ -224,7 +236,7 @@ pub fn compilation_reports(
 /// diagnostic.
 fn merged_views_from(
     db: &VlieDatabase,
-    views: &[(SourceFile, &[Diagnostic])],
+    views: &[UnitReport],
     config: Option<DiagnosticsConfig>,
 ) -> Vec<(Diagnostic, Severity, Vec<String>)> {
     let resolve = |view: SourceFile, kind: vlie_common::DiagnosticKind| {
@@ -240,17 +252,14 @@ fn merged_views_from(
         }
     };
     use vlie_analysis::views as report_views;
-    let ids: Vec<_> = views.iter().map(|(view, _)| view.file_id(db)).collect();
+    let ids: Vec<_> = views.iter().map(|view| view.unit.file_id(db)).collect();
     let labels = report_views::view_labels(db, &ids);
-    let diagnostics = views
-        .iter()
-        .enumerate()
-        .flat_map(|(index, &(file, diagnostics))| {
-            diagnostics.iter().filter_map(move |diagnostic| {
-                let severity = resolve(file, diagnostic.kind)?;
-                Some((index, (diagnostic.clone(), severity)))
-            })
-        });
+    let diagnostics = views.iter().enumerate().flat_map(|(index, view)| {
+        view.diagnostics.iter().filter_map(move |diagnostic| {
+            let severity = resolve(view.unit, diagnostic.kind)?;
+            Some((index, (diagnostic.clone(), severity)))
+        })
+    });
     report_views::merge_views(
         &labels,
         diagnostics,
@@ -260,15 +269,6 @@ fn merged_views_from(
     .into_iter()
     .map(|((diagnostic, severity), labels)| (diagnostic, severity, labels))
     .collect()
-}
-
-/// Append ` [only in a, b]` to a message, as `vlie check` labels it.
-fn label(message: &mut Message, compilations: &[String]) {
-    let suffix = format!(" [only in {}]", compilations.join(", "));
-    match message {
-        Message::String(text) => text.push_str(&suffix),
-        Message::MarkupContent(markup) => markup.value.push_str(&suffix),
-    }
 }
 
 /// `diagnostic` in protocol form at `severity`, with its code's tag and
@@ -419,8 +419,55 @@ pub fn result_id(items: &[LspDiagnostic]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use vlie_common::DiagnosticKind;
+
+    #[test]
+    fn one_partial_view_marks_the_entire_file_report() {
+        use vlie_common::Language;
+        use vlie_salsa::TestDb;
+
+        let mut db = TestDb::new();
+        let text = "class A {}";
+        let (primary, _) = db.add_file_at("A.java", text, Language::Java);
+        let (secondary, _) = db.add_file_at("A.java", text, Language::Java);
+        let range = rowan::TextRange::up_to(5.into());
+        let views = [
+            UnitReport {
+                unit: primary,
+                diagnostics: Arc::from([Diagnostic::new(DiagnosticKind::JInternalError, range)]),
+                partial: true,
+                elapsed: std::time::Duration::ZERO,
+            },
+            UnitReport {
+                unit: secondary,
+                diagnostics: Arc::from([Diagnostic::new(DiagnosticKind::TypeMismatch, range)]),
+                partial: false,
+                elapsed: std::time::Duration::ZERO,
+            },
+        ];
+        for reports in [views.clone(), [views[1].clone(), views[0].clone()]] {
+            let report =
+                file_diagnostics_from_reports(db.db(), &reports, None, Rendering::default());
+            assert!(report.partial);
+            assert_eq!(report.items.len(), 2);
+            for item in report.items {
+                assert_eq!(item.data, Some(serde_json::json!({"partial": true})));
+                let Message::String(message) = item.message else {
+                    panic!("expected plain diagnostics");
+                };
+                assert!(message.ends_with("[partial analysis]"), "{message}");
+            }
+            assert!(
+                report
+                    .sources
+                    .iter()
+                    .any(|d| d.kind == DiagnosticKind::TypeMismatch)
+            );
+        }
+    }
 
     #[test]
     fn a_code_span_survives_backticks_inside() {

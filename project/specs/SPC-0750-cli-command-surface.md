@@ -404,7 +404,7 @@ Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 
 `vlie lsp` keeps the protocol's codes in the table below.
 
-**Panics.** The first thing `main` does is install a panic hook that chains the default hook, which prints the panic message, and then exits `2` on a panic in any thread of every command but `vlie lsp`, unless the panicking thread is inside an isolation boundary (`vlie_common::isolation::catch`). The per-unit boundary of the analysis driver, which turns a panic into an internal-error diagnostic for that unit (`REQ-9888`), and the per-provider boundary of fix offers (`REQ-1460`) are such boundaries, so the panics they catch keep the run going. `vlie lsp` installs no exit; its request boundary recovers from handler panics.
+**Panics.** The first thing `main` does is install a panic hook that chains the default hook, which prints the panic message, and then exits `2` on a panic in any thread of every command but `vlie lsp`, unless the panicking thread is inside an isolation boundary (`vlie_common::isolation::catch`). The stage and unit boundaries of the analysis driver, which surface recovered panics in partial diagnostic reports (`REQ-9888`), and the per-provider boundary of fix offers (`REQ-1460`) are such boundaries, so the panics they catch keep the run going. `vlie lsp` installs no exit; its request boundary recovers from handler panics.
 
 **Usage errors.** A usage error from `clap`, from the cross-subcommand `--quiet`/`--verbose` check, or from `vlie fmt`'s own flag checks (`FmtError::Usage`) prints `vlie: <what was wrong>` and the one-line `usage: vlie <command> …` of the invoked command (`src/usage.rs`) on stderr, and exits `2`. The message is built from the `clap::error::ErrorKind` and its structured context, never from `clap`'s formatted text; it carries no diagnostic code and no `error:` prefix (`REQ-0731`). `--help` and `--version` print and exit `0`.
 
@@ -501,4 +501,4 @@ The display output must show `flags` containing `runtime`, `Authority=Developer 
 
 ## Failure paths
 
-Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. Partial workspace or per-file failures isolate the failing unit and report diagnostics cleanly.
+Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. When analysis panics in a diagnostic stage, `vlie check` preserves the successful stages and labels the affected file’s report partial in every output format (`SPC-0760`).

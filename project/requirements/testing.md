@@ -99,11 +99,11 @@ The diagnostics gold harness MUST discover fixtures by walking `tests/diagnostic
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A gold file's `## Diagnostics` block MUST come from the `vlie_analysis::all_diagnostics` query, so flow and semantic diagnostics appear in it.
+A gold file's `## Diagnostics` block MUST come from the `vlie_analysis::all_diagnostics` entry point, so flow and semantic diagnostics appear in it.
 
 ## REQ-6783
 

@@ -237,6 +237,67 @@ fn publish_descriptors(state: &mut ServerState, descriptors: Vec<(PathBuf, FileR
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn partial_diagnostic_delivery_marks_published_items() {
+        use std::time::Duration;
+        use vlie_analysis::UnitReport;
+        use vlie_common::{Diagnostic, DiagnosticKind};
+        use vlie_salsa::TestDb;
+
+        let (db, unit) = TestDb::single_java("class A {}");
+        let file = unit.file_id(db.db());
+        let uri = Uri::from("file:///A.java");
+        let report = crate::diagnostics::file_diagnostics_from_reports(
+            db.db(),
+            &[UnitReport {
+                unit,
+                diagnostics: [Diagnostic::new(
+                    DiagnosticKind::JInternalError,
+                    rowan::TextRange::up_to(5.into()),
+                )]
+                .into(),
+                partial: true,
+                elapsed: Duration::ZERO,
+            }],
+            None,
+            crate::diagnostics::Rendering::default(),
+        );
+        for supports_data in [false, true] {
+            let (client, mut wire) = crate::guard::tests::Wire::capture();
+            client.filter().set_client(serde_json::json!({
+                "textDocument": {"publishDiagnostics": {"dataSupport": supports_data}}
+            }));
+            let mut state = ServerState::new(client);
+            publish_computed(
+                &mut state,
+                vec![ComputedReport {
+                    file,
+                    uri: uri.clone(),
+                    version: None,
+                    report: report.clone(),
+                }],
+            );
+            let published = tokio::time::timeout(
+                Duration::from_secs(5),
+                wire.until(|message| message["method"] == "textDocument/publishDiagnostics"),
+            )
+            .await
+            .expect("partial diagnostics are published");
+            let item = &published["params"]["diagnostics"][0];
+            assert!(
+                item["message"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("[partial analysis]")
+            );
+            if supports_data {
+                assert_eq!(item["data"]["partial"], true);
+            } else {
+                assert!(item.get("data").is_none());
+            }
+        }
+    }
+
     #[test]
     fn stale_open_and_reopened_closed_reports_cannot_clear_current_diagnostics() {
         let mut state = ServerState::for_test();

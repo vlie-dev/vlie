@@ -74,28 +74,53 @@ pub(super) fn analyzed_file(
     file
 }
 
+/// Import analysis failed and formatting must skip the file.
+#[derive(Debug)]
+pub(super) struct IncompleteAnalysis;
+
 /// `file`'s text with its import block organized under `options`, or `None`
 /// when the block is organized already or the file isn't organized.
 ///
 /// A file that doesn't parse, through the lexer or the whole parse, is left as
 /// it is. A file with an unresolved name keeps its unused imports, whether or
 /// not `vlie check` would report the name, and has its imports ordered. A
-/// panic while analyzing the file leaves it as it is and is logged; a
-/// cancellation propagates.
+/// panic while analyzing the file returns `IncompleteAnalysis` after
+/// logging the failure. Cancellation propagates.
 pub(super) fn organized_text(
     db: &VlieDatabase,
     file: SourceFile,
     options: &FormatOptions,
-) -> Option<String> {
+) -> Result<Option<String>, IncompleteAnalysis> {
+    organized_text_with(db, file, options, || {
+        vlie_analysis::compute_file_diagnostics(
+            db,
+            file,
+            vlie_salsa::AvailabilityLevel::FullSemantic,
+        )
+    })
+}
+
+fn organized_text_with(
+    db: &VlieDatabase,
+    file: SourceFile,
+    options: &FormatOptions,
+    analyze: impl FnOnce() -> vlie_analysis::DiagnosticReport,
+) -> Result<Option<String>, IncompleteAnalysis> {
     let work = std::panic::AssertUnwindSafe(|| {
         let parses = vlie_parser::queries::lexer_diagnostics(db, file).is_empty()
             && vlie_parser::queries::full_parser_diagnostics(db, file).is_empty();
         if !parses {
-            return None;
+            return Ok(None);
         }
-        let mut shown = vlie_analysis::all_diagnostics(db, file).to_vec();
+        let report = analyze();
+        if report.partial {
+            return Err(IncompleteAnalysis);
+        }
+        let mut shown = report.diagnostics.to_vec();
         shown.extend(vlie_analysis::unresolved_name_diagnostics(db, file));
-        vlie_service::fixes::organized_text(db, file, &shown, options)
+        Ok(vlie_service::fixes::organized_text(
+            db, file, &shown, options,
+        ))
     });
     match vlie_common::isolation::catch(work) {
         Ok(text) => text,
@@ -104,7 +129,41 @@ pub(super) fn organized_text(
                 std::panic::resume_unwind(payload);
             }
             tracing::warn!("analysis panicked while organizing imports; the file is left as it is");
-            None
+            Err(IncompleteAnalysis)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_common::DiagnosticKind;
+
+    #[test]
+    fn formatter_leaves_file_untouched_on_a_partial_report() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("A.java");
+        let text = "import java.util.Set;\nimport java.util.List;\n\nclass A{int x;}\n";
+        std::fs::write(&path, text).unwrap();
+        let options = super::super::FmtOptions {
+            paths: vec![path.clone()],
+            organize_imports: true,
+            ..Default::default()
+        };
+        let report = vlie_analysis::DiagnosticReport {
+            diagnostics: Arc::from([vlie_common::Diagnostic::new(
+                DiagnosticKind::JInternalError,
+                rowan::TextRange::up_to(21.into()),
+            )]),
+            partial: true,
+        };
+        let outcome =
+            super::super::run_fmt_with(&options, std::io::empty(), |db, file, options| {
+                organized_text_with(db, file, options, || report.clone())
+            })
+            .unwrap();
+        assert_eq!(outcome.files_checked, 1);
+        assert!(outcome.files_changed.is_empty());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
     }
 }

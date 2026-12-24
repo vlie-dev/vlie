@@ -1451,7 +1451,7 @@ Both languages share the same user-facing capabilities, so diagnostics, quick fi
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-service/src/fixes/tests.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-lsp/src/actions.rs]
 
 The LSP server MUST offer a `source.organizeImports` code action for any Java or Kotlin file whose import block is not organized, removing imports reported as unused (including K50001 in Kotlin) unless the file has a name that doesn't resolve, in which case it keeps every unused import, removing duplicate imports, ordering the remaining imports, and leaving every other part of the file unchanged.
 

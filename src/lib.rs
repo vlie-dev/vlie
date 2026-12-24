@@ -1,6 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Every CLI output format identifies partial analysis. | an error path that no source file can reach | REQ-1228 | `output::tests::cli_formats_surface_partial_analysis` |
+//! | A partial view marks the merged CLI findings and removes their JSON fixes. | an error path that no source file can reach | REQ-1228 | `tests::one_partial_view_marks_cli_findings_and_clears_json_fixes` |
+//! | Watch batches mark partial findings until the file recovers. | an error path that no source file can reach | REQ-1228 | `watch::session::tests::watch_batch_marks_partial_findings_in_json_until_analysis_recovers` |
+//! | Import organization leaves a file with a partial report untouched. | an error path that no source file can reach | REQ-9931 | `fmt::organize::tests::formatter_leaves_file_untouched_on_a_partial_report` |
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,6 +48,8 @@ pub struct FileDiagnostic {
     pub language: Language,
     /// The diagnostic produced by the analysis pass.
     pub diagnostic: Diagnostic,
+    /// A panic interrupted analysis of at least one view of this file.
+    pub partial: bool,
     /// Quick fixes resolved against the same snapshot as this diagnostic.
     pub fixes: Vec<serde_json::Value>,
     /// The diagnostic's effective severity, resolved against
@@ -92,6 +103,9 @@ fn merge_views(
     let mut merged = Vec::new();
     for (file, reports) in by_file {
         let labels = views::view_labels(db, &vfs.ids_of(file));
+        let partial = reports
+            .iter()
+            .any(|(_, (_, diagnostic))| diagnostic.partial);
         merged.extend(
             views::merge_views(
                 &labels,
@@ -107,6 +121,10 @@ fn merge_views(
             .into_iter()
             .map(|((position, mut diagnostic), labels)| {
                 diagnostic.compilations = labels;
+                diagnostic.partial = partial;
+                if partial {
+                    diagnostic.fixes.clear();
+                }
                 (position, diagnostic)
             }),
         );
@@ -1249,22 +1267,17 @@ struct Reporter<'a> {
 }
 
 impl Reporter<'_> {
-    /// Filters `file_diagnostics` against the configuration, resolves related
-    /// locations and relative paths, and pushes them onto `out`.
-    fn append(
-        &self,
-        file_id: FileId,
-        sf: vlie_salsa::SourceFile,
-        file_diagnostics: &[Diagnostic],
-        out: &mut Vec<(FileId, FileDiagnostic)>,
-    ) {
-        if file_diagnostics.is_empty() {
+    /// Resolves display severity and locations for a driver's file report.
+    fn append(&self, report: &vlie_analysis::UnitReport, out: &mut Vec<(FileId, FileDiagnostic)>) {
+        if report.diagnostics.is_empty() {
             return;
         }
+        let sf = report.unit;
+        let file_id = sf.file_id(self.db);
         let path = relativize(self.vfs.file_path(file_id), self.project_root);
         let source = sf.content(self.db).clone();
         let language = sf.language(self.db);
-        for diagnostic in file_diagnostics.iter().cloned() {
+        for diagnostic in report.diagnostics.iter().cloned() {
             let base = vlie_salsa::diagnostic_level(self.db, file_id, diagnostic.kind);
             let Some(severity) = reported_severity(
                 self.db,
@@ -1280,7 +1293,7 @@ impl Reporter<'_> {
                 source: source.clone(),
                 language,
                 related: resolve_related(self.db, self.vfs, self.project_root, &diagnostic),
-                fixes: if self.fixes {
+                fixes: if self.fixes && !report.partial {
                     let options = fmt::options_or_default(
                         self.formats,
                         self.vfs.file_path(file_id),
@@ -1291,6 +1304,7 @@ impl Reporter<'_> {
                     Vec::new()
                 },
                 diagnostic,
+                partial: report.partial,
                 severity,
                 compilations: Vec::new(),
                 module: None,
@@ -1309,7 +1323,7 @@ fn collect_with(
     project_root: &Path,
     file_ids: &[FileId],
     config: DiagnosticsConfig,
-    query: impl Fn(&VlieDatabase, vlie_salsa::SourceFile) -> Arc<[Diagnostic]>,
+    query: impl Fn(&VlieDatabase, vlie_salsa::SourceFile) -> vlie_common::DiagnosticReport,
 ) -> Vec<FileDiagnostic> {
     let reporter = Reporter {
         fixes: false,
@@ -1324,8 +1338,16 @@ fn collect_with(
         let Some(sf) = db.lookup_file(file_id) else {
             continue;
         };
-        let file_diagnostics = query(db, sf);
-        reporter.append(file_id, sf, &file_diagnostics, &mut diagnostics);
+        let report = query(db, sf);
+        reporter.append(
+            &vlie_analysis::UnitReport {
+                unit: sf,
+                diagnostics: report.diagnostics,
+                partial: report.partial,
+                elapsed: std::time::Duration::ZERO,
+            },
+            &mut diagnostics,
+        );
     }
     merge_views(db, vfs, diagnostics)
 }
@@ -1522,14 +1544,20 @@ fn collect_with_timings_sweeping(
             formats: &formats,
         };
         for (report, &(at, file_id, sf)) in reports.iter().zip(&wave) {
-            completed.record_file(db, sf);
+            if !report.partial {
+                completed.record_file(db, sf);
+            }
             timings_of[at] = Some(FileTiming {
                 path: vfs.file_path(file_id).to_path_buf(),
                 lines: sf.content(db).lines().count(),
-                bodies: vlie_hir::file_functions(db, sf).len(),
+                bodies: if report.partial {
+                    0
+                } else {
+                    vlie_hir::file_functions(db, sf).len()
+                },
                 wall: report.elapsed,
             });
-            reporter.append(file_id, sf, &report.diagnostics, &mut diagnostics_of[at]);
+            reporter.append(report, &mut diagnostics_of[at]);
         }
         drop(reports);
         sweep_wave(db);
@@ -1615,17 +1643,22 @@ fn collect_with_timings(
             lines: sf.content(db).lines().count(),
             // Read after analysis, so the body list is already memoized and this
             // reads the memo rather than re-lowering.
-            bodies: vlie_hir::file_functions(db, sf).len(),
+            bodies: if report.partial {
+                0
+            } else {
+                vlie_hir::file_functions(db, sf).len()
+            },
             wall: report.elapsed,
         });
 
-        reporter.append(file_id, sf, &report.diagnostics, &mut diagnostics);
+        reporter.append(report, &mut diagnostics);
     }
     let compilation = compilation_reports(
         db,
         project_root,
         diagnostics.iter().map(|(file, d)| (*file, d)),
         config,
+        &reports,
     );
     let mut diagnostics = merge_views(db, vfs, diagnostics);
     diagnostics.extend(compilation);
@@ -1641,10 +1674,35 @@ fn compilation_reports<'a>(
     project_root: &Path,
     reported: impl IntoIterator<Item = (FileId, &'a FileDiagnostic)>,
     config: DiagnosticsConfig,
+    reports: &[vlie_analysis::UnitReport],
 ) -> Vec<FileDiagnostic> {
-    // ADR-0581: the class files each compilation completes, which only a
-    // run over every file of it can know.
-    let class_file_diags = vlie_analysis::class_file_diagnostics(db).to_vec();
+    use vlie_salsa::Db as _;
+
+    // The full compilation can include files outside the requested source
+    // set. Skip revisiting known failures while still checking those files.
+    let partial: rustc_hash::FxHashSet<_> = reports
+        .iter()
+        .filter(|report| report.partial)
+        .map(|report| report.unit.file_id(db))
+        .collect();
+    let class_file_diags = if partial.is_empty() {
+        vlie_analysis::class_file_diagnostics(db).to_vec()
+    } else {
+        let mut completed = vlie_analysis::CompletedClassFiles::new();
+        if let Some(workspace) = db.workspace() {
+            for id in workspace
+                .files(db)
+                .iter()
+                .copied()
+                .filter(|id| !partial.contains(id))
+            {
+                if let Some(file) = db.lookup_file(id) {
+                    completed.record_file(db, file);
+                }
+            }
+        }
+        completed.into_diagnostics(db)
+    };
     compilation_reports_with_class_files(db, project_root, reported, config, class_file_diags)
 }
 
@@ -1722,6 +1780,7 @@ fn compilation_reports_with_class_files<'a>(
                 related: Vec::new(),
                 fixes: Vec::new(),
                 compilations: Vec::new(),
+                partial: false,
                 module: Some(
                     c.module
                         .map_or_else(|| "default".to_string(), |m| m.to_string()),
@@ -2967,6 +3026,87 @@ public class MyBundle {
         ));
     }
 
+    #[test]
+    fn one_partial_view_marks_cli_findings_and_clears_json_fixes() {
+        use vlie_vfs::FileLanguage;
+
+        let mut vfs = Vfs::new();
+        let path = Path::new("/project/A.java");
+        let primary = vfs.intern_file(path, FileLanguage::from_path(path));
+        let secondary = vfs.add_view(primary);
+        let mut db = VlieDatabase::new();
+        db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let text = "import java.util.List;\n\nclass A {}\n";
+        let sources = [primary, secondary].map(|id| {
+            let file = vlie_salsa::SourceFile::new(
+                &db,
+                id,
+                Arc::from(text),
+                vlie_common::ContentHash::of(text),
+                Language::Java,
+                "/project/A.java".into(),
+            );
+            db.insert_file(id, file);
+            file
+        });
+        let config = vlie_workspace::diagnostics_config(&db, &Default::default(), None);
+        let reporter = Reporter {
+            fixes: true,
+            db: &db,
+            vfs: &vfs,
+            project_root: Path::new("/project"),
+            config,
+            formats: &vlie_project::FormatConfigs::default(),
+        };
+        let range = rowan::TextRange::up_to(22.into());
+        let mut findings = Vec::new();
+        reporter.append(
+            &vlie_analysis::UnitReport {
+                unit: sources[0],
+                diagnostics: Arc::from([Diagnostic::new(DiagnosticKind::UnusedImport, range)]),
+                partial: false,
+                elapsed: std::time::Duration::ZERO,
+            },
+            &mut findings,
+        );
+        assert_eq!(
+            findings[0].1.fixes.len(),
+            1,
+            "the complete view offers an import removal"
+        );
+        reporter.append(
+            &vlie_analysis::UnitReport {
+                unit: sources[1],
+                diagnostics: Arc::from([
+                    Diagnostic::new(DiagnosticKind::UnusedImport, range),
+                    Diagnostic::new(DiagnosticKind::JInternalError, range),
+                ]),
+                partial: true,
+                elapsed: std::time::Duration::ZERO,
+            },
+            &mut findings,
+        );
+        assert!(
+            findings
+                .iter()
+                .filter(|(id, _)| *id == secondary)
+                .all(|(_, d)| d.fixes.is_empty())
+        );
+        let findings = merge_views(&db, &vfs, findings);
+        assert_eq!(findings.len(), 2);
+        let json = output::format_json(&findings);
+        for line in json.lines() {
+            let item: serde_json::Value = serde_json::from_str(line).unwrap();
+            assert!(
+                item["message"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("[partial analysis]")
+            );
+            assert_eq!(item["fixes"], serde_json::json!([]));
+        }
+    }
+
     /// [`SeverityOverrides::resolve`](vlie_common::SeverityOverrides::resolve) wiring: a category
     /// disable filters the diagnostic out of the collected results entirely, and
     /// a per-code severity override changes the resolved [`Severity`] a
@@ -2990,12 +3130,14 @@ public class MyBundle {
 
         // A stub stage query, so the test is independent of what actually
         // triggers KNullableTypeMultiple in real inference.
-        let stub_query = |_db: &VlieDatabase, _sf: vlie_salsa::SourceFile| -> Arc<[Diagnostic]> {
-            Arc::from([Diagnostic::new(
-                DiagnosticKind::KNullableTypeMultiple,
-                rowan::TextRange::new(0.into(), 1.into()),
-            )])
-        };
+        let stub_query =
+            |_db: &VlieDatabase, _sf: vlie_salsa::SourceFile| vlie_common::DiagnosticReport {
+                diagnostics: Arc::from([Diagnostic::new(
+                    DiagnosticKind::KNullableTypeMultiple,
+                    rowan::TextRange::new(0.into(), 1.into()),
+                )]),
+                ..Default::default()
+            };
 
         let default_config = DiagnosticsConfig::new(
             &db,
@@ -3083,8 +3225,13 @@ public class MyBundle {
         let mut vfs = Vfs::new();
         let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, tmp.path());
         let file_ids = report.files_indexed;
-        let query =
-            |db: &VlieDatabase, sf: vlie_salsa::SourceFile| vlie_analysis::all_diagnostics(db, sf);
+        let query = |db: &VlieDatabase, sf: vlie_salsa::SourceFile| {
+            vlie_analysis::compute_file_diagnostics(
+                db,
+                sf,
+                vlie_salsa::AvailabilityLevel::FullSemantic,
+            )
+        };
         let config = |db: &VlieDatabase, disabled: &[&str]| {
             DiagnosticsConfig::new(
                 db,
@@ -3151,12 +3298,14 @@ public class MyBundle {
         let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
         let file_ids = report.files_indexed;
 
-        let stub_query = |_db: &VlieDatabase, _sf: vlie_salsa::SourceFile| -> Arc<[Diagnostic]> {
-            Arc::from([Diagnostic::new(
-                DiagnosticKind::KNullableTypeMultiple,
-                rowan::TextRange::new(0.into(), 1.into()),
-            )])
-        };
+        let stub_query =
+            |_db: &VlieDatabase, _sf: vlie_salsa::SourceFile| vlie_common::DiagnosticReport {
+                diagnostics: Arc::from([Diagnostic::new(
+                    DiagnosticKind::KNullableTypeMultiple,
+                    rowan::TextRange::new(0.into(), 1.into()),
+                )]),
+                ..Default::default()
+            };
         let config = DiagnosticsConfig::new(
             &db,
             BTreeSet::new(),

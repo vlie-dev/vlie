@@ -10,7 +10,7 @@ vlie_common::work_counters! {
     SEMANTIC_FILES (SemanticChecks) => "semantic_files", "Files the semantic validator walked.";
     SEMANTIC_VISITS (SemanticChecks) => "semantic_visits", "Node visits made by the semantic validator's checks.";
     HIR_CHECK_BODIES (SemanticChecks) => "hir_check_bodies", "Bodies the HIR checks walked.";
-    FILES_COLLECTED (Collection) => "files_collected", "Executions of the per-file diagnostic collection query.";
+    FILES_COLLECTED (Collection) => "files_collected", "Full-stage per-file diagnostic collections.";
     DIAGNOSTICS_COLLECTED (Collection) => "diagnostics_collected", "Diagnostics those collections returned.";
 }
 
