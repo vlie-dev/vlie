@@ -136,8 +136,9 @@ Normal analysis MUST NOT start a JVM. Vlie MAY start a JVM only to synchronize a
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs]
 
 The server MUST serve lexical features, formatting, syntax highlighting, and folding, before semantic analysis of the workspace completes.
 

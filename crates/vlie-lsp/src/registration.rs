@@ -3,14 +3,13 @@
 
 //! Capability registration by availability level (ADR-0432).
 //!
-//! Each feature names the lowest level at which it answers fully. A client
-//! that registers the feature dynamically gets it in a
-//! `client/registerCapability` request once the server reaches that level,
-//! never before (REQ-1303). A client that doesn't gets it in the
-//! `initialize` result, and the feature answers with what the current level
-//! allows until its own level is reached (REQ-8807). `Lexical` features are
-//! always in the `initialize` result, because the server answers them from
-//! the start.
+//! Each feature names the level at which dynamic clients receive it. A
+//! feature can offer a useful partial answer at that level and refine it
+//! as availability advances. The server sends `client/registerCapability`
+//! once it reaches that level (REQ-1303). Static clients receive the feature
+//! in the `initialize` result and get the answer the current level allows
+//! (REQ-8807). Both kinds of client receive `Lexical` features in the
+//! `initialize` result.
 //!
 //! A feature states its options once, and both forms derive from them
 //! (ADR-0460): the `initialize` result sets its provider property to the
@@ -231,14 +230,14 @@ pub fn features() -> Vec<Feature> {
             FullSemantic,
             "referencesProvider",
         ),
-        // Lexical tokens come from the first parse; the full classification
-        // needs the workspace analyzed.
+        // The first parse supplies lexical tokens. Later levels refresh them
+        // with declarations and resolved references.
         Feature {
             options: crate::semantic::options,
             ..document(
                 "textDocument/semanticTokens",
                 &["textDocument", "semanticTokens"],
-                FullSemantic,
+                OpenFilesParsed,
                 "semanticTokensProvider",
             )
         },
@@ -491,23 +490,29 @@ mod tests {
     }
 
     #[test]
-    fn parsed_open_files_unlock_hover_and_signature_help_once() {
+    fn parsed_open_files_unlock_hover_signature_help_and_semantic_tokens_once() {
         let mut registrations = Registrations::default();
         let mut capabilities = ServerCapabilities::default();
         registrations.initialize(
             &filter(json!({"textDocument": {
                 "hover": {"dynamicRegistration": true},
-                "signatureHelp": {"dynamicRegistration": true}
+                "signatureHelp": {"dynamicRegistration": true},
+                "semanticTokens": {"dynamicRegistration": true}
             }})),
             &mut capabilities,
         );
         assert!(capabilities.hover_provider.is_none());
         assert!(capabilities.signature_help_provider.is_none());
+        assert!(capabilities.semantic_tokens_provider.is_none());
         assert!(registrations.due(AvailabilityLevel::Lexical).is_empty());
         let due = registrations.due(AvailabilityLevel::OpenFilesParsed);
         assert_eq!(
             due.iter().map(|r| r.method.as_str()).collect::<Vec<_>>(),
-            ["textDocument/hover", "textDocument/signatureHelp"]
+            [
+                "textDocument/semanticTokens",
+                "textDocument/hover",
+                "textDocument/signatureHelp",
+            ]
         );
         assert!(
             registrations

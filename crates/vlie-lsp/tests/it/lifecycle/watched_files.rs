@@ -4,6 +4,7 @@
 //! Watched-file and multi-view recovery integration tests (`REQ-8800`, `REQ-9906`).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -351,15 +352,30 @@ async fn a_file_created_after_indexing_in_a_shared_root_joins_every_compilation(
             )
             .await;
         open_doc(&mut client, &uri, "java", &text).await;
-        // The file is in the workspace at once, and in each compilation once
-        // the discovery off the main loop lands, so the publish `didOpen`
-        // causes may come before the one that names both.
-        let context = format!("{name} (change type {kind}) analyzed in both compilations");
-        while !publish_for(&mut client, &uri, &context)
-            .await
-            .to_string()
-            .contains("[only in two]")
-        {}
+        // The first push can reflect provisional placement. Discovery adds
+        // the second view and triggers another push if the report changes.
+        let mut published = Value::Null;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                published = client.published_for(&uri).await;
+                if published["params"]["diagnostics"]
+                    .as_array()
+                    .is_some_and(|diagnostics| {
+                        diagnostics.iter().any(|diagnostic| {
+                            diagnostic["message"]
+                                .as_str()
+                                .is_some_and(|message| message.ends_with("[only in two]"))
+                        })
+                    })
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!("{name} (change type {kind}) must be analyzed in both compilations: {published}")
+        });
         close_doc(&mut client, &uri).await;
     }
 }

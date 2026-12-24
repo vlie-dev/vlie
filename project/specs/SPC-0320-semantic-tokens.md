@@ -2,7 +2,7 @@
 id: SPC-0320
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1380,
@@ -29,7 +29,7 @@ states:
 | Implementation state    | **Implemented**                                                                                                                                          |
 | Owning crates / modules | `crates/vlie-service/src/semantic_tokens.rs`, `crates/vlie-lsp/src/semantic.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/refresh.rs` |
 
-The service returns no tokens at `Lexical`. Static full, delta and range requests receive lexical classification at `OpenFilesParsed`, outline declarations at `FullyParsed` and resolved references at `FullSemantic`. Dynamic registration requires `FullSemantic`.
+The service returns no tokens at `Lexical`. Full, delta and range requests receive lexical classification at `OpenFilesParsed`, outline declarations at `FullyParsed` and resolved references at `FullSemantic`. Dynamic registration occurs at `OpenFilesParsed`.
 
 ## Scope
 
@@ -111,12 +111,11 @@ flowchart TD
 
 ### LSP encoding, delta caching, range splitting, and refresh
 
-- **Registration (`crates/vlie-lsp/src/registration.rs`)**: `textDocument/semanticTokens` registers dynamically at `AvailabilityLevel::FullSemantic`.
+- **Registration (`crates/vlie-lsp/src/registration.rs`)**: `textDocument/semanticTokens` registers dynamically at `OpenFilesParsed` with full, delta, and range support.
 - **Relative 5-tuple encoding (`crates/vlie-lsp/src/semantic.rs`)**: converts each token into `[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]` in the negotiated position encoding. Multi-line tokens are split at line breaks (`text.line_pieces`) unless the client negotiates `multilineTokenSupport` and the token lies completely inside the requested range.
 - **Range requests (`textDocument/semanticTokens/range`)**: computes the file's semantic tokens, splits tokens that cross the requested range boundary into per-line pieces, and returns only pieces wholly inside the requested range (`REQ-8546`).
 - **Delta caching (`textDocument/semanticTokens/full/delta`, `REQ-8387`)**: `ServerState.semantic` (`SemanticCache`, kept outside Salsa) retains only the single last `full` or `full/delta` `(result_id, Vec<u32>)` entry per open document until replaced or evicted on `didClose` (`crates/vlie-lsp/src/document.rs:329`). `edit` computes an O(n) longest common prefix and suffix over whole 5-number groups and returns either no edits (when unchanged) or one middle `SemanticTokensEdit`. Vlie uses this single-span diff rather than a Myers/patience diff or resending full arrays because most edits modify a single contiguous region (such as one function body), for which one middle edit is optimal and simple, accepting larger single-edit payloads on scattered edits (such as a rename or type change reclassifying identifiers across a file). An unknown or stale `previous_result_id` returns a full `SemanticTokens` payload.
-- **Refresh (`crates/vlie-lsp/src/refresh.rs`)**: sends `workspace/semanticTokens/refresh` (coalesced over 50 ms) on `Cause::Indexed`, `ConfigurationChanged`, `FilesChanged`, and `DeclarationsChanged` when the client declares `workspace.semanticTokens.refreshSupport` (`REQ-1383`).
-- When the readiness level rises, the server refreshes tokens so previously unresolved classifications can be updated.
+- **Refresh (`crates/vlie-lsp/src/refresh.rs`)**: sends `workspace/semanticTokens/refresh` (coalesced over 50 ms) on `Cause::LevelReached`, `Indexed`, `ConfigurationChanged`, `FilesChanged`, and `DeclarationsChanged` when the client declares `workspace.semanticTokens.refreshSupport` (`REQ-1383`).
 
 ## Failure paths
 
