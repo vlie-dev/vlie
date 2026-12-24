@@ -44,7 +44,7 @@ pub(super) enum Task<'a, 'db> {
     },
     Yield(ExprId<'db>),
     Jump(Jump),
-    RouteFinally(FinallyRoute<'db>),
+    RouteFinally(Box<FinallyRoute<'db>>),
     Condition {
         current: BasicBlockId<'db>,
         expr: ExprId<'db>,
@@ -75,16 +75,18 @@ pub(super) enum Task<'a, 'db> {
         test: WhenTest<'a, 'db>,
         part: PatId<'db>,
     },
-    MatchPatternDone(MatchState<'a, 'db>),
-    MatchArmDone(MatchState<'a, 'db>),
-    TryBodyDone(TryState<'a, 'db>),
-    CatchDone(TryState<'a, 'db>),
-    NormalFinallyDone(TryState<'a, 'db>),
+    MatchPatternDone(Box<MatchState<'a, 'db>>),
+    MatchArmDone(Box<MatchState<'a, 'db>>),
+    TryBodyDone(Box<TryState<'a, 'db>>),
+    CatchDone(Box<TryState<'a, 'db>>),
+    NormalFinallyDone(Box<TryState<'a, 'db>>),
     ExceptionalFinallyDone {
-        state: TryState<'a, 'db>,
+        state: Box<TryState<'a, 'db>>,
         raise: Option<BasicBlockId<'db>>,
     },
 }
+
+const _: () = assert!(size_of::<Task<'static, 'static>>() <= 64);
 
 #[derive(Clone, Copy)]
 pub(super) enum Jump {

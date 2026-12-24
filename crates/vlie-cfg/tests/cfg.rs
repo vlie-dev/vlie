@@ -1089,6 +1089,54 @@ fn dead_edges<'db>(cfg: &Cfg<'db>) -> Vec<(BasicBlockId<'db>, BasicBlockId<'db>)
 }
 
 #[test]
+fn kotlin_return_from_finally_routes_live_and_dead_outer_copies() {
+    with_kotlin_graph(
+        "fun f(): Int { var x = 0; try { try { return 1 } finally { return 2 } } \
+         finally { x = 3 } }",
+        "f",
+        |_, cfg| {
+            let reachable = reachable_blocks(cfg);
+            let inner = cfg
+                .blocks
+                .iter()
+                .find_map(|(id, block)| {
+                    let Terminator::Goto(target) = block.terminator else {
+                        return None;
+                    };
+                    (reachable.contains(&id)
+                        && block.dead_successor.is_some()
+                        && cfg.blocks[target].dead_successor.is_some())
+                    .then_some(target)
+                })
+                .expect("the original return enters the inner finally copy");
+
+            let Terminator::Goto(live_outer) = cfg.blocks[inner].terminator else {
+                panic!("the overriding return must enter the outer finally");
+            };
+            let dead = cfg.blocks[inner].dead_successor.unwrap();
+            let Terminator::Goto(dead_outer) = cfg.blocks[dead].terminator else {
+                panic!("the original route must resume from the dead successor");
+            };
+            assert!(reachable.contains(&live_outer));
+            assert!(!reachable.contains(&dead));
+            assert!(!reachable.contains(&dead_outer));
+            for outer in [live_outer, dead_outer] {
+                assert!(matches!(
+                    cfg.blocks[outer].terminator,
+                    Terminator::Return { .. }
+                ));
+                assert!(
+                    cfg.blocks[outer]
+                        .ops
+                        .iter()
+                        .any(|op| matches!(op, CfgOp::Write(..)))
+                );
+            }
+        },
+    );
+}
+
+#[test]
 fn a_kotlin_return_has_a_dead_edge_to_the_code_after_it() {
     with_kotlin_graph(
         "fun use(value: Int) {}\nfun f(): Int { val before: Int; return 1; use(before) }",

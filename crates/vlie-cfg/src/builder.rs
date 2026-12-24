@@ -122,9 +122,12 @@ struct SwitchBreakFrame<'db> {
 /// leaving its `try` must run before reaching its target.
 struct FinallyFrame<'db> {
     finally_expr: ExprId<'db>,
-    /// `handler_stack` depth outside the `try`: a copy of the `finally` runs
-    /// outside its own `try`, so its exceptions reach only the handlers below.
+    // Each depth marks the end of the scope visible at the finally's source.
     handler_depth: usize,
+    loop_depth: usize,
+    switch_break_depth: usize,
+    labeled_block_depth: usize,
+    switch_join_depth: usize,
 }
 
 /// A labeled block's break target. JLS §14.15 lets `break label` name *any*

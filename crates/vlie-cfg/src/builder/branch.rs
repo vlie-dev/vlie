@@ -325,7 +325,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         // A failed guard goes to the next test. A colon arm falls through
         // directly to the next body, past its pattern and guard (JLS 14.11.3).
         let bodies = arms.iter().map(|_| self.new_block()).collect();
-        self.lower_match_arm(MatchState {
+        self.lower_match_arm(Box::new(MatchState {
             outer,
             scrutinee,
             scrutinee_end,
@@ -336,13 +336,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             join,
             conts: Vec::new(),
             index: 0,
-        });
+        }));
     }
 
-    fn lower_match_arm(&mut self, state: MatchState<'a, 'db>) {
+    fn lower_match_arm(&mut self, state: Box<MatchState<'a, 'db>>) {
         let i = state.index;
         let Some(arm) = state.arms.get(i) else {
-            self.finish_match(state);
+            self.finish_match(*state);
             return;
         };
         let test = state.tests[i];
@@ -415,7 +415,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    pub(super) fn lower_match_arm_body(&mut self, state: MatchState<'a, 'db>) {
+    pub(super) fn lower_match_arm_body(&mut self, state: Box<MatchState<'a, 'db>>) {
         let Some(matched) = self.current else {
             unreachable!("pattern lowering supplies a block even after divergence");
         };
@@ -436,7 +436,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    pub(super) fn finish_match_arm(&mut self, mut state: MatchState<'a, 'db>) {
+    pub(super) fn finish_match_arm(&mut self, mut state: Box<MatchState<'a, 'db>>) {
         let arm = &state.arms[state.index];
         state.index += 1;
         if arm.falls_through

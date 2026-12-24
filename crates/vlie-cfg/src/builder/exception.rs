@@ -3,17 +3,75 @@
 
 use vlie_hir::{CatchClause, ExprId};
 
-use super::{CfgBuilder, FinallyFrame, Jump, NormalFinally, Task};
+use super::{
+    CfgBuilder, FinallyFrame, Jump, LabeledBlockFrame, LoopFrame, NormalFinally, SwitchBreakFrame,
+    Task,
+};
 use crate::{BasicBlockId, Terminator};
 
 pub(super) struct FinallyRoute<'db> {
     jump: BasicBlockId<'db>,
     target: Terminator<'db>,
     target_depth: usize,
-    /// Frames and handlers removed so far, in innermost-first order. Restore
-    /// them even when a finally copy diverges.
-    frames: Vec<FinallyFrame<'db>>,
+    suspended: SuspendedFrames<'db>,
+}
+
+/// Frames hidden while a route lowers its finally copies, innermost first.
+#[derive(Default)]
+struct SuspendedFrames<'db> {
+    finallys: Vec<FinallyFrame<'db>>,
     handlers: Vec<BasicBlockId<'db>>,
+    loops: Vec<LoopFrame<'db>>,
+    switch_breaks: Vec<SwitchBreakFrame<'db>>,
+    labeled_blocks: Vec<LabeledBlockFrame<'db>>,
+    switch_joins: Vec<(BasicBlockId<'db>, bool)>,
+}
+
+impl<'db> SuspendedFrames<'db> {
+    fn hide(&mut self, builder: &mut CfgBuilder<'_, 'db>, frame: FinallyFrame<'db>) {
+        self.handlers
+            .extend(builder.handler_stack.drain(frame.handler_depth..).rev());
+        self.loops
+            .extend(builder.loop_stack.drain(frame.loop_depth..).rev());
+        self.switch_breaks.extend(
+            builder
+                .switch_break_stack
+                .drain(frame.switch_break_depth..)
+                .rev(),
+        );
+        self.labeled_blocks.extend(
+            builder
+                .labeled_block_stack
+                .drain(frame.labeled_block_depth..)
+                .rev(),
+        );
+        self.switch_joins.extend(
+            builder
+                .switch_join_stack
+                .drain(frame.switch_join_depth..)
+                .rev(),
+        );
+        self.finallys.push(frame);
+    }
+
+    fn restore(self, builder: &mut CfgBuilder<'_, 'db>) {
+        builder
+            .finally_stack
+            .extend(self.finallys.into_iter().rev());
+        builder
+            .handler_stack
+            .extend(self.handlers.into_iter().rev());
+        builder.loop_stack.extend(self.loops.into_iter().rev());
+        builder
+            .switch_break_stack
+            .extend(self.switch_breaks.into_iter().rev());
+        builder
+            .labeled_block_stack
+            .extend(self.labeled_blocks.into_iter().rev());
+        builder
+            .switch_join_stack
+            .extend(self.switch_joins.into_iter().rev());
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -58,40 +116,49 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 (Terminator::Goto(target), depth)
             }
         };
-        self.route_through_finally(FinallyRoute {
-            jump: block,
-            target,
-            target_depth,
-            frames: Vec::new(),
-            handlers: Vec::new(),
-        });
+        if self.finally_stack.len() > target_depth {
+            self.route_through_finally(Box::new(FinallyRoute {
+                jump: block,
+                target,
+                target_depth,
+                suspended: SuspendedFrames::default(),
+            }));
+        } else {
+            self.finish_jump(block, target);
+        }
     }
 
-    /// Run one pending finally copy at a time. Its own try's frame and handlers
-    /// are hidden while the copy runs. A new abrupt exit from the copy can
-    /// still see the outer frames and route through them (JLS 14.20.2).
-    pub(super) fn route_through_finally(&mut self, mut route: FinallyRoute<'db>) {
+    /// Run one pending finally copy at a time, with the handlers and jump
+    /// targets visible at its source. A jump from the copy can override the
+    /// pending exit and still run enclosing finally bodies (JLS 14.20.2).
+    pub(super) fn route_through_finally(&mut self, mut route: Box<FinallyRoute<'db>>) {
         if let Some(from) = self.current
             && self.finally_stack.len() > route.target_depth
             && let Some(frame) = self.finally_stack.pop()
         {
-            route
-                .handlers
-                .extend(self.handler_stack.drain(frame.handler_depth..).rev());
+            let finally = frame.finally_expr;
+            route.suspended.hide(self, frame);
             let entry = self.new_block();
             self.set_goto(from, entry);
-            let finally = frame.finally_expr;
-            route.frames.push(frame);
             self.tasks.push(Task::RouteFinally(route));
             self.tasks.push(Task::ExprAt(Some(finally), entry));
         } else {
-            self.finally_stack.extend(route.frames.into_iter().rev());
-            self.handler_stack.extend(route.handlers.into_iter().rev());
-            if let Some(end) = self.current {
-                self.set_terminator(end, route.target);
-            }
-            self.current = self.after_jump(route.jump);
+            let FinallyRoute {
+                suspended,
+                jump,
+                target,
+                ..
+            } = *route;
+            suspended.restore(self);
+            self.finish_jump(jump, target);
         }
+    }
+
+    fn finish_jump(&mut self, jump: BasicBlockId<'db>, target: Terminator<'db>) {
+        if let Some(end) = self.current {
+            self.set_terminator(end, target);
+        }
+        self.current = self.after_jump(jump);
     }
 
     /// Kotlin continues from a jump through a dead edge carrying the facts
@@ -147,6 +214,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             self.finally_stack.push(FinallyFrame {
                 finally_expr: copies.expr,
                 handler_depth: self.handler_stack.len(),
+                loop_depth: self.loop_stack.len(),
+                switch_break_depth: self.switch_break_stack.len(),
+                labeled_block_depth: self.labeled_block_stack.len(),
+                switch_join_depth: self.switch_join_stack.len(),
             });
         }
 
@@ -157,7 +228,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         let body_start = self.new_block();
         self.set_goto(current, try_entry);
         self.set_goto(try_entry, body_start);
-        self.tasks.push(Task::TryBodyDone(TryState {
+        self.tasks.push(Task::TryBodyDone(Box::new(TryState {
             catches,
             catch_blocks,
             next_catch: 0,
@@ -166,11 +237,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             outer_handler,
             closes_resource,
             conts: Vec::new(),
-        }));
+        })));
         self.tasks.push(Task::ExprAt(Some(body), body_start));
     }
 
-    pub(super) fn finish_try_body(&mut self, mut state: TryState<'a, 'db>) {
+    pub(super) fn finish_try_body(&mut self, mut state: Box<TryState<'a, 'db>>) {
         self.handler_stack.pop();
         self.connect_protected_end(&mut state);
         // An exception from a catch reaches the exceptional finally copy or
@@ -190,7 +261,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    fn lower_next_catch(&mut self, mut state: TryState<'a, 'db>) {
+    fn lower_next_catch(&mut self, mut state: Box<TryState<'a, 'db>>) {
         if let Some(clause) = state.catches.get(state.next_catch) {
             let block = state.catch_blocks[state.next_catch];
             self.declare(block, clause.binding, Some(clause.body));
@@ -216,12 +287,12 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    pub(super) fn finish_catch(&mut self, mut state: TryState<'a, 'db>) {
+    pub(super) fn finish_catch(&mut self, mut state: Box<TryState<'a, 'db>>) {
         self.connect_protected_end(&mut state);
         self.lower_next_catch(state);
     }
 
-    pub(super) fn finish_normal_finally(&mut self, mut state: TryState<'a, 'db>) {
+    pub(super) fn finish_normal_finally(&mut self, mut state: Box<TryState<'a, 'db>>) {
         let Some(copies) = state.finally else {
             unreachable!("normal finally continuation belongs to a try with finally");
         };
