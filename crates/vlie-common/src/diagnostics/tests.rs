@@ -183,6 +183,31 @@ fn non_configurable_code_ignores_every_override() {
     );
 }
 
+/// REQ-1132: the stale-model notice stays an information diagnostic whatever
+/// the lint settings say, because the requirement says it MUST be reported.
+#[test]
+fn the_stale_model_notice_ignores_lint_settings() {
+    let kind = DiagnosticKind::ProjectModelStale;
+    assert!(!kind.configurable());
+    let disabled_rules = BTreeSet::from([kind.code().to_string()]);
+    let disabled_categories = BTreeSet::from([kind.category()]);
+    let severity_overrides = BTreeMap::from([(kind.code().to_string(), Severity::Error)]);
+    let category_overrides = BTreeMap::from([(kind.category(), Severity::Hint)]);
+    let overrides = SeverityOverrides {
+        disabled_rules: &disabled_rules,
+        disabled_categories: &disabled_categories,
+        severity_overrides: &severity_overrides,
+        category_overrides: &category_overrides,
+        lint_enabled: false,
+        lint_default_severity: Some(Severity::Warning),
+        lint_generated: false,
+    };
+    assert_eq!(
+        overrides.resolve(kind, kind.default_severity()),
+        Some(Severity::Information)
+    );
+}
+
 /// A warning takes its configured level.
 #[test]
 fn configurable_code_honors_overrides() {
@@ -499,7 +524,8 @@ fn every_descriptor_sits_in_a_theme_of_its_language() {
 /// The counterpart decides the theme kind: a compiler mirror sits below
 /// theme 40 and a diagnostic no compiler reports sits at 40 or above. The
 /// exceptions are the compilation advisories: extension failure and missing
-/// classpath or platform configuration (REQ-1448, REQ-7514).
+/// classpath or platform configuration (REQ-1448, REQ-7514), and the stale
+/// project-model notice (REQ-1132).
 #[test]
 fn the_counterpart_decides_the_theme_kind() {
     for &kind in DiagnosticKind::ALL
@@ -511,6 +537,7 @@ fn the_counterpart_decides_the_theme_kind() {
                 DiagnosticKind::ExtensionFailed
                     | DiagnosticKind::IncompleteClasspath
                     | DiagnosticKind::MissingPlatformLibrary
+                    | DiagnosticKind::ProjectModelStale
             )
         })
     {

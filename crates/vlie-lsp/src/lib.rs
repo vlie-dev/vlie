@@ -68,6 +68,7 @@ pub mod resolve;
 pub mod router;
 pub mod semantic;
 pub mod server;
+mod staleness;
 pub mod structure;
 mod sync;
 pub mod text_search;

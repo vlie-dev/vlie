@@ -211,12 +211,13 @@ table in `crates/vlie-common/src/diagnostics/kind.rs` (`REQ-3415`):
   that every descriptor states every field with a non-empty,
   language-appropriate counterpart, code uniqueness, theme/language
   agreement, counterpart/theme-kind agreement (with `J33058`, `J33061`,
-  and `J33062`, Vlie-only compilation advisories in theme `33`, as
-  exceptions), advisory-theme isolation from compiler mirrors, Java
-  warning lint-category requirements, default state, mandatory and
-  doclint agreement with `javac`, that no Kotlin counterpart names a
-  retired K1 diagnostic (`REQ-7710`), that every gated level names a
-  known Kotlin feature, and the 999-code-per-theme ceiling.
+  `J33062`, and `J33063`, Vlie-only compilation advisories and notices
+  in theme `33`, as exceptions), advisory-theme isolation from compiler
+  mirrors, Java warning lint-category requirements, default state,
+  mandatory and doclint agreement with `javac`, that no Kotlin
+  counterpart names a retired K1 diagnostic (`REQ-7710`), that every
+  gated level names a known Kotlin feature, and the 999-code-per-theme
+  ceiling.
 
 Catalog cards in the Java and Kotlin theme specifications follow a
 uniform contract:

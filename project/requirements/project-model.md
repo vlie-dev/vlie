@@ -253,6 +253,8 @@ later or a `JAVA_HOME` setting.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-project/tests/it/freshness.rs,
+  tests/it/trust_cli.rs, crates/vlie-lsp/tests/it/session.rs]
 
 When a build file changes after the last sync, Vlie MUST report the info
 diagnostic "Project model is stale. Run `vlie sync`."
@@ -679,15 +681,16 @@ JVM.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap/model_tests.rs,
   crates/vlie-project/tests/it/freshness.rs, tests/it/trust_cli.rs]
 
 When a synced workspace's build files have not changed (or the caller
 passes `--no-sync`, or `.vlie/project.json` carries no recorded
-build-file hashes), project loads MUST read the cached
-`.vlie/project.json` without invoking the build tool again.
+build-file hashes and no build file is newer than its `synced_at`),
+project loads MUST read the cached `.vlie/project.json` without invoking
+the build tool again.
 
 ## REQ-8723
 

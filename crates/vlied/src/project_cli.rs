@@ -100,7 +100,7 @@ pub(crate) fn ensure_model_current(
         }
     };
     match &outcome {
-        ModelSyncOutcome::Current | ModelSyncOutcome::NotSynced | ModelSyncOutcome::Skipped => {}
+        ModelSyncOutcome::Current | ModelSyncOutcome::NotSynced | ModelSyncOutcome::Skipped(_) => {}
         ModelSyncOutcome::UntrustedUnsynced { build_tool } => {
             let message = format!(
                 "vlie: {build_tool} project has no synced model; run 'vlie sync --trust' \
@@ -131,14 +131,14 @@ pub(crate) fn ensure_model_current(
                 "Build files changed; synced {modules} module(s) to .vlie/project.json."
             ));
         }
-        ModelSyncOutcome::SyncFailed { error } => {
+        ModelSyncOutcome::SyncFailed { error, .. } => {
             report(format_args!(
                 "Warning: automatic sync failed ({}); answering from {}.",
                 plain(error),
                 fallback()
             ));
         }
-        ModelSyncOutcome::FailedSyncCached { error } => {
+        ModelSyncOutcome::FailedSyncCached { error, .. } => {
             report(format_args!(
                 "Warning: previous sync failed for the current build files ({}); \
                  answering from {}.",
@@ -161,7 +161,7 @@ pub(crate) fn report_incomplete(config: &vlie_project::ProjectConfig) {
 /// whether a build-system sync ran before analysis.
 pub(crate) fn sync_timing_note(outcome: &vlie_project::ModelSyncOutcome) -> &'static str {
     match outcome {
-        vlie_project::ModelSyncOutcome::Skipped
+        vlie_project::ModelSyncOutcome::Skipped(_)
         | vlie_project::ModelSyncOutcome::NotSynced
         | vlie_project::ModelSyncOutcome::UntrustedUnsynced { .. }
         | vlie_project::ModelSyncOutcome::Current
@@ -215,7 +215,7 @@ mod tests {
         use vlie_project::ModelSyncOutcome;
 
         assert_eq!(
-            sync_timing_note(&ModelSyncOutcome::Skipped),
+            sync_timing_note(&ModelSyncOutcome::Skipped(vlie_project::Freshness::Unknown)),
             "No build-system invocation."
         );
         assert_eq!(
@@ -238,7 +238,8 @@ mod tests {
         );
         assert_eq!(
             sync_timing_note(&ModelSyncOutcome::FailedSyncCached {
-                error: "broken".into()
+                error: "broken".into(),
+                stale: Vec::new()
             }),
             "No build-system invocation."
         );
@@ -248,7 +249,8 @@ mod tests {
         );
         assert_eq!(
             sync_timing_note(&ModelSyncOutcome::SyncFailed {
-                error: "broken".into()
+                error: "broken".into(),
+                stale: Vec::new()
             }),
             "Build-model sync attempted and failed before check."
         );

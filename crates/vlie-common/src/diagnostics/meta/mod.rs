@@ -103,7 +103,9 @@ impl DiagnosticKind {
     /// depends on a language feature is configurable in a file where it is a
     /// warning and fixed in one where it is a compiler error.
     pub fn configurable_at(self, base: Severity) -> bool {
-        if self.category() == Category::Internal {
+        // The model's staleness is a condition of the workspace that REQ-1132
+        // requires Vlie to state, not advice a lint setting turns off.
+        if self.category() == Category::Internal || self == Self::ProjectModelStale {
             return false;
         }
         base != Severity::Error

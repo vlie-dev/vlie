@@ -14,8 +14,9 @@
 mod batch;
 mod push;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::ControlFlow;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_lsp::ResponseError;
@@ -35,7 +36,7 @@ use vlie_salsa::{Db, VlieDatabase};
 
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
-use crate::diagnostics::{FileReport, Rendering, compilation_reports, file_diagnostics};
+use crate::diagnostics::{FileReport, Rendering, descriptor_reports, file_diagnostics};
 use crate::executor::{on_snapshot, on_snapshot_resuming};
 use crate::router::Router;
 use crate::server::ServerState;
@@ -83,6 +84,8 @@ pub struct Delivery {
     published_descriptors: FxHashMap<std::path::PathBuf, String>,
     /// Active descriptorless configuration faults already shown to the user.
     configuration_notices: FxHashSet<String>,
+    /// The build files of stale models (REQ-1132).
+    stale: Arc<BTreeSet<std::path::PathBuf>>,
     /// The declaration hash of each open document the other open
     /// documents were last published against, in push mode: its hash when
     /// it opened, then at each full publication or save.
@@ -312,6 +315,15 @@ fn show_configuration_notices(state: &mut ServerState, notices: ConfigurationNot
     }
 }
 
+/// The files `stale` are now the ones stale models show on (REQ-1132):
+/// publish or pull them again when that changed.
+pub(crate) fn staleness_changed(state: &mut ServerState, stale: BTreeSet<std::path::PathBuf>) {
+    if stale != *state.delivery.stale {
+        state.delivery.stale = Arc::new(stale);
+        files_changed(state);
+    }
+}
+
 /// The open documents got new file ids in a fresh file table, `renumbered`
 /// pairing each old id with its new one: each keeps its last publish under
 /// the new id, so a close still clears it, and every other file's is
@@ -355,6 +367,16 @@ pub fn document_closed(state: &mut ServerState, file: FileId, uri: Uri) {
         delivery.last_active = None;
     }
     if delivery.mode == Mode::Push {
+        // Closing a build file clears what goes on it as one, so it is
+        // published again. Opening it may already have forgotten that it was.
+        let republish = uri::to_path(&uri).is_some_and(|path| {
+            delivery.published_descriptors.remove(&path).is_some()
+                || crate::disk_sync::is_build_file(&path)
+                || delivery
+                    .stale
+                    .iter()
+                    .any(|stale| crate::diagnostics::same_file(stale, &path))
+        });
         clear(&state.client, uri);
         if delivery.prior_diagnostics.contains_key(&file) {
             delivery
@@ -362,6 +384,9 @@ pub fn document_closed(state: &mut ServerState, file: FileId, uri: Uri) {
                 .insert(file, FileReport::empty().result_id);
         } else {
             delivery.published.remove(&file);
+        }
+        if republish {
+            schedule(state);
         }
     }
 }
@@ -529,20 +554,22 @@ pub fn register(router: &mut Router<ServerState>) {
         .request::<DocumentDiagnosticRequest, _>(|state, params| {
             let pull = document_report(state, params);
             let rendering = state.delivery.rendering;
+            let stale = state.delivery.stale.clone();
             let client = state.client.clone();
             let views = pull.views;
             let path = uri::to_path(&pull.uri);
             let computed = on_snapshot::<DocumentDiagnosticRequest, _, _>(state, None, move |db| {
+                let mut descriptors = descriptor_reports(db, rendering, &stale);
                 let Some(sources) = sources(db, &views) else {
                     // A build descriptor reports its module's compilation
                     // (REQ-9997).
-                    let path = path.as_ref()?;
-                    return compilation_reports(db, rendering)
-                        .into_iter()
-                        .find(|(descriptor, _)| descriptor == path)
-                        .map(|(_, report)| report);
+                    return descriptors.take(path.as_ref()?);
                 };
-                Some(file_diagnostics(db, &sources, rendering))
+                let mut report = file_diagnostics(db, &sources, rendering);
+                if let Some(path) = &path {
+                    descriptors.merge_into(path, &mut report);
+                }
+                Some(report)
             });
             async move {
                 let previous = pull.previous;
@@ -621,6 +648,7 @@ fn workspace_pull(
             // so only one physical file's views need buffering at a time.
             let mut views = Vec::new();
             let mut complete = true;
+            let mut descriptors = None;
             let Analyzed { db, .. } = batch.diagnostics(snapshots, |db, plan, event| {
                 let index = match event {
                     DriverEvent::Finished(index, report) => {
@@ -642,15 +670,23 @@ fn workspace_pull(
                 if index + 1 == plan.ranges[owner].end {
                     if complete {
                         let target = &batch.targets[owner];
-                        pulled.emit(target.uri.clone(), target.version, batch.render(db, &views));
+                        let mut report = batch.render(db, &views);
+                        if let Some(path) = uri::to_path(&target.uri) {
+                            descriptors
+                                .get_or_insert_with(|| batch.descriptors(db))
+                                .merge_into(&path, &mut report);
+                        }
+                        pulled.emit(target.uri.clone(), target.version, report);
                     }
                     views.clear();
                     complete = true;
                 }
             })?;
-            for (path, report) in compilation_reports(&db, batch.rendering) {
+            let descriptors = descriptors.unwrap_or_else(|| batch.descriptors(&db));
+            for (path, report) in descriptors.into_reports() {
                 pulled.emit(uri::from_path(&path), None, report);
             }
+            pulled.clear_unreported();
             Some(WorkspaceDiagnosticReport {
                 items: pulled.finish(),
             })
@@ -666,6 +702,8 @@ struct Pulled<'a> {
     token: Option<&'a gen_lsp_types::ProgressToken>,
     /// The result each file had when the client sent the pull.
     previous: &'a FxHashMap<String, String>,
+    /// The files of `previous` reported so far.
+    reported: FxHashSet<String>,
     items: Vec<WorkspaceDocumentDiagnosticReport>,
 }
 
@@ -679,12 +717,16 @@ impl<'a> Pulled<'a> {
             client,
             token,
             previous,
+            reported: FxHashSet::default(),
             items: Vec::new(),
         }
     }
 
     /// Take `uri`'s `report`, at `version` when the client has it open.
     fn emit(&mut self, uri: Uri, version: Option<i32>, report: FileReport) {
+        if self.previous.contains_key(&uri.0) {
+            self.reported.insert(uri.0.clone());
+        }
         let held = self.previous.get(&uri.0);
         if held != Some(&report.result_id) {
             log_internal_errors(self.client, &uri, &report);
@@ -694,6 +736,21 @@ impl<'a> Pulled<'a> {
             if self.items.len() == PARTIAL_CHUNK {
                 self.flush();
             }
+        }
+    }
+
+    /// Report as empty each file the client holds diagnostics for that has
+    /// none to report anymore, such as a build file whose model was synced.
+    fn clear_unreported(&mut self) {
+        let empty = FileReport::empty().result_id;
+        let gone: Vec<String> = self
+            .previous
+            .iter()
+            .filter(|(uri, held)| **held != empty && !self.reported.contains(*uri))
+            .map(|(uri, _)| uri.clone())
+            .collect();
+        for uri in gone {
+            self.emit(Uri::from(uri.as_str()), None, FileReport::empty());
         }
     }
 
@@ -918,7 +975,7 @@ mod tests {
         db.set_classpath(cp);
         db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
         assert!(descriptorless_configuration(&db).is_empty());
-        let reports = compilation_reports(&db, Rendering::default());
+        let reports = crate::diagnostics::compilation_reports(&db, Rendering::default());
         assert!(
             reports
                 .iter()

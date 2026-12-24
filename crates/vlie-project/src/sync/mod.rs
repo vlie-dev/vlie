@@ -4,10 +4,12 @@
 //! Build system sync: extract full project model via Gradle/Maven, the only
 //! build tools `vlie sync` reads (ADR-0532).
 
+mod build_inputs;
 pub mod capture;
 mod capture_policy;
 mod config;
 mod first;
+mod freshness;
 mod gradle;
 mod hashes;
 mod inputs;
@@ -30,6 +32,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+pub use build_inputs::BuildInputs;
 pub use capture_policy::last_capture_mode;
 pub use config::{
     ClasspathItem, CompilationConfig, CompilerConfig, CompilerOutput, DependencyConfig,
@@ -38,10 +41,11 @@ pub use config::{
     excluded_by,
 };
 pub use first::needs_first_sync;
+pub use freshness::{Freshness, check_model, model_freshness, stale_anchors};
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::collect_build_file_hashes;
 pub use inspection::{
-    Launcher, LauncherInspection, ModelFreshness, ModelInspection, inspect_launcher, inspect_model,
+    Launcher, LauncherInspection, ModelInspection, inspect_launcher, inspect_model,
 };
 pub use jdk::{LauncherJvm, inspect_launcher_jvm, inspect_launcher_jvm_in, selected_jdk_in};
 pub use model_file::{ProjectConfigError, load_project_config, write_project_config};
@@ -104,16 +108,17 @@ pub enum SyncCheckMode {
     AutoSync,
     /// Also initialize the model of a trusted Maven or Gradle project.
     AutoSyncIncludingFirst,
-    /// Skip checking build-file hashes and answer from the last synced model
-    /// (`--no-sync`).
+    /// Run no sync and answer from the last synced model (`--no-sync`), after
+    /// comparing its build files to say whether it is stale.
     NoSync,
 }
 
 /// Outcome of [`ensure_model_current`] before a CLI or MCP call answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelSyncOutcome {
-    /// The check was skipped because `--no-sync` was requested.
-    Skipped,
+    /// No sync ran because `--no-sync` was requested; the verdict says
+    /// whether the model is stale, [`Freshness::Unknown`] without a model.
+    Skipped(Freshness),
     /// No usable model was found and this check did not start a first sync.
     NotSynced,
     /// A build descriptor exists, but its first sync needs workspace trust.
@@ -126,8 +131,8 @@ pub enum ModelSyncOutcome {
         /// Number of modules written to `.vlie/project.json`.
         modules: usize,
     },
-    /// The existing `.vlie/project.json` matches the current build files (or
-    /// predates build-file hash recording).
+    /// No build file of the existing `.vlie/project.json` changed, or nothing
+    /// says whether one did.
     Current,
     /// Build files changed and an automatic sync succeeded.
     Synced {
@@ -140,13 +145,35 @@ pub enum ModelSyncOutcome {
         /// Reason the sync failed, and why the failure couldn't be recorded
         /// when it couldn't.
         error: String,
+        /// The build files changed since the last sync, none for a first sync.
+        stale: Vec<PathBuf>,
     },
     /// Build files still match the hashes of a previously failed sync; no new
     /// sync ran and callers can answer with the available classpath.
     FailedSyncCached {
         /// Reason recorded from the failed sync.
         error: String,
+        /// The build files changed since the last sync, none for a first sync.
+        stale: Vec<PathBuf>,
     },
+}
+
+impl ModelSyncOutcome {
+    /// The build files changed since the last sync when the caller answers
+    /// from a stale model: under `--no-sync`, or after a sync that failed now
+    /// or before. Empty otherwise.
+    #[must_use]
+    pub fn stale_build_files(&self) -> &[PathBuf] {
+        match self {
+            Self::Skipped(freshness) => freshness.changed(),
+            Self::SyncFailed { stale, .. } | Self::FailedSyncCached { stale, .. } => stale,
+            Self::NotSynced
+            | Self::UntrustedUnsynced { .. }
+            | Self::FirstSynced { .. }
+            | Self::Current
+            | Self::Synced { .. } => &[],
+        }
+    }
 }
 
 /// Format the exact user-facing trust refusal message for `root` (REQ-0757).
@@ -208,8 +235,10 @@ pub(crate) fn ensure_workspace_trusted(
 ///   no model triggers a first sync if trusted, or returns
 ///   [`ModelSyncOutcome::UntrustedUnsynced`] without running the build.
 /// - Other workspaces without a usable model return [`ModelSyncOutcome::NotSynced`].
-/// - Legacy `.vlie/project.json` files without recorded `build_files` hashes
-///   return [`ModelSyncOutcome::Current`] until the next explicit `vlie sync`.
+/// - A legacy `.vlie/project.json` without recorded `build_files` hashes is
+///   stale when a build file is newer than its `synced_at`.
+/// - Under [`SyncCheckMode::NoSync`], returns the verdict of
+///   [`model_freshness`] and runs nothing.
 /// - When hashes differ in an untrusted workspace, returns
 ///   `Err(SyncError::Untrusted { .. })` immediately without acquiring locks or
 ///   starting a build process.
@@ -230,13 +259,17 @@ pub fn ensure_model_current(
     mode: SyncCheckMode,
 ) -> Result<ModelSyncOutcome, SyncError> {
     if mode == SyncCheckMode::NoSync {
-        return Ok(ModelSyncOutcome::Skipped);
+        let freshness = load_project_config(root)
+            .ok()
+            .flatten()
+            .map_or(Freshness::Unknown, |config| model_freshness(root, &config));
+        return Ok(ModelSyncOutcome::Skipped(freshness));
     }
     let Ok(config) = load_project_config(root) else {
         return Ok(ModelSyncOutcome::NotSynced);
     };
     if let Some(config) = &config {
-        if !inspection::model_freshness(root, config).is_stale() {
+        if model_freshness(root, config).changed().is_empty() {
             return Ok(ModelSyncOutcome::Current);
         }
     } else if mode != SyncCheckMode::AutoSyncIncludingFirst
@@ -259,14 +292,15 @@ pub fn ensure_model_current(
     let sync_lock = acquire_sync_lock(root)?;
     let published = load_project_config(root)?;
     let current = hashes::collect_build_file_hashes(root, published.as_ref());
-    if let Some(latest) = published.as_ref()
-        && latest
-            .build_files
-            .as_ref()
-            .is_none_or(|hashes| hashes == &current)
-    {
-        return Ok(ModelSyncOutcome::Current);
-    }
+    // What a failure reports is what differs from the model it leaves in
+    // use, which another sync may have published during the wait.
+    let stale = match published.as_ref() {
+        Some(latest) => match freshness::compare(root, latest, &current) {
+            Freshness::Stale { changed } => changed,
+            Freshness::Current | Freshness::Unknown => return Ok(ModelSyncOutcome::Current),
+        },
+        None => Vec::new(),
+    };
     if let Some(RunRecord {
         build_files,
         state: RunState::Failed { error },
@@ -274,7 +308,7 @@ pub fn ensure_model_current(
     }) = run::load_run(root)
         && build_files == current
     {
-        return Ok(ModelSyncOutcome::FailedSyncCached { error });
+        return Ok(ModelSyncOutcome::FailedSyncCached { error, stale });
     }
 
     let build_system = selected_build_system(root, options.build_system, published.as_ref());
@@ -289,6 +323,7 @@ pub fn ensure_model_current(
         Err(err) if err.is_untrusted() => Err(err),
         Err(err) => Ok(ModelSyncOutcome::SyncFailed {
             error: err.to_string(),
+            stale,
         }),
     }
 }

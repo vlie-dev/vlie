@@ -164,8 +164,10 @@ any memory-triggered rebuild finish (`SPC-0260`).
   `SyncAccepted(root)`, while declining or ignoring leaves the hash
   recorded so the server does not re-prompt until the file changes
   again. When `vlie.sync` is `"automatic"` in a trusted folder,
-  `workspace.rs` emits `SyncAccepted(root)` immediately. `sync.rs`
-  forwards `ServerState::client_trust` into
+  `workspace.rs` emits `SyncAccepted(root)` immediately. Whatever the
+  user answers, and in an untrusted folder, the changed build file
+  carries the stale-model diagnostic until a sync (`SPC-0262`,
+  `REQ-1132`). `sync.rs` forwards `ServerState::client_trust` into
   `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces the
   same trust gate before running Gradle or Maven.
 - **First sync (`sync.rs::offer_first_syncs`, `REQ-9953`)**: The folders

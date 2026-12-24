@@ -808,3 +808,66 @@ fn trust_cli_prints_error_causes_and_never_runs_cloned_nested_repo_on_check() {
         "cloned Maven wrapper must never execute even during outer auto-sync"
     );
 }
+
+/// REQ-1132: `vlie check` reports the stale-model info diagnostic on the
+/// changed build file when it answers from a model no sync brought up to
+/// date: under `--no-sync`, after a failed sync and after a cached failure.
+#[cfg(unix)]
+#[test]
+fn a_check_that_answers_from_a_stale_model_reports_it() {
+    const STALE: &str =
+        "build.gradle.kts:1:1: information[J33063]: Project model is stale. Run `vlie sync`.";
+
+    let xdg = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    write_fake_gradle_workspace(ws.path(), None);
+    let root = ws.path().to_str().unwrap();
+    let out = vlie_with_config(xdg.path())
+        .args(["sync", "--trust", "--project-dir", root])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let runs = || {
+        fs::read_to_string(ws.path().join("sync-count.log"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    let check = |args: &[&str]| {
+        let out = vlie_with_config(xdg.path())
+            .arg("check")
+            .args(args)
+            .arg(root)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let reported = |stdout: &str| stdout.lines().filter(|line| *line == STALE).count();
+    let edit = |marker: &str| {
+        let script =
+            format!("plugins {{ java }}\napply(from = \"gradle/extra.gradle.kts\")\n// {marker}\n");
+        fs::write(ws.path().join("build.gradle.kts"), script).unwrap();
+    };
+
+    assert_eq!(reported(&check(&["--no-sync"])), 0, "a current model");
+
+    edit("edit 1");
+    let stale = check(&["--no-sync"]);
+    assert_eq!(reported(&stale), 1, "{stale}");
+    assert_eq!(runs(), 1, "`--no-sync` starts no build");
+    let errors_only = check(&["--no-sync", "--min-severity", "error"]);
+    assert_eq!(reported(&errors_only), 0, "{errors_only}");
+
+    let synced = check(&[]);
+    assert_eq!(reported(&synced), 0, "a successful sync: {synced}");
+    assert_eq!(runs(), 2);
+
+    edit("BROKEN_BUILD");
+    let failed = check(&[]);
+    assert_eq!(reported(&failed), 1, "a failed sync: {failed}");
+    assert_eq!(runs(), 3);
+    let cached = check(&[]);
+    assert_eq!(reported(&cached), 1, "a cached failure: {cached}");
+    assert_eq!(runs(), 3);
+}

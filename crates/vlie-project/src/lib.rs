@@ -47,11 +47,12 @@ pub use resolve::{
     resolve_classpath,
 };
 pub use sync::{
-    BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig, CompilerOutput,
-    FailedBuild, JavaModulePlacement, ModelSyncOutcome, ModelViolation, ModuleConfig,
-    ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError, SyncOptions,
-    collect_build_file_hashes, ensure_model_current, load_project_config, needs_first_sync,
-    selected_jdk_in, sync, sync_gradle, sync_maven, untrusted_refusal, write_project_config,
+    BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
+    CompilerOutput, FailedBuild, Freshness, JavaModulePlacement, ModelSyncOutcome, ModelViolation,
+    ModuleConfig, ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError,
+    SyncOptions, check_model, collect_build_file_hashes, ensure_model_current, load_project_config,
+    model_freshness, needs_first_sync, selected_jdk_in, stale_anchors, sync, sync_gradle,
+    sync_maven, untrusted_refusal, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

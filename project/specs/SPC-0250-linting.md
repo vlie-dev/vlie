@@ -108,6 +108,7 @@ and the file's Kotlin language features (`REQ-3418`); `configurable` is
 | Option-gated compiler error (e.g., `-Xdoclint` syntax errors `J28001`–`J28018`) | `Error`                             | `Javac` with `-`-prefixed `javac_lint`        | `true`       |
 | Compiler-mirror warning (`javac -Xlint`, `kotlinc` warning)                     | `Warning`, `Information`, or `Hint` | `Javac` or `Kotlinc`                          | `true`       |
 | Built-in advisory lint                                                          | `Warning`, `Information`, or `Hint` | `VlieOnly`                                    | `true`       |
+| Stale-model notice `J33063` (`REQ-1132`)                                        | `Information`                       | `VlieOnly`                                    | `false`      |
 
 A feature-gated compiler mirror such as `K01066` falls in the
 compiler-mirror warning row in a file without its feature and in the
