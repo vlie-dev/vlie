@@ -36,7 +36,7 @@ pub mod queries;
 mod source_callables;
 mod type_aliases;
 
-pub use ast_ids::{declaration_node, declaration_nodes};
+pub use ast_ids::{DeclarationNodeTable, declaration_node, declaration_nodes};
 pub(crate) use canonical::source_refs_depend_on_reader;
 pub use canonical::{canonical_in_view, has_reader_dependent_sources};
 pub use collector::{

@@ -32,7 +32,7 @@ When a request handler panics, the LSP server MUST answer that request with `-32
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/priority.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/executor/reruns/tests.rs, crates/vlie-lsp/src/priority.rs]
 
 When the client sends `$/cancelRequest` for an in-flight request, the LSP server MUST drop the request future and answer `-32800 RequestCancelled`.
 
@@ -42,7 +42,7 @@ When the client sends `$/cancelRequest` for an in-flight request, the LSP server
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-lsp/src/priority.rs, crates/vlie-lsp/src/priority/budget.rs, crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/tests/it/session/middleware.rs]
+- tests: [crates/vlie-lsp/src/priority.rs, crates/vlie-lsp/src/priority/budget.rs, crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/executor/reruns/tests.rs, crates/vlie-lsp/tests/it/session/middleware.rs]
 
 Completion, hover, and go-to-definition requests MUST NOT wait behind indexing or diagnostic pushes.
 
@@ -230,7 +230,7 @@ When the client process dies or sends `exit`, the LSP server MUST shut down grac
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/guard.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/priority/budget.rs, crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs, crates/vlie-lsp/src/workspace.rs, crates/vlie-salsa/src/vfs_bridge.rs]
+- tests: [crates/vlie-lsp/src/guard.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/priority/budget.rs, crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/src/executor/reruns/tests.rs, crates/vlie-lsp/src/server.rs, crates/vlie-lsp/src/workspace.rs, crates/vlie-salsa/src/vfs_bridge.rs]
 
 When more than 16 database snapshots are outstanding at a mutation, the server SHOULD force-abort them, and warn the user when that happens three or more times in 60 seconds.
 
@@ -444,7 +444,7 @@ The specification says the code "should only be used for requests that explicitl
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server/tests.rs]
+- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor/reruns/tests.rs, crates/vlie-lsp/src/server/tests.rs]
 
 When an internal state change, such as a project model reload, invalidates a running request that the server may not cancel, the LSP server MUST answer that request with `-32801 ContentModified`.
 
@@ -456,7 +456,7 @@ The 3.18 specification reserves `ContentModified` for this case, and clients hid
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/guard.rs]
+- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor/reruns/tests.rs, crates/vlie-lsp/src/guard.rs]
 
 When a document change arrives while a request that the server may not cancel is running, the LSP server MUST answer that request with a result computed on either the old or the new document state, and never with an error.
 
@@ -620,7 +620,7 @@ Each of these can identify a user's code or employer, and the server can't know 
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-def/src/decl_queries.rs]
+- tests: [crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/executor/reruns/tests.rs, crates/vlie-def/src/decl_queries.rs]
 
 When a document is saved, the LSP server MUST recompute the diagnostics of the other open documents that depend on it, without waiting for the edit debounce.
 
@@ -983,7 +983,7 @@ When the client sends `workspace/didChangeConfiguration`, the LSP server MUST ap
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/executor/reruns/tests.rs, crates/vlie-lsp/src/server.rs]
 
 When the client is about to rename a `.java` or `.kt` file whose top-level type has the file's old name, `workspace/willRenameFiles` MUST return the edit that renames that type and every reference to it.
 
@@ -995,7 +995,7 @@ Java requires a public top-level type to match its file name, so renaming the fi
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs, crates/vlie-service/src/file_moves/tests.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/executor/reruns/tests.rs, crates/vlie-lsp/src/server.rs, crates/vlie-service/src/file_moves/tests.rs]
 
 When the client is about to rename or move a directory under a source root, `workspace/willRenameFiles` MUST return the edit that changes the package declaration of each file in it and every reference to those packages.
 
@@ -1396,7 +1396,7 @@ Acting on stale offsets after an edit corrupts the document—for example, a rem
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/guard.rs]
+- tests: [crates/vlie-lsp/src/executor/reruns/tests.rs, crates/vlie-lsp/src/guard.rs]
 
 When a document edit arrives while a document request is in flight, the server MUST re-evaluate and answer the request against the edited revision, and MUST NOT fail the request with a `ContentModified` or similar edit-conflict error.
 

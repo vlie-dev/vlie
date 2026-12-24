@@ -1004,10 +1004,15 @@ impl ServerState {
     ) -> impl Future<Output = Result<(), async_lsp::ResponseError>> + Send + 'static + use<> {
         self.shutting_down = true;
         self.classpath_prefetch.cancel();
-        crate::executor::on_snapshot_to_completion::<ShutdownRequest, _, _, _>(self, |state| {
-            let write = crate::usages::IndexWrite::new(state);
-            move |db| write.persist(db)
-        })
+        crate::executor::run_on_snapshot::<ShutdownRequest, _, _, _>(
+            self,
+            |state| {
+                let write = crate::usages::IndexWrite::new(state);
+                move |db: &VlieDatabase| write.persist(db)
+            },
+            crate::executor::Reruns::AFTER_MEMBERSHIP,
+            None,
+        )
     }
 
     /// Replace the database with a fresh index of the workspace, keeping the

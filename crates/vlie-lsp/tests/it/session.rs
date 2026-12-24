@@ -1133,20 +1133,28 @@ fn parses() -> u64 {
 /// scan must find the file under its canonical name, even through a link.
 #[tokio::test]
 async fn warm_restart_reuses_disk_creations_and_renames() {
-    if !in_restart_child("warm_restart_reuses_disk_creations_and_renames") {
+    let Some((folder, phase)) = restart_phase() else {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("workspace");
+        std::fs::create_dir(&root).unwrap();
+        #[cfg(unix)]
+        let folder = {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&root, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let folder = dir.path().join("workspace");
+        for phase in 0..4 {
+            run_restart_phase(
+                "warm_restart_reuses_disk_creations_and_renames",
+                &folder,
+                phase,
+            );
+        }
         return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("workspace");
-    std::fs::create_dir(&root).unwrap();
-    #[cfg(unix)]
-    let folder = {
-        let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&root, &link).unwrap();
-        link
     };
-    #[cfg(not(unix))]
-    let folder = dir.path().join("workspace");
+    let root = folder.canonicalize().unwrap();
     let indexes = vlie_service::workspace_indexes();
     let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
@@ -1156,70 +1164,69 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
     let renamed = folder.join("Renamed.java");
     let opened = folder.join("Opened.java");
     let uri = vlie_lsp::uri::from_path(&created).0;
-    for previous in [None, Some(&created), Some(&renamed), Some(&opened)] {
-        let before = parses();
-        let (mut client, server) = start();
-        let params = json!({
-            "processId": null, "rootUri": vlie_lsp::uri::from_path(&folder).0,
-            "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+    let previous = [None, Some(&created), Some(&renamed), Some(&opened)][phase];
+    let before = parses();
+    let (mut client, server) = start();
+    let params = json!({
+        "processId": null, "rootUri": vlie_lsp::uri::from_path(&folder).0,
+        "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+    });
+    client.request(1, "initialize", params).await;
+    client.notify("initialized", json!({})).await;
+    usages_collected(&mut client).await;
+    if let Some(path) = previous {
+        assert_eq!(parses(), before, "reparsed {path:?} on restart");
+    }
+    let changed = if previous.is_none() {
+        std::fs::write(&created, text).unwrap();
+        client
+            .notify("workspace/didCreateFiles", json!({"files": [{"uri": uri}]}))
+            .await;
+        Some(&created)
+    } else if previous == Some(&created) {
+        std::fs::rename(&created, &renamed).unwrap();
+        let new_uri = vlie_lsp::uri::from_path(&renamed).0;
+        client
+            .notify(
+                "workspace/didRenameFiles",
+                json!({"files": [{"oldUri": uri, "newUri": new_uri}]}),
+            )
+            .await;
+        Some(&renamed)
+    } else if previous == Some(&renamed) {
+        std::fs::remove_file(&renamed).unwrap();
+        let old = vlie_lsp::uri::from_path(&renamed).0;
+        client
+            .notify("workspace/didDeleteFiles", json!({"files": [{"uri": old}]}))
+            .await;
+        // The editor can open a new file before a watcher sees it.
+        let document = json!({
+            "uri": vlie_lsp::uri::from_path(&opened).0, "languageId": "java",
+            "version": 1, "text": text
         });
-        client.request(1, "initialize", params).await;
-        client.notify("initialized", json!({})).await;
-        usages_collected(&mut client).await;
-        if let Some(path) = previous {
-            assert_eq!(parses(), before, "reparsed {path:?} on restart");
-        }
-        let changed = if previous.is_none() {
-            std::fs::write(&created, text).unwrap();
-            client
-                .notify("workspace/didCreateFiles", json!({"files": [{"uri": uri}]}))
-                .await;
-            Some(&created)
-        } else if previous == Some(&created) {
-            std::fs::rename(&created, &renamed).unwrap();
-            let new_uri = vlie_lsp::uri::from_path(&renamed).0;
-            client
-                .notify(
-                    "workspace/didRenameFiles",
-                    json!({"files": [{"oldUri": uri, "newUri": new_uri}]}),
-                )
-                .await;
-            Some(&renamed)
-        } else if previous == Some(&renamed) {
-            std::fs::remove_file(&renamed).unwrap();
-            let old = vlie_lsp::uri::from_path(&renamed).0;
-            client
-                .notify("workspace/didDeleteFiles", json!({"files": [{"uri": old}]}))
-                .await;
-            // The editor can open a new file before a watcher sees it.
-            let document = json!({
-                "uri": vlie_lsp::uri::from_path(&opened).0, "languageId": "java",
-                "version": 1, "text": text
-            });
-            client
-                .notify("textDocument/didOpen", json!({"textDocument": document}))
-                .await;
-            std::fs::write(&opened, text).unwrap();
-            Some(&opened)
+        client
+            .notify("textDocument/didOpen", json!({"textDocument": document}))
+            .await;
+        std::fs::write(&opened, text).unwrap();
+        Some(&opened)
+    } else {
+        None
+    };
+    let response = client.request(2, "shutdown", Value::Null).await;
+    assert!(response.get("error").is_none(), "{response}");
+    client.notify("exit", Value::Null).await;
+    assert_eq!(server.await.unwrap(), 0);
+    if let Some(path) = changed {
+        let key = vlie_store::file_key(
+            &vlie_common::logical_path(&path.canonicalize().unwrap()),
+            vlie_common::ContentHash::of(text).as_bytes(),
+        );
+        let expected = if path == &opened {
+            mask
         } else {
-            None
+            mask & !vlie_store::Table::Usage.bit()
         };
-        let response = client.request(2, "shutdown", Value::Null).await;
-        assert!(response.get("error").is_none(), "{response}");
-        client.notify("exit", Value::Null).await;
-        assert_eq!(server.await.unwrap(), 0);
-        if let Some(path) = changed {
-            let key = vlie_store::file_key(
-                &vlie_common::logical_path(&path.canonicalize().unwrap()),
-                vlie_common::ContentHash::of(text).as_bytes(),
-            );
-            let expected = if path == &opened {
-                mask
-            } else {
-                mask & !vlie_store::Table::Usage.bit()
-            };
-            assert_eq!(store.present_masks(&[key], &tables), [expected], "{path:?}");
-        }
+        assert_eq!(store.present_masks(&[key], &tables), [expected], "{path:?}");
     }
 }
 
@@ -1281,18 +1288,21 @@ async fn background_indexing_never_runs_the_syntax_validator() {
 
 #[tokio::test]
 async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
-    if !in_restart_child("warm_restart_reuses_closed_files_and_flushes_saved_edits") {
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let phase = restart_phase();
+    let fixture = phase.is_none().then(|| tempfile::tempdir().unwrap());
+    let root = phase.as_ref().map_or_else(
+        || fixture.as_ref().unwrap().path().canonicalize().unwrap(),
+        |(root, _)| root.clone(),
+    );
     let a = root.join("A.java");
     let b = root.join("B.java");
     let original = "class A {}";
     let edited = "class A { int n; }";
     let overlay = "class B { int unsaved; }";
-    std::fs::write(&a, original).unwrap();
-    std::fs::write(&b, "class B {}").unwrap();
+    if phase.is_none() {
+        std::fs::write(&a, original).unwrap();
+        std::fs::write(&b, "class B {}").unwrap();
+    }
     let indexes = vlie_service::workspace_indexes();
     let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
     let key = |path: &std::path::Path, text: &str| {
@@ -1304,7 +1314,8 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
     let keys = [key(&a, original), key(&b, "class B {}")];
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
-    for warm in [false, true] {
+    if let Some((_, phase)) = phase {
+        let warm = phase == 1;
         let before = parses();
         let (mut client, server) = start();
         let params = json!({
@@ -1358,6 +1369,14 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
         assert!(response.get("error").is_none(), "{response}");
         client.notify("exit", Value::Null).await;
         assert_eq!(server.await.unwrap(), 0);
+        return;
+    }
+    for phase in 0..2 {
+        run_restart_phase(
+            "warm_restart_reuses_closed_files_and_flushes_saved_edits",
+            &root,
+            phase,
+        );
     }
     let content: Vec<_> = vlie_service::content_indexes()
         .iter()
@@ -1376,6 +1395,30 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
             mask & !vlie_store::Table::Usage.bit()
         ]
     );
+}
+
+/// A restart must cross a process boundary: the analysis pool is
+/// process-wide and work from an exited in-memory server can still be
+/// running, incrementing the parser counters of a later session.
+fn restart_phase() -> Option<(std::path::PathBuf, usize)> {
+    let root = std::env::var_os("VLIE_RESTART_ROOT")?;
+    let phase = std::env::var("VLIE_RESTART_PHASE")
+        .unwrap()
+        .parse()
+        .unwrap();
+    Some((root.into(), phase))
+}
+
+/// Run one session in a fresh process, keeping the workspace on disk for
+/// the next session. The parent owns the temporary directory.
+fn run_restart_phase(test: &str, root: &std::path::Path, phase: usize) {
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([&format!("session::{test}"), "--exact", "--nocapture"])
+        .env("VLIE_RESTART_ROOT", root)
+        .env("VLIE_RESTART_PHASE", phase.to_string())
+        .status()
+        .unwrap();
+    assert!(status.success(), "{test}: restart phase {phase} failed");
 }
 
 /// One server session on `root`: initialize, wait for the usage pass, run
@@ -1426,9 +1469,22 @@ async fn open_and_close(client: &mut TestClient, path: &std::path::Path, text: &
 /// reach the store.
 #[tokio::test]
 async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
-    if !in_restart_child("opened_files_join_in_scan_order_and_excluded_ones_never_join") {
+    if let Some((root, phase)) = restart_phase() {
+        if phase == 0 {
+            restart_session(&root, async |client| {
+                let a = root.join("A.java");
+                std::fs::write(&a, "class A { Z z; }").unwrap();
+                open_and_close(client, &a, "class A { Z z; }").await;
+                open_and_close(client, &root.join("build/Out.java"), "class Out {}").await;
+                open_and_close(client, &root.join("build.gradle.kts"), "plugins { java }").await;
+            })
+            .await;
+        } else {
+            assert_eq!(restart_session(&root, async |_| {}).await, 0);
+        }
         return;
     }
+    let test = "opened_files_join_in_scan_order_and_excluded_ones_never_join";
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let z = root.join("Z.java");
@@ -1449,24 +1505,29 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
         )
     };
 
-    restart_session(&root, async |client| {
-        std::fs::write(&a, "class A { Z z; }").unwrap();
-        open_and_close(client, &a, "class A { Z z; }").await;
-        open_and_close(client, &output, "class Out {}").await;
-        open_and_close(client, &script, "plugins { java }").await;
-    })
-    .await;
+    run_restart_phase(test, &root, 0);
     let masks = store.present_masks(
         &[
             key(&a, "class A { Z z; }"),
+            key(&z, "class Z { A a; }"),
             key(&output, "class Out {}"),
             key(&script, "plugins { java }"),
         ],
         &tables,
     );
-    assert_ne!(masks[0], 0, "the opened source was not indexed");
-    assert_eq!(&masks[1..], [0, 0], "an excluded file reached the store");
-    assert_eq!(restart_session(&root, async |_| {}).await, 0);
+    let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
+    let content_mask = mask & !vlie_store::Table::Usage.bit();
+    assert_eq!(
+        masks[0] & content_mask,
+        content_mask,
+        "the opened source was not indexed"
+    );
+    assert_eq!(
+        masks[1], content_mask,
+        "the unopened source was not indexed"
+    );
+    assert_eq!(&masks[2..], [0, 0], "an excluded file reached the store");
+    run_restart_phase(test, &root, 1);
 }
 
 /// REQ-9895: an unsaved declaration edit at shutdown leaves the stored
@@ -1474,33 +1535,48 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
 /// the next start resolves no unchanged file again.
 #[tokio::test]
 async fn an_unsaved_declaration_edit_keeps_the_saved_usage_lists() {
-    if !in_restart_child("an_unsaved_declaration_edit_keeps_the_saved_usage_lists") {
+    if let Some((root, phase)) = restart_phase() {
+        match phase {
+            0 => {
+                restart_session(&root, async |client| {
+                    client.notify("textDocument/didOpen", json!({"textDocument": {
+                        "uri": vlie_lsp::uri::from_path(&root.join("A.java")).0,
+                        "languageId": "java", "version": 1, "text": "class A { void f() { new B().g(); } }"
+                    }})).await;
+                    usages_collected(client).await;
+                })
+                .await;
+            }
+            1 => {
+                restart_session(&root, async |client| {
+                    let document = json!({
+                        "uri": vlie_lsp::uri::from_path(&root.join("B.java")).0,
+                        "languageId": "java",
+                        "version": 1,
+                        "text": "class B { void g() {} void unsaved() {} }"
+                    });
+                    client
+                        .notify("textDocument/didOpen", json!({"textDocument": document}))
+                        .await;
+                })
+                .await;
+            }
+            2 => assert_eq!(restart_session(&root, async |_| {}).await, 0),
+            _ => panic!("unexpected restart phase {phase}"),
+        }
         return;
     }
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let callee = root.join("B.java");
     std::fs::write(root.join("A.java"), "class A { void f() { new B().g(); } }").unwrap();
-    std::fs::write(&callee, "class B { void g() {} }").unwrap();
-    restart_session(&root, async |client| {
-        client.notify("textDocument/didOpen", json!({"textDocument": {
-            "uri": vlie_lsp::uri::from_path(&root.join("A.java")).0,
-            "languageId": "java", "version": 1, "text": "class A { void f() { new B().g(); } }"
-        }})).await;
-        usages_collected(client).await;
-    })
-    .await;
-    restart_session(&root, async |client| {
-        let document = json!({
-            "uri": vlie_lsp::uri::from_path(&callee).0, "languageId": "java",
-            "version": 1, "text": "class B { void g() {} void unsaved() {} }"
-        });
-        client
-            .notify("textDocument/didOpen", json!({"textDocument": document}))
-            .await;
-    })
-    .await;
-    assert_eq!(restart_session(&root, async |_| {}).await, 0);
+    std::fs::write(root.join("B.java"), "class B { void g() {} }").unwrap();
+    for phase in 0..3 {
+        run_restart_phase(
+            "an_unsaved_declaration_edit_keeps_the_saved_usage_lists",
+            &root,
+            phase,
+        );
+    }
 }
 
 /// REQ-6049: while another process holds the library store's writer, as a
