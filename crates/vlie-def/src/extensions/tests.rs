@@ -234,38 +234,72 @@ fn a_failing_plugin_adds_nothing_and_records_its_failure() {
     assert!(failure.message.contains("no"));
 }
 
-/// A cancellation that arrives while a plugin runs stops the call and
-/// unwinds the query, so no `J33058` is memoized and the next run calls the
-/// plugin again (REQ-1402).
+/// Calls `in_the_loop` once, when a plugin is inside a long loop. Inside one
+/// the only events are its cancellation checks, so a long unbroken run of
+/// them is that loop and not the query around it.
+fn event_in_plugin_loop(
+    in_the_loop: impl Fn() + Send + Sync + 'static,
+    other: impl Fn(&salsa::EventKind) + Send + Sync + 'static,
+) -> TestDb {
+    const CHECKS_IN_THE_LOOP: usize = 40;
+    let armed = AtomicBool::new(true);
+    let checks = AtomicUsize::new(0);
+    TestDb::with_event_hook(move |event| {
+        if !matches!(event.kind, salsa::EventKind::WillCheckCancellation) {
+            checks.store(0, Ordering::Relaxed);
+            other(&event.kind);
+        } else if checks.fetch_add(1, Ordering::Relaxed) == CHECKS_IN_THE_LOOP
+            && armed.swap(false, Ordering::Relaxed)
+        {
+            in_the_loop();
+        }
+    })
+}
+
+/// A plugin that loops for 80 checks and then adds `made()`.
+fn looping_plugin() -> Arc<[ExtensionSource]> {
+    always_plugin(
+        "    x = [0 for i in range(80000) if False]\n    \
+         return [method(\"made\", primitive_type(\"void\"))]",
+    )
+}
+
+const LOOPED: &str = "package p;\n@q.Gen\npublic class C {}\n";
+const EDITED: &str = "package p;\n@q.Gen\npublic class C { int a; }\n";
+
+/// The next revision after a cancelled run calls the plugin again, and holds
+/// no failure from the run before.
+fn assert_the_plugin_runs_again(db: &mut TestDb, file: vlie_salsa::SourceFile) {
+    db.set_file_text(file, EDITED);
+    let decls = java_declarations(db.db(), file);
+    assert!(decls.failures().is_empty(), "{:?}", decls.failures());
+    assert_eq!(names(class(&decls.tree, "C")), ["field a", "made/0"]);
+}
+
+/// A local cancellation that arrives while a plugin runs stops the call and
+/// unwinds the query, so no `J33058` is memoized (REQ-1402).
 #[test]
 fn a_cancelled_plugin_call_is_not_memoized_as_a_failure() {
-    // Inside a plugin's loop the only events are its cancellation checks, so
-    // a long unbroken run of them is that loop and not the query around it.
-    const CHECKS_IN_THE_LOOP: usize = 40;
-    let armed = Arc::new(AtomicBool::new(true));
-    let checks = Arc::new(AtomicUsize::new(0));
     let token = Arc::new(OnceLock::<salsa::CancellationToken>::new());
-    let mut db = TestDb::with_event_hook({
-        let token = token.clone();
-        move |event| {
-            if !matches!(event.kind, salsa::EventKind::WillCheckCancellation) {
-                checks.store(0, Ordering::Relaxed);
-            } else if checks.fetch_add(1, Ordering::Relaxed) == CHECKS_IN_THE_LOOP
-                && armed.swap(false, Ordering::Relaxed)
-                && let Some(token) = token.get()
-            {
-                token.cancel();
+    let mut db = event_in_plugin_loop(
+        {
+            let token = token.clone();
+            move || {
+                if let Some(token) = token.get() {
+                    token.cancel();
+                }
             }
-        }
-    });
-    let (file, _) = db.add_java("package p;\n@q.Gen\npublic class C {}\n");
-    let body = "    x = [0 for i in range(80000) if False]\n    \
-                return [method(\"made\", primitive_type(\"void\"))]";
-    set(&mut db, always_plugin(body), &[], &[]);
+        },
+        |_| {},
+    );
+    let (file, _) = db.add_java(LOOPED);
+    set(&mut db, looping_plugin(), &[], &[]);
     token
         .set(salsa::Database::cancellation_token(db.db()))
         .expect("set once");
 
+    // Unwind safety: a cancellation is the one unwind Salsa leaves the
+    // database usable after, and the next revision is what this checks.
     let cancelled = salsa::Cancelled::catch(AssertUnwindSafe(|| {
         java_declarations(db.db(), file).failures().to_vec()
     }));
@@ -273,11 +307,54 @@ fn a_cancelled_plugin_call_is_not_memoized_as_a_failure() {
         matches!(cancelled, Err(salsa::Cancelled::Local)),
         "{cancelled:?}"
     );
+    assert_the_plugin_runs_again(&mut db, file);
+}
 
-    db.set_file_text(file, "package p;\n@q.Gen\npublic class C { int a; }\n");
-    let decls = java_declarations(db.db(), file);
-    assert!(decls.failures().is_empty(), "{:?}", decls.failures());
-    assert_eq!(names(class(&decls.tree, "C")), ["field a", "made/0"]);
+/// A write that waits on a running plugin call stops it: the query unwinds
+/// for the pending write, and the written revision calls the plugin again.
+#[test]
+fn a_pending_write_stops_an_in_flight_plugin_call() {
+    let (in_loop, entered) = std::sync::mpsc::channel();
+    let flagged = Arc::new(AtomicBool::new(false));
+    let mut db = event_in_plugin_loop(
+        {
+            let flagged = flagged.clone();
+            move || {
+                // Hold the call here until the writer has set Salsa's flag,
+                // so the plugin's next check sees it.
+                flagged.store(false, Ordering::SeqCst);
+                in_loop.send(()).expect("the test waits for the loop");
+                while !flagged.load(Ordering::SeqCst) {
+                    std::thread::yield_now();
+                }
+            }
+        },
+        move |kind| {
+            if matches!(kind, salsa::EventKind::DidSetCancellationFlag) {
+                flagged.store(true, Ordering::SeqCst);
+            }
+        },
+    );
+    let (file, _) = db.add_java(LOOPED);
+    set(&mut db, looping_plugin(), &[], &[]);
+
+    let snapshot = db.db().clone();
+    let reader = std::thread::spawn(move || {
+        // Unwind safety: the snapshot is dropped with the closure.
+        salsa::Cancelled::catch(AssertUnwindSafe(|| {
+            java_declarations(&snapshot, file).failures().to_vec()
+        }))
+    });
+    entered
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the plugin reaches its loop");
+    // Blocks until the reader has unwound and dropped its snapshot.
+    assert_the_plugin_runs_again(&mut db, file);
+    let cancelled = reader.join().expect("the reader doesn't panic");
+    assert!(
+        matches!(cancelled, Err(salsa::Cancelled::PendingWrite)),
+        "{cancelled:?}"
+    );
 }
 
 fn always_plugin(body: &str) -> Arc<[ExtensionSource]> {

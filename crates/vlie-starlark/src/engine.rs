@@ -282,35 +282,50 @@ fn dialect() -> Dialect {
     }
 }
 
-/// Which part of a [`Budget`] an evaluation passed.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Exceeded {
-    Ticks,
-    Heap,
-}
-
-/// Puts `budget`'s limits and the call-stack limit on `eval`.
-fn limit(eval: &mut Evaluator<'_, '_, '_>, budget: Budget) -> Result<(), String> {
+/// Puts `budget`'s limits and the call-stack limit on `eval`. The evaluator
+/// refuses a limit of zero, so a budget of no ticks or no bytes is a failure
+/// here, before anything runs.
+fn limit(eval: &mut Evaluator<'_, '_, '_>, budget: Budget) -> Result<(), PluginFailure> {
+    if budget.heap_bytes == 0 {
+        return Err(PluginFailure::HeapBudget(0));
+    }
+    if budget.ticks == 0 {
+        return Err(PluginFailure::StepBudget(0));
+    }
+    let refused = |e: &dyn std::fmt::Display| PluginFailure::Error(e.to_string());
     eval.set_max_callstack_size(MAX_CALL_STACK)
-        .map_err(|e| e.to_string())?;
-    eval.set_max_heap_size(budget.heap_bytes.max(1))
-        .map_err(|e| e.to_string())?;
-    eval.set_max_tick_count(budget.ticks.max(1))
-        .map_err(|e| e.to_string())
+        .map_err(|e| refused(&e))?;
+    eval.set_max_heap_size(budget.heap_bytes)
+        .map_err(|e| refused(&e))?;
+    eval.set_max_tick_count(budget.ticks)
+        .map_err(|e| refused(&e))
 }
 
-/// The limit of `budget` that `eval` has passed, if any, in the order the
-/// evaluator itself checks them. These are the comparisons of its
-/// `check_heap_size_limit` and `check_tick_count_limit`, whose result type
-/// `starlark` doesn't export.
-fn exceeded(eval: &Evaluator<'_, '_, '_>, budget: Budget) -> Option<Exceeded> {
+/// The failure for the limit of `budget` that `eval` has passed, if any, in
+/// the order the evaluator itself checks them. These are the comparisons of
+/// its `check_heap_size_limit` and `check_tick_count_limit`, whose result
+/// type `starlark` doesn't export.
+fn budget_failure(eval: &Evaluator<'_, '_, '_>, budget: Budget) -> Option<PluginFailure> {
     let heap = eval.heap().peak_allocated_bytes() + eval.frozen_heap().allocated_bytes();
-    if heap > budget.heap_bytes.max(1) {
-        Some(Exceeded::Heap)
-    } else if eval.get_total_tick_count() > budget.ticks.max(1) {
-        Some(Exceeded::Ticks)
+    if heap > budget.heap_bytes {
+        Some(PluginFailure::HeapBudget(budget.heap_bytes))
+    } else if eval.get_total_tick_count() > budget.ticks {
+        Some(PluginFailure::StepBudget(budget.ticks))
     } else {
         None
+    }
+}
+
+/// Evaluates `ast` in `module` under the default budget, as every step of
+/// loading a plugin does.
+fn evaluate_in(module: &Module<'_>, ast: AstModule) -> Result<(), LoadError> {
+    let mut eval = Evaluator::new(module);
+    let budget = Budget::default();
+    limit(&mut eval, budget).map_err(|e| LoadError::Starlark(e.to_string()))?;
+    match eval.eval_module(ast, &globals()) {
+        Ok(_) => Ok(()),
+        Err(_) if budget_failure(&eval, budget).is_some() => Err(LoadError::Budget),
+        Err(e) => Err(LoadError::Starlark(e.to_string())),
     }
 }
 
@@ -318,33 +333,18 @@ fn load_prelude() -> Result<FrozenModule, LoadError> {
     let ast = AstModule::parse("prelude.star", PRELUDE.to_owned(), &dialect())
         .map_err(|e| LoadError::Starlark(e.to_string()))?;
     Module::with_temp_heap(|module| {
-        {
-            let mut eval = Evaluator::new(&module);
-            eval.eval_module(ast, &globals())
-                .map_err(|e| LoadError::Starlark(e.to_string()))?;
-        }
+        evaluate_in(&module, ast)?;
         module
             .freeze()
             .map_err(|e| LoadError::Starlark(format!("{e:?}")))
     })
 }
 
-/// Evaluates `ast` after the prelude, under the default budget, and freezes
-/// the module it defines.
+/// Evaluates `ast` after the prelude and freezes the module it defines.
 fn evaluate(ast: AstModule, prelude: &FrozenModule) -> Result<FrozenModule, LoadError> {
     Module::with_temp_heap(|module| {
         module.import_public_symbols(prelude);
-        {
-            let mut eval = Evaluator::new(&module);
-            let budget = Budget::default();
-            limit(&mut eval, budget).map_err(LoadError::Starlark)?;
-            if let Err(e) = eval.eval_module(ast, &globals()) {
-                if exceeded(&eval, budget).is_some() {
-                    return Err(LoadError::Budget);
-                }
-                return Err(LoadError::Starlark(e.to_string()));
-            }
-        }
+        evaluate_in(&module, ast)?;
         module
             .freeze()
             .map_err(|e| LoadError::Starlark(format!("{e:?}")))
@@ -485,6 +485,12 @@ impl Extension {
     /// `cancelled` answers `true`. The evaluator asks `cancelled` every
     /// thousand ticks and when the call ends, from inside the plugin's
     /// frames, so it must return rather than unwind.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Cancelled`] when `cancelled` answered `true`, whatever
+    /// else the call did. [`CallError::Failed`] when the plugin raised an
+    /// error, passed `budget`, or returned something invalid.
     pub fn members_within(
         &self,
         class: &ClassDecl,
@@ -494,7 +500,7 @@ impl Extension {
         let stopped_by_caller = Cell::new(false);
         Module::with_temp_heap(|module| {
             let mut eval = Evaluator::new(&module);
-            limit(&mut eval, budget).map_err(PluginFailure::Error)?;
+            limit(&mut eval, budget)?;
             eval.set_check_cancelled(Box::new(|| {
                 let stop = cancelled();
                 if stop {
@@ -515,11 +521,8 @@ impl Extension {
                 Ok(value) => {
                     return convert::output(value).map_err(|e| PluginFailure::Invalid(e).into());
                 }
-                Err(e) => match exceeded(&eval, budget) {
-                    Some(Exceeded::Ticks) => PluginFailure::StepBudget(budget.ticks),
-                    Some(Exceeded::Heap) => PluginFailure::HeapBudget(budget.heap_bytes),
-                    None => PluginFailure::Error(e.to_string()),
-                },
+                Err(e) => budget_failure(&eval, budget)
+                    .unwrap_or_else(|| PluginFailure::Error(e.to_string())),
             };
             Err(failure.into())
         })
