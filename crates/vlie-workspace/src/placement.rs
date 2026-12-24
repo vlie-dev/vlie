@@ -204,7 +204,7 @@ impl Inputs {
         Self::flag(
             &mut self.incomplete,
             file,
-            scan.catch_all_only.contains(walked),
+            scan.classpath_incomplete.contains(walked),
         );
         Self::flag(
             &mut self.unbuilt,
@@ -647,6 +647,11 @@ fn place_views(
             .compilations
             .insert(view, file_view.compilation.clone());
         Inputs::put(&mut inputs.placements, view, file_view.placement.clone());
+        Inputs::flag(
+            &mut inputs.incomplete,
+            view,
+            scan.classpath_incomplete.contains(walked),
+        );
         views.push(view);
     }
     views

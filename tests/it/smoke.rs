@@ -2442,3 +2442,149 @@ fn sync_without_a_build() {
     );
     assert!(!tmp.path().join(".vlie/project.json").exists(), "{stderr}");
 }
+
+/// REQ-1113 and REQ-0678: conventional sources are checked with incomplete
+/// classpaths until the first model is published for either supported tool.
+#[cfg(unix)]
+#[test]
+fn check_unsynced_builds_hint_or_sync_according_to_trust() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    for (tool, descriptor, wrapper) in [
+        ("Maven", "pom.xml", "mvnw"),
+        ("Gradle", "build.gradle", "gradlew"),
+    ] {
+        let config = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        fs::create_dir_all(root.join("src/main/java")).unwrap();
+        fs::write(
+            root.join("src/main/java/Example.java"),
+            "import com.example.Dog; class Example { Dog dog; }",
+        )
+        .unwrap();
+        let dependency = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/vlie-stubs/tests/fixtures/java-fixtures.jar");
+        fs::copy(dependency, root.join("dependency.jar")).unwrap();
+        let script = first_sync_test_wrapper(root, tool, descriptor);
+        let wrapper = root.join(wrapper);
+        fs::write(&wrapper, script).unwrap();
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let check = |args: &[&str]| {
+            Command::new(crate::vlie_bin())
+                .arg("check")
+                .args(args)
+                .arg(root)
+                .env("XDG_CONFIG_HOME", config.path())
+                .env("VLIE_STORE", "0")
+                .output()
+                .unwrap()
+        };
+        let assert_clean = |output: &std::process::Output| {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(!stdout.contains("J03001"), "{tool}: {stdout}");
+            assert!(
+                output.status.success(),
+                "{tool}: {stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+
+        let hint = format!(
+            "vlie: {tool} project has no synced model; run 'vlie sync --trust' \
+             to resolve its dependencies"
+        );
+        let output = check(&[]);
+        assert_clean(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.lines().filter(|line| *line == hint).count(),
+            1,
+            "{stderr}"
+        );
+
+        let output = check(&["--format", "agent"]);
+        assert_clean(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let record = stderr
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find(|record| record["kind"] == "unsynced_build")
+            .unwrap_or_else(|| panic!("{stderr}"));
+        assert_eq!(record["schema_version"], 1);
+        assert_eq!(record["build_tool"], tool);
+        assert_eq!(record["message"], hint);
+        assert!(!root.join(".vlie/sync.lock").exists());
+        assert!(!root.join("runs.log").exists());
+
+        vlie_project::trust_workspace_in(root, Some(&config.path().join("vlie"))).unwrap();
+        let output = check(&["--no-sync"]);
+        assert_clean(&output);
+        assert!(!String::from_utf8_lossy(&output.stderr).contains(&hint));
+        assert!(!root.join("runs.log").exists());
+
+        let output = check(&[]);
+        assert_clean(&output);
+        let model = vlie_project::load_project_config(root).unwrap().unwrap();
+        assert_eq!(
+            model.build_system.as_deref(),
+            Some(tool.to_lowercase().as_str())
+        );
+        assert!(model.build_files.is_some());
+        assert!(root.join("runs.log").exists());
+    }
+}
+
+#[cfg(unix)]
+fn first_sync_test_wrapper(root: &std::path::Path, tool: &str, descriptor: &str) -> String {
+    use std::fs;
+
+    if tool == "Maven" {
+        let pom = "<project><modelVersion>4.0.0</modelVersion><groupId>fixture</groupId>\
+                       <artifactId>example</artifactId><version>1</version><dependencies>\
+                       <dependency><groupId>fixture</groupId><artifactId>dependency</artifactId>\
+                       <version>1</version></dependency></dependencies></project>";
+        fs::write(root.join(descriptor), pom).unwrap();
+        r#"#!/bin/sh
+echo run >> runs.log
+case "$*" in *dependency:list*)
+  printf '   fixture:dependency:jar:1:compile:%s/dependency.jar\n' "$PWD" > .vlie/dependencies.txt
+;; esac
+case "$1" in
+  help:effective-pom)
+    for arg in "$@"; do case "$arg" in -Doutput=*) out="${arg#-Doutput=}";; esac; done
+    cat > "$out" <<EOF
+<project><groupId>fixture</groupId><artifactId>example</artifactId><version>1</version>
+<build><directory>$PWD/target</directory><sourceDirectory>$PWD/src/main/java</sourceDirectory>
+</build><dependencies><dependency><groupId>fixture</groupId><artifactId>dependency</artifactId>
+<version>1</version></dependency></dependencies></project>
+EOF
+    ;;
+esac
+"#
+        .to_owned()
+    } else {
+        fs::write(
+            root.join(descriptor),
+            "plugins { id 'java' }; dependencies { implementation files('dependency.jar') }",
+        )
+        .unwrap();
+        let model = serde_json::json!({
+            "version": 2, "build_system": "gradle",
+            "modules": [{
+                "id": ":example", "path": ".",
+                "source_roots": [{"path": "src/main/java", "kind": "source", "language": "java"}],
+                "dependencies": [{
+                    "id": "fixture:dependency:1", "group": "fixture", "artifact": "dependency",
+                    "version": "1", "path": root.join("dependency.jar"), "scope": "compile",
+                }]
+            }]
+        });
+        format!(
+            "#!/bin/sh\necho run >> runs.log\ncase \"$*\" in *vlieProjectModel*)\n\
+                 cat > .vlie/sync-output.json <<'EOF'\n{model}\nEOF\n;; esac\n"
+        )
+    }
+}

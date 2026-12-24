@@ -26,9 +26,11 @@ A dedicated non-zero exit code lets callers and scripts distinguish a workspace-
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-project/src/sync/hashes.rs, crates/vlie-project/src/sync/inputs.rs, crates/vlie-project/tests/it/freshness.rs, crates/vlie-project/tests/it/snapshot.rs, crates/vlie-project/tests/it/concurrency.rs, crates/vlie-corpus/src/check_corpus/sync.rs, tests/it/trust_cli.rs]
+- tests: [crates/vlie-project/src/sync/hashes.rs, crates/vlie-project/src/sync/inputs.rs, crates/vlie-project/tests/it/freshness.rs, crates/vlie-project/tests/it/snapshot.rs, crates/vlie-project/tests/it/concurrency.rs, crates/vlie-corpus/src/check_corpus/sync.rs, tests/it/trust_cli.rs, tests/it/smoke.rs]
 
 When a trusted workspace's build files have changed since its last sync, a CLI or MCP call MUST synchronize the project model before answering, unless the caller explicitly requests skipping the sync.
+
+For a Maven or Gradle project with a build descriptor and no model, `vlie check` MUST attempt the first sync if the workspace is trusted. Otherwise it MUST issue the sync hint on stderr and proceed with an incomplete classpath. `--no-sync` skips both the sync and the hint.
 
 The comparison MUST include linked build files and every locally referenced Maven parent POM, including parents with custom filenames outside the workspace.
 
@@ -41,7 +43,7 @@ Automatic re-synchronization ensures that non-interactive CLI and MCP callers im
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs]
+- tests: [crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs, tests/it/smoke.rs]
 
 Vlie MUST NOT run a workspace's build scripts from the CLI, the MCP server, the daemon, or the language server until the user has trusted that workspace.
 

@@ -134,7 +134,11 @@ fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
         },
     };
     match outcome {
-        ModelSyncOutcome::Current | ModelSyncOutcome::NotSynced | ModelSyncOutcome::Skipped => None,
+        ModelSyncOutcome::Current
+        | ModelSyncOutcome::NotSynced
+        | ModelSyncOutcome::UntrustedUnsynced { .. }
+        | ModelSyncOutcome::FirstSynced { .. }
+        | ModelSyncOutcome::Skipped => None,
         ModelSyncOutcome::Synced { modules } => {
             println!(
                 "{}'s build files changed since its sync; synced {modules} module(s) again",

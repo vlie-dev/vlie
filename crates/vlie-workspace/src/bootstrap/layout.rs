@@ -37,8 +37,8 @@ struct RootClaim {
     /// Whether the root is a module's source path, whose Java files only a
     /// compiled root's leave unclaimed.
     source_path: bool,
-    /// Whether the root is the catch-all's, whose files have no module.
-    catch_all: bool,
+    /// Whether the root has no resolved dependency classpath.
+    classpath_incomplete: bool,
     /// Whether a synced project model names the root as sources.
     trusted: bool,
     /// Whether the scan that walked the root read a synced project model,
@@ -81,7 +81,7 @@ struct Claimed {
 struct Placement {
     file: Claimed,
     views: Vec<Claimed>,
-    catch_all_only: bool,
+    classpath_incomplete: bool,
     trusted: bool,
     unbuilt: bool,
     on_source_path: bool,
@@ -122,7 +122,7 @@ impl SourceLayout {
                             root: Vfs::canonical_path(entry),
                             filter: SourceFilter::default(),
                             source_path: true,
-                            catch_all: false,
+                            classpath_incomplete: false,
                             trusted: true,
                             synced_scan,
                             module: Some(id.clone()),
@@ -137,7 +137,6 @@ impl SourceLayout {
                 claims.push(RootClaim::compiled(
                     module,
                     root,
-                    idx == catch_all_index,
                     idx < scan.synced_root_count,
                     synced_scan,
                     scan,
@@ -175,7 +174,7 @@ impl SourceLayout {
                 placed = Some(Placement {
                     file: claim.claimed(path),
                     views: Vec::new(),
-                    catch_all_only: claim.catch_all,
+                    classpath_incomplete: claim.classpath_incomplete,
                     trusted: claim.trusted,
                     unbuilt: claim.synced_scan && !claim.trusted,
                     on_source_path: claim.source_path,
@@ -207,7 +206,6 @@ impl RootClaim {
     fn compiled(
         module: &ModuleRoots,
         root: &ModuleRoot,
-        catch_all: bool,
         trusted: bool,
         synced_scan: bool,
         scan: &ScanContext<'_>,
@@ -239,7 +237,7 @@ impl RootClaim {
             root: Vfs::canonical_path(&root.path),
             filter: root.filter.clone(),
             source_path: false,
-            catch_all,
+            classpath_incomplete: module.classpath_incomplete,
             trusted,
             synced_scan,
             module: module.id.clone(),
@@ -373,9 +371,9 @@ fn record_placements<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
 
 /// Put `ids` in, or take them out of, each set the scan decides per file.
 fn record_set<D: Db>(db: &mut D, ids: &[FileId], placement: &Placement) {
-    let file = ids[..1].to_vec();
+    let file = &ids[..1];
     if let Some(input) = db.classpath_completeness() {
-        let updated = toggled(input.incomplete(db), &file, placement.catch_all_only);
+        let updated = toggled(input.incomplete(db), ids, placement.classpath_incomplete);
         if &updated != input.incomplete(db) {
             input.set_incomplete(db).to(updated);
         }
@@ -387,7 +385,7 @@ fn record_set<D: Db>(db: &mut D, ids: &[FileId], placement: &Placement) {
         }
     }
     if let Some(input) = db.source_paths() {
-        let updated = toggled(input.files(db), &file, placement.on_source_path);
+        let updated = toggled(input.files(db), file, placement.on_source_path);
         if &updated != input.files(db) {
             input.set_files(db).to(updated);
         }
@@ -458,14 +456,15 @@ mod tests {
     /// pipeline reports it.
     fn created(vfs: &mut Vfs, path: &Path, text: &str) -> ValidatedChange {
         std::fs::write(path, text).unwrap();
-        let file = vfs.intern_file(path, FileLanguage::Java);
+        let language = FileLanguage::from_path(path);
+        let file = vfs.intern_file(path, language);
         vfs.load_file(file).unwrap();
         ValidatedChange {
             file,
             new_content: vfs.content(file),
             new_hash: vfs.content_hash(file),
             kind: ChangeKind::Created,
-            language: FileLanguage::Java,
+            language,
             path: vlie_common::logical_path(vfs.file_path(file)),
             durability: FileDurability::Medium,
             undecodable: None,
@@ -537,6 +536,34 @@ mod tests {
                 .collect();
             assert_eq!(placed, records(&db, &vfs.ids_of(file)), "{path}");
         }
+    }
+
+    #[test]
+    fn unsynced_convention_sources_created_after_the_scan_are_incomplete() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("pom.xml"), "<project/>").unwrap();
+        let source_root = tmp.path().join("src/main/kotlin");
+        std::fs::create_dir_all(&source_root).unwrap();
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let layout = bootstrap_workspace(&mut db, &mut vfs, tmp.path()).layout;
+        let path = source_root.join("Fresh.kt");
+        let text = "import external.Dependency\nclass Fresh(val value: Dependency)\n";
+        let fresh = created(&mut vfs, &path, text);
+        let file = fresh.file;
+        apply_validated_changes(&mut db, &mut vfs, &layout, vec![fresh]);
+
+        assert!(
+            db.classpath_completeness()
+                .unwrap()
+                .is_incomplete(&db, file)
+        );
+        assert!(
+            db.module_assignments()
+                .unwrap()
+                .module_of(&db, file)
+                .is_some()
+        );
     }
 
     /// REQ-9906: a file created after the scan in a root two compilations

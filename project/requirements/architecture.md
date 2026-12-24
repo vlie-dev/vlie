@@ -128,9 +128,9 @@ A protocol layer MUST NOT own a semantic rule; it translates requests and respon
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/counts.rs, crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-project/tests/it/freshness.rs, crates/vlie-lsp/tests/it/lifecycle.rs, tests/it/trust_cli.rs]
+- tests: [crates/vlie-testsuite/tests/counts.rs, crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-project/tests/it/freshness.rs, crates/vlie-lsp/tests/it/lifecycle.rs, tests/it/trust_cli.rs, tests/it/smoke.rs]
 
-Normal analysis MUST NOT start a JVM. Vlie MAY start a JVM only to synchronize a trusted workspace's build through `vlie sync`, automatic sync before answering when build files have changed, or language server sync.
+Normal analysis MUST NOT start a JVM. Vlie MAY start a JVM only to synchronize a trusted workspace's build through `vlie sync`, automatic sync before answering when a Maven or Gradle model is absent or build files have changed, or language server sync.
 
 ## REQ-1012
 

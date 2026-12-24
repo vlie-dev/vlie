@@ -149,7 +149,12 @@ One pretty-printed SARIF 2.1.0 JSON document (`format_sarif` in `src/output.rs`,
 
 One compact JSON object per line (`format_agent` in `src/agent.rs`, `REQ-3230`, `REQ-3218`). Context extraction runs strictly inside `format_agent` by re-parsing each file's `FileDiagnostic::source` once per call (cached by path and source fingerprint) with `ParseMode::Full`, imposing zero runtime or memory cost when other formats are requested (`REQ-8879`).
 
-Each line includes `schema_version` (`1`), `file`, `range` (0-indexed), `severity`, `code`, `message`, optional `module`, and four agent-context fields (all CST byte ranges encoded as `[start, end]`):
+When a Maven or Gradle build has no model and the workspace is untrusted,
+stderr carries one JSON record with `schema_version` (`1`), `kind`
+(`"unsynced_build"`), `build_tool` (`"Maven"` or `"Gradle"`), and
+`message` (the sync hint in `SPC-0750`).
+
+Each diagnostic line includes `schema_version` (`1`), `file`, `range` (0-indexed), `severity`, `code`, `message`, optional `module`, and four agent-context fields (all CST byte ranges encoded as `[start, end]`):
 
 - `partial_ast`: CST subtree rooted at the parent of `root.covering_element(range)` using `{ kind, range, children, text }` (`text` populated on leaf tokens, `null` on interior nodes), capped at depth 8 with `"truncated": true` and `children: []` (`REQ-3219`). `null` for languages the parser cannot re-parse (Java, Kotlin, and KotlinScript are parsed; Groovy, Scala, Clojure, and Unknown yield `null`).
 - `enclosing_scope`: `{ name, kind, range }` of the nearest enclosing `METHOD_DECL`, `CLASS_DECL`, `INTERFACE_DECL`, `KT_FUN_DECL`, `KT_CLASS_DECL`, or `KT_OBJECT_DECL` ancestor, or `null`.
