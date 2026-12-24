@@ -1,0 +1,33 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+enum class Choice { A, B, C }
+fun strings(a: String, b: String) = maxOf(a, b)
+fun threeStrings(a: String, b: String) = minOf(a, b, "x")
+fun choices(a: Choice, b: Choice) = maxOf(a, b, Choice.C)
+fun twoChoices(a: Choice, b: Choice) = minOf(a, b)
+
+## Inference: strings
+  166..167    "a"                   Path                String
+  168..170    " b"                  Path                String
+  159..171    " maxOf(a, b)"        Call                String
+
+## Inference: threeStrings
+  219..220    "a"                   Path                String
+  221..223    " b"                  Path                String
+  <no range>  <?>                   Literal             String
+  224..228    " \"x\""              StringConcat        String
+  212..229    " minOf(a, b, \"x\")"  Call                String
+
+## Inference: choices
+  272..273    "a"                   Path                Choice
+  274..276    " b"                  Path                Choice
+  277..284    " Choice"             Path                Choice
+  277..286    " Choice.C"           FieldAccess         Choice
+  265..287    " maxOf(a, b, Choice.C)"  Call                Choice
+
+## Inference: twoChoices
+  333..334    "a"                   Path                Choice
+  335..337    " b"                  Path                Choice
+  326..338    " minOf(a, b)"        Call                Choice

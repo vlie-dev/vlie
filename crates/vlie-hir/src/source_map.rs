@@ -403,6 +403,8 @@ pub struct KotlinSites<'db> {
     /// The names of the dotted chain a simple name heads, the name itself
     /// first, each with its range, `a.b.c` for `a`.
     pub dotted_names: FxHashMap<ExprId<'db>, Box<[(SmolStr, TextRange)]>>,
+    /// The lexical block that holds each source local declaration.
+    pub local_declaration_blocks: FxHashMap<BindingId<'db>, TextRange>,
     /// Where each local class the body declares stands and is in scope, in
     /// `Body::local_classes` order; `None` for one whose syntax is gone.
     pub local_classes: Box<[Option<LocalClassScope>]>,

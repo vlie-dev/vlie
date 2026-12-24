@@ -241,7 +241,7 @@ pub(super) fn lower_kt_block_contents_then<'db, R>(
             SyntaxKind::KT_FUN_DECL => {
                 // A statement-scope declaration is available from its own
                 // body onward. Earlier statements still see outer names.
-                ctx.push_scope(crate::scopes::ScopeKind::Block);
+                ctx.push_kotlin_declaration_scope();
                 opened_for_locals += 1;
                 lower_kt_local_fun(ctx, child, &mut stmts);
             }
@@ -535,7 +535,7 @@ pub(super) fn lower_kt_property_decl<'db>(
     let binding = if is_member {
         ctx.alloc_synthetic_binding(declared)
     } else {
-        ctx.push_scope(crate::scopes::ScopeKind::Block);
+        ctx.push_kotlin_declaration_scope();
         ctx.alloc_binding(declared, Some(ptr_of(node)), node_ident_range(node))
     };
     let pat = ctx.alloc_pat_with_ptr(
@@ -587,7 +587,7 @@ fn lower_kt_destructuring_decl<'db>(
     // See `lower_kt_property_decl`'s identical push: the initializer must
     // resolve against the pre-declaration scope, and only the components
     // bound below (plus later statements) see the new one.
-    ctx.push_scope(crate::scopes::ScopeKind::Block);
+    ctx.push_kotlin_declaration_scope();
     for (i, comp) in node
         .children()
         .filter(|c| c.kind() == SyntaxKind::KT_DESTRUCTURING_COMPONENT)
@@ -633,7 +633,7 @@ pub(super) fn lower_kt_property_decl_destructuring<'db>(
         return;
     };
     // See `lower_kt_property_decl`'s identical push.
-    ctx.push_scope(crate::scopes::ScopeKind::Block);
+    ctx.push_kotlin_declaration_scope();
     for (i, comp) in destr
         .children()
         .filter(|c| c.kind() == SyntaxKind::KT_DESTRUCTURING_COMPONENT)

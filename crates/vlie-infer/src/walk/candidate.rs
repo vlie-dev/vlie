@@ -529,11 +529,9 @@ impl<'db> Candidate<'db> {
         };
         let mut params: Vec<Type<'db>> = receiver.iter().chain(params.iter()).copied().collect();
         // A `vararg` parameter is listed by the type of each argument.
-        let vararg = match name {
-            ResolvedName::Local(binding) => super::call::local_vararg(ctx, *binding)
-                .map(|index| index + usize::from(receiver.is_some())),
-            _ => None,
-        };
+        let vararg = super::kotlin_call::kt_candidate_params(ctx, name)
+            .and_then(|params| params.iter().position(|param| param.is_vararg))
+            .map(|index| index + usize::from(receiver.is_some()));
         if let Some(param) = vararg.and_then(|index| params.get_mut(index)) {
             *param = crate::kotlin_view::array_element(ctx.db, ctx.view, *param).unwrap_or(*param);
         }

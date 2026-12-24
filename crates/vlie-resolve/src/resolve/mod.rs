@@ -207,6 +207,158 @@ pub fn resolve_extension_in_body<'db>(
     .resolve(name, supertypes)
 }
 
+/// A Kotlin lexical level, with the written block preferred where the scope
+/// tree represents a block as several declaration segments.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum KotlinCallLevel<'db> {
+    Block(rowan::TextRange),
+    Scope(ScopeIdx<'db>),
+}
+
+/// Resolve a Kotlin call through declarations and, in both namespaces, classifiers in
+/// the first scope whose candidate the inference layer accepts. Classifiers
+/// supply constructors to the same level as functions.
+pub fn resolve_kotlin_call_in_body<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+    ns: Namespace,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let locals = kotlin_call_locals(db, site, name, at, ns, false, accepts);
+    if !locals.is_empty() {
+        return locals;
+    }
+    lookup::Lookup {
+        db,
+        func: site.func,
+        body: site.body,
+        scope: site.scope,
+        imports: site.imports,
+        mode: lookup::Mode::KotlinCallee(ns),
+        accepts: Some(accepts),
+        default_imports: true,
+    }
+    .resolve(name, supertypes)
+}
+
+/// The first applicable lexical block of a Kotlin call, including constructors.
+/// Captured bindings retain the identity of the declaring body.
+fn kotlin_call_locals<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+    ns: Namespace,
+    captured: bool,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let scopes = &site.body.scopes;
+    let bindings: Vec<_> = scopes.bindings_named(site.scope, name).collect();
+    // Site ranges are indexed by the tracked body's binding and class IDs.
+    let sites = ((!bindings.is_empty()
+        || ns == Namespace::Both && !site.body.body.local_classes.is_empty())
+        && std::ptr::eq(site.body, vlie_hir::function_body(db, site.func).as_ref()))
+    .then(|| vlie_hir::body_sites(db, site.func));
+    let mut declarations: Vec<_> = bindings
+        .into_iter()
+        .filter_map(|(declaring, binding)| {
+            let lexical_scope = scopes.block_scope(declaring)?;
+            let level = sites
+                .as_ref()
+                .and_then(|sites| sites.kotlin.local_declaration_blocks.get(&binding).copied())
+                .map_or(
+                    KotlinCallLevel::Scope(lexical_scope),
+                    KotlinCallLevel::Block,
+                );
+            Some((
+                lexical_scope,
+                level,
+                if captured {
+                    ResolvedName::Captured {
+                        owner: site.func,
+                        binding,
+                    }
+                } else {
+                    ResolvedName::Local(binding)
+                },
+            ))
+        })
+        .collect();
+    for (index, class) in site
+        .body
+        .body
+        .local_classes
+        .iter()
+        .enumerate()
+        .filter(|_| ns == Namespace::Both)
+    {
+        if class.name != name
+            || class.parent_local_index.is_some()
+            || class.parent_anonymous_index.is_some()
+        {
+            continue;
+        }
+        let local_site = sites
+            .as_ref()
+            .and_then(|sites| sites.local_class_scope(index));
+        if let Some(at) = at
+            && !local_site
+                .is_some_and(|scope| scope.block.contains(at) && scope.declared.start() <= at)
+        {
+            continue;
+        }
+        let Some(block) = scopes
+            .local_class_scopes
+            .get(index)
+            .and_then(|&scope| scopes.block_scope(scope))
+        else {
+            continue;
+        };
+        if block != site.scope && !scopes.strictly_encloses(block, site.scope) {
+            continue;
+        }
+        let Ok(index) = u32::try_from(index) else {
+            continue;
+        };
+        if let Some(class) = vlie_hir::local_class_type_id(db, &site.body.body, site.func, index) {
+            let level = local_site.map_or(KotlinCallLevel::Scope(block), |scope| {
+                KotlinCallLevel::Block(scope.block)
+            });
+            declarations.push((block, level, ResolvedName::Type(class)));
+        }
+    }
+    // Written block ranges distinguish nested blocks even when lowering uses
+    // the same scope arena entry for both blocks' class declarations.
+    declarations.sort_by(|(a_scope, a, _), (b_scope, b, _)| {
+        use std::cmp::Ordering;
+        match (a, b) {
+            (KotlinCallLevel::Block(a), KotlinCallLevel::Block(b)) => a.len().cmp(&b.len()),
+            _ if scopes.strictly_encloses(*a_scope, *b_scope) => Ordering::Greater,
+            _ if scopes.strictly_encloses(*b_scope, *a_scope) => Ordering::Less,
+            (KotlinCallLevel::Block(_), KotlinCallLevel::Scope(_)) => Ordering::Less,
+            (KotlinCallLevel::Scope(_), KotlinCallLevel::Block(_)) => Ordering::Greater,
+            _ => Ordering::Equal,
+        }
+    });
+    let mut level = None;
+    let mut locals = SmallVec::new();
+    for (_, block, candidate) in declarations {
+        if Some(block) != level {
+            if !locals.is_empty() {
+                return locals;
+            }
+            level = Some(block);
+        }
+        if accepts(&candidate) {
+            locals.push(candidate);
+        }
+    }
+    locals
+}
+
 /// Resolve `name` to the extension functions `accepts` takes in the scopes
 /// the file itself writes or declares at `scope`, those of the nearest with
 /// one: every scope but the default imports. kotlinc skips a default import
@@ -489,7 +641,7 @@ pub fn resolve_name_in_class<'db>(
             c
         }
     };
-    let members = members_of_enclosing(db, from_file, enclosing, name, true, &|c| {
+    let members = members_of_enclosing(db, from_file, enclosing, name, true, false, &|c| {
         keep(shared::filter_ns(c, ns))
     });
     if !members.is_empty() {
@@ -569,6 +721,7 @@ fn walk_implicit_receivers<'db>(
     site: &UseSite<'_, 'db>,
     name: &str,
     enforce_visibility: bool,
+    kotlin_call_classifiers: bool,
     select: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     let from_file = site.func.file(db);
@@ -596,6 +749,19 @@ fn walk_implicit_receivers<'db>(
                     })
                     .collect();
             let found = select(found);
+            if !found.is_empty() {
+                return found;
+            }
+            continue;
+        }
+        if kotlin_call_classifiers {
+            let found = select(kotlin_class_call_members(
+                db,
+                owner,
+                name,
+                from_file,
+                enforce_visibility,
+            ));
             if !found.is_empty() {
                 return found;
             }
@@ -823,11 +989,13 @@ fn anonymous_class_scope<'db>(
     file_import_map: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
     name: &str,
-    enforce_visibility: bool,
+    mode: lookup::Mode,
     supertypes: &dyn InnerClassSupertypes<'db>,
     keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     use vlie_hir::InnerClass;
+    let enforce_visibility = mode.check_access();
+    let kotlin_call_classifiers = mode == lookup::Mode::KotlinCallee(Namespace::Both);
     let Some(class) = func.inner_class(db) else {
         return SmallVec::new();
     };
@@ -886,6 +1054,23 @@ fn anonymous_class_scope<'db>(
                 (own, are_methods)
             }
         };
+        let mut own = own;
+        if kotlin_call_classifiers {
+            for (index, nested) in creator_body.body.local_classes.iter().enumerate() {
+                let belongs = match layer {
+                    InnerClass::Local(index) => nested.parent_local_index == Some(index),
+                    InnerClass::Anonymous(index) => nested.parent_anonymous_index == Some(index),
+                };
+                if belongs
+                    && nested.name == name
+                    && let Ok(index) = u32::try_from(index)
+                    && let Some(class) =
+                        vlie_hir::local_class_type_id(db, &creator_body.body, creator, index)
+                {
+                    own.push(ResolvedName::Type(class));
+                }
+            }
+        }
         let own = keep(own);
         if !own.is_empty() {
             // A class's methods of a name include those it inherits (JLS
@@ -919,7 +1104,11 @@ fn anonymous_class_scope<'db>(
                 }
             }
             for base in supertypes.supertypes(db, creator, layer) {
-                for inherited in keep(inherited_from(db, base, name, file, enforce_visibility)) {
+                for inherited in keep(if kotlin_call_classifiers {
+                    kotlin_class_call_members(db, base, name, file, enforce_visibility)
+                } else {
+                    inherited_from(db, base, name, file, enforce_visibility)
+                }) {
                     let overridden = match &inherited {
                         ResolvedName::Member {
                             owner,
@@ -943,7 +1132,11 @@ fn anonymous_class_scope<'db>(
             return all;
         }
         for base in supertypes.supertypes(db, creator, layer) {
-            let inherited = keep(inherited_from(db, base, name, file, enforce_visibility));
+            let inherited = keep(if kotlin_call_classifiers {
+                kotlin_class_call_members(db, base, name, file, enforce_visibility)
+            } else {
+                inherited_from(db, base, name, file, enforce_visibility)
+            });
             if !inherited.is_empty() {
                 return inherited;
             }
@@ -974,15 +1167,7 @@ fn anonymous_class_scope<'db>(
     if !captured.is_empty() || creator.inner_class(db).is_none() {
         return captured;
     }
-    anonymous_class_scope(
-        db,
-        file_import_map,
-        creator,
-        name,
-        enforce_visibility,
-        supertypes,
-        keep,
-    )
+    anonymous_class_scope(db, file_import_map, creator, name, mode, supertypes, keep)
 }
 
 /// The scope of `creator_body` whose locals a class declared in it
@@ -1159,6 +1344,7 @@ fn enclosing_class_members<'db>(
     func: FunctionLoc<'db>,
     name: &str,
     enforce_visibility: bool,
+    kotlin_call_classifiers: bool,
     keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     members_of_enclosing(
@@ -1167,6 +1353,7 @@ fn enclosing_class_members<'db>(
         &enclosing_type_ids(db, func),
         name,
         enforce_visibility,
+        kotlin_call_classifiers,
         keep,
     )
 }
@@ -1179,16 +1366,15 @@ fn members_of_enclosing<'db>(
     enclosing: &[TypeId<'db>],
     name: &str,
     enforce_visibility: bool,
+    kotlin_call_classifiers: bool,
     keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     for &owner in enclosing {
-        let found = keep(members_over_type_closure_impl(
-            db,
-            owner,
-            name,
-            from_file,
-            enforce_visibility,
-        ));
+        let found = keep(if kotlin_call_classifiers {
+            kotlin_class_call_members(db, owner, name, from_file, enforce_visibility)
+        } else {
+            members_over_type_closure_impl(db, owner, name, from_file, enforce_visibility)
+        });
         if !found.is_empty() {
             return found;
         }
@@ -1207,6 +1393,42 @@ fn members_of_enclosing<'db>(
         }
     }
     SmallVec::new()
+}
+
+/// A Kotlin enclosing class level contains callable members and the
+/// constructors of its own or inherited nested classifiers. Visibility and
+/// inherited-name hiding are read through the same declaration view as members.
+fn kotlin_class_call_members<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    name: &str,
+    from_file: FileId,
+    enforce_visibility: bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let mut found = members_over_type_closure_impl(db, owner, name, from_file, enforce_visibility);
+    let view = vlie_def::ClassViewKey::of_file(db, from_file);
+    let nested: SmallVec<[TypeId<'db>; 1]> =
+        if let Some(own) = vlie_def::declared_nested_type_id_in(db, view, owner, name) {
+            smallvec![own]
+        } else {
+            vlie_def::inherited_nested_types_in(db, view, owner, name)
+                .into_iter()
+                .map(|(class, _)| class)
+                .collect()
+        };
+    let package = db
+        .lookup_file(from_file)
+        .map(|file| shared::package_to_string(&crate::file_import_map(db, file).package))
+        .unwrap_or_default();
+    found.extend(
+        nested
+            .into_iter()
+            .filter(|&class| {
+                !enforce_visibility || type_is_visible(db, class, from_file, package.as_str())
+            })
+            .map(ResolvedName::Type),
+    );
+    found
 }
 
 /// The members named `name` a Kotlin class's code sees through companion

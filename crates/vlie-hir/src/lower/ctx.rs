@@ -111,6 +111,7 @@ impl<'db> LoweringCtx<'db> {
             kind: ScopeKind::Function,
             bindings: smallvec::SmallVec::new(),
             introduced_by: None,
+            declaration_continuation: false,
         });
         Self {
             db,
@@ -156,9 +157,16 @@ impl<'db> LoweringCtx<'db> {
             kind,
             bindings: smallvec::SmallVec::new(),
             introduced_by: None,
+            declaration_continuation: false,
         });
         self.scope_stack.push(idx);
         idx
+    }
+
+    /// Publish a Kotlin local declaration without starting a new lexical block.
+    pub(crate) fn push_kotlin_declaration_scope(&mut self) {
+        let scope = self.push_scope(ScopeKind::Block);
+        self.scopes[scope].declaration_continuation = true;
     }
 
     /// Push a `Pattern` scope holding `bindings`, already declared
