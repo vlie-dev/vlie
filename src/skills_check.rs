@@ -14,7 +14,7 @@ use clap::error::ErrorKind;
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use yaml_rust2::YamlLoader;
 
-use crate::Cli;
+use crate::cli::Cli;
 
 /// Keeps the skill loaded by default short enough to leave room for task context.
 const BODY_LINE_LIMIT: usize = 250;

@@ -71,9 +71,15 @@ signatures could not be verified.
 Or build from source:
 
 ```sh
-cargo build --locked --profile dist -p vlie
+cargo build --locked --profile dist -p vlie -p vlied
 ./target/dist/vlie version
 ```
+
+The build produces the `vlie` command and `vlied`, the engine it runs. Keep the
+two from one build in the same directory: without its `vlied`, `vlie` answers
+only `--help` and `version`, and reports a broken installation otherwise. The
+build takes its revision from the Git checkout; to build a source tree without
+one, set `VLIE_BUILD_COMMIT` to its revision.
 
 A release's notes list each Windows platform as `signed` or `unsigned`. For a
 `signed` `win32` archive, download its `.sha256` file beside it and run the
@@ -223,8 +229,8 @@ navigation, and wait for the deliberate type error. The workflows
 [`vscode.yml`](.github/workflows/vscode.yml) and
 [`clients.yml`](.github/workflows/clients.yml) contain the reproduction commands.
 
-After preparing the corpus with `mise run corpus-prepare` and building an
-optimized Vlie binary, run
+After preparing the corpus with `mise run corpus-prepare` and building
+optimized `vlie` and `vlied` binaries, run
 `cargo xtask bench workspace --files 50000 --out tests/.cache/startup-bench`
 to compare cold and warm indexing with the 10 s and 2 s targets. The benchmark
 prints the indexed file count and measurement conditions. Repeated invocations
@@ -251,7 +257,7 @@ The full CI gate checks server RSS and batch peak RSS on a generated
 with the project JDK, Kotlin standard library, and GNU `time` available.
 
 ```sh
-cargo build --locked --release -p vlie --bin vlie -p vlie-bench --bin vlie-bench
+cargo build --locked --release -p vlie -p vlied -p vlie-bench
 target/release/vlie-bench bench memory --binary target/release/vlie
 ```
 

@@ -59,6 +59,7 @@ The owner wants an agent never to think about the daemon's lifecycle (the owner'
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/engine.rs, crates/vlied/tests/it/main.rs]
 
 A caller MUST be able to run any command without connecting to a daemon and without spawning one.
 
@@ -127,11 +128,11 @@ An editor's language server ignores disk events for a file it holds open with un
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-ipc/src/lib.rs]
+- tests: [tests/it/engine.rs, tests/it/build_id.rs, crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs]
 
 A client whose binary version, store format, or launch options differ from a running daemon's MUST get its answer from a process that matches it, never from that daemon.
 
-An editor's bundled binary and the `vlie` executable on `PATH` are installed separately and can differ in version, build, or launch flags, so answering from a mismatched daemon would apply the wrong rules or schema. Changes to workspace configuration files such as `.vlie.toml` are not a mismatch, because the daemon reloads those files live. The linked test covers the local transport’s refusal of a different build ID.
+An editor's bundled binary and the `vlie` executable on `PATH` are installed separately and can differ in version, build, or launch flags, so answering from a mismatched daemon would apply the wrong rules or schema. Changes to workspace configuration files such as `.vlie.toml` are not a mismatch, because the daemon reloads those files live. The linked tests cover the `vlie` and `vlied` build ID check and the local transport’s refusal of a different build ID.
 
 ## REQ-0769
 

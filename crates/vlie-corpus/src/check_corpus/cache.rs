@@ -4,7 +4,7 @@
 //! Content-addressed cache of per-project check results.
 //!
 //! Keyed on everything that can change the answer, so a hit is a hit for the
-//! right reason: the `vlie` binary's content, the pinned project revision, the
+//! right reason: the content of the `vlie` binary and of its engine `vlied`, the pinned project revision, the
 //! baseline, and a salt that invalidates the lot when the harness's own
 //! semantics change.
 //!
@@ -58,9 +58,17 @@ pub(crate) fn key(
     name.hash(&mut hasher);
     environment?.digest().hash(&mut hasher);
 
-    // The binary's content, not its mtime: a rebuild that changes nothing
-    // should still hit.
-    std::fs::read(binary).ok()?.hash(&mut hasher);
+    // The binaries' content, not their mtime: a rebuild that changes nothing
+    // should still hit. The analysis is the engine's, which `vlie` looks for
+    // beside the file a link leads to on Unix.
+    let client = if cfg!(unix) {
+        std::fs::canonicalize(binary).ok()?
+    } else {
+        binary.to_owned()
+    };
+    let engine = client.with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX));
+    std::fs::read(&client).ok()?.hash(&mut hasher);
+    std::fs::read(engine).ok()?.hash(&mut hasher);
     // The baseline decides what counts, so it is part of the answer.
     std::fs::read(baseline)
         .unwrap_or_default()
@@ -108,9 +116,44 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let binary = dir.path().join("vlie");
         std::fs::write(&binary, "binary").unwrap();
+        std::fs::write(engine_beside(&binary), "engine").unwrap();
         let baseline = dir.path().join("baseline.json");
         std::fs::write(&baseline, "{}").unwrap();
         (dir, binary, baseline)
+    }
+
+    fn engine_beside(binary: &Path) -> PathBuf {
+        binary.with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX))
+    }
+
+    /// A change to the engine alone changes the answer.
+    #[test]
+    fn the_key_follows_the_engine_and_misses_without_it() {
+        let (dir, binary, baseline) = inputs();
+        let a = env("m1", "jdk21");
+        let key = || key(&binary, dir.path(), &baseline, "p", Some(&a));
+        let before = key();
+        std::fs::write(engine_beside(&binary), "another engine").unwrap();
+        assert_ne!(key(), before);
+        std::fs::remove_file(engine_beside(&binary)).unwrap();
+        assert_eq!(key(), None);
+    }
+
+    /// A linked `vlie` runs the engine beside its target, so that one is the
+    /// key's.
+    #[cfg(unix)]
+    #[test]
+    fn the_key_follows_the_engine_beside_a_links_target() {
+        let (dir, binary, baseline) = inputs();
+        let links = tempfile::tempdir().unwrap();
+        let link = links.path().join("vlie");
+        std::os::unix::fs::symlink(&binary, &link).unwrap();
+        let a = env("m1", "jdk21");
+        let key = || key(&link, dir.path(), &baseline, "p", Some(&a));
+        let before = key();
+        assert!(before.is_some());
+        std::fs::write(engine_beside(&binary), "another engine").unwrap();
+        assert_ne!(key(), before);
     }
 
     #[test]

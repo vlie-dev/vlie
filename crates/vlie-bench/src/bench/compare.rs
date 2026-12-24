@@ -219,8 +219,8 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
     };
     for project in regressed {
         println!(
-            "  cargo flamegraph --profile dist --bin vlie -o target/bench/{}-{}-{project}.svg \
-             -- check tests/.cache/check-corpus/{project}{jobs}",
+            "  cargo flamegraph --profile dist -p vlied --bin vlied -o target/bench/{}-{}-{project}.svg \
+             -- --oneshot check tests/.cache/check-corpus/{project}{jobs}",
             change.conditions.revision, change.label
         );
     }

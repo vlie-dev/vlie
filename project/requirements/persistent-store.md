@@ -209,7 +209,7 @@ This includes sources created or renamed during the session. Opening a workspace
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-lsp/src/idle.rs, src/lib.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-def/src/persist.rs, crates/vlie-infer/src/supertypes.rs]
+- tests: [crates/vlie-lsp/src/idle.rs, crates/vlied/src/lib.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-def/src/persist.rs, crates/vlie-infer/src/supertypes.rs]
 
 The memory the server holds for files that aren't open MUST stay within a configured limit whatever the workspace size, with persisted data read from disk when needed.
 

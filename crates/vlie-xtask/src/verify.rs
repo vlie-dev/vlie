@@ -228,6 +228,18 @@ impl WorkspaceGraph {
     }
 }
 
+/// `crates`, with `vlie` and `vlied` both present when either is: the root
+/// package's `tests/it` runs the two as programs, which no manifest declares
+/// because the client depends on no engine crate, so testing one builds the
+/// other too.
+fn with_client_and_engine(crates: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut crates = crates.clone();
+    if crates.contains("vlie") || crates.contains("vlied") {
+        crates.extend(["vlie".to_owned(), "vlied".to_owned()]);
+    }
+    crates
+}
+
 /// Summary of what files changed and which verification slices they trigger.
 struct ChangeScope {
     files: Vec<String>,
@@ -832,7 +844,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
             } else {
                 &scope.affected_crates
             };
-            let run_crates: Vec<String> = target_crates
+            let run_crates: Vec<String> = with_client_and_engine(target_crates)
                 .iter()
                 .filter(|c| c.as_str() != "vlie-testsuite")
                 .cloned()
@@ -986,7 +998,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
             &strs(&[
                 "check",
                 "-p",
-                "vlie",
+                "vlied",
                 "--all-targets",
                 "--features",
                 "alloc-stats",
@@ -1021,7 +1033,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
         if !runner.run_cmd(
             "build vlie",
             cargo,
-            &strs(&["build", "--workspace", "--bin", "vlie"]),
+            &strs(&["build", "--workspace", "--bin", "vlie", "--bin", "vlied"]),
             &cargo_env,
             true,
         )? {
@@ -1434,5 +1446,22 @@ mod tests {
     fn a_check_that_does_not_apply_needs_no_tool() {
         let scope = ChangeScope::classify(&sample_graph(), Vec::new(), true);
         assert!(missing_tools(Tier::Commit, &scope, |_| false).is_empty());
+    }
+
+    #[test]
+    fn the_client_and_the_engine_are_tested_together() {
+        let set = |names: &[&str]| {
+            names
+                .iter()
+                .map(|n| (*n).to_owned())
+                .collect::<BTreeSet<_>>()
+        };
+        let pair = set(&["vlie", "vlied"]);
+        assert_eq!(with_client_and_engine(&set(&["vlie"])), pair);
+        assert_eq!(with_client_and_engine(&set(&["vlied"])), pair);
+        assert_eq!(
+            with_client_and_engine(&set(&["vlie-common"])),
+            set(&["vlie-common"])
+        );
     }
 }

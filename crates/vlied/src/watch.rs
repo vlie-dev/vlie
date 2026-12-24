@@ -62,7 +62,7 @@ pub enum WatchError {
 /// `config_path` is an explicit `.vlie.toml` location (`--config`); `None`
 /// searches upward from `project_dir`. Each batch's diagnostics, a batch
 /// that only removes files included, are rendered via `format` (`color`
-/// applies only to [`crate::output::OutputFormat::Text`]) and flushed to stdout.
+/// applies only to [`vlie::cli::OutputFormat::Text`]) and flushed to stdout.
 ///
 /// When only one of the native watcher and the background scanner starts,
 /// the watch runs on it alone and says so on stderr.
@@ -121,7 +121,7 @@ pub fn run_check_watch(
     }
 
     emit_watch_output(
-        &options.format.render(&initial, options.color, version()),
+        &crate::output::render(options.format, &initial, options.color, version()),
         options.output_path,
         stdout,
     )?;
@@ -153,9 +153,7 @@ pub fn run_check_watch(
             break;
         };
         emit_watch_output(
-            &options
-                .format
-                .render(&diagnostics, options.color, version()),
+            &crate::output::render(options.format, &diagnostics, options.color, version()),
             options.output_path,
             stdout,
         )?;
@@ -299,7 +297,7 @@ mod tests {
         let threads = |jobs| {
             let options = WatchOptions {
                 config_path: None,
-                format: crate::output::OutputFormat::Text,
+                format: vlie::cli::OutputFormat::Text,
                 color: false,
                 output_path: None,
                 quiet: true,

@@ -57,8 +57,12 @@ const CLI_ROOTS: &[&str] = &[
     "crates/vlie-corpus/src/main.rs",
     "crates/vlie-oracle/src/main.rs",
     "crates/vlie-xtask/src/main.rs",
-    "src/main.rs",
 ];
+
+/// The crate roots of the client and the engine, which end the process like
+/// the other binaries and write through `writeln!`, so they expect no print
+/// lint.
+const PRINTLESS_ROOTS: &[&str] = &["crates/vlied/src/main.rs", "src/main.rs"];
 
 const REQUIRED_DISALLOWED_TYPES: &[&str] = &[
     "std::collections::HashMap",
@@ -214,7 +218,7 @@ fn member_manifests() -> Vec<String> {
         .collect()
 }
 
-/// Only the five command-line binaries' crate roots may expect the print
+/// Only the four command-line programs' crate roots may expect the print
 /// lints: a library, a test harness or a helper module that prints would
 /// write into `vlie lsp`'s protocol stream or a client's stderr pipe.
 #[test]
@@ -247,7 +251,7 @@ fn print_lint_expectations_stay_in_the_cli_roots() {
 fn process_exit_stays_in_cli_root_fn_main() {
     let root = workspace_root();
     let root_manifest = read_toml("Cargo.toml");
-    let cli_roots: BTreeSet<&str> = CLI_ROOTS.iter().copied().collect();
+    let cli_roots: BTreeSet<&str> = CLI_ROOTS.iter().chain(PRINTLESS_ROOTS).copied().collect();
     let files = scan::workspace_rust_files(root, &member_dirs(&root_manifest));
 
     let mut violations = Vec::new();

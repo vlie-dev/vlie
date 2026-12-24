@@ -523,7 +523,13 @@ class ServerNotices(unittest.TestCase):
         text = self.generate(["first-target", "second-target"], offline=True)
         cargo.assert_any_call(
             "about", "generate", "--locked", "--fail", "--offline",
-            "--target", "first-target", "--target", "second-target", "tools/server-notices.hbs",
+            "--target", "first-target", "--target", "second-target",
+            "--config", "about.toml", "--manifest-path", "crates/vlied/Cargo.toml",
+            "tools/server-notices.hbs",
+        )
+        cargo.assert_any_call(
+            "tree", "--locked", "-p", "vlied", "--target", "first-target", "-e", "normal",
+            "--prefix", "none", "--format", "{p}",
         )
         self.assertIn("Crate: fixture 1.0.0", text)
         self.assertIn("Crate: vlie 2.0.0", text)

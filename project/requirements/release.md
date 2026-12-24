@@ -152,11 +152,11 @@ The release-channel install evaluation also exercises editor asset selection and
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [editors/vscode/test/package-local.test.ts, editors/vscode/scripts/e2e.ts]
 
-A single repository command MUST build an installable VSIX package on a developer's machine from a local `vlie` binary without requiring a published server release, an extension registry, or network access beyond already-installed dependencies.
+A single repository command MUST build an installable VSIX package on a developer's machine from a local `vlie` binary and its sibling `vlied` without requiring a published server release, an extension registry, or network access beyond already-installed dependencies.
 
 Providing a self-contained local packaging command lets contributors build and test the VS Code extension before or outside of an automated release.
 

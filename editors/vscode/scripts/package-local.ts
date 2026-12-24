@@ -5,10 +5,10 @@
 //
 //   node scripts/package-local.ts [--server <vlie>] [--out <dir>]
 //
-// With --server it bundles that binary for this machine's platform, once its
-// `vlie version` matches the extension's version (REQ-0963). Without it, it
-// builds the fallback package, which finds `vlie` on PATH or through
-// vlie.server.path. It publishes nothing.
+// With --server it bundles that binary and the `vlied` beside it for this
+// machine's platform, once its `vlie version` matches the extension's version
+// (REQ-0963). Without it, it builds the fallback package, which finds `vlie`
+// on PATH or through vlie.server.path. It publishes nothing.
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
@@ -26,6 +26,7 @@ import {
   PLATFORMS,
   SERVER_NOTICES,
   binaryName,
+  engineName,
   packageVersion,
   type Platform,
 } from "./release-assets.ts";
@@ -107,9 +108,14 @@ if (import.meta.main) {
         process.arch,
         existsSync("/etc/alpine-release"),
       );
+      const engine = join(dirname(server), engineName(platform));
+      if (!existsSync(engine)) {
+        throw new Error(
+          `${engine} is missing. \`vlie\` runs the \`vlied\` beside it, so build both.`,
+        );
+      }
       rmSync(serverDir, { recursive: true, force: true });
       mkdirSync(serverDir);
-      const target = join(serverDir, binaryName(platform));
       const notices = join(dirname(server), SERVER_NOTICES);
       const stagedNotices = join(serverDir, SERVER_NOTICES);
       if (existsSync(notices)) {
@@ -148,8 +154,14 @@ if (import.meta.main) {
       if (!readFileSync(stagedNotices, "utf8").trim()) {
         throw new Error(`${SERVER_NOTICES} is empty.`);
       }
-      copyFileSync(server, target);
-      chmodSync(target, 0o755);
+      for (const [from, name] of [
+        [server, binaryName(platform)],
+        [engine, engineName(platform)],
+      ] as const) {
+        const target = join(serverDir, name);
+        copyFileSync(from, target);
+        chmodSync(target, 0o755);
+      }
       execFileSync("node", ["scripts/check-package.ts"], {
         cwd: root,
         stdio: "inherit",

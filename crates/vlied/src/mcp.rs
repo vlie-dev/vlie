@@ -6,6 +6,8 @@ use std::path::Path;
 
 use vlie_mcp::{EvalContext, EvalHost, EvalOptions, EvalOutcome};
 
+use crate::streams::report;
+
 /// The command exposes the protocol surface without a script evaluator.
 struct UnavailableHost;
 
@@ -46,7 +48,7 @@ pub(super) fn run(root: &Path) -> i32 {
     match serve() {
         Ok(()) => 0,
         Err(error) => {
-            super::eprintln_lossy(format_args!(
+            report(format_args!(
                 "Error: vlie mcp (root {}): {error}",
                 root.display()
             ));

@@ -99,7 +99,7 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     if !binary.exists() {
         bail!(
             "no vlie binary at {}; build it with the profile this benchmark runs in: \
-             cargo build --profile {} --bin vlie",
+             cargo build --profile {} -p vlie -p vlied",
             binary.display(),
             if profile == "debug" { "dev" } else { &profile }
         );
@@ -329,7 +329,7 @@ fn parse_open(stderr: &str) -> Option<(Duration, Duration)> {
 /// Time to current diagnostics after each edit, in one loaded project, and
 /// the work each phase re-ran.
 fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<Figure>> {
-    let mut session = vlie::Session::open(&project.dir, None, args.jobs, |warning| {
+    let mut session = vlied::Session::open(&project.dir, None, args.jobs, |warning| {
         eprintln!("warning: {warning}");
     })
     .with_context(|| format!("loading {}", project.dir.display()))?;
@@ -567,10 +567,10 @@ mod tests {
             .copied()
             .find(|k| k.configurable() && !k.enabled_by_default() && k.javac_lint().is_none())
             .expect("an off-by-default kind");
-        let mut session = vlie::Session::open(tmp.path(), None, Some(1), |_| {}).unwrap();
+        let mut session = vlied::Session::open(tmp.path(), None, Some(1), |_| {}).unwrap();
         let file = session.files()[0];
         let on =
-            |session: &vlie::Session| vlie_salsa::check_enabled(session.database(), file, kind);
+            |session: &vlied::Session| vlie_salsa::check_enabled(session.database(), file, kind);
         assert!(!on(&session), "{}", kind.code());
         session.enable_all_diagnostics();
         assert!(on(&session), "{}", kind.code());
@@ -616,7 +616,7 @@ mod tests {
         std::fs::write(tmp.path().join(".vlie/project.json"), model.to_string()).unwrap();
 
         let mut warnings = Vec::new();
-        let _session = vlie::Session::open(tmp.path(), None, Some(1), |warning| {
+        let _session = vlied::Session::open(tmp.path(), None, Some(1), |warning| {
             warnings.push(format!("warning: {warning}"));
         })
         .unwrap();

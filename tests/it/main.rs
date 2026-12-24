@@ -1,8 +1,14 @@
 //! The `vlie` binary's integration tests, built as one test binary so a
 //! change relinks one executable instead of one per file.
+//!
+//! `vlie` runs the `vlied` beside it in the target directory, so both packages
+//! are built before these run: `cargo test -p vlie -p vlied`, or the whole
+//! workspace.
 
+mod build_id;
 mod check_cli;
 mod doctor_cli;
+mod engine;
 mod exit_codes;
 mod init_cli;
 mod kmp_metadata;
@@ -13,12 +19,26 @@ mod multiplatform;
 mod smoke;
 mod sync_cli;
 mod trust_cli;
+#[cfg(windows)]
+mod windows_engine;
 
 /// Path to the `vlie` binary, honoring `NEXTEST_BIN_EXE_vlie` (and runtime
 /// `CARGO_BIN_EXE_vlie`) when replaying a `cargo-nextest` archive on another
 /// runner, and falling back to the compile-time `CARGO_BIN_EXE_vlie`.
 pub(crate) fn vlie_bin() -> String {
-    std::env::var("NEXTEST_BIN_EXE_vlie")
+    let vlie = std::env::var("NEXTEST_BIN_EXE_vlie")
         .or_else(|_| std::env::var("CARGO_BIN_EXE_vlie"))
-        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_vlie").to_owned())
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_vlie").to_owned());
+    let engine = vlied_beside(&vlie);
+    assert!(
+        engine.is_file(),
+        "{} is missing: build it with `cargo build -p vlied`",
+        engine.display()
+    );
+    vlie
+}
+
+/// The engine `vlie` at `path` runs.
+pub(crate) fn vlied_beside(path: &str) -> std::path::PathBuf {
+    std::path::Path::new(path).with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX))
 }

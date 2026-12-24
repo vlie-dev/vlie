@@ -4,7 +4,7 @@
 //! The one decision every command takes about terminal decoration
 //! (`REQ-0736`).
 //!
-//! The root binary resolves it once from `--color`, `NO_COLOR`, and the
+//! The command-line parser resolves it once from `--color`, `NO_COLOR`, and the
 //! terminal state of standard output, before clap renders any help or usage
 //! error, then passes the result down. No command reads the terminal state on
 //! its own.

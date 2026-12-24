@@ -1,0 +1,136 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Finding the sibling `vlied` and handing it the command.
+
+use std::ffi::OsString;
+use std::fmt;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use vlie::handoff::{self, Handoff};
+
+/// The exit code of a failed run (`REQ-0729`).
+const FAILED_RUN: i32 = 2;
+
+/// Why the sibling engine can't run the command.
+enum Broken {
+    /// The client's own path is unknown, so there is nowhere to look.
+    Unlocated(std::io::Error),
+    Missing(PathBuf),
+    Unrunnable(PathBuf, std::io::Error),
+    Mismatched(PathBuf, String),
+}
+
+impl fmt::Display for Broken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let report = match self {
+            Broken::Unlocated(e) => {
+                handoff::broken_installation(format_args!("cannot locate the vlie executable: {e}"))
+            }
+            Broken::Missing(path) => handoff::broken_installation(format_args!(
+                "the engine is missing at {}",
+                path.display()
+            )),
+            Broken::Unrunnable(path, e) => handoff::broken_installation(format_args!(
+                "cannot run the engine at {}: {e}",
+                path.display()
+            )),
+            Broken::Mismatched(path, theirs) => handoff::mismatch(path, theirs, vlie::BUILD_ID),
+        };
+        f.write_str(&report)
+    }
+}
+
+/// Runs `vlied --oneshot` with `args`, the command line after the program
+/// name, in this process's working directory and on its standard streams.
+/// `watch` says whether the command is `check --watch`.
+///
+/// Returns the run's exit code. On Unix the engine replaces this process, so
+/// the call returns only when it can't start.
+pub(crate) fn run(args: &[OsString], watch: bool) -> i32 {
+    match locate().and_then(|engine| hand_over(&engine, args, watch)) {
+        Ok(code) => code,
+        Err(broken) => {
+            // A broken stderr must not turn the exit code into a panic.
+            let _ = writeln!(std::io::stderr(), "{broken}");
+            FAILED_RUN
+        }
+    }
+}
+
+/// The `vlied` beside this executable, once it has reported this build's
+/// `build_id` (`REQ-0768`).
+fn locate() -> Result<PathBuf, Broken> {
+    let client = std::env::current_exe().map_err(Broken::Unlocated)?;
+    // Linux reports the file a symlink points at and macOS the link, so
+    // resolve it: the pair is installed together, a link to `vlie` may not be.
+    #[cfg(unix)]
+    let client = client.canonicalize().map_err(Broken::Unlocated)?;
+    let engine = client.with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX));
+    // Standard input stays closed to the probe: it belongs to the command.
+    let probe = Command::new(&engine)
+        .arg("--build-id")
+        .stdin(Stdio::null())
+        .output();
+    let probe = match probe {
+        Ok(probe) => probe,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Broken::Missing(engine)),
+        Err(e) => return Err(Broken::Unrunnable(engine, e)),
+    };
+    let theirs = String::from_utf8_lossy(&probe.stdout).trim().to_owned();
+    if probe.status.success() && theirs == vlie::BUILD_ID {
+        Ok(engine)
+    } else if theirs.is_empty() {
+        let e = std::io::Error::other(format!("it reported no build ({})", probe.status));
+        Err(Broken::Unrunnable(engine, e))
+    } else {
+        Err(Broken::Mismatched(engine, theirs))
+    }
+}
+
+/// The engine run: `--oneshot`, the handoff and the user's command line.
+fn command(engine: &Path, mut handoff: Handoff, args: &[OsString]) -> Command {
+    handoff.client_build_id = Some(vlie::BUILD_ID.to_owned());
+    let mut command = Command::new(engine);
+    command.arg("--oneshot").args(handoff.to_args()).args(args);
+    command
+}
+
+/// Replaces this process with the engine, which so keeps the process ID,
+/// standard streams, signals and exit status.
+#[cfg(unix)]
+fn hand_over(engine: &Path, args: &[OsString], _watch: bool) -> Result<i32, Broken> {
+    use std::os::unix::process::CommandExt as _;
+    let e = command(engine, Handoff::default(), args).exec();
+    Err(Broken::Unrunnable(engine.to_owned(), e))
+}
+
+/// Spawns the engine, waits for it and returns its exit code.
+///
+/// The console sends Ctrl+C and Ctrl+Break to every process attached to it.
+/// The client records them, so that it outlives the engine and reports its
+/// exit code, and passes them on for an engine that was still starting
+/// (`REQ-8265`). A watch ended by one exits `0`, even when the interrupt
+/// reached the engine before it could catch it.
+#[cfg(windows)]
+fn hand_over(engine: &Path, args: &[OsString], watch: bool) -> Result<i32, Broken> {
+    use vlie::handoff::console;
+
+    let unrunnable = |e| Broken::Unrunnable(engine.to_owned(), e);
+    let handoff = console::claim_interrupts().map_err(unrunnable)?;
+    let code = if console::client_interrupted() {
+        console::INTERRUPTED_EXIT
+    } else {
+        let status = command(engine, handoff, args)
+            .status()
+            .map_err(unrunnable)?;
+        status.code().unwrap_or(FAILED_RUN)
+    };
+    Ok(if watch && code == console::INTERRUPTED_EXIT {
+        0
+    } else {
+        code
+    })
+}

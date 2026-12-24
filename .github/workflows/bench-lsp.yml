@@ -40,7 +40,7 @@ jobs:
           mise install java kotlin gradle maven
           echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
           echo "$(mise where kotlin)/kotlinc/bin" >> "$GITHUB_PATH"
-      - run: cargo build --locked --release -p vlie -p vlie-bench -p vlie-corpus
+      - run: cargo build --locked --release -p vlie -p vlied -p vlie-bench -p vlie-corpus
       - run: target/release/vlie-corpus corpus toolchains
       - name: Prepare pinned corpus project
         env:
