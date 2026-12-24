@@ -92,7 +92,8 @@ pub use module_imports::{archive_module_named, module_import_packages};
 pub use module_units::{SymbolUnit, symbol_units, unit_files};
 pub use source_callables::{
     SourceCallable, SourceTopLevel, SourceTypeAlias, class_source_name, receiver_key,
-    source_callables_in, source_callables_named, source_extensions_on, source_package_members,
+    source_callables_in, source_callables_named, source_callables_without_receiver,
+    source_extensions_on, source_package_members,
 };
 pub use type_aliases::{
     TypeAliasDecl, TypeAliasLoc, aliased_type, class_and_enclosing, declared_type_alias,

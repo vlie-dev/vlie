@@ -285,12 +285,7 @@ pub fn source_callables_named<'db>(db: &'db dyn Db, name: &str) -> Vec<SourceCal
         );
         found.extend(
             named(&table.aliases, name)
-                .filter(|alias| {
-                    vlie_salsa::declaring_file(db, alias.file) == alias.file
-                        && db
-                            .lookup_file(alias.file)
-                            .is_some_and(|file| file.language(db) == Language::Kotlin)
-                })
+                .filter(|alias| is_importable_alias(db, alias))
                 .copied()
                 .map(SourceCallable::TypeAlias),
         );
@@ -311,6 +306,44 @@ pub fn source_callables_in<'db>(
         .filter(|(_, member)| member.package == name)
         .map(|(declared, member)| (&**declared, *member))
         .collect()
+}
+
+/// The top-level functions, properties and typealiases that are no extension
+/// and whose name `keep` accepts, each with its name, module by module. A
+/// script's typealias is left out, as in [`source_callables_named`].
+///
+/// It asks nothing about who sees them.
+pub fn source_callables_without_receiver<'db>(
+    db: &'db dyn Db,
+    keep: &dyn Fn(&str) -> bool,
+) -> Vec<(&'db str, SourceCallable<'db>)> {
+    let mut found = Vec::new();
+    for &unit in symbol_units(db).iter() {
+        let table = unit_top_levels(db, unit);
+        found.extend(
+            table
+                .members
+                .iter()
+                .filter(|(name, member)| !member.is_extension && keep(name))
+                .map(|(name, member)| (&**name, SourceCallable::Member(*member))),
+        );
+        found.extend(
+            table
+                .aliases
+                .iter()
+                .filter(|(name, alias)| keep(name) && is_importable_alias(db, alias))
+                .map(|(name, alias)| (&**name, SourceCallable::TypeAlias(*alias))),
+        );
+    }
+    found
+}
+
+/// Whether another file can import `alias`: a script's typealias can't be.
+fn is_importable_alias(db: &dyn Db, alias: &SourceTypeAlias<'_>) -> bool {
+    vlie_salsa::declaring_file(db, alias.file) == alias.file
+        && db
+            .lookup_file(alias.file)
+            .is_some_and(|file| file.language(db) == Language::Kotlin)
 }
 
 /// The top-level extensions Kotlin source declares on the class whose
