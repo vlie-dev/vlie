@@ -132,6 +132,7 @@ One compact JSON object per line (`format_json` in `src/output.rs`):
 - `relatedInformation`: array of `{ file, range, message }` using the same path and 0-indexed range shape.
 - `rule` contains the diagnostic's javac lint category or `null` when it has none.
 - `fixes` contains one object per validated quick fix (`REQ-9801`). Each has a `title` and an `edit` containing a `WorkspaceEdit` with file URI keys and UTF-16 `TextEdit` ranges. The edit text is laid out with the format settings of the file it edits, resolved from the nearest `.vlie.toml` and `.editorconfig` as `vlie fmt` does (`REQ-3313`). An empty array indicates no applicable fix.
+- JSON resolves the reported diagnostics' quick fixes together within each compilation file view (`SPC-0370`). The service reuses identical fixes and shares validation of independent sites. Workspace edit conversion shares the file's URI and line index. Each diagnostic carries its own fix entries.
 - `reportedAt` (optional): 0-indexed `{ line, character }`, included only when a Java diagnostic's `reported_at` differs from `range.start`.
 - `module` (optional): build module name, included only for compilation-level diagnostics (`REQ-9996`).
 

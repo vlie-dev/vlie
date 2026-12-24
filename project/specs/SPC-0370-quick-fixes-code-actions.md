@@ -102,13 +102,13 @@ pub trait FixProvider: Sync {
  fn kind(&self) -> ActionKind { ActionKind::QuickFix }
  fn codes(&self) -> &'static [DiagnosticKind] { &[] }
  fn languages(&self) -> &'static [Language];
- fn offer(&self, db: &dyn Db, file: SourceFile, diagnostic: &Diagnostic)
+ fn offer(&self, context: &mut QuickFixContext<'_>, diagnostic: &Diagnostic)
  -> Vec<(String, FixData)>;
  fn offer_file(&self, db: &dyn Db, file: SourceFile, shown: &[Diagnostic],
  layout: &dyn Fn() -> ImportLayout) -> Vec<(String, FixData)>;
  fn offer_range(&self, db: &dyn Db, file: SourceFile, range: TextRange)
  -> Vec<(String, FixData)>;
- fn compute(&self, db: &dyn Db, file: SourceFile, data: &FixData)
+ fn compute(&self, db: &dyn Db, file: SourceFile, data: &FixData, options: &FormatOptions)
  -> Option<Result<RefactoringTransaction, TransactionError>>;
 }
 
@@ -142,7 +142,9 @@ Collection in `code_actions`:
 3. **Refactorings** (`ActionKind::is_refactoring`): when `range` is `Some`, invokes `offer_range(db, file, range)` for each matching provider.
 
 - Wraps every provider's `offer`, `offer_file`, and `offer_range` call in `std::panic::catch_unwind` (`REQ-1460`): a `salsa::Cancelled` unwind propagates to cancel the request, while any other panic is logged via `tracing::warn!` and skipped so remaining providers still answer.
-- `compute_fix` dispatches `data` to the first provider whose `compute` returns `Some(...)`, returning `Err(TransactionError::StaleContent)` if no provider matches or no edit applies. The caller resolves the target file's `FormatOptions`, so the service reads no configuration. `compute_fix` passes them, with their import layout, to `fixes::transaction_of` (organize imports, remove unused import, qualify name), to `imports::import_transaction` (add import), and to the Fix all batch, which normalizes its import-block edit and passes them to each qualify site. `AddOverride` inserts its annotation line directly, copying the indentation of the method's own line, and ignores the options.
+- `QuickFixContext` lazily reads the import block once per compilation file view and reuses the candidate list and conflict check for each repeated simple name. The provider attaches the name's current range to each qualification offer.
+- `compute_fix` prepares and validates one quick fix or dispatches a source action or refactoring to its provider. Stale ranges return `TransactionError::StaleContent`. An import addition that requires no edit returns an empty transaction. The caller supplies the file's `FormatOptions`. Import additions and organized import blocks use the supplied layout and normalize generated text. Qualifications replace the name with its full spelling directly. Removals delete the import and its line when possible. A library-call replacement inserts its supplied text directly and normalizes any import it adds. `AddOverride` copies the indentation of the method's own line.
+- `resolve_quick_fixes` lists and resolves the quick fixes of one compilation file view. It shares the listing context, the original text's hash and parse, and preparation and rendering of identical fixes. It places independent edited ranges in validation groups, adding any shared import edit once per group. Overlapping alternatives use separate groups. A failed group is split and retried down to individual validation as needed. Files with existing parse errors validate fixes individually. Each accepted quick fix contains only its own transaction's edits.
 
 ### Built-in providers
 
@@ -169,7 +171,7 @@ For an uppercase, unqualified simple name, `AddImport` searches accessible works
 
 #### Rewrites the analysis computed
 
-`ReplaceText` reads `Diagnostic::replacement`, which the analysis fills with the exact text that replaces the range, so the service parses nothing. Resolve rejects a range that is empty, past the end of the file or off a character boundary. The text is applied as written, without a formatter pass, because the analysis copies it from the source. When the rewrite names a type that needs an import and no single-type import or on-demand import of its package binds it, the same transaction adds the import through `ImportBlock::edit`. As a sole quick fix it is a `FixAll` member.
+`ReplaceText` reads `Diagnostic::replacement`, which the analysis fills with the exact text that replaces the range, so offering the rewrite needs no parse of the replacement. Resolve rejects a range that is empty, past the end of the file or off a character boundary. The text is applied as written, without a formatter pass, because the analysis copies it from the source. When the rewrite names a type that needs an import and no single-type import or on-demand import of its package binds it, the same transaction adds the import through `ImportBlock::edit`. As a sole quick fix it is a `FixAll` member.
 
 #### Java method annotations
 
