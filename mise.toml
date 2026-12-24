@@ -31,7 +31,7 @@ sublime = "editors/sublime"
 idiomatic_version_file_enable_tools = ["rust"]
 
 # CI installs these gate and workflow tools at the versions pinned here.
-# Move a pin in its own commit. The VS Code extension's workflow
+# Move a pin in its own commit. The VS Code extension's stages job
 # names the Node.js release itself, because it runs without mise.
 [tools]
 # Pinned to JDK 25, the release every gold fixture's verdict was recorded

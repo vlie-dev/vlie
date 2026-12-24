@@ -144,8 +144,9 @@ Before each release, verify that the bundled Vlie server starts after installati
 Platform security controls such as macOS Gatekeeper and quarantine attributes, Windows SmartScreen, and remote-host target resolution can block or mis-select a bundled native binary unless tested against a real Marketplace install.
 
 The native binary smoke tests provide pre-publication evidence that the server
-can analyze a project and answer an LSP client. The release-channel install
-evaluation also exercises editor asset selection and host security controls.
+can analyze a project and answer an LSP client. The installed VSIX checks in
+SPC-0880 exercise Maven and Gradle projects on the three desktop platforms.
+The release-channel install evaluation also exercises editor asset selection and host security controls.
 
 ## REQ-0962
 
@@ -153,6 +154,7 @@ evaluation also exercises editor asset selection and host security controls.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [editors/vscode/test/package-local.test.ts, editors/vscode/scripts/e2e.ts]
 
 A single repository command MUST build an installable VSIX package on a developer's machine from a local `vlie` binary without requiring a published server release, an extension registry, or network access beyond already-installed dependencies.
 

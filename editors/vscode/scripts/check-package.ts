@@ -187,10 +187,14 @@ export function packageProblems(
 
 if (import.meta.main) {
   const root = resolve(import.meta.dirname, "..");
-  const listed = execFileSync("npm", ["exec", "--", "vsce", "ls", "--no-dependencies"], {
-    cwd: root,
-    encoding: "utf8",
-  });
+  const listed = execFileSync(
+    process.execPath,
+    [join(root, "node_modules/@vscode/vsce/vsce"), "ls", "--no-dependencies"],
+    {
+      cwd: root,
+      encoding: "utf8",
+    },
+  );
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as Manifest;
   const read: ReadPackageFile = (path) => {
     try {
@@ -199,7 +203,7 @@ if (import.meta.main) {
       return undefined;
     }
   };
-  const problems = packageProblems(listed.split("\n").filter(Boolean), manifest, read);
+  const problems = packageProblems(listed.split(/\r?\n/).filter(Boolean), manifest, read);
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     process.exit(1);
