@@ -7,6 +7,7 @@ pub(crate) mod declarations;
 pub(crate) mod expressions;
 pub(crate) mod newlines;
 pub(crate) mod statements;
+pub(crate) mod stubs;
 pub(crate) mod types;
 
 #[cfg(test)]
