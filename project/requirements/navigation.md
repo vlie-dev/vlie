@@ -327,6 +327,7 @@ The stop line is where a debugger paused execution, and a parameter declared on 
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/lsp.rs]
 
 Hover MUST respond within 100 ms.
 

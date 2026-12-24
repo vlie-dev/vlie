@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1296,
@@ -264,12 +264,12 @@ The server advertises `capabilities.experimental.vlie.requests = ["vlie/syntaxTr
 
 This table is the single authoritative home for LSP latency budgets (other specifications cite it rather than duplicating values). Each request class has a p95 target for documents up to 5,000 lines, measured by `cargo xtask bench lsp`; missing a budget is treated as a defect to fix rather than a reason to raise the budget:
 
-| Class                    | Requests                                                                                                                                                   | Budget                                        |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Syntax                   | document symbol, folding, selection range, document link, linked editing, on-type formatting                                                               | 20 ms (`REQ-9881`)                            |
-| One document's semantics | definition, type definition, declaration, implementation, highlight, inlay hint, code action, prepare rename, inline value, code lens, document diagnostic | 50 ms at `FullSemantic` (`REQ-9882`)          |
-| Typing                   | completion, signature help                                                                                                                                 | 50 ms (`REQ-1345`, `REQ-1366`)                |
-| Workspace                | references, workspace symbol, call hierarchy, workspace diagnostic                                                                                         | streamed through partial results (`REQ-9827`) |
+| Class                    | Requests                                                                                                                                                          | Budget                                                                                |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Syntax                   | document symbol, folding, selection range, document link, linked editing, on-type formatting                                                                      | 20 ms (`REQ-9881`)                                                                    |
+| One document's semantics | hover, definition, type definition, declaration, implementation, highlight, inlay hint, code action, prepare rename, inline value, code lens, document diagnostic | 50 ms at `FullSemantic` (`REQ-9882`); hover also has a 100 ms hard limit (`REQ-1365`) |
+| Typing                   | completion, signature help                                                                                                                                        | 50 ms (`REQ-1345`, `REQ-1366`)                                                        |
+| Workspace                | references, workspace symbol, call hierarchy, workspace diagnostic                                                                                                | streamed through partial results (`REQ-9827`)                                         |
 
 ### Idle memory reclamation (`REQ-4014`, `REQ-4016`)
 

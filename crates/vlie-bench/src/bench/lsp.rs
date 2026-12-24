@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `cargo xtask bench lsp`: each request class's latency against its budget
-//! (ADR-0442, REQ-9881, REQ-9882, REQ-9894).
+//! (ADR-0442, REQ-1365, REQ-1478, REQ-9881, REQ-9882, REQ-9894).
 //!
 //! The benchmark drives `vlie lsp` over stdio as an editor does, so the
 //! figures include the protocol conversion and the scheduling a user waits
@@ -12,7 +12,9 @@
 //! arrive and the background collection to finish, then sends every request
 //! of each class at identifiers spread through the file. Each run reports
 //! every method's p50 and p95; the report gives the minimum of the runs with
-//! their spread. The numbers are reported, never gated, until they are
+//! their spread. A method with a hard limit of its own, as hover has
+//! (REQ-1365) beside the warm target (REQ-1478), gets a verdict against
+//! each. The numbers are reported, never gated, until they are
 //! stable (ADR-0303).
 
 use std::collections::BTreeMap;
@@ -108,6 +110,10 @@ enum Shape {
     Range,
 }
 
+/// The methods with a hard limit in seconds beside their class's budget:
+/// hover's 100 ms (REQ-1365) beside the warm 50 ms (REQ-1478).
+const HARD_LIMITS: &[(&str, f64)] = &[("textDocument/hover", 0.100)];
+
 /// Every method measured, with its class and request shape.
 const METHODS: &[(&str, Class, Shape)] = &[
     (
@@ -127,6 +133,7 @@ const METHODS: &[(&str, Class, Shape)] = &[
         Class::Syntax,
         Shape::Position,
     ),
+    ("textDocument/hover", Class::Semantics, Shape::Position),
     ("textDocument/definition", Class::Semantics, Shape::Position),
     (
         "textDocument/typeDefinition",
@@ -480,6 +487,21 @@ pub(crate) fn percentile(samples: &[f64], quantile: f64) -> f64 {
     sorted[index]
 }
 
+/// What a method's row says about its p95: `OVER` its class's budget, or,
+/// for a method with a hard limit, a verdict against each of the two.
+fn verdict(p95: f64, budget: Option<f64>, limit: Option<f64>) -> String {
+    let over = budget.is_some_and(|b| p95 > b);
+    let Some(limit) = limit else {
+        return if over { "  OVER" } else { "" }.to_string();
+    };
+    let against = |bound: f64| {
+        let word = if p95 > bound { "OVER" } else { "within" };
+        format!("{word} {:.0}ms", bound * 1000.0)
+    };
+    let budget = budget.map_or(String::new(), |b| format!("{}, ", against(b)));
+    format!("  {budget}{}", against(limit))
+}
+
 /// The report: each method's p50 and p95 against its class's budget.
 fn report(record: &Record) {
     println!("{}", record.conditions.describe());
@@ -542,29 +564,40 @@ fn report(record: &Record) {
             "  {:<34} {:<26} {:>8} {:>8} {:>8} {:>7}",
             "method", "class", "budget", "p50", "p95", "spread"
         );
-        for &(method, class, _) in METHODS {
-            let stats = |label: &str| {
-                project
-                    .figure(&format!("{label} {method}"))
-                    .and_then(Figure::stats)
-            };
-            let (Some(p50), Some(p95)) = (stats("p50"), stats("p95")) else {
-                continue;
-            };
-            let budget = class.budget();
-            let over = budget.is_some_and(|b| p95.min > b);
-            println!(
-                "  {:<34} {:<26} {:>8} {:>6.1}ms {:>6.1}ms {:>6.0}%{}",
-                method,
-                class.name(),
-                budget.map_or("streamed".to_string(), |b| format!("{:.0}ms", b * 1000.0)),
-                p50.min * 1000.0,
-                p95.min * 1000.0,
-                p95.spread() * 100.0,
-                if over { "  OVER" } else { "" }
-            );
+        for row in method_rows(project) {
+            println!("{row}");
         }
     }
+}
+
+/// The report's row for each method `project` has figures for.
+fn method_rows(project: &ProjectRecord) -> Vec<String> {
+    let mut rows = Vec::new();
+    for &(method, class, _) in METHODS {
+        let limit = HARD_LIMITS
+            .iter()
+            .find_map(|&(limited, limit)| (limited == method).then_some(limit));
+        let stats = |label: &str| {
+            project
+                .figure(&format!("{label} {method}"))
+                .and_then(Figure::stats)
+        };
+        let (Some(p50), Some(p95)) = (stats("p50"), stats("p95")) else {
+            continue;
+        };
+        let budget = class.budget();
+        rows.push(format!(
+            "  {:<34} {:<26} {:>8} {:>6.1}ms {:>6.1}ms {:>6.0}%{}",
+            method,
+            class.name(),
+            budget.map_or("streamed".to_string(), |b| format!("{:.0}ms", b * 1000.0)),
+            p50.min * 1000.0,
+            p95.min * 1000.0,
+            p95.spread() * 100.0,
+            verdict(p95.min, budget, limit)
+        ));
+    }
+    rows
 }
 
 /// Up to `count` offsets of identifiers spread evenly through `text`.
@@ -712,6 +745,38 @@ mod tests {
         let samples = [5.0, 1.0, 3.0, 2.0, 4.0];
         assert_eq!(percentile(&samples, 0.5), 3.0);
         assert_eq!(percentile(&samples, 0.95), 5.0);
+    }
+
+    /// Hover's p95 between the warm target and the hard limit meets one and
+    /// misses the other; a method with no hard limit keeps one verdict.
+    #[test]
+    fn a_hover_row_gives_a_verdict_against_each_limit() {
+        let row = |p95: f64| {
+            let figures = ["textDocument/hover", "textDocument/definition"]
+                .iter()
+                .flat_map(|method| {
+                    [("p50", 0.010), ("p95", p95)].map(|(label, value)| {
+                        Figure::new(format!("{label} {method}"), Unit::Seconds, vec![value])
+                    })
+                })
+                .collect();
+            method_rows(&ProjectRecord {
+                name: "probe (java)".to_string(),
+                figures,
+            })
+        };
+
+        let between = row(0.070);
+        assert!(
+            between[0].ends_with("  OVER 50ms, within 100ms"),
+            "{between:?}"
+        );
+        assert!(between[1].ends_with("  OVER"), "{between:?}");
+        let fast = row(0.040);
+        assert!(fast[0].ends_with("  within 50ms, within 100ms"), "{fast:?}");
+        assert!(fast[1].ends_with('%'), "{fast:?}");
+        let slow = row(0.120);
+        assert!(slow[0].ends_with("  OVER 50ms, OVER 100ms"), "{slow:?}");
     }
 
     #[test]
