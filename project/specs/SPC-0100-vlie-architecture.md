@@ -118,6 +118,7 @@ graph TD
  LSP --> SVC
  LSP --> WSP
  LSP --> ANA
+ SVC --> CFG
  SVC --> INF
  SVC --> RES
  SVC --> HIR

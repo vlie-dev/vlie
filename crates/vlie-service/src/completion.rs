@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use rowan::{TextRange, TextSize};
+use rowan::{NodeOrToken, TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
@@ -1697,7 +1697,10 @@ fn locals<'db>(
         // A for-each variable has no node of its own, only its name.
         let node = match body.source_map.binding_map_back.get(binding) {
             Some(Some(ptr)) => ptr.to_node(root),
-            Some(None) | None => root.covering_element(name).into_node(),
+            Some(None) | None => match root.covering_element(name) {
+                NodeOrToken::Node(node) => Some(node),
+                NodeOrToken::Token(token) => token.parent(),
+            },
         };
         let Some(node) = node else {
             continue;

@@ -12,6 +12,7 @@ use super::lower_block;
 use super::lower_expr;
 use super::lower_local_var_decl;
 use super::lower_stmt_or_expr;
+use super::node_ident_range;
 use super::ptr_of;
 use crate::lower::annotations;
 use crate::lower::ctx::Introduced;
@@ -389,7 +390,7 @@ pub(super) fn lower_for_each_stmt<'db>(
             annotations: Box::new([]),
         },
         None,
-        name_node.as_ref().map(|n| n.text_range()),
+        name_node.as_ref().and_then(node_ident_range),
     );
     let binding_pat = ctx.alloc_pat(
         Pat::Bind {

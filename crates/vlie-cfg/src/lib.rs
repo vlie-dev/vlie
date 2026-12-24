@@ -24,6 +24,8 @@
 //!   SSA construction (φ placement + renaming) for sparse def-use analyses.
 //! - [`flow_diagnostics`] / [`file_flow_diagnostics`] — the Salsa queries
 //!   that report every flow diagnostic of a body and of a file.
+//! - [`not_effectively_final_locals`] — the Salsa query for the locals of a
+//!   Java body that something reassigns.
 
 mod bitset;
 mod builder;
@@ -33,6 +35,7 @@ mod dataflow;
 mod definite_assignment;
 mod dominators;
 mod dot;
+mod effective_finality;
 mod exhaustiveness;
 mod field_init;
 #[path = "flow_diagnostics.rs"]
@@ -53,6 +56,7 @@ pub use definite_assignment::{
     final_write_violations, graphs_with_lambdas, not_effectively_final, unassigned_at_exit,
 };
 pub use dominators::{DominanceFrontiers, Dominators};
+pub use effective_finality::not_effectively_final_locals;
 pub use exhaustiveness::expected_exhaustive_switches;
 pub use flow::{file_flow_diagnostics, flow_diagnostics, set_memo_capacity};
 pub use flow_body::FlowBody;

@@ -39,7 +39,7 @@ fn run_every_class(db: &TestDb, file: SourceFile, at: TextSize) -> [(&'static st
     vlie_service::highlights(db, &document, at);
     vlie_service::inlay_hints::inlay_hints(db, file, whole, Default::default());
     vlie_service::lenses::code_lenses(db, file);
-    vlie_service::semantic_tokens(db, &document);
+    vlie_service::semantic_tokens(db, &document, None);
     vlie_analysis::all_diagnostics(db, file);
     // Typing.
     vlie_service::completion(db, file, at);

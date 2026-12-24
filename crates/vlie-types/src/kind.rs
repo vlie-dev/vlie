@@ -480,11 +480,22 @@ impl<'db> Type<'db> {
     /// This type with `null` added, `T?`. A kind with one canonical
     /// nullability, such as `Error`, stays as it is.
     pub fn or_null(self, db: &'db dyn vlie_salsa::Db) -> Self {
+        self.with_top_nullability(db, Nullability::Nullable)
+    }
+
+    /// This type with `nullability` at its top level, its arguments as they
+    /// are. A kind that can't have that nullability, such as `Error` or a
+    /// primitive, stays as it is.
+    pub fn with_top_nullability(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        nullability: Nullability,
+    ) -> Self {
         let kind = self.kind(db);
-        if !Self::is_canonical(kind, Nullability::Nullable) {
+        if !Self::is_canonical(kind, nullability) {
             return self;
         }
-        Type::new(db, kind.clone(), Nullability::Nullable)
+        Type::new(db, kind.clone(), nullability)
     }
 
     /// This type, or for a capture the upper bound of the capture, repeated
