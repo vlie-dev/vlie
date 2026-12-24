@@ -84,7 +84,7 @@ states:
 | Field              | Value                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------- |
 | Implementation     | Implemented                                                                              |
-| Owning crate       | `crates/vlie-lsp`, served by `vlie lsp` (`src/main.rs`)                                  |
+| Owning crate       | `crates/vlie-lsp`, served by `vlie lsp` (`crates/vlied/src/main.rs`)                     |
 | Related boundaries | `crates/vlie-service` (IDE services), `crates/vlie-analysis` (diagnostics), `vlie-store` |
 
 `crates/vlie-lsp` implements the LSP 3.18.0 stdio server, its eight-layer Tower middleware stack, typed router, capability filter, position codec, document synchronization, request executor, background job runner, refresh dispatcher, debug requests, and handlers for every incoming LSP 3.18.0 message (`crates/vlie-lsp/tests/it/conformance.rs` has `PENDING = &[]`).

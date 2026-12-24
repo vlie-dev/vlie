@@ -65,6 +65,10 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Native artifact smoke test
 
+The release builds `vlie` without its `vlied` (`SPC-0750`), so the analysis
+commands of the probe below fail with the broken-installation error, and no
+release publishes.
+
 Every `build` leg runs the smoke test on its native architecture after PGO and
 BOLT where applicable, after macOS signing where configured, and before it
 uploads the binary. The Windows build legs exercise their unsigned binaries.
@@ -144,8 +148,8 @@ A native `build` leg never creates an archive. A Linux or macOS leg uploads its 
 `package` waits for every `build`, `sign-windows`, and `check-windows` job and runs `tools/package-server-archive.sh <platform> <version> <binary> <status-file> <dir> <rust-target>` on the exact bytes the native job checked. A `.tar.gz` holds `vlie` (mode `0755`, restored because an artifact download drops it) beside `LICENSE` and `THIRD-PARTY-NOTICES.txt`. A `win32` `.zip` holds `vlie.exe` beside the same files. The script also writes `<platform>.signing`, and `checksums` hashes the final archives. `verify-windows` and `verify-macos` open the assembled archives again on their own architectures before publication.
 
 `tools/server-notices.py` runs the pinned cargo-about generator against the locked
-server dependency graph for the release target. It renders full license texts
-and their crate names and versions. It also appends crate license, NOTICE, and
+dependency graph of `vlied`, which includes the `vlie` package, for the release
+target. It renders full license texts and their crate names and versions. It also appends crate license, NOTICE, and
 COPYRIGHT files, including those from vendored native libraries, and the notices
 and license texts under `grammars/`. It verifies that `about.toml` matches the
 license policy and crate exceptions in `deny.toml`. The CI dependency-policy job
@@ -182,7 +186,7 @@ Packaging and publishing constraints for these artifacts:
 
 `editors/vscode/scripts/package-local.ts` (`REQ-0962`, `REQ-0963`) builds an unpublished `.vsix` locally in one command without a server release or network access beyond already-installed dependencies:
 
-- **With `--server <path>`:** Executes `<path> version` and fails unless stdout matches `vlie <version>` for `package.json`'s `vlieVersion`, naming both versions on mismatch (`checkVersion`, `REQ-0963`). Refusing a version-mismatched `--server` binary preserves the invariant that a bundled binary always matches the extension's version (since `REQ-6000, REQ-6018` only warns on unbundled binaries); developers testing an ahead-of-version server use the fallback package with `vlie.server.path`. Maps the host `process.platform` / `process.arch` (using an `alpine-*` target when `/etc/alpine-release` exists) via `localPlatform`, copies the binary to `server/vlie` (or `server/vlie.exe`) with mode `0o755`, copies a nonempty adjacent `THIRD-PARTY-NOTICES.txt` into `server/` when present, or generates it offline for the platform’s Rust target using mise’s installed cargo-about and Python and cached Cargo dependencies, runs `scripts/check-package.ts`, and packages `vlie-<version>-<platform>-local.vsix`.
+- **With `--server <path>`:** Executes `<path> version` and fails unless stdout matches `vlie <version>` for `package.json`'s `vlieVersion`, naming both versions on mismatch (`checkVersion`, `REQ-0963`). Refusing a version-mismatched `--server` binary preserves the invariant that a bundled binary always matches the extension's version (since `REQ-6000, REQ-6018` only warns on unbundled binaries); developers testing an ahead-of-version server use the fallback package with `vlie.server.path`. Maps the host `process.platform` / `process.arch` (using an `alpine-*` target when `/etc/alpine-release` exists) via `localPlatform`, requires the engine `vlied` (or `vlied.exe`) in the binary's directory, copies the pair to `server/vlie` and `server/vlied` (with `.exe` on Windows) with mode `0o755`, copies a nonempty adjacent `THIRD-PARTY-NOTICES.txt` into `server/` when present, or generates it offline for the platform’s Rust target using mise’s installed cargo-about and Python and cached Cargo dependencies, runs `scripts/check-package.ts`, and packages `vlie-<version>-<platform>-local.vsix`.
 - **Without `--server`:** Removes `server/` and builds the fallback package `vlie-<version>-local.vsix`, which discovers `vlie` via `vlie.server.path` or `PATH`.
 - **Naming, cleanup, and isolation invariants:**
 - `-local` appears only in the output `.vsix` file name, never in `package.json`'s `version`, because VS Code and the Marketplace require plain `X.Y.Z` and changing the version would break the shared-version check (`REQ-6000, REQ-6018`).
@@ -220,6 +224,7 @@ A recipient verifies one download with `gh attestation verify <asset> --repo vli
 | Server notice generation fails                                                                              | Archive packaging exits before writing the archive (`REQ-0965`)                                            |
 | Server archive has missing or empty notices                                                                 | `scripts/package.ts` refuses to package that target (`REQ-0965`)                                           |
 | Local bundled server has an empty adjacent notice file, or offline generation fails when the file is absent | `scripts/package-local.ts` exits before packaging and clears the staged server (`REQ-0962`, `REQ-0965`)    |
+| Local `--server` binary has no `vlied` beside it                                                            | `scripts/package-local.ts` exits before packaging and names the missing path (`REQ-0962`)                  |
 | Local `--server` binary reports a different version or invalid output                                       | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`)                     |
 | Package contains `.jar`, JDK/JRE binary, or extension dependencies                                          | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                             |
 | Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded                   | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                                 |

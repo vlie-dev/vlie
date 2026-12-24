@@ -1037,7 +1037,7 @@ Analysis then never reaches the network, and a tag moved or a cache edited after
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/server/tests.rs, crates/vlie-workspace/src/extensions.rs, src/lib.rs]
+- tests: [crates/vlie-lsp/src/server/tests.rs, crates/vlie-workspace/src/extensions.rs, crates/vlied/src/lib.rs]
 
 When an extension can't be loaded, because its manifest is invalid, its API range excludes Vlie's, its content doesn't match the lock, two extensions claim its id or its `.star` file fails to evaluate, `vlie check`'s output and the language server's log MUST name the extension and the reason, while analysis goes on without it.
 

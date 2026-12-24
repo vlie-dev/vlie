@@ -1,0 +1,92 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The build script of both `vlie` and `vlied`. It sets `VLIE_BUILD_ID`, the
+//! identity `vlie` requires its sibling engine to share (`REQ-0768`):
+//! `<version>+<commit>.<profile>.store<format>`.
+//!
+//! The commit comes from `VLIE_BUILD_COMMIT` when set, else from the Git
+//! checkout. With neither, the build fails: two different source snapshots
+//! must never share an identity.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+#[path = "crates/vlie-store/src/format_version.rs"]
+mod format_version;
+
+/// Names the revision of a source tree that isn't a Git checkout.
+const COMMIT_VAR: &str = "VLIE_BUILD_COMMIT";
+
+fn main() -> ExitCode {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed={COMMIT_VAR}");
+    let stated = std::env::var(COMMIT_VAR)
+        .ok()
+        .map(|commit| commit.trim().to_owned())
+        .filter(|commit| !commit.is_empty());
+    let Some(commit) = stated.or_else(checked_out_commit) else {
+        println!(
+            "cargo:warning=no source revision: build in a Git checkout, \
+             or set {COMMIT_VAR} to the revision of this source tree"
+        );
+        return ExitCode::FAILURE;
+    };
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    let profile = profile().unwrap_or_else(|| "unknown".to_owned());
+    let format = format_version::STORE_FORMAT_VERSION;
+    println!("cargo:rustc-env=VLIE_BUILD_ID={version}+{commit}.{profile}.store{format}");
+    ExitCode::SUCCESS
+}
+
+/// The commit of `HEAD`, after telling Cargo which files move when it does.
+fn checked_out_commit() -> Option<String> {
+    let commit = git(&["rev-parse", "HEAD"])?;
+    // `HEAD` changes on a checkout. On a branch it only names a ref, and a
+    // commit moves the ref: a loose file, or a line of `packed-refs`. A ref
+    // that is packed has no file yet, so its directory is watched for the one
+    // the next commit writes. A `reftable` repository keeps both elsewhere.
+    watch_git_path("HEAD");
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        if let Some(path) = git_path(&branch)
+            && let Some(existing) = path.ancestors().find(|path| path.exists())
+        {
+            println!("cargo:rerun-if-changed={}", existing.display());
+        }
+        watch_git_path("packed-refs");
+    }
+    watch_git_path("reftable");
+    Some(commit)
+}
+
+fn git_path(name: &str) -> Option<PathBuf> {
+    git(&["rev-parse", "--git-path", name]).map(PathBuf::from)
+}
+
+/// Reruns the script when the repository's `name` changes. A missing path
+/// would rerun it on every build, so only a real one is named.
+fn watch_git_path(name: &str) {
+    if let Some(path) = git_path(name).filter(|path| path.exists()) {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+}
+
+/// The first line `git` prints for `args` in the package's directory, or
+/// `None` outside a repository.
+fn git(args: &[&str]) -> Option<String> {
+    let output = Command::new("git").args(args).output().ok()?;
+    let line = String::from_utf8(output.stdout).ok()?.trim().to_owned();
+    (output.status.success() && !line.is_empty()).then_some(line)
+}
+
+/// The Cargo profile's directory, such as `debug` or `dist`. `PROFILE` only
+/// tells `debug` from `release`, so the name comes from the directory above
+/// `build/` in `OUT_DIR`.
+fn profile() -> Option<String> {
+    let out = PathBuf::from(std::env::var_os("OUT_DIR")?);
+    let build = out
+        .ancestors()
+        .find(|path| path.file_name().is_some_and(|name| name == "build"))?;
+    let profile = build.parent().and_then(Path::file_name)?;
+    Some(profile.to_string_lossy().into_owned())
+}

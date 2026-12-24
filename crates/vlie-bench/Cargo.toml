@@ -15,7 +15,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-vlie = { path = "../.." }
+vlied = { path = "../vlied" }
 vlie-analysis = { path = "../vlie-analysis" }
 vlie-cfg = { path = "../vlie-cfg" }
 vlie-common = { path = "../vlie-common" }

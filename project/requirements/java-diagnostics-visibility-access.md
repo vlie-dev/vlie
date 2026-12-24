@@ -54,7 +54,7 @@ Because an array type's members belong to the scope of its element class (JLS 10
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/04-visibility-and-access, crates/vlie-testsuite/tests/diagnostics.rs, src/lib.rs]
+- tests: [tests/diagnostics/java/04-visibility-and-access, crates/vlie-testsuite/tests/diagnostics.rs, crates/vlied/src/lib.rs]
 
 When a single-type import resolves to a class indexed on the classpath whose class file, in the copy the importing compilation reads, fails to load because it is corrupt, truncated, or unreadable, the import-map builder MUST report J04005 CannotAccessClassFile.
 

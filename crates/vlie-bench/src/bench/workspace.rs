@@ -368,7 +368,7 @@ mod tests {
             assert!(out.join(root).is_dir());
             assert_eq!(module.compilations[0].source_roots, [root.as_str()]);
         }
-        let session = vlie::Session::open(&out, None, Some(1), |_| {}).unwrap();
+        let session = vlied::Session::open(&out, None, Some(1), |_| {}).unwrap();
         assert_eq!(session.files().len(), 5);
     }
 

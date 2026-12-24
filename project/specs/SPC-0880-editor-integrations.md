@@ -35,10 +35,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, Visual Studio Code extension (`editors/vscode/`, `SPC-0882`), Vim integration (`editors/vim/`, `SPC-0886`), Zed extension (`editors/zed/`, `SPC-0888`), and thin clients are implemented.                                                                                                                                                                   |
-| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `src/main.rs`, `grammars/`, `editors/vscode/`, `editors/neovim/`, `editors/zed/`, `.github/workflows/vscode.yml`, `.github/workflows/clients.yml`, `.github/workflows/zed.yml`, and `.github/workflows/grammars.yml`. |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, Visual Studio Code extension (`editors/vscode/`, `SPC-0882`), Vim integration (`editors/vim/`, `SPC-0886`), Zed extension (`editors/zed/`, `SPC-0888`), and thin clients are implemented.                                                                                                                                                                                |
+| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `crates/vlied/src/main.rs`, `grammars/`, `editors/vscode/`, `editors/neovim/`, `editors/zed/`, `.github/workflows/vscode.yml`, `.github/workflows/clients.yml`, `.github/workflows/zed.yml`, and `.github/workflows/grammars.yml`. |
 
 ## Scope
 
@@ -83,6 +83,8 @@ This specification defines the stable contract between `vlie lsp` and every edit
 ### Launching `vlie lsp`
 
 A plugin spawns `vlie lsp` over stdio (JSON-RPC on stdin/stdout; the log on stderr, except warnings and errors sent typed through `window/logMessage` while the client is attached). The working directory is irrelevant because roots arrive in `initialize`.
+
+`vlie` runs the server as the `vlied` in its own directory, so a binary a plugin launches, bundled, downloaded or on `PATH`, serves only with that sibling from the same build. A lone `vlie` exits `2` with a broken-installation error on stderr (`SPC-0750`).
 
 **Binary resolution order**:
 
@@ -179,7 +181,7 @@ Apart from `coc-vlie` and the Zed extension, each integration below starts `vlie
 ### Installed-client end-to-end checks
 
 The `client-e2e` jobs in `.github/workflows/vscode.yml` and
-`.github/workflows/clients.yml` build the release-profile server and run on
+`.github/workflows/clients.yml` build the release-profile `vlie` and `vlied` and run on
 Linux through the required CI workflow for pull requests and merge groups
 touching `editors/` or `crates/vlie-lsp/`, and on Linux, macOS, and Windows
 nightly. Manual dispatch selects a single runner, defaulting to Linux. Both
@@ -188,8 +190,8 @@ Each has a pinned Commons Lang dependency and one deliberate Java type mismatch.
 mise pins and the prepared local Maven repository. The Maven invocation is
 offline during the editor scenarios, and Gradle resolves offline from Maven Local.
 
-VS Code installs a local bundled VSIX in an isolated extension directory,
-accepts workspace trust and the first-sync explanation, and waits for
+VS Code installs a local VSIX that bundles both binaries in an isolated
+extension directory, accepts workspace trust and the first-sync explanation, and waits for
 successful sync progress. Neovim loads the shipped Lua client and its pinned
 nvim-lspconfig dependency, signals fixture trust, requests a sync, and waits
 for its successful progress end. The Neovim client omits the diagnostic pull

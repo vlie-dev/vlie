@@ -132,12 +132,12 @@ run = "cargo check --workspace --all-targets"
 description = "Type-check every target"
 
 [tasks.build]
-run = "cargo build --workspace --bin vlie"
-description = "Build a debug binary of vlie using the unified workspace feature set"
+run = "cargo build --workspace --bin vlie --bin vlied"
+description = "Build debug binaries of vlie and vlied using the unified workspace feature set"
 
 [tasks.build-release]
-run = "cargo build --release -p vlie"
-description = "Build a release binary of vlie"
+run = "cargo build --release -p vlie -p vlied"
+description = "Build release binaries of vlie and vlied"
 
 [tasks.test]
 run = [
@@ -257,7 +257,7 @@ description = "Regenerate check-corpus baselines from the current vlie check out
 [tasks.corpus-oracle]
 usage = 'arg "[project]" help="One check-corpus project by name; every Java corpus project, smallest first, when omitted"'
 run = [
-  "cargo build --release -p vlie -p vlie-oracle -p vlie-corpus",
+  "cargo build --release -p vlie -p vlied -p vlie-oracle -p vlie-corpus",
   'status=0; for dir in $(target/release/vlie-corpus check-corpus --list --language java ${usage_project:+--project "$usage_project"}); do target/release/vlie-oracle oracle --project "$dir" || status=1; done; exit $status',
 ]
 description = "Compare javac 25 with vlie check on each synced Java check-corpus project, one at a time, writing target/oracle/project/<name>/"
@@ -265,7 +265,7 @@ description = "Compare javac 25 with vlie check on each synced Java check-corpus
 [tasks.oracle-javac-examples]
 depends = ["corpus-download-java"]
 run = [
-  "cargo build --release -p vlie -p vlie-oracle",
+  "cargo build --release -p vlie -p vlied -p vlie-oracle",
   "target/release/vlie-oracle oracle --javac-examples tests/.cache/java/test/langtools/tools/javac/diags/examples --vlie target/release/vlie",
 ]
 description = "Compare javac 25 with vlie check on OpenJDK's javac diagnostic examples"
@@ -274,7 +274,7 @@ description = "Compare javac 25 with vlie check on OpenJDK's javac diagnostic ex
 depends = ["corpus-download-kotlin"]
 usage = 'arg "[suite]" help="Subset of Kotlin compiler tests: all (default), kotlin, or mixed"'
 run = [
-  "cargo build --release -p vlie -p vlie-oracle",
+  "cargo build --release -p vlie -p vlied -p vlie-oracle",
   'target/release/vlie-oracle oracle --kotlin-testdata --suite "${usage_suite:-all}" tests/.cache/kotlin/compiler/testData/diagnostics/tests tests/.cache/kotlin/compiler/testData/diagnostics/testsWithStdLib tests/.cache/kotlin/compiler/testData/diagnostics/testsWithJvmBackend --vlie target/release/vlie --out "target/oracle/kotlin-testdata-${usage_suite:-all}.json"',
 ]
 description = "Compare kotlinc with vlie check on upstream Kotlin compiler diagnostics (tests, testsWithStdLib, testsWithJvmBackend)"

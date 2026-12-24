@@ -108,7 +108,7 @@ A disk event whose content hash equals the stored content MUST NOT bump a Salsa 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/src/scanner.rs, crates/vlie-vfs/tests/change_pipeline.rs, crates/vlie-lsp/tests/it/lifecycle.rs, src/watch/session.rs]
+- tests: [crates/vlie-vfs/src/scanner.rs, crates/vlie-vfs/tests/change_pipeline.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlied/src/watch/session.rs]
 
 The VFS MUST detect file changes that the editor client does not report, including when the client lacks watched-file support.
 
@@ -218,7 +218,7 @@ The VFS change pipeline MUST debounce disk events with a configurable window and
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [src/lib.rs, src/watch/session.rs, crates/vlie-vfs/src/validate.rs, crates/vlie-vfs/tests/pipeline_ordering.rs, crates/vlie-workspace/tests/changes.rs, crates/vlie-lsp/src/disk_sync.rs, crates/vlie-lsp/tests/it/lifecycle.rs]
+- tests: [crates/vlied/src/lib.rs, crates/vlied/src/watch/session.rs, crates/vlie-vfs/src/validate.rs, crates/vlie-vfs/tests/pipeline_ordering.rs, crates/vlie-workspace/tests/changes.rs, crates/vlie-lsp/src/disk_sync.rs, crates/vlie-lsp/tests/it/lifecycle.rs]
 
 A change to a file on disk MUST propagate end to end to the corresponding Salsa input, whether reported by the native watcher, LSP `didChangeWatchedFiles`, or the background scanner.
 
@@ -238,7 +238,7 @@ The server SHOULD expose pipeline, cache, and query metrics through a custom LSP
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [src/main.rs]
+- tests: [crates/vlied/src/main.rs]
 
 Metrics collection MUST cost nothing when its feature flag is disabled.
 
@@ -278,7 +278,7 @@ Server startup MUST load the cache, start the watcher, run the background scan, 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [src/watch.rs, src/watch/session.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/watch.rs, crates/vlied/src/watch/session.rs, tests/it/smoke.rs, tests/it/windows_engine.rs]
 
 `vlie check --watch` MUST re-run on every file change and exit on Ctrl+C.
 
@@ -288,7 +288,7 @@ Server startup MUST load the cache, start the watcher, run the background scan, 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [src/watch/session.rs, crates/vlie-vfs/src/validate.rs, crates/vlie-workspace/tests/changes.rs, crates/vlie-lsp/src/disk_sync.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/watch/session.rs, crates/vlie-vfs/src/validate.rs, crates/vlie-workspace/tests/changes.rs, crates/vlie-lsp/src/disk_sync.rs, tests/it/smoke.rs]
 
 In watch mode, external file changes, additions, and deletions MUST update the workspace without a restart, indexing new files and removing deleted ones.
 

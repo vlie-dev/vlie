@@ -640,8 +640,8 @@ fn all_formats_are_deterministic_regardless_of_input_order() {
         OutputFormat::Sarif,
         OutputFormat::Agent,
     ] {
-        let out_a = fmt.render(&order_a, false, "0.0.1-test");
-        let out_b = fmt.render(&order_b, false, "0.0.1-test");
+        let out_a = render(fmt, &order_a, false, "0.0.1-test");
+        let out_b = render(fmt, &order_b, false, "0.0.1-test");
         assert_eq!(out_a, out_b, "format {fmt:?} must be byte-identical");
         if fmt != OutputFormat::Sarif {
             let pos_a = out_a
@@ -692,23 +692,23 @@ fn output_format_render_dispatches_to_the_matching_formatter() {
     let diagnostics = std::slice::from_ref(&d);
 
     assert_eq!(
-        OutputFormat::Text.render(diagnostics, false, "0.0.1-test"),
+        render(OutputFormat::Text, diagnostics, false, "0.0.1-test"),
         format_text(diagnostics, false)
     );
     assert_eq!(
-        OutputFormat::Compact.render(diagnostics, false, "0.0.1-test"),
+        render(OutputFormat::Compact, diagnostics, false, "0.0.1-test"),
         format_compact(diagnostics)
     );
     assert_eq!(
-        OutputFormat::Json.render(diagnostics, false, "0.0.1-test"),
+        render(OutputFormat::Json, diagnostics, false, "0.0.1-test"),
         format_json(diagnostics)
     );
     assert_eq!(
-        OutputFormat::Sarif.render(diagnostics, false, "0.0.1-test"),
+        render(OutputFormat::Sarif, diagnostics, false, "0.0.1-test"),
         format_sarif(diagnostics, "0.0.1-test")
     );
     assert_eq!(
-        OutputFormat::Agent.render(diagnostics, false, "0.0.1-test"),
+        render(OutputFormat::Agent, diagnostics, false, "0.0.1-test"),
         crate::agent::format_agent(diagnostics)
     );
 }
@@ -751,7 +751,7 @@ fn cli_formats_surface_partial_analysis() {
         OutputFormat::Sarif,
         OutputFormat::Agent,
     ] {
-        let rendered = format.render(std::slice::from_ref(&diagnostic), false, "0.0.0");
+        let rendered = render(format, std::slice::from_ref(&diagnostic), false, "0.0.0");
         assert!(rendered.contains("[partial analysis]"), "{rendered}");
         if matches!(format, OutputFormat::Agent) {
             let item: serde_json::Value = serde_json::from_str(&rendered).unwrap();

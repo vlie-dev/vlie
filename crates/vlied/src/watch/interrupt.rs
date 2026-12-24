@@ -101,7 +101,9 @@ mod windows {
         }
 
         pub(in crate::watch) fn is_interrupted(&self) -> bool {
-            INTERRUPTED.load(Ordering::SeqCst)
+            // The client's report covers an interrupt that arrived while the
+            // engine was starting.
+            INTERRUPTED.load(Ordering::SeqCst) || vlie::handoff::client_interrupted()
         }
     }
 

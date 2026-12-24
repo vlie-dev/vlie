@@ -3,14 +3,15 @@
 
 //! Diagnostic output formatters for `vlie check` — text, compact, JSON
 //! (NDJSON), and SARIF 2.1.0. Each formatter is a pure
-//! `&[FileDiagnostic] -> String` function; [`OutputFormat`] is the `--format`
-//! flag's value type and picks among them.
+//! `&[FileDiagnostic] -> String` function; [`render`] picks among
+//! them by the `--format` flag's [`OutputFormat`].
 //!
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use vlie::cli::OutputFormat;
 use vlie_common::{DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
 
@@ -261,40 +262,22 @@ fn severity_ansi_label(severity: Severity) -> &'static str {
     }
 }
 
-/// The output format `--format` selects.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
-#[clap(rename_all = "lower")]
-pub enum OutputFormat {
-    /// Human-readable terminal output (1-indexed, optional ANSI color).
-    #[value(help = None)]
-    Text,
-    /// Single-line 1-indexed format with no ANSI sequences (`REQ-3214`).
-    #[value(help = None)]
-    Compact,
-    /// Line-delimited JSON with 0-indexed LSP ranges (`REQ-3212`, `REQ-3213`).
-    #[value(help = None)]
-    Json,
-    /// Pretty-printed SARIF 2.1.0 document (`REQ-3228`).
-    #[value(help = None)]
-    Sarif,
-    /// Structured JSON format with CST/scope context (`REQ-3230`).
-    #[value(help = None)]
-    Agent,
-}
-
-impl OutputFormat {
-    /// Renders `diagnostics` in this format. `color` is consulted only by
-    /// [`Text`](OutputFormat::Text) — the caller decides whether stdout is a
-    /// TTY. `tool_version` is embedded in the SARIF `tool.driver.version`
-    /// field and ignored by the other formats.
-    pub fn render(self, diagnostics: &[FileDiagnostic], color: bool, tool_version: &str) -> String {
-        match self {
-            OutputFormat::Text => format_text(diagnostics, color),
-            OutputFormat::Compact => format_compact(diagnostics),
-            OutputFormat::Json => format_json(diagnostics),
-            OutputFormat::Sarif => format_sarif(diagnostics, tool_version),
-            OutputFormat::Agent => crate::agent::format_agent(diagnostics),
-        }
+/// Renders `diagnostics` in `format`. `color` is consulted only by
+/// [`Text`](OutputFormat::Text) — the caller decides whether stdout is a
+/// TTY. `tool_version` is embedded in the SARIF `tool.driver.version`
+/// field and ignored by the other formats.
+pub fn render(
+    format: OutputFormat,
+    diagnostics: &[FileDiagnostic],
+    color: bool,
+    tool_version: &str,
+) -> String {
+    match format {
+        OutputFormat::Text => format_text(diagnostics, color),
+        OutputFormat::Compact => format_compact(diagnostics),
+        OutputFormat::Json => format_json(diagnostics),
+        OutputFormat::Sarif => format_sarif(diagnostics, tool_version),
+        OutputFormat::Agent => crate::agent::format_agent(diagnostics),
     }
 }
 

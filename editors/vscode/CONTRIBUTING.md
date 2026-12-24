@@ -9,7 +9,7 @@ Nothing is published.
    at the version in this repository's `package.json`:
 
    ```sh
-   cargo build --locked --profile dist -p vlie
+   cargo build --locked --profile dist -p vlie -p vlied
    ```
 
 2. From the server checkout, install the pinned notice tools and cache the
@@ -22,7 +22,7 @@ Nothing is published.
 
    An extracted release binary can use the notice file supplied alongside it.
 
-3. Build the package with that binary inside:
+3. Build the package with `vlie` and the `vlied` beside it inside:
 
    ```sh
    npm run package:local -- --server <vlie checkout>/target/dist/vlie
@@ -30,8 +30,9 @@ Nothing is published.
 
    This command generates missing notices offline using the installed tools.
    The command stops if the binary's `vlie version` isn't this extension's
-   version. Without `--server`, it builds a package with no server, which
-   finds `vlie` on `PATH` or through the `vlie.server.path` setting.
+   version, or if `vlied` is missing. Without `--server`, it builds a package
+   with no server, which finds `vlie` on `PATH` or through the
+   `vlie.server.path` setting.
 
 4. Install the package it wrote, such as:
 

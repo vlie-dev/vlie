@@ -35,10 +35,10 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                             |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| State         | **Live**                                                                                                                          |
-| Owning crates | `vlie-corpus` (`src/corpus/`), `vlie-common` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`src/main.rs` forwarder) |
+| Field         | Value                                                                                                                                          |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | **Live**                                                                                                                                       |
+| Owning crates | `vlie-corpus` (`src/corpus/`), `vlie-common` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/vlied/src/main.rs` forwarder) |
 
 `cargo xtask corpus` (`download`, `dump`, `check`, `compare`, and `toolchains`), pinned upstream tarball fetching, multi-file unit extraction, parallel parse/syntax/round-trip/structural/HIR checking, `tests/corpus-allowlist.json`, the offline `javac` parse-only manifest (`tests/corpus-javac-manifest.json`) with its false-positive, false-negative, and error-position comparison, and `schema_version: 4` JSON reporting are implemented.
 

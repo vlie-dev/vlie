@@ -39,10 +39,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `text`, `compact`, `json`, `sarif`, and `agent` are implemented and wired to `--format` / `-f`.                                                                                                                                                                       |
-| Owning modules | Root `vlie` package: `src/output.rs` (`OutputFormat`, `format_text`, `format_compact`, `format_json`, `format_sarif`), `src/agent.rs` (`format_agent`), `src/lib.rs` (`FileDiagnostic`, `merge_views`, `relativize`, `compilation_reports_with_class_files`), and `src/main.rs`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `text`, `compact`, `json`, `sarif`, and `agent` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                    |
+| Owning modules | Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/vlied`: `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `merge_views`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
 
 ## Scope
 
@@ -57,7 +57,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ## Behaviour
 
-Every formatter is a pure `&[FileDiagnostic] -> String` function dispatched through `vlie::output::OutputFormat::render` (`src/output.rs`), selectable via the global `--format` / `-f` option in both single-pass and `--watch` modes (`REQ-8869`, `REQ-3230`), and optionally written to a file via `vlie check --output <FILE>` (`-o`).
+Every formatter is a pure `&[FileDiagnostic] -> String` function dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on `OutputFormat` (`src/cli.rs`), selectable via the global `--format` / `-f` option in both single-pass and `--watch` modes (`REQ-8869`, `REQ-3230`), and optionally written to a file via `vlie check --output <FILE>` (`-o`).
 
 | Format    | Encoding                            | Indexing                    | Use case                                          |
 | --------- | ----------------------------------- | --------------------------- | ------------------------------------------------- |
@@ -70,13 +70,13 @@ Every formatter is a pure `&[FileDiagnostic] -> String` function dispatched thro
 ### Cross-format invariants
 
 - **Stdout discipline (`REQ-9501`)**: Machine-readable formats (`compact`, `json`, `sarif`, `agent`) stay pipeable into downstream tools without status text corrupting stdout. `vlie check` (both single-pass and `--watch`) writes only the selected format's payload to stdout (or to `<FILE>` when `--output <FILE>` is passed, leaving stdout empty, and plain unless `--color always` is given) and sends every status, progress, warning, timing, worker-count, and summary line (`No issues found.` / `N diagnostic(s) found.`) to stderr. Passing `--quiet` / `-q` suppresses non-error progress, timing, worker-count, and summary lines on stderr while preserving errors on stderr and diagnostic output on stdout or `--output`. Every output format is a pure formatter over diagnostics whose rendered payload alone goes to stdout (or `--output`). Redirecting stdout to a file under the default `text` format omits the summary line, which callers read from stderr.
-- **Severity vocabulary**: All formats share the four-level LSP vocabulary `error`, `warning`, `information`, and `hint` (`severity_plain_label` in `src/output.rs`), matching `.vlie.toml` and `--min-severity` / `--fail-on` (`SPC-0230`). Each `FileDiagnostic` carries its effective configured severity; diagnostics disabled by config or below `--min-severity` are dropped before formatting.
-- **Determinism and ordering (`REQ-3216`)**: No timestamps are emitted. Both `locate_all` (`src/output.rs`) and `format_agent` (`src/agent.rs`) resolve byte offsets through `vlie_parser::LineIndex` (`line_col` + `to_utf16_col`) and sort diagnostics by `(path, start_line, start_col, code)` with ties broken by `(end_line, end_col, message, module)`. Global deterministic sorting buffers all diagnostics before printing so no format streams; a streaming format must explicitly give up global sort order.
-- **Project-relative paths (`REQ-3217`)**: `relativize` (`src/lib.rs`) preserves `<stdin>` verbatim and strips the canonicalized `project_root` prefix from each file path (falling back to the full path if outside the root). `compact`, `json`, `sarif`, and `agent` normalize backslashes to `/`.
-- **Column unit (`REQ-3213`, `REQ-3214`)**: All formatters convert line byte offsets from `LineIndex::line_col` to **UTF-16 code units** via `LineIndex::to_utf16_col` (`line_col_utf16` in `src/output.rs`), matching the LSP convention on both ASCII and non-ASCII source (including multi-byte BMP characters and non-BMP surrogate pairs). `json` and `agent` emit 0-indexed line and UTF-16 `character` values (including `reportedAt` and `relatedInformation`); `text`, `compact`, and `sarif` emit 1-indexed line and UTF-16 column values. CST spans inside `agent` (`partial_ast`, `enclosing_scope`, `recovery`) remain `[start, end]` UTF-8 byte offsets.
-- **Multi-compilation views**: When a file belongs to multiple compilations (such as a Kotlin Multiplatform common source set), `merge_views` (`src/lib.rs`) reports a diagnostic present in every view once as-is, and appends ` [only in <sorted, comma-separated names>]` to the message when only a subset of views report it (`labelled_message` in `src/output.rs`). Every format carries this suffix in its message field.
+- **Severity vocabulary**: All formats share the four-level LSP vocabulary `error`, `warning`, `information`, and `hint` (`severity_plain_label` in `crates/vlied/src/output.rs`), matching `.vlie.toml` and `--min-severity` / `--fail-on` (`SPC-0230`). Each `FileDiagnostic` carries its effective configured severity; diagnostics disabled by config or below `--min-severity` are dropped before formatting.
+- **Determinism and ordering (`REQ-3216`)**: No timestamps are emitted. Both `locate_all` (`crates/vlied/src/output.rs`) and `format_agent` (`crates/vlied/src/agent.rs`) resolve byte offsets through `vlie_parser::LineIndex` (`line_col` + `to_utf16_col`) and sort diagnostics by `(path, start_line, start_col, code)` with ties broken by `(end_line, end_col, message, module)`. Global deterministic sorting buffers all diagnostics before printing so no format streams; a streaming format must explicitly give up global sort order.
+- **Project-relative paths (`REQ-3217`)**: `relativize` (`crates/vlied/src/lib.rs`) preserves `<stdin>` verbatim and strips the canonicalized `project_root` prefix from each file path (falling back to the full path if outside the root). `compact`, `json`, `sarif`, and `agent` normalize backslashes to `/`.
+- **Column unit (`REQ-3213`, `REQ-3214`)**: All formatters convert line byte offsets from `LineIndex::line_col` to **UTF-16 code units** via `LineIndex::to_utf16_col` (`line_col_utf16` in `crates/vlied/src/output.rs`), matching the LSP convention on both ASCII and non-ASCII source (including multi-byte BMP characters and non-BMP surrogate pairs). `json` and `agent` emit 0-indexed line and UTF-16 `character` values (including `reportedAt` and `relatedInformation`); `text`, `compact`, and `sarif` emit 1-indexed line and UTF-16 column values. CST spans inside `agent` (`partial_ast`, `enclosing_scope`, `recovery`) remain `[start, end]` UTF-8 byte offsets.
+- **Multi-compilation views**: When a file belongs to multiple compilations (such as a Kotlin Multiplatform common source set), `merge_views` (`crates/vlied/src/lib.rs`) reports a diagnostic present in every view once as-is, and appends ` [only in <sorted, comma-separated names>]` to the message when only a subset of views report it (`labelled_message` in `crates/vlied/src/output.rs`). Every format carries this suffix in its message field.
 - **Compilation-level diagnostics (`REQ-9996`)**: A diagnostic belonging to a build module's compilation as a whole (such as `-Werror`'s `J33002`, option/class-file checks, or classpath configuration advisories `J33061`–`J33062`) carries `module: Some(<name>)`, uses the module's build descriptor as `path` (or `.vlie/project.json` when no build file exists; module `"default"` when unowned), and has an empty range at `0:0`. Root-owned configuration advisories use the workspace root descriptor and its owner key when available. `vlie check` evaluates `-Werror` over the diagnostics of the analyzed file set.
-- **Schema stability (`REQ-3212`, `REQ-8860`)**: Machine-readable formats (`compact`, `json`, `sarif`, `agent`) keep their schemas stable across minor versions, guarded by exact field-key snapshot tests in `src/output/tests.rs` and `src/agent.rs`.
+- **Schema stability (`REQ-3212`, `REQ-8860`)**: Machine-readable formats (`compact`, `json`, `sarif`, `agent`) keep their schemas stable across minor versions, guarded by exact field-key snapshot tests in `crates/vlied/src/output/tests.rs` and `crates/vlied/src/agent.rs`.
 
 ### `text` (default)
 
@@ -96,7 +96,7 @@ src/Foo.java:12:5:12:8: error: J06004: Cannot find symbol 'bar'
 pom.xml:1:1:1:1: error: J33002: Warnings found and -Werror specified [module :app]
 ```
 
-One plain-text line per diagnostic (`format_compact` in `src/output.rs`, `REQ-3214`):
+One plain-text line per diagnostic (`format_compact` in `crates/vlied/src/output.rs`, `REQ-3214`):
 
 - Shape: `file:startLine:startCol:endLine:endCol: severity: code: message` with 1-indexed line and UTF-16 column positions, `/` path separators, and zero ANSI escape sequences.
 - Compilation-level diagnostics keep the same 8-field shape at `1:1:1:1` and append ` [module <name>]` to the message (`REQ-9996`).
@@ -104,7 +104,7 @@ One plain-text line per diagnostic (`format_compact` in `src/output.rs`, `REQ-32
 
 ### `json` (NDJSON)
 
-One compact JSON object per line (`format_json` in `src/output.rs`):
+One compact JSON object per line (`format_json` in `crates/vlied/src/output.rs`):
 
 ```json
 {
@@ -143,17 +143,17 @@ retains or omits each pair as a unit (`REQ-0746`, `SPC-0750`).
 
 ### `sarif` (SARIF 2.1.0)
 
-One pretty-printed SARIF 2.1.0 JSON document (`format_sarif` in `src/output.rs`, `REQ-3228`):
+One pretty-printed SARIF 2.1.0 JSON document (`format_sarif` in `crates/vlied/src/output.rs`, `REQ-3228`):
 
 - Top-level fields: `$schema` (`https://json.schemastore.org/sarif-2.1.0.json`), `version` (`"2.1.0"`), and a single entry in `runs`.
 - `runs[0].tool.driver`: `name: "vlie"`, `version` from `vlie::version`, and `rules` deduplicated and sorted by `code`. Each rule carries `id`, `name`, `shortDescription.text` (reusing `name`), `defaultConfiguration.level`, and `helpUri` (`https://vlie.dev/diagnostics/<code>`).
 - `runs[0].results`: one entry per diagnostic with `ruleId`, `resultId` (16 lowercase hex digits computed with `xxhash_rust::xxh3::Xxh3` over length-framed `/`-normalized path bytes, little-endian 0-indexed `start_line`/`start_col`/`end_line`/`end_col`, and length-framed `code` bytes, stable across Rust versions and operating systems, `REQ-3216`), `level`, `message.text`, `properties.tags`, `relatedLocations` (each with 0-based `id`, `message.text`, and 1-indexed `physicalLocation`), and `locations[0].physicalLocation` (1-indexed `startLine`, `startColumn`, `endLine`, `endColumn`). Compilation-level diagnostics do not carry a `module` property in SARIF results.
 - Severity mapping (`REQ-3228`): `error` → `"error"`, `warning` → `"warning"`, and both `information` and `hint` → `"note"`.
-- **Structural verification**: SARIF 2.1.0 output is validated structurally by parsing with `serde_json` and pinning exact object field sets in `src/output/tests.rs` and `tests/it/smoke.rs` (asserting on `$schema`, `version`, deduplicated `rules`, `ruleId`, `resultId`, `level`, `message`, `tags`, `relatedLocations`, and 1-indexed `locations`) rather than validating against a vendored SARIF JSON Schema via a `jsonschema` crate, avoiding an extra workspace dependency solely for tests. Because structural tests guard only explicitly asserted fields, they can miss schema violations outside those fields (such as the non-standard `resultId` property and 0-based `relatedLocations[].id`). Adopt full SARIF JSON Schema validation if a SARIF consumer (such as GitHub Code Scanning) rejects a log accepted by structural tests, or if the workspace gains a JSON Schema validator dependency for another reason.
+- **Structural verification**: SARIF 2.1.0 output is validated structurally by parsing with `serde_json` and pinning exact object field sets in `crates/vlied/src/output/tests.rs` and `tests/it/smoke.rs` (asserting on `$schema`, `version`, deduplicated `rules`, `ruleId`, `resultId`, `level`, `message`, `tags`, `relatedLocations`, and 1-indexed `locations`) rather than validating against a vendored SARIF JSON Schema via a `jsonschema` crate, avoiding an extra workspace dependency solely for tests. The structural tests guard only the fields they assert, so they do not cover the schema outside them, such as the non-standard `resultId` property and the 0-based `relatedLocations[].id`.
 
 ### `agent` (NDJSON, schema version 1)
 
-One compact JSON object per line (`format_agent` in `src/agent.rs`, `REQ-3230`, `REQ-3218`). Context extraction runs strictly inside `format_agent` by re-parsing `FileDiagnostic::source` for files with complete reports once per call (cached by path and source fingerprint) with `ParseMode::Full`, imposing zero runtime or memory cost when other formats are requested (`REQ-8879`).
+One compact JSON object per line (`format_agent` in `crates/vlied/src/agent.rs`, `REQ-3230`, `REQ-3218`). Context extraction runs strictly inside `format_agent` by re-parsing `FileDiagnostic::source` for files with complete reports once per call (cached by path and source fingerprint) with `ParseMode::Full`, imposing zero runtime or memory cost when other formats are requested (`REQ-8879`).
 
 When a Maven or Gradle build has no model and the workspace is untrusted,
 stderr carries one JSON record with `schema_version` (`1`), `kind`

@@ -60,7 +60,7 @@ An editor highlights the range, so a range on one point or on the wrong token se
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, src/lib.rs]
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlied/src/lib.rs]
 
 Vlie MUST report an Error at each Java reference to a classpath class whose class file is malformed or has a major version that `javac` for the compilation's compiling Java Development Kit (JDK) rejects. The compiling JDK is the toolchain JDK configured by the build for the compilation, or else the JDK Vlie detects; a JDK of feature version `N` accepts class-file major versions up to `N + 44`, and `N + 45` only without the preview minor version.
 
@@ -729,7 +729,7 @@ A dependency the build resolves and sync drops turns every use of it into an unr
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs, crates/vlie-project/src/sync/maven.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-workspace/tests/changes.rs, src/watch/session.rs]
+- tests: [crates/vlie-analysis/src/lib.rs, crates/vlie-project/src/sync/maven.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-workspace/tests/changes.rs, crates/vlied/src/watch/session.rs]
 
 `vlie check` MUST NOT report an Error-severity diagnostic on a file that no module of the project's default build compiles, such as a module only listed in an inactive profile or a test-input file under a resources directory.
 
@@ -865,7 +865,7 @@ An unreported `IOException`, a class implementing a sealed interface it isn't pe
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlie-common/src/version.rs, crates/vlie-workspace/src/bootstrap.rs, src/lib.rs]
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlie-common/src/version.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/lib.rs]
 
 For a module whose release is N, Vlie MUST read the JDK's classes and each multi-release jar's entries as `javac --release N` selects them: the JDK's API at release N, and a jar's highest versioned entry at or below N.
 

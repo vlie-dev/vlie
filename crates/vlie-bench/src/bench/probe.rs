@@ -116,12 +116,12 @@ pub(crate) fn benchmark_binary(root: &Path) -> Result<(PathBuf, &'static str)> {
         eprintln!(
             "warning: measuring the `release` binary — it is built for fast \
              iteration, not for speed.\n         For a quotable figure: cargo build \
-             --profile dist --bin vlie"
+             --profile dist -p vlie -p vlied"
         );
         return Ok((release, "release"));
     }
     bail!(
-        "no vlie binary found at {} or {}\nbuild one first: cargo build --profile dist --bin vlie",
+        "no vlie binary found at {} or {}\nbuild one first: cargo build --profile dist -p vlie -p vlied",
         dist.display(),
         release.display()
     )

@@ -171,7 +171,7 @@ refusal reasons and rejection of unknown keys on input seeded by the bundled man
 
 ### Discovery and activation
 
-`vlie_workspace::extensions::collect_extensions` and `apply_extensions` build the `ExtensionSet` Salsa input for both `vlie check` (`src/lib.rs`) and `vlie lsp` (`crates/vlie-lsp/src/server.rs`):
+`vlie_workspace::extensions::collect_extensions` and `apply_extensions` build the `ExtensionSet` Salsa input for both `vlie check` (`crates/vlied/src/lib.rs`) and `vlie lsp` (`crates/vlie-lsp/src/server.rs`):
 
 | Source         | Location                                         | Loading                                                                    |
 | -------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |

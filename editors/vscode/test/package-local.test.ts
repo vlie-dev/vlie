@@ -70,13 +70,16 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
   const run = (args: string[], env = process.env) =>
     spawnSync("node", ["scripts/package-local.ts", ...args], { cwd: root, encoding: "utf8", env });
 
-  const stageServer = (out: string) => {
+  const stageServer = (out: string, { engine = true } = {}) => {
     const fixtures = join(out, "test", "fixtures");
     mkdirSync(fixtures, { recursive: true });
     writeFileSync(join(out, "package.json"), JSON.stringify({ vlieVersion }));
     const server = join(fixtures, "stub-vlie.cjs");
     copyFileSync(join(root, "test/fixtures/stub-vlie.cjs"), server);
     chmodSync(server, 0o755);
+    if (engine) {
+      writeFileSync(join(fixtures, "vlied"), "engine\n");
+    }
     return { server, notices: join(fixtures, "THIRD-PARTY-NOTICES.txt") };
   };
 
@@ -92,6 +95,7 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     );
     const listing = execFileSync("unzip", ["-Z", join(out, name)], { encoding: "utf8" });
     expect(listing).toMatch(/-rwx.* extension\/server\/vlie\n/);
+    expect(listing).toMatch(/-rwx.* extension\/server\/vlied\n/);
     const notices = execFileSync(
       "unzip",
       ["-p", join(out, name), "extension/server/THIRD-PARTY-NOTICES.txt"],
@@ -100,6 +104,15 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     expect(notices).toBe("fixture notices\n");
     expect(existsSync(join(root, "server"))).toBe(false);
   }, 120_000);
+
+  it("stops before packaging when the binary has no vlied beside it", () => {
+    const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
+    const { server } = stageServer(out, { engine: false });
+    const result = run(["--server", server, "--out", out]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/vlied is missing/);
+    expect(existsSync(join(root, "server"))).toBe(false);
+  }, 60_000);
 
   it("builds the fallback package with no server when given no binary", () => {
     const out = mkdtempSync(join(tmpdir(), "vlie-local-"));

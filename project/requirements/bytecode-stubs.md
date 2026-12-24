@@ -112,7 +112,7 @@ Support for directory classpath entries MUST NOT add a per-entry `stat` to a cla
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/jar.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-workspace/src/bootstrap.rs, src/lib.rs, tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
+- tests: [crates/vlie-stubs/src/jar.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/lib.rs, tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
 
 For an archive declaring `Multi-Release: true` in its main manifest section, stub loading MUST select each class's highest versioned entry from 9 through the requesting compilation's `--release` or, without it, compiling JDK feature version. If no such entry exists it MUST use the base entry when present. A compilation MUST NOT see another compilation's higher version. Plain archives and class directories MUST share one index across releases.
 

@@ -445,7 +445,7 @@ When a synced workspace's build files have not changed (or the caller passes `--
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [src/fmt.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/fmt.rs, tests/it/smoke.rs]
 
 On `vlie lsp`, `vlie check`, and `vlie fmt` startup, and after `vlie sync`, the Salsa workspace MUST be populated with every Java and Kotlin source file of the detected project.
 

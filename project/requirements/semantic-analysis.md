@@ -472,7 +472,7 @@ Generated source files under a build output directory, such as `target/generated
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, src/lib.rs, tests/it/smoke.rs, tests/diagnostics/java/50-unused-code/GeneratedSourceKeepsErrorsDropsLints.java, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/GeneratedSourceKeepsErrorsDropsLints.kt]
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlied/src/lib.rs, tests/it/smoke.rs, tests/diagnostics/java/50-unused-code/GeneratedSourceKeepsErrorsDropsLints.java, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/GeneratedSourceKeepsErrorsDropsLints.kt]
 
 The analyzer MUST report compilation errors in generated source files regardless of configuration.
 
@@ -482,7 +482,7 @@ The analyzer MUST report compilation errors in generated source files regardless
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-project/src/config.rs, src/lib.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-project/src/config.rs, crates/vlied/src/lib.rs, crates/vlie-lsp/tests/it/session.rs]
 
 Configurable diagnostics (lints and warnings) on generated source files MUST be controlled by a setting that is off by default.
 
@@ -1304,7 +1304,7 @@ Evaluate all five check probes in `SPC-0830` at the default worker count and at 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-analysis/src/lib.rs, src/output/tests.rs]
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-analysis/src/lib.rs, crates/vlied/src/output/tests.rs]
 
 Two `vlie check` runs on an unchanged tree at the same worker count MUST report identical diagnostics.
 
@@ -1349,7 +1349,7 @@ Editors commonly request semantic tokens for only the visible viewport, so omitt
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver/unit.rs, crates/vlie-analysis/src/driver/longest_first.rs, crates/vlie-lsp/src/delivery.rs, src/main.rs]
+- tests: [crates/vlie-analysis/src/driver/unit.rs, crates/vlie-analysis/src/driver/longest_first.rs, crates/vlie-lsp/src/delivery.rs, crates/vlied/src/main.rs]
 
 When the analysis of one unit panics, the driver MUST report an internal-error diagnostic for the unit that panicked and keep every other unit's results.
 
@@ -1385,7 +1385,7 @@ One file compiled twice can be correct for one target and wrong for another. A d
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-corpus/tests/cli.rs, tests/it/smoke.rs, src/main.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-corpus/tests/cli.rs, tests/it/smoke.rs, crates/vlied/src/main.rs]
 
 Every thread that runs analysis, in `vlie check` and in the LSP server alike, MUST be created with a stack size set in MiB by the process's `VLIE_STACK_SIZE` environment variable, defaulting to 256 MiB when the variable is unset.
 

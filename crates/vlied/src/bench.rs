@@ -17,6 +17,7 @@
 //! needs the binary built with `--features alloc-stats`; without it the
 //! counter is absent and the report says so.
 
+use std::io::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,6 +28,8 @@ use vlie_common::{FileId, SyntaxKind};
 use vlie_parser::{SyntaxNode, TextEdit};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_vfs::Vfs;
+
+use crate::streams::report;
 
 // REQ-3903 and REQ-3904 define the strict startup thresholds at this size.
 const STARTUP_TARGET_FILES: usize = 50_000;
@@ -130,7 +133,7 @@ pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io:
     reset_caches(&project_dir, &library_cache)?;
     let mut timings = Vec::with_capacity(runs);
     for run in 0..runs.max(1) {
-        eprintln!("run {}/{}...", run + 1, runs.max(1));
+        report(format_args!("run {}/{}...", run + 1, runs.max(1)));
         match spawn_child(&exe, &project_dir, &library_cache, "timings", sample)? {
             ChildReport::Timings(measured) => timings.push(*measured),
             ChildReport::Retained { .. } => return Err(unexpected_child()),
@@ -140,8 +143,8 @@ pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io:
         ChildReport::Retained { queries } => queries,
         ChildReport::Timings(_) => return Err(unexpected_child()),
     };
-    eprint!("{}", render_report(&timings, retained.as_deref()));
-    Ok(())
+    let report = render_report(&timings, retained.as_deref());
+    std::io::stderr().write_all(report.as_bytes())
 }
 
 fn reset_caches(project_dir: &Path, library_cache: &Path) -> std::io::Result<()> {
@@ -182,8 +185,7 @@ pub fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Resu
         }
     };
     let line = serde_json::to_string(&report).map_err(std::io::Error::other)?;
-    println!("{line}");
-    Ok(())
+    writeln!(std::io::stdout(), "{line}")
 }
 
 fn spawn_child(
@@ -195,7 +197,7 @@ fn spawn_child(
 ) -> std::io::Result<ChildReport> {
     let output = std::process::Command::new(exe)
         .env("XDG_CACHE_HOME", library_cache)
-        .args(["bench", "workspace"])
+        .args(["--oneshot", "bench", "workspace"])
         .arg(project_dir)
         .args(["--child", mode, "--sample", &sample.to_string()])
         .stderr(std::process::Stdio::inherit())
@@ -228,7 +230,7 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
     }
     let files = sources(&db, &report.files_indexed);
     // Later runs can index unchanged files from the store without parsing them.
-    let store = vlie::open_store(project_dir)
+    let store = vlied::open_store(project_dir)
         .ok_or_else(|| std::io::Error::other("benchmark workspace store unavailable"))?;
     vlie_def::persist::load(&mut db, &store, &files, &vlie_service::workspace_indexes());
     vlie_def::workspace_type_index(&db);

@@ -163,12 +163,12 @@ No code path names a specific server (`REQ-3970`). Every server — including Vl
 
 Committed server descriptions (`crates/vlie-bench/servers/`):
 
-| ID                     | Server                                      | Pinned version      | License      | Import                | Persists state                                                                      |
-| ---------------------- | ------------------------------------------- | ------------------- | ------------ | --------------------- | ----------------------------------------------------------------------------------- |
-| `vlie`                 | Vlie (`cargo build --profile dist -p vlie`) | `workspace`         | `Apache-2.0` | `model` (`vlie sync`) | Yes (`XDG_CACHE_HOME={state}/cache`, `{project}/.vlie/cache`)                       |
-| `jdtls`                | Eclipse JDT LS                              | `1.63.0`            | `EPL-2.0`    | `self`                | Yes (`{state}`, `{project}/**/.project`, `.classpath`, `.settings`, `.factorypath`) |
-| `nbcode`               | Apache NetBeans `nbcode`                    | `31.0.1`            | `Apache-2.0` | `self`                | Yes (`{state}`)                                                                     |
-| `java-language-server` | `java-language-server`                      | `0.2.49+58daaa29a0` | `MIT`        | `self`                | No (`persists = false`)                                                             |
+| ID                     | Server                                               | Pinned version      | License      | Import                | Persists state                                                                      |
+| ---------------------- | ---------------------------------------------------- | ------------------- | ------------ | --------------------- | ----------------------------------------------------------------------------------- |
+| `vlie`                 | Vlie (`cargo build --profile dist -p vlie -p vlied`) | `workspace`         | `Apache-2.0` | `model` (`vlie sync`) | Yes (`XDG_CACHE_HOME={state}/cache`, `{project}/.vlie/cache`)                       |
+| `jdtls`                | Eclipse JDT LS                                       | `1.63.0`            | `EPL-2.0`    | `self`                | Yes (`{state}`, `{project}/**/.project`, `.classpath`, `.settings`, `.factorypath`) |
+| `nbcode`               | Apache NetBeans `nbcode`                             | `31.0.1`            | `Apache-2.0` | `self`                | Yes (`{state}`)                                                                     |
+| `java-language-server` | `java-language-server`                               | `0.2.49+58daaa29a0` | `MIT`        | `self`                | No (`persists = false`)                                                             |
 
 Installation (`crates/vlie-bench/src/install.rs`) runs before any measurement clock starts (`REQ-3971`, `REQ-3973`):
 
