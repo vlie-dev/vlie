@@ -5,9 +5,26 @@
 
 use serde_json::{Value, json};
 
-use super::{ActionSession, start};
+use super::{ActionSession, TestClient, deadline, start};
 
 const PUBLISH: &str = "textDocument/publishDiagnostics";
+
+/// Source reports retain their ordering even when a pending platform
+/// advisory is published independently on the project descriptor.
+async fn next_source_publish(client: &mut TestClient, descriptor: &str) -> Value {
+    let until = deadline();
+    loop {
+        let published = client.notification_by(PUBLISH, until).await;
+        if published["params"]["uri"] != descriptor {
+            return published;
+        }
+        assert!(published["params"]["version"].is_null(), "{published}");
+        let diagnostics = published["params"]["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{published}");
+        assert_eq!(diagnostics[0]["code"], "J33062", "{published}");
+        assert_eq!(diagnostics[0]["severity"], 2, "{published}");
+    }
+}
 
 #[tokio::test]
 async fn cross_file_edits_recheck_closed_files_after_open_files() {
@@ -26,6 +43,8 @@ async fn cross_file_edits_recheck_closed_files_after_open_files() {
         let session =
             ActionSession::open_as(language, &[(dependency, "class Other {}")], user, json!({}))
                 .await;
+        let descriptor =
+            vlie_lsp::uri::from_path(&session._workspace.path().join(".vlie/project.json")).0;
         let mut client = session.client;
         client
             .notify(
@@ -33,7 +52,7 @@ async fn cross_file_edits_recheck_closed_files_after_open_files() {
                 json!({"textDocument": {"uri": session.uri}}),
             )
             .await;
-        let clear = client.notification(PUBLISH).await;
+        let clear = next_source_publish(&mut client, &descriptor).await;
         assert_eq!(clear["params"]["uri"], session.uri);
         assert!(clear["params"]["version"].is_null());
         assert_eq!(clear["params"]["diagnostics"], json!([]));
@@ -47,10 +66,10 @@ async fn cross_file_edits_recheck_closed_files_after_open_files() {
                 }}),
             )
             .await;
-        let open = client.notification(PUBLISH).await;
+        let open = next_source_publish(&mut client, &descriptor).await;
         assert_eq!(open["params"]["uri"], uri);
         assert_eq!(open["params"]["version"], 1);
-        let closed = client.notification(PUBLISH).await;
+        let closed = next_source_publish(&mut client, &descriptor).await;
         assert_eq!(closed["params"]["uri"], session.uri);
         assert!(closed["params"]["version"].is_null());
         assert_eq!(closed["params"]["diagnostics"], session.shown);
@@ -64,8 +83,8 @@ async fn cross_file_edits_recheck_closed_files_after_open_files() {
                 }),
             )
             .await;
-        // The open file stays clean, so the very next publish clears the closed file.
-        let fixed = client.notification(PUBLISH).await;
+        // The open file stays clean, so the next source publish clears the closed file.
+        let fixed = next_source_publish(&mut client, &descriptor).await;
         assert_eq!(fixed["params"]["uri"], session.uri);
         assert!(fixed["params"]["version"].is_null());
         assert_eq!(

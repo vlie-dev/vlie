@@ -415,16 +415,39 @@ impl ProjectConfig {
     pub fn descriptor_of(&self, workspace_root: &Path, module: &ModuleConfig) -> PathBuf {
         let path = Path::new(module.path.as_deref().unwrap_or(""));
         let dir = workspace_root.join(path.strip_prefix(".").unwrap_or(path));
-        let candidates: &[&str] = match self.build_system.as_deref() {
-            Some("maven") => &["pom.xml"],
+        Self::module_descriptor(&dir, self.build_system.as_deref())
+            .unwrap_or_else(|| workspace_root.join(".vlie/project.json"))
+    }
+
+    fn module_descriptor(root: &Path, build_system: Option<&str>) -> Option<PathBuf> {
+        let candidates: &[&str] = match build_system {
             Some("gradle") => &["build.gradle.kts", "build.gradle"],
+            Some("maven") => &["pom.xml"],
             _ => &[],
         };
         candidates
             .iter()
-            .map(|name| dir.join(name))
+            .map(|name| root.join(name))
             .find(|path| path.is_file())
-            .unwrap_or_else(|| workspace_root.join(".vlie/project.json"))
+    }
+
+    /// The existing descriptor for a build root, honoring its known build system.
+    /// A Gradle root may use its settings when it has no build script of its own.
+    pub fn build_descriptor(root: &Path, build_system: Option<&str>) -> Option<PathBuf> {
+        if build_system.is_none() {
+            return Self::build_descriptor(root, Some("gradle"))
+                .or_else(|| Self::build_descriptor(root, Some("maven")));
+        }
+        Self::module_descriptor(root, build_system).or_else(|| {
+            (build_system == Some("gradle"))
+                .then(|| {
+                    ["settings.gradle.kts", "settings.gradle"]
+                        .into_iter()
+                        .map(|name| root.join(name))
+                        .find(|path| path.is_file())
+                })
+                .flatten()
+        })
     }
 }
 

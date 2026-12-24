@@ -515,6 +515,33 @@ impl GoldWriter {
             })
             .collect();
         set_jdk_classpath(&mut db, java_release, &archives);
+        if let Some(fault) = header.workspace_classpath.as_deref() {
+            let inner = db.db_mut();
+            let incomplete = if fault == "incomplete" {
+                file_ids.iter().copied().collect()
+            } else {
+                Default::default()
+            };
+            let completeness = vlie_salsa::ClasspathCompleteness::new(inner, incomplete);
+            inner.set_classpath_completeness(completeness);
+            let jars = inner
+                .classpath()
+                .map(|cp| cp.jars(inner).to_vec())
+                .unwrap_or_default();
+            let jars = jars
+                .into_iter()
+                .filter(|jar| match fault {
+                    "no-jdk" => !jar.jdk_platform,
+                    "no-stdlib" => {
+                        vlie_stubs::inspect_kotlin_stdlib(&jar.path)
+                            != vlie_stubs::StdlibAvailability::Readable
+                    }
+                    _ => true,
+                })
+                .collect::<Vec<_>>();
+            let classpath = vlie_salsa::ClasspathInput::new(inner, jars.into());
+            inner.set_classpath(classpath);
+        }
         // ADR-0535: the fixture compiles with its `options:` and with its
         // `modulepath/` archives on the module path, as the verdict's javac
         // does. ADR-0547: its `patchmodule/<module>/` directories are

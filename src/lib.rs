@@ -5,6 +5,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | One missing JDK reports once across modules and compilations. | configuration, project-model or command-line parsing | REQ-7514 | `tests::check_reports_one_missing_jdk_for_all_module_compilations` |
 //! | Every CLI output format identifies partial analysis. | an error path that no source file can reach | REQ-1228 | `output::tests::cli_formats_surface_partial_analysis` |
 //! | A partial view marks the merged CLI findings and removes their JSON fixes. | an error path that no source file can reach | REQ-1228 | `tests::one_partial_view_marks_cli_findings_and_clears_json_fixes` |
 //! | Watch batches mark partial findings until the file recovers. | an error path that no source file can reach | REQ-1228 | `watch::session::tests::watch_batch_marks_partial_findings_in_json_until_analysis_recovers` |
@@ -1805,6 +1806,64 @@ mod tests {
     use vlie_vfs::{ChangeKind, ChangePipeline, FileDurability, SourceRootId, SourceRootRegistry};
 
     use super::*;
+
+    #[test]
+    fn check_reports_one_missing_jdk_for_all_module_compilations() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+        std::fs::write(root.join("build.gradle.kts"), "").unwrap();
+        let mut modules = Vec::new();
+        for module in ["one", "two"] {
+            let mut roots = Vec::new();
+            for (scope, class) in [("main", "Main"), ("test", "Test")] {
+                let path = format!("{module}/src/{scope}/java");
+                std::fs::create_dir_all(root.join(&path)).unwrap();
+                std::fs::write(
+                    root.join(&path).join(format!("{module}{class}.java")),
+                    format!("class {module}{class} {{}}"),
+                )
+                .unwrap();
+                roots.push(serde_json::json!({"path": path, "kind": if scope == "test" { "test" } else { "source" }, "language": "java"}));
+            }
+            modules.push(serde_json::json!({"id": module, "path": module, "source_roots": roots, "dependencies": []}));
+        }
+        std::fs::create_dir_all(root.join(".vlie")).unwrap();
+        std::fs::write(
+            root.join(".vlie/project.json"),
+            serde_json::json!({"version": 2, "build_system": "maven", "modules": modules})
+                .to_string(),
+        )
+        .unwrap();
+        let (mut loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();
+        let cp = vlie_salsa::ClasspathInput::new(&loaded.db, Vec::new().into());
+        loaded.db.set_classpath(cp);
+        assert_eq!(
+            loaded
+                .db
+                .file_compilations()
+                .unwrap()
+                .by_file(&loaded.db)
+                .values()
+                .collect::<BTreeSet<_>>()
+                .len(),
+            4
+        );
+        let reports = compilation_reports_with_class_files(
+            &loaded.db,
+            &loaded.project_root,
+            [],
+            loaded.config,
+            Vec::new(),
+        );
+        let missing: Vec<_> = reports
+            .iter()
+            .filter(|report| report.diagnostic.kind == DiagnosticKind::MissingPlatformLibrary)
+            .collect();
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].path, Path::new("pom.xml"));
+        assert!(missing[0].diagnostic.message().contains("JDK"));
+    }
 
     #[test]
     fn version_follows_semver() {

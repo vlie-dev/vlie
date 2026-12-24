@@ -290,6 +290,11 @@ mod tests {
         (session, senders, files)
     }
 
+    fn configure(root: &Path, source: &str) {
+        let model = serde_json::json!({"version": 2, "modules": [{"id": ":app", "path": ".", "source_roots": [{"path": source, "kind": "source", "language": "java"}], "dependencies": []}]});
+        write(root, ".vlie/project.json", &model.to_string());
+    }
+
     fn check(session: &mut WatchSession, files: &[FileId]) -> Vec<FileDiagnostic> {
         session.check(files, &|| false).unwrap().unwrap()
     }
@@ -297,6 +302,7 @@ mod tests {
     #[test]
     fn watch_batch_marks_partial_findings_in_json_until_analysis_recovers() {
         let tmp = tempfile::TempDir::new().unwrap();
+        configure(tmp.path(), ".");
         write(
             tmp.path(),
             "A.java",
@@ -468,6 +474,7 @@ mod tests {
     #[test]
     fn one_scanner_pass_carries_an_unreported_edit_to_salsa() {
         let tmp = tempfile::TempDir::new().unwrap();
+        configure(tmp.path(), ".");
         let path = write(tmp.path(), "Sample.java", "class Sample { int x = 1; }\n");
         let (mut session, senders, files) = start(tmp.path());
         assert!(
@@ -573,6 +580,7 @@ mod tests {
     fn a_scanner_pass_over_an_unchanged_workspace_reports_nothing() {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path();
+        configure(root, "src/main/java");
         write(root, "src/main/java/p/A.java", "package p; class A {}\n");
         write(
             root,

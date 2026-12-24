@@ -529,6 +529,234 @@ async fn a_push_client_gets_the_opened_documents_diagnostics() {
     assert_eq!(diagnostics[0]["source"], "vlie");
 }
 
+/// REQ-7514: a catch-all file has a configuration warning but no unresolved diagnostic.
+#[tokio::test]
+async fn incomplete_classpath_is_shown_without_a_descriptor() {
+    let workspace = tempfile::tempdir().unwrap();
+    let file = workspace.path().join("A.java");
+    let source = "class A { Dependency a; }";
+    std::fs::write(&file, source).unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {}}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    let deadline = deadline();
+    loop {
+        let notice = client.notification_by("window/showMessage", deadline).await;
+        if notice["params"]["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("J33061"))
+        {
+            assert!(
+                notice["params"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("affected file count 1")
+            );
+            break;
+        }
+    }
+    client.notify("textDocument/didOpen", json!({"textDocument": {
+        "uri": vlie_lsp::uri::from_path(&file).0, "languageId": "java", "version": 1, "text": source
+    }})).await;
+    let published = client
+        .notification_by("textDocument/publishDiagnostics", deadline)
+        .await;
+    assert_eq!(published["params"]["diagnostics"], json!([]));
+}
+
+/// REQ-7514: a pull client receives the configuration notice once while active.
+#[tokio::test]
+async fn incomplete_classpath_notice_is_reannounced_only_after_clear_in_pull_mode() {
+    async fn notices(client: &mut TestClient) -> usize {
+        let finished = |message: &Value| {
+            message["method"] == "$/logTrace"
+                && message["params"]["message"] == "configuration diagnostics finished"
+        };
+        let until = deadline();
+        loop {
+            if let Some(index) = client.skipped.iter().position(finished) {
+                return client
+                    .skipped
+                    .drain(..=index)
+                    .filter(|message| {
+                        message["method"] == "window/showMessage"
+                            && message["params"]["message"]
+                                .as_str()
+                                .is_some_and(|text| text.contains("J33061"))
+                    })
+                    .count();
+            }
+            let message = client
+                .receive_by(until, "configuration diagnostics job")
+                .await;
+            client.skipped.push(message);
+        }
+    }
+    let workspace = tempfile::tempdir().unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    std::fs::write(workspace.path().join("A.java"), "class A {}").unwrap();
+    let (mut client, _server) = start();
+    client.request(1, "initialize", json!({"processId": null, "rootUri": root.0, "capabilities": {"textDocument": {"diagnostic": {}}}})).await;
+    client.notify("initialized", json!({})).await;
+    assert_eq!(notices(&mut client).await, 1);
+    let config = workspace.path().join(".vlie.toml");
+    let uri = vlie_lsp::uri::from_path(&config).0;
+    for (text, kind, expected) in [
+        ("[lint.rules]\n\"J50001\" = \"off\"\n", 1, 0),
+        ("[lint.rules]\n\"J33061\" = \"off\"\n", 2, 0),
+        ("[lint.rules]\n\"J50001\" = \"off\"\n", 2, 1),
+    ] {
+        std::fs::write(&config, text).unwrap();
+        client
+            .notify(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes": [{"uri": uri, "type": kind}]}),
+            )
+            .await;
+        assert_eq!(notices(&mut client).await, expected);
+    }
+}
+
+/// REQ-7514: a catch-all file in an unsynced build reports on its descriptor.
+#[tokio::test]
+async fn incomplete_classpath_is_published_on_an_unsynced_build_descriptor() {
+    let workspace = tempfile::tempdir().unwrap();
+    let descriptor = workspace.path().join("pom.xml");
+    std::fs::write(&descriptor, "<project/>").unwrap();
+    let file = workspace.path().join("A.java");
+    let source = "class A { Dependency a; }";
+    std::fs::write(&file, source).unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": {}}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client.notify("textDocument/didOpen", json!({"textDocument": {
+        "uri": vlie_lsp::uri::from_path(&file).0, "languageId": "java", "version": 1, "text": source
+    }})).await;
+    let deadline = deadline();
+    loop {
+        let published = client
+            .notification_by("textDocument/publishDiagnostics", deadline)
+            .await;
+        if published["params"]["uri"]
+            .as_str()
+            .is_some_and(|uri| uri.ends_with("/pom.xml"))
+        {
+            let diagnostics = published["params"]["diagnostics"].as_array().unwrap();
+            assert_eq!(diagnostics.len(), 1, "{published}");
+            assert_eq!(diagnostics[0]["code"], "J33061");
+            break;
+        }
+    }
+}
+
+/// REQ-7514: both delivery modes report the missing stdlib at the root descriptor,
+/// independently of a clean source document's diagnostic report.
+#[tokio::test]
+async fn missing_platform_is_reported_on_the_build_descriptor() {
+    for pull in [false, true] {
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+        let descriptor = workspace.path().join(".vlie/project.json");
+        let model = json!({"version": 3, "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": [{"path": ".", "kind": "source", "language": "kotlin"}],
+            "compilations": [{"name": "commonMain", "target_platform": "common",
+                "source_roots": ["."], "scopes": ["compile"], "classpath": []}]
+        }]});
+        std::fs::write(&descriptor, model.to_string()).unwrap();
+        let file = workspace.path().join("A.kt");
+        let text = "class A";
+        std::fs::write(&file, text).unwrap();
+        let root = vlie_lsp::uri::from_path(workspace.path()).0;
+        let descriptor_uri = vlie_lsp::uri::from_path(&descriptor).0;
+        let source_uri = vlie_lsp::uri::from_path(&file).0;
+        let capabilities = if pull {
+            json!({"textDocument": {"diagnostic": {}}})
+        } else {
+            json!({})
+        };
+        let (mut client, _server) = start();
+        client
+            .request(
+                1,
+                "initialize",
+                json!({"processId": null, "rootUri": root, "capabilities": capabilities}),
+            )
+            .await;
+        client.notify("initialized", json!({})).await;
+        let diagnostics = if pull {
+            let response = client
+                .request(
+                    2,
+                    "textDocument/diagnostic",
+                    json!({"textDocument": {"uri": descriptor_uri}}),
+                )
+                .await;
+            response["result"]["items"].clone()
+        } else {
+            client
+                .notify(
+                    "textDocument/didOpen",
+                    json!({"textDocument": {"uri": source_uri, "languageId": "kotlin",
+                        "version": 1, "text": text}}),
+                )
+                .await;
+            let until = deadline();
+            let mut descriptor_items = None;
+            let mut source_seen = false;
+            while descriptor_items.is_none() || !source_seen {
+                let report = client
+                    .notification_by("textDocument/publishDiagnostics", until)
+                    .await;
+                let params = &report["params"];
+                if params["uri"] == descriptor_uri {
+                    assert!(params["version"].is_null(), "{report}");
+                    assert!(
+                        descriptor_items
+                            .replace(params["diagnostics"].clone())
+                            .is_none(),
+                        "{report}"
+                    );
+                } else {
+                    assert_eq!(params["uri"], source_uri, "{report}");
+                    assert_eq!(params["version"], 1, "{report}");
+                    assert_eq!(params["diagnostics"], json!([]), "{report}");
+                    source_seen = true;
+                }
+            }
+            descriptor_items.unwrap()
+        };
+        let diagnostics = diagnostics.as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0]["code"], "J33062");
+        assert_eq!(diagnostics[0]["severity"], 2);
+        assert!(
+            diagnostics[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Kotlin stdlib")
+        );
+        assert_eq!(
+            diagnostics[0]["range"],
+            json!({"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}})
+        );
+    }
+}
+
 /// REQ-9997: a module whose model passes `-encoding` with a name the Java
 /// platform doesn't know gets `J33001` published on its build descriptor,
 /// which no client opened, with an empty range at the start.
