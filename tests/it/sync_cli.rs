@@ -229,8 +229,9 @@ fn a_non_executable_wrapper_is_made_executable_warned_and_synced() {
     assert_eq!(mode & 0o111, 0o111);
 }
 
-/// REQ-1127: `vlie check` on a project whose model doesn't parse says so
-/// and checks the sources convention detection finds.
+/// REQ-1127, REQ-7514: `vlie check` on a project whose model doesn't parse says so
+/// and checks the sources convention detection finds, reporting the unknown
+/// classpath at the build descriptor.
 #[test]
 fn a_check_warns_of_a_model_that_doesnt_load() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -242,7 +243,7 @@ fn a_check_warns_of_a_model_that_doesnt_load() {
     std::fs::write(root.join(".vlie/project.json"), r#"{"version": 2, "mod"#).unwrap();
 
     let output = Command::new(crate::vlie_bin())
-        .arg("check")
+        .args(["check", "--format", "json"])
         .arg(root)
         .output()
         .expect("failed to run vlie binary");
@@ -250,7 +251,24 @@ fn a_check_warns_of_a_model_that_doesnt_load() {
     assert!(output.status.success(), "{stderr}");
     assert!(stderr.contains("warning: "), "{stderr}");
     assert!(stderr.contains("convention detection"), "{stderr}");
-    assert!(stderr.contains("No issues found."), "{stderr}");
+    assert!(stderr.contains("Indexed 1 file(s)"), "{stderr}");
+    assert!(stderr.contains("Analyzed 1 file(s)"), "{stderr}");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let findings: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(findings.len(), 1, "{stdout}");
+    assert_eq!(findings[0]["code"], "J33061");
+    assert_eq!(findings[0]["severity"], "warning");
+    assert_eq!(findings[0]["file"], "pom.xml");
+    assert!(
+        findings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("affected file count 1")
+    );
 }
 
 #[cfg(unix)]
