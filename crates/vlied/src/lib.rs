@@ -493,13 +493,27 @@ fn sources(db: &VlieDatabase, ids: &[FileId]) -> Vec<vlie_salsa::SourceFile> {
     ids.iter().filter_map(|&id| db.lookup_file(id)).collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_WORKSPACE_CACHE: tempfile::TempDir = tempfile::tempdir().expect("workspace test cache");
+}
+
 /// The workspace's persistent store, unless `VLIE_STORE=0` turns it off for
 /// a measurement of the cold path.
-pub fn open_store(project_root: &Path) -> Option<Arc<vlie_store::Store>> {
+pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<vlie_store::Store>> {
     if std::env::var("VLIE_STORE").as_deref() == Ok("0") {
         return None;
     }
-    vlie_def::persist::open_workspace_store(project_root, &vlie_service::workspace_indexes())
+    #[cfg(test)]
+    let cache = TEST_WORKSPACE_CACHE.with(|cache| cache.path().to_path_buf());
+    #[cfg(not(test))]
+    let cache = vlie_common::user_cache_dir();
+    vlie_def::persist::open_workspace_store_for_model_in(
+        project_root,
+        &cache,
+        model_fingerprint,
+        &vlie_service::workspace_indexes(),
+    )
 }
 
 /// A project bootstrapped and configured, with its shared queries warm.
@@ -630,7 +644,7 @@ fn load(
     record_model_warning(&report, &mut warnings, on_warning);
     // A warm store gives each unchanged file its item tree without a parse
     // (REQ-9895); the results are the same either way (REQ-8304).
-    let store = open_store(&project_root);
+    let store = open_store(&project_root, report.model_fingerprint);
     if let Some(store) = &store {
         let indexed = sources(&db, &report.files_indexed);
         let declaration_indexes = [
@@ -3940,7 +3954,11 @@ public class MyBundle {
             80,
             "unbuilt catch-all files should be skipped under --min-severity error"
         );
-        let store = open_store(&tmp.path().canonicalize().unwrap()).unwrap();
+        let store = open_store(
+            &tmp.path().canonicalize().unwrap(),
+            vlie_project::load_workspace_model_fingerprint(tmp.path()),
+        )
+        .unwrap();
         let built0 = src_canon.join("Built0.java");
         let text = std::fs::read_to_string(&built0).unwrap();
         let key = vlie_store::file_key(

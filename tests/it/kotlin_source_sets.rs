@@ -6,7 +6,6 @@
 //! modules.
 
 use std::path::Path;
-use std::process::Command;
 
 /// A Kotlin compilation of the module at `module`, named for its source set,
 /// with `extra` fields of the project model.
@@ -82,7 +81,7 @@ fn check(
     });
     std::fs::create_dir_all(root.join(".vlie")).expect("model directory");
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).expect("project model");
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--no-sync", "--format", "json"])
         .arg(root)
         .env("VLIE_STORE", "0")

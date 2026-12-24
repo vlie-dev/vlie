@@ -72,7 +72,8 @@ fn open(path: &Path) -> std::io::Result<File> {
         .open(path)
 }
 
-fn lock_until(file: &File, deadline: Instant) -> Result<(), LockError> {
+/// Poll a file lock until it is acquired or the shared deadline expires.
+pub(crate) fn lock_until(file: &File, deadline: Instant) -> Result<(), LockError> {
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(()),

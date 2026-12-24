@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-24
 states:
   [
     REQ-1110,
@@ -84,6 +84,10 @@ To avoid indexing republished copies of the same file (for example, Guava's `Loc
 
 - The hash key mixes the decoded content with the parent directory when the filename is `module-info.java` and with the module's `JavaModulePlacement` (`SourcePath` or `Patch`), so identical descriptors in distinct `--module-source-path` or `--patch-module` directories are preserved (REQ-1117).
 - Unreadable files are treated as new so I/O failures surface downstream rather than silently dropping files.
+- `WorkspaceScan::model_fingerprint` captures the loaded project model and
+  convention roots for the salted persistent workspace store (SPC-0175).
+  `BootstrapReport` carries the same fingerprint to the batch and benchmark
+  callers, and the language server uses it on the background scan.
 - The scan records each kept file a copy was left out for (`WorkspaceScan::copy_keepers`), and `apply_workspace_scan` stores them in `Workspace::copy_keepers`, an input no query reads: an edit to a kept file may end the match and bring its copy back, so `apply_disk_changes` asks for a reconciliation when one changes (`SPC-0140`).
 - A file over the VFS size limit is left out of the scan by its size before it is read (`DiskReader::fits`), and `apply_workspace_scan` interns no file whose read reports it over the limit or fails, so an oversized file never gets a `FileId` (`REQ-1089`).
 - The walk records each directory it couldn't read for a reason other than the directory's absence (`WorkspaceScan::unread`, `Discovery::leaves_unknown`). What lies under one is unknown, not gone, so a reconciliation keeps the members it holds and leaves its arrivals waiting (`REQ-8266`).

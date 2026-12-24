@@ -270,6 +270,13 @@ Kotlin friend archive paths use comma-separated `-Xfriend-paths`. A compilation 
 6. **Classpath resolution and fingerprinting**: `resolve_classpath` (`crates/vlie-project/src/resolve.rs`) reads both `jar_pool`/`dependency_refs` and inline `dependencies` (producing identical per-module JAR sets and source roots, REQ-8701), deduplicates by resolved path (preserving distinct classifier variants), fingerprints each entry with `xxh3_128` (`compute_jar_hash`) over an archive's bytes, or a class directory's sorted `.class` relative paths and content hashes (REQ-8660), includes unanalyzed `other_outputs` directories (REQ-9993), and returns a `ResolvedClasspath` whose `unresolved` list names each archive it left off (a missing path, an unreadable archive, or a `dependency_refs` index past the pool) instead of failing or dropping it silently, for the caller to report (REQ-8661).
 7. **Progress and warning reporting**: `vlie-project` prints nothing itself. It hands every human-readable sync progress and warning line (including `Maven run:` and `Maven build phase:`, REQ-9515) to the callback attached via `SyncOptions::with_progress`, and logs the line through `tracing` only when no callback is attached, so a command that also writes `tracing` to stderr shows each line once; structured events, such as a Gradle model salvaged from a failed run, always go through `tracing`. `vlie sync` and `cargo xtask check-corpus` each attach a stderr writer, so CLI output, the corpus harness's log, and server-comparison build-phase parsing (REQ-3983) receive the lines, while `vlie lsp` leaves the callback unset so background syncs write exclusively to the tracing log.
 
+The workspace store fingerprint (`cache_identity.rs`, SPC-0175) covers the
+serialized project model without its sync timestamp, build-file freshness
+digests or failed-build reports, the convention model
+with module paths relative to its root and modules sorted by path, the
+feature and release of explicitly selected compilation JDKs, and configured
+language target versions.
+
 ### Sync messages
 
 `vlie sync` and the in-process sync in `check-corpus` write sync events to standard error. Each line starts with the message, followed by any named fields in order. There is no timestamp, log level or target prefix.

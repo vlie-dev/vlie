@@ -139,6 +139,13 @@ It reports the JDKs, Kotlin standard library, build launcher, workspace trust,
 model freshness, stores, and configuration without running a build or writing
 to disk. Add `--format json` for a report to attach to a bug.
 
+Workspace indexes for `vlie check` and `vlie lsp` live in the user cache
+(`$XDG_CACHE_HOME/vlie/index`, or `~/.cache/vlie/index` on Unix when unset).
+Each project retains recent toolchain-specific indexes so switching JDK or
+Kotlin versions can reuse a warm index when switching back. `vlie doctor`
+reports the discovered store location and size, marking the path unconfirmed
+when macOS system JDK discovery is unconfirmed.
+
 Maven and Gradle still perform the build and code generation. `vlie sync` runs the
 trusted build tool to capture modules, compiler options, classpaths, and source
 roots, including generated sources exposed by the build. Gradle sync uses the

@@ -150,6 +150,7 @@ graph TD
  DEF --> STR
  DEF --> STA
  DEF --> EXT
+ DEF --> PRJ
  STA --> EXT
  PAR --> SAL
  TYP --> SAL
@@ -170,7 +171,7 @@ Key structural properties of the workspace graph:
 - `vlie-ext-abi` has no workspace crate dependencies, and its dependency tree holds no `starlark`, `salsa`, or `rowan`. `vlie-starlark` depends on `vlie-ext-abi` alone among workspace crates.
 - `vlie-formatter` depends only on `vlie-parser` and `vlie-common` (never `vlie-salsa`) and runs per-file formatting outside Salsa (`SPC-0110`, `SPC-0340`).
 - Per-file symbol, word-filter, trigram, declaration-hash, subtype-edge, and usage indexes live in `vlie-service` as Salsa queries backed by `vlie-store` (`SPC-0270`).
-- `vlie-def` depends directly on `vlie-starlark` to run Java processor plugins, and reads the extension data model from `vlie-ext-abi`.
+- `vlie-def` depends directly on `vlie-starlark` to run Java processor plugins, reads the extension data model from `vlie-ext-abi`, and depends on `vlie-project` for workspace store identity (SPC-0175).
 
 ### Workspace crates
 

@@ -52,10 +52,11 @@ fn child(mode: &str, dir: &Path, first: u32) -> Command {
         "unrelated" => "child_unrelated_mapping",
         "truncate" => "child_truncate",
         "verify" => "child_verify",
-        "peer" => "child_peer",
+        "peer" | "retained_peer" => "child_peer",
         "hold" => "child_holder",
         "open" => "child_open",
         "reader" => "child_reader",
+        "retention_gate" => "child_retention_gate",
         "contend" => "child_contend",
         _ => "child_write",
     };
@@ -197,11 +198,16 @@ fn holds(store: &Store, key: u32) -> bool {
 /// and `read <first> <count>` fails unless every one reads back.
 #[test]
 fn child_peer() {
-    if std::env::var(MODE).as_deref() != Ok("peer") {
+    let mode = std::env::var(MODE);
+    if !matches!(mode.as_deref(), Ok("peer" | "retained_peer")) {
         return;
     }
     let dir = std::env::var(DIR).unwrap();
-    let store = Store::shared_with_map_size_for_test(Path::new(&dir), SMALL_MAP).unwrap();
+    let store = if mode.as_deref() == Ok("retained_peer") {
+        Store::shared_retained(Path::new(&dir)).unwrap()
+    } else {
+        Store::shared_with_map_size_for_test(Path::new(&dir), SMALL_MAP).unwrap()
+    };
     println!("ok");
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
@@ -237,7 +243,11 @@ struct Peer {
 
 impl Peer {
     fn spawn(dir: &Path) -> Peer {
-        let mut command = child("peer", dir, 0);
+        Self::spawn_mode(dir, "peer")
+    }
+
+    fn spawn_mode(dir: &Path, mode: &str) -> Peer {
+        let mut command = child(mode, dir, 0);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -875,4 +885,137 @@ fn two_busy_writers_never_starve_each_other() {
         assert!(writes.starts_with("writes="), "{writes}");
         assert!(peer.wait().unwrap().success());
     }
+}
+
+/// REQ-8306: a live peer remains usable while older salted stores are pruned.
+#[test]
+fn retention_preserves_an_open_store() {
+    let root = tempfile::tempdir().unwrap();
+    let path = |salt: u64| root.path().join(format!("0123456789abcdef-{salt:016x}"));
+    let mut peer = Peer::spawn_mode(&path(0), "retained_peer");
+    peer.run("write 1 1");
+    let mut second = Peer::spawn_mode(&path(0), "retained_peer");
+    second.run("read 1 1");
+    second.finish();
+    for salt in 1..4 {
+        Peer::spawn_mode(&path(salt), "retained_peer").finish();
+    }
+    // Reopen the second oldest store so the next opening prunes the actual
+    // least recently opened unused store, not merely the lowest salt.
+    Peer::spawn_mode(&path(1), "retained_peer").finish();
+    let _current = Store::shared_retained(&path(4)).unwrap();
+    assert!(path(0).exists());
+    assert!(!path(2).exists());
+    assert!(path(1).exists());
+    peer.run("read 1 1");
+    peer.run("write 2 1");
+    peer.finish();
+    let _next = Store::shared_retained(&path(5)).unwrap();
+    assert!(!path(0).exists());
+    assert!(path(4).exists());
+}
+
+/// Holds the retention gate long enough to exercise the timeout. The child
+/// releases it even when a regression makes the parent wait without a bound.
+#[test]
+fn child_retention_gate() {
+    if std::env::var(MODE).as_deref() != Ok("retention_gate") {
+        return;
+    }
+    let path = std::env::var_os(DIR).unwrap();
+    let gate = std::fs::File::create(path).unwrap();
+    gate.lock().unwrap();
+    report("held");
+    std::thread::sleep(LOCK_WAIT * 4);
+}
+
+/// A stalled retention peer cannot block a workspace open indefinitely.
+#[test]
+fn retention_gate_wait_is_bounded() {
+    let root = tempfile::tempdir().unwrap();
+    let gate = root.path().join("0123456789abcdef.lock");
+    let path = root.path().join("0123456789abcdef-0000000000000001");
+    let mut peer = child("retention_gate", &gate, 0)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(peer.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok);
+    assert_eq!(reported(&mut lines), "held");
+    let started = std::time::Instant::now();
+    let result = Store::shared_retained(&path);
+    let elapsed = started.elapsed();
+    let _ = peer.kill();
+    peer.wait().unwrap();
+    assert!(
+        matches!(result, Err(vlie_store::StoreError::Io(error)) if error.kind() == std::io::ErrorKind::TimedOut)
+    );
+    assert!(
+        elapsed >= LOCK_WAIT && elapsed < LOCK_WAIT * 4,
+        "{elapsed:?}"
+    );
+    assert!(Store::shared_retained(&path).is_ok());
+}
+
+#[test]
+fn legacy_cleanup_preserves_a_live_peer_then_removes_the_store() {
+    let root = tempfile::tempdir().unwrap();
+    let legacy = root.path().join(".vlie/cache/index");
+    let mut peer = Peer::spawn(&legacy);
+    peer.run("write 1 1");
+    Store::remove_legacy_workspace_store(root.path());
+    assert!(legacy.exists());
+    peer.run("read 1 1");
+    peer.run("write 2 1");
+    peer.finish();
+    Store::remove_legacy_workspace_store(root.path());
+    assert!(!legacy.exists());
+}
+
+#[test]
+fn legacy_cleanup_preserves_unrecognized_content() {
+    let root = tempfile::tempdir().unwrap();
+    let legacy = root.path().join(".vlie/cache/index");
+    let valid = legacy.join("format-1");
+    let unrelated = legacy.join("format-2");
+    let other = legacy.join("precious");
+    std::fs::create_dir_all(&unrelated).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(unrelated.join("notes"), "keep").unwrap();
+    std::fs::write(other.join("file"), "keep").unwrap();
+    Peer::spawn(&legacy).finish();
+    let notes = valid.join("notes");
+    std::fs::write(&notes, "keep this too").unwrap();
+    Store::remove_legacy_workspace_store(root.path());
+    assert!(valid.join("data.mdb").exists());
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "keep this too");
+    std::fs::remove_file(notes).unwrap();
+    Store::remove_legacy_workspace_store(root.path());
+    assert!(!valid.exists());
+    assert_eq!(
+        std::fs::read_to_string(unrelated.join("notes")).unwrap(),
+        "keep"
+    );
+    assert_eq!(std::fs::read_to_string(other.join("file")).unwrap(), "keep");
+}
+
+#[cfg(unix)]
+#[test]
+fn legacy_cleanup_refuses_redirected_ancestors() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let legacy = outside.path().join("cache/index");
+    Peer::spawn(&legacy).finish();
+    let data = legacy.join("format-1/data.mdb");
+    let before = std::fs::read(&data).unwrap();
+    let project_meta = root.path().join(".vlie");
+    std::os::unix::fs::symlink(outside.path(), &project_meta).unwrap();
+    Store::remove_legacy_workspace_store(root.path());
+    assert_eq!(std::fs::read(&data).unwrap(), before);
+    std::fs::remove_file(&project_meta).unwrap();
+    std::fs::create_dir(&project_meta).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("cache"), project_meta.join("cache")).unwrap();
+    Store::remove_legacy_workspace_store(root.path());
+    assert_eq!(std::fs::read(&data).unwrap(), before);
 }
