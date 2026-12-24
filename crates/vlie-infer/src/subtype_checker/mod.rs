@@ -24,7 +24,9 @@ pub(crate) mod primitives;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use self::functional::{FunctionalShape, functional_arity, functional_shape};
+pub(crate) use self::functional::{
+    FunctionalShape, functional_arity, functional_shape, is_kotlin_function_class,
+};
 pub use self::functional::{SamRule, is_functional_interface};
 
 use rustc_hash::{FxHashMap, FxHashSet};

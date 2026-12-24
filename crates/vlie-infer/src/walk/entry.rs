@@ -6,7 +6,8 @@ use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::{
-    InferenceContext, ReturnExpectation, resolve_type_ref_impl, resolve_type_ref_with_owner,
+    Expected, InferenceContext, ReturnExpectation, resolve_type_ref_impl,
+    resolve_type_ref_with_owner,
 };
 
 use super::expr::infer_expr;
@@ -559,24 +560,41 @@ fn kotlin_result_target<'db>(
         }
         Some(_) => return None,
         None => {
-            let inner = match vlie_hir::inner_member_item(ctx.db, ctx.func) {
-                Some(vlie_def::MemberItem::Method(method)) => Some(method),
-                _ => None,
-            };
-            let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
-            let function = match &inner {
-                Some(method) => method,
-                None => ctx.func.function_item(ctx.db, ctx.declarations(file))?,
-            };
-            super::resolve::resolve_type_ref_in_body_scope(
-                ctx,
-                function.return_type.as_ref()?,
-                None,
-            )
+            let written = written_result_type(ctx)?;
+            super::resolve::resolve_type_ref_in_body_scope(ctx, &written, None)
         }
     };
     (!crate::kotlin_view::is_unit(ctx.db, declared) && !declared.has_error(ctx.db))
         .then_some(declared)
+}
+
+/// The result type the Kotlin function under inference writes.
+fn written_result_type<'db>(ctx: &InferenceContext<'db>) -> Option<vlie_def::TypeRef> {
+    if let Some(vlie_def::MemberItem::Method(method)) =
+        vlie_hir::inner_member_item(ctx.db, ctx.func)
+    {
+        return method.return_type;
+    }
+    let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
+    let function = ctx.func.function_item(ctx.db, ctx.declarations(file))?;
+    function.return_type.clone()
+}
+
+/// Whether the Kotlin function, or the `property` whose value or accessor the
+/// body under inference is, writes the type of its result, so the body
+/// doesn't decide it.
+fn kotlin_result_is_written<'db>(
+    ctx: &InferenceContext<'db>,
+    property: Option<&vlie_def::PropertyItem>,
+) -> bool {
+    match property {
+        Some(property) => {
+            property.has_delegate
+                || property.stored_type_ref().is_some()
+                || property.type_ref.is_some()
+        }
+        None => written_result_type(ctx).is_some(),
+    }
 }
 
 /// The declared return type of the Kotlin function under inference, resolved
@@ -693,13 +711,14 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
                 .is_some_and(|property| property.has_value() && !property.has_delegate)
     });
     let kotlin_target = kotlin_result_target(ctx, property.as_ref());
-    ctx.push_expected(Some(
-        field_ty
-            .or(property_value)
-            .or(kotlin_target)
-            .map(vlie_types::InferTy::Resolved)
-            .unwrap_or_else(|| return_ty.clone()),
-    ));
+    let target = field_ty.or(property_value).or(kotlin_target);
+    ctx.push_expected(match target {
+        Some(target) => Expected::Type(vlie_types::InferTy::Resolved(target)),
+        None if !super::flow::is_java(ctx) && !kotlin_result_is_written(ctx, property.as_ref()) => {
+            Expected::Inferred(return_ty.clone())
+        }
+        None => Expected::Type(return_ty.clone()),
+    });
     // The target of every `return` in the body, on its own stack because a
     // Java block hides the expected type from its statements (`Expr::Block`).
     // A Java `return` value is in an assignment context whose target is the
@@ -802,7 +821,7 @@ pub(super) fn infer_param_default<'db>(
         vlie_hir::Pat::Bind { binding, .. } => ctx.binding_types.get(binding).cloned(),
         _ => None,
     };
-    ctx.push_expected(declared.clone());
+    ctx.push_expected(Expected::of_argument(declared.clone()));
     let value_ty = infer_expr(ctx, default);
     ctx.pop_expected();
     if let Some(InferTy::Resolved(declared)) = declared {

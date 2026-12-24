@@ -21,7 +21,7 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use crate::context::InferenceContext;
+use crate::context::{Expected, InferenceContext};
 use crate::subtype_checker::SubtypeChecker;
 
 use super::candidate::{Candidate, OwnTypeParams, TypeArgFit};
@@ -44,13 +44,13 @@ pub(super) fn schedule_call<'db>(
     crate::counters::record_call_site();
     push_post(stack, PostStep::CallAfterArgs(expr_id));
     for &arg in args.iter().rev() {
-        sched_child_with_expected(stack, arg, None);
+        sched_child_with_expected(stack, arg, Expected::Nothing);
     }
     if let Some(r) = receiver {
-        sched_child_with_expected(stack, r, None);
+        sched_child_with_expected(stack, r, Expected::Nothing);
     }
     if let Some(o) = outer {
-        sched_child_with_expected(stack, o, None);
+        sched_child_with_expected(stack, o, Expected::Nothing);
     }
 }
 
@@ -892,7 +892,7 @@ pub(super) fn type_method_ref<'db>(
         return None;
     };
     let (receiver, type_ref, method_name) = (*receiver, type_ref.clone(), method_name.clone());
-    ctx.push_expected(Some(InferTy::Resolved(target)));
+    ctx.push_expected(Expected::Type(InferTy::Resolved(target)));
     ctx.record_functional_target(arg);
     let ty =
         super::func::infer_method_ref_combine(ctx, arg, receiver, type_ref.as_ref(), &method_name);

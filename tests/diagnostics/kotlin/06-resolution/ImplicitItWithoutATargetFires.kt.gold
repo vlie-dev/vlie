@@ -1,0 +1,87 @@
+## Source
+class Box {
+    fun size() = 1
+}
+
+fun <T> same(value: T): T = value
+
+fun any(value: Any) {}
+
+val stored = { it } //~ K06004
+val readable get() = { it } //~ K06004
+
+fun returned() = { it } //~ K06004
+
+fun returnedAsAny(): Any {
+    return { it } //~ K06004
+}
+
+fun <T> generic(): T {
+    val value: T = { it } //~ K06004
+    return value
+}
+
+class Holder(val byDefault: Any = { it }) { //~ K06004
+    val member = { it } //~ K06004
+
+    init {
+        { it }.hashCode() //~ K06004
+    }
+}
+
+fun locals(flag: Boolean, other: Any) {
+    val local = { it } //~ K06004
+    val wide: Any = { it } //~ K06004
+    val base: Function<Int> = { it.hashCode() } //~ K06004
+    val cast = { it.hashCode() } as (Box) -> Int //~ K06004
+    val branch = if (flag) 1 else { { it } } //~ K06004
+    val equal = other == { it } //~ K06004
+}
+
+fun arguments(boxes: List<Box>) {
+    any { it } //~ K06004
+    listOf({ it }) //~ K06004
+    val pair = { it } to 1 //~ K06004
+    run { { it } } //~ K06004
+    lazy { { it } } //~ K06004
+    boxes.map { box -> { it } } //~ K06004
+    boxes.map { box -> box to { it } } //~ K06004
+}
+
+fun nested(boxes: List<Box>) {
+    // The outer parameter has its type here, so its missing member reports.
+    boxes.forEach { val task = { it.missing() }; task() } //~ K06004
+    boxes.forEach { any { it.missing() } } //~ K06004
+    boxes.forEach { val task = same { it.missing() }; task() } //~ K06004
+    boxes.forEach { listOf({ it.missing() }, { 1 }) } //~ K06004
+    boxes.map { it to { it.missing() } } //~ K06004
+}
+
+## Diagnostics
+  (count: 26)
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  9:16..9:18    "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  10:24..10:26  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  12:20..12:22  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  15:14..15:16  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  19:22..19:24  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  23:37..23:39  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  24:20..24:22  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  27:11..27:13  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  32:19..32:21  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  33:23..33:25  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  34:33..34:35  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  35:18..35:20  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  36:39..36:41  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  37:28..37:30  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  41:11..41:13  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  42:14..42:16  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  43:18..43:20  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  44:13..44:15  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  45:14..45:16  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  46:26..46:28  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  47:33..47:35  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  52:34..52:46  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  53:27..53:39  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  54:39..54:51  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  55:30..55:42  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  56:25..56:37  "it.missing()"

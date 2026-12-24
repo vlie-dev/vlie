@@ -1248,6 +1248,58 @@ mod tests {
         TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)
     }
 
+    /// REQ-2542: a member called on a lambda's implicit `it` names its
+    /// declaration, whatever gives the lambda its parameter.
+    #[test]
+    fn a_member_of_the_implicit_it_hovers_as_its_declaration() {
+        let text = "class Box { fun size(): Int = 1 }\n\
+                    fun interface Sizer { fun of(box: Box): Int }\n\
+                    fun sized(s: Sizer) {}\n\
+                    val typed: (Box) -> Int = { it.size() }\n\
+                    val extended: Box.(Box) -> Int = { it.size() }\n\
+                    fun f() { sized { it.size() } }\n\
+                    val made = Sizer { it.size() }\n\
+                    fun outer(): (Box) -> Int = { object { fun n() = it.size() }; 1 }\n\
+                    fun inner(): (Box) -> Int = { val task = { it.size() }; task() }\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        for nth in 0..6 {
+            let offset = at(text, "it.size", nth) + TextSize::from(4);
+            let found = hover(db.db(), file, offset).unwrap_or_else(|| panic!("hover {nth}"));
+            assert!(
+                found.markdown.contains("fun size(): Int") && found.markdown.contains("Box"),
+                "{nth}: {}",
+                found.markdown
+            );
+        }
+    }
+
+    /// REQ-2542: `it` in `Box.(Int) -> Unit` is the `Int` parameter, not the
+    /// receiver.
+    #[test]
+    fn the_implicit_it_of_a_receiver_function_type_is_its_parameter() {
+        let text = "class Box { fun size(): Int = 1 }\n\
+                    class Count { fun up(by: Int): Int = by }\n\
+                    val extended: Box.(Count) -> Unit = { it.up(size()) }\n\
+                    val counted: Box.(Int) -> Unit = { val n = it; n }\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        for (needle, expected) in [
+            ("up(size", "fun up(by: Int): Int"),
+            ("size())", "fun size(): Int"),
+            ("n = it", "val n: Int"),
+        ] {
+            let found = hover(db.db(), file, at(text, needle, 0)).unwrap();
+            assert!(
+                found.markdown.contains(expected),
+                "{needle}: {}",
+                found.markdown
+            );
+        }
+    }
+
     #[test]
     fn java_hover_uses_the_bodies_after_an_annotated_recovery_boundary() {
         let text = "class A { void a() { int x;\n\

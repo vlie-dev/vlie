@@ -15,8 +15,10 @@ use crate::context::InferenceContext;
 
 use super::drive::Step;
 
-/// Record the facts that hold where the body declares `class`.
+/// Record the facts that hold where the body declares `class`, and what `it`
+/// names there.
 pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
+    super::implicit_it::record_at_class(ctx, class);
     let facts: Vec<_> = ctx
         .refinements
         .facts()
@@ -32,7 +34,8 @@ pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
 }
 
 /// Start the body under inference from the facts recorded for the classes
-/// it is a member of, the outermost first.
+/// it is a member of, the outermost first, and from what `it` names around
+/// the innermost.
 pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
     // An extension's own receiver hides the one around the class.
     let own_receiver = super::receivers::extension_type(ctx, None).is_some();
@@ -40,6 +43,9 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
     let mut inner = ctx.func;
     while let Some(site) = vlie_resolve::capture_site(ctx.db, inner) {
         let declaring = crate::inference_cyclic(ctx.db, site.owner);
+        if inner == ctx.func {
+            ctx.enclosing_it = declaring.class_implicit_param(site.class);
+        }
         facts.push((site.owner, declaring.class_facts(site.class).to_vec()));
         inner = site.owner;
     }
@@ -47,7 +53,7 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
         for (target, fact) in facts {
             let target = match target {
                 NarrowTarget::Local(binding) => NarrowTarget::Captured { owner, binding },
-                // Another body numbers its expressions differently.
+                // `enclosing_it` is narrowed already.
                 NarrowTarget::ImplicitIt(_) => continue,
                 NarrowTarget::Property {
                     kind: ImplicitReceiverKind::Extension,

@@ -8,7 +8,8 @@
 //! code repeat: sequential locals, locals initialized by calls, long `if` and
 //! `switch` chains, single and nested labeled loops, generic calls,
 //! `try`/`catch`, try-with-resources, lambdas, lambdas writing an outer
-//! `var`, lambdas with an implicit parameter or a receiver, local functions,
+//! `var`, lambdas with an implicit parameter or a receiver, nested lambdas
+//! that read an outer one's implicit parameter, local functions,
 //! member accesses on typed locals, pattern bindings beside sequential
 //! locals, definite assignment, and the properties of a Kotlin class. A body of `n` and one of `2n`
 //! such statements are each analyzed in a fresh database, and every work
@@ -188,6 +189,11 @@ const SHAPES: &[Shape] = &[
     shape(Lang::Kotlin, "inapplicable calls", |i| {
         format!("val v{i} = g({i}); use(v{i}, v{i})")
     }),
+    // Each lambda stands in the one before it, takes no parameter and reads
+    // the one around them all.
+    shape(Lang::Kotlin, "nested implicit parameters", |i| {
+        format!("val v{i} = it + {i}; later {{")
+    }),
     // The statements are members of one class, whose initialization is a body
     // that reads each property it gives a value.
     shape(Lang::Kotlin, "class initialization", |i| {
@@ -227,6 +233,9 @@ fn source(shape: &Shape, n: usize) -> String {
             let body = match shape.name {
                 "when" => format!("when (s) {{\n{body}else -> {{}}\n}}\n"),
                 "receiver lambda body" => format!("build {{\n{body}}}\n"),
+                "nested implicit parameters" => {
+                    format!("each {{\n{body}{}\nit }}\n", "}".repeat(n))
+                }
                 _ => body,
             };
             format!(
@@ -241,6 +250,7 @@ fn source(shape: &Shape, n: usize) -> String {
                  interface Job {{ fun run() }}\n\
                  fun build(f: Sink.() -> Unit) {{}}\n\
                  fun each(f: (Int) -> Int): Int = f(1)\n\
+                 fun later(f: () -> Unit) {{}}\n\
                  fun m() {{ var s = 0; var t = 0; var b: Box<Int> = Box()\n{body}}}\n"
             )
         }

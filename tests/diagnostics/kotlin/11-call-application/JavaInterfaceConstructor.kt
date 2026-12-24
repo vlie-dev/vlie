@@ -5,6 +5,6 @@ public class J {
 }
 // ===== file: Use.kt =====
 import J.One
-val qualified: J.One = J.One { println(it.length) }
-val imported: One = One { println(it.length) }
+val qualified: J.One = J.One { println(it.length) } //~ K46001
+val imported: One = One { println(it.length) } //~ K46001
 val two = J.Two { } //~ K14035

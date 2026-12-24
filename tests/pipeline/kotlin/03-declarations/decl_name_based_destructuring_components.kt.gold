@@ -679,8 +679,8 @@ Scopes {
   344..440    ""                    Call                Unit
   344..440    ""                    Block               Unit
   299..450    " { (value = first, label: String = second) ->"  Lambda              (Source) -> Unit
-  283..450    ""                    Call                <error>
-  281..456    " {"                  Block               <error>
+  283..450    ""                    Call                Unit
+  281..456    " {"                  Block               Unit
   <no range>  <?>                   Block               Unit
   <no range>  <?>                   Loop                Unit
   207..456    ""                    Block               Unit
