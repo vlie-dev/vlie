@@ -513,6 +513,15 @@ pub struct JarClassIndex {
     source_sets: Vec<SourceSetStubs>,
 }
 
+/// Whether an archive holds Kotlin file facades, as its class index knows.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum KotlinFacades {
+    Present,
+    Absent,
+    /// Only the archive's class files tell.
+    Unknown,
+}
+
 /// One source set of a composite metadata archive and the metadata stubs
 /// of its klib component.
 #[derive(
@@ -698,6 +707,42 @@ impl JarClassIndex {
             .values()
             .filter(|stub| stub.kotlin_info.as_ref().is_some_and(|k| k.is_file_facade))
             .map(|stub| stub.fqn.as_str())
+    }
+
+    /// The classes the archive's `.kotlin_module` files name as holding
+    /// top-level declarations, or `None` when it has no module file.
+    pub(crate) fn module_facades(&self) -> Option<FxHashSet<&str>> {
+        let module = self.kotlin_module()?;
+        Some(
+            module
+                .packages
+                .values()
+                .flatten()
+                .map(|part| part.class.as_str())
+                .collect(),
+        )
+    }
+
+    /// What the index says about Kotlin file facades in the archive. A module
+    /// file lists every one, and a metadata-only package is one. Without
+    /// either, `@file:JvmName` can give a facade any name, so class files
+    /// alone leave it open.
+    pub(crate) fn kotlin_facades(&self) -> KotlinFacades {
+        let listed = self
+            .kotlin_module()
+            .map(|module| module.packages.values().any(|parts| !parts.is_empty()));
+        if listed == Some(true) || self.builtin_facades().next().is_some() {
+            return KotlinFacades::Present;
+        }
+        let class_files = self
+            .index
+            .values()
+            .any(|entry| !entry.path().starts_with(BUILTINS_SENTINEL_PREFIX));
+        if listed.is_none() && class_files {
+            KotlinFacades::Unknown
+        } else {
+            KotlinFacades::Absent
+        }
     }
 
     /// The archive's `.kotlin_module` package parts, or `None` when it has

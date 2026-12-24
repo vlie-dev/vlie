@@ -24,7 +24,7 @@ use crate::disk_cache;
 use crate::jar::JarClassIndex;
 use crate::jdk_modules::ModuleDescriptor;
 use crate::library_symbols::LibrarySymbolIndex;
-use crate::symbol_cache::{ArchiveSymbols, write_archive_symbols};
+use crate::symbol_cache::{ArchiveSymbols, write_archive_symbols, write_kotlin_classes};
 
 /// The most stubs one write transaction commits, so a reader of another
 /// process never waits behind one long transaction.
@@ -69,6 +69,8 @@ struct SymbolsWrite {
 enum Message {
     Write(Write),
     Symbols(SymbolsWrite),
+    /// Whether the archive with this content has Kotlin classes.
+    KotlinClasses([u8; 16], bool),
     JdkModules(JdkModulesWrite),
     Index(IndexWrite),
     /// Answer once every write queued before it is committed.
@@ -153,6 +155,14 @@ pub(crate) fn queue_symbols(
     }
 }
 
+/// Queue whether the archive hashed `hash` has a class with Kotlin metadata
+/// for the shared user cache.
+pub(crate) fn queue_kotlin_classes(hash: [u8; 16], found: bool) {
+    if let Some(writer) = writer() {
+        let _ = writer.send(Message::KotlinClasses(hash, found));
+    }
+}
+
 /// Wait until every entry queued so far is in the cache, as a process does
 /// before it exits so the next one starts warm. The wait ends after two
 /// seconds, because another process can hold the cache's write lock, and a
@@ -193,6 +203,7 @@ fn run(receive: &Receiver<Message>) {
         let mut descriptor_writes = Vec::new();
         let mut indexes = Vec::new();
         let mut symbols = Vec::new();
+        let mut kotlin_classes = Vec::new();
         let mut flushes = Vec::new();
         let mut next = Some(first);
         while let Some(message) = next {
@@ -201,9 +212,11 @@ fn run(receive: &Receiver<Message>) {
                 Message::JdkModules(write) => descriptor_writes.push(write),
                 Message::Index(index) => indexes.push(index),
                 Message::Symbols(write) => symbols.push(write),
+                Message::KotlinClasses(hash, found) => kotlin_classes.push((hash, found)),
                 Message::Flush(done) => flushes.push(done),
             }
-            next = if writes.len() + indexes.len() + symbols.len() < BATCH {
+            let taken = writes.len() + indexes.len() + symbols.len() + kotlin_classes.len();
+            next = if taken < BATCH {
                 receive.try_recv().ok()
             } else {
                 None
@@ -212,6 +225,11 @@ fn run(receive: &Receiver<Message>) {
         commit(writes);
         commit_indexes(&indexes);
         commit_symbols(&symbols);
+        if !kotlin_classes.is_empty()
+            && let Err(e) = write_kotlin_classes(&kotlin_classes)
+        {
+            tracing::debug!("Kotlin class answer cache write error: {e}");
+        }
         for write in descriptor_writes {
             if let Err(e) = disk_cache::write_jdk_module_descriptors(
                 write.fingerprint,

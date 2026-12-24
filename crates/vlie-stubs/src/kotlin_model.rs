@@ -94,6 +94,38 @@ impl KotlinType {
     pub fn is_extension_function_type(&self) -> bool {
         self.has_annotation("kotlin.ExtensionFunctionType")
     }
+
+    /// Whether this is a function type, `(A) -> R`, with all its arguments.
+    pub fn is_function_type(&self) -> bool {
+        let KotlinClassifier::Class(name) = &self.classifier else {
+            return false;
+        };
+        ["kotlin.Function", "kotlin.coroutines.SuspendFunction"]
+            .iter()
+            .find_map(|prefix| name.strip_prefix(prefix)?.parse::<usize>().ok())
+            .and_then(|arity| arity.checked_add(1))
+            == Some(self.arguments.len())
+    }
+
+    /// The arguments of a function type as Kotlin source gives them: its
+    /// receiver and parameters, then its result.
+    ///
+    /// kotlinc writes a `suspend` function type as the function type it
+    /// compiles to, whose last parameter is a `Continuation<T>` and whose
+    /// result is `Any?`. Its result is that `T`. A caller that reads nested
+    /// types through this reads each one once.
+    pub fn function_arguments(&self) -> Vec<&KotlinTypeProjection> {
+        let mut arguments: Vec<_> = self.arguments.iter().collect();
+        if self.suspend
+            && let [.., KotlinTypeProjection::Type { ty: last, .. }, _] = &self.arguments[..]
+            && last.class_name() == Some("kotlin.coroutines.Continuation")
+            && let Some(result) = last.arguments.first()
+        {
+            arguments.truncate(self.arguments.len() - 2);
+            arguments.push(result);
+        }
+        arguments
+    }
 }
 
 /// What a [`KotlinType`] names.

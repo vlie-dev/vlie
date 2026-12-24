@@ -204,8 +204,9 @@ fn a_library_hierarchy_item_names_its_symbol_again() {
         panic!("not a library item: {item:?}");
     };
     assert_eq!(location.document.binary_name, "java/util/AbstractList");
-    assert!(location.symbol.resolve(db.db()) == Some(DefKind::Type(supers[0])));
-    assert!(location.symbol.archive.is_some());
+    let id = location.symbol.as_ref().unwrap();
+    assert!(id.resolve(db.db()) == Some(DefKind::Type(supers[0])));
+    assert!(id.archive.is_some());
 
     let at = rowan::TextSize::from(text.find("valueOf").unwrap() as u32);
     let Some(crate::Destination::Library(value_of)) =
@@ -213,19 +214,20 @@ fn a_library_hierarchy_item_names_its_symbol_again() {
     else {
         panic!("String.valueOf has no library destination");
     };
-    let symbol = value_of.symbol.resolve(db.db()).unwrap();
+    let id = value_of.symbol.clone().unwrap();
+    let symbol = id.resolve(db.db()).unwrap();
     assert_eq!(
         library_location(db.db(), None, &symbol),
         Some(value_of.clone())
     );
     let gone = crate::symbol::SymbolId {
         key: format!("{}#noSuchMember()", value_of.document.binary_name).into(),
-        ..value_of.symbol.clone()
+        ..id.clone()
     };
     assert!(gone.resolve(db.db()).is_none());
     let elsewhere = crate::symbol::SymbolId {
         archive: Some("00".into()),
-        ..value_of.symbol.clone()
+        ..id.clone()
     };
     assert!(elsewhere.resolve(db.db()).is_none());
 }
@@ -598,17 +600,14 @@ fn a_composite_source_set_definition_opens_its_own_document() {
             other => panic!("{needle} has no library destination: {other:?}"),
         };
         assert_eq!(location.document.archive, archive, "{needle}");
+        let id = location.symbol.as_ref().unwrap();
         assert_eq!(
             library_document_at(db.db(), &location.document.path()),
             Some(location.document.clone()),
             "{needle}"
         );
-        assert_eq!(
-            location.symbol.archive.as_deref(),
-            Some(archive.as_str()),
-            "{needle}"
-        );
-        assert!(location.symbol.resolve(db.db()).is_some(), "{needle}");
+        assert_eq!(id.archive.as_deref(), Some(archive.as_str()), "{needle}");
+        assert!(id.resolve(db.db()).is_some(), "{needle}");
     }
 }
 
@@ -735,4 +734,71 @@ fn a_rendered_kotlin_stub_quotes_a_keyword_parameter_name() {
     class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
     let text = render_kotlin(&class, &[]);
     assert!(text.contains("fun grow(`in`: Int)"), "{text}");
+}
+
+/// A Kotlin declaration of an archive with a source archive goes to the file
+/// that declares it, which has another name than its facade, a part of a
+/// multi-file facade among them, wherever the source archive puts the file. A
+/// file of the same name that declares another package is passed over.
+#[test]
+fn a_facade_declaration_goes_to_its_attached_source() {
+    use std::io::Write as _;
+
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+    let source =
+        |name: &str| std::fs::read_to_string(fixtures.join("kotlin-callables").join(name)).unwrap();
+    let user = "package u\nimport lib.calls.shout\nimport lib.calls.partTwo\n\
+                import lib.calls.Names\nimport lib.calls.Box\n";
+    let decoy = "package other\nfun String.shout() = this\nclass Box\n";
+    for root in ["lib/calls/", "", "commonMain/calls/"] {
+        let dir = tempfile::tempdir().unwrap();
+        let jar = dir.path().join("callables.jar");
+        std::fs::copy(fixtures.join("kotlin-callables.jar"), &jar).unwrap();
+        let sources = std::fs::File::create(dir.path().join("callables-sources.jar")).unwrap();
+        let mut zip = zip::ZipWriter::new(sources);
+        let options = zip::write::SimpleFileOptions::default();
+        for (path, text) in [
+            ("a/other/Callables.kt".to_owned(), decoy.to_owned()),
+            (format!("{root}Callables.kt"), source("Callables.kt")),
+            (format!("{root}Parts.kt"), source("Parts.kt")),
+            (format!("{root}MoreParts.kt"), source("MoreParts.kt")),
+        ] {
+            zip.start_file(path, options).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let mut db = vlie_salsa::TestDb::new();
+        let file = db.add_kotlin(user).0;
+        db.seal_workspace();
+        crate::callables::tests::use_archives(&mut db, [fixtures.join("stdlib-slice.jar"), jar]);
+        for (import, declaration) in [
+            (
+                "lib.calls.shout",
+                "fun String.shout(): String = uppercase()",
+            ),
+            ("lib.calls.partTwo", "fun Int.partTwo(): Int = 2"),
+            ("lib.calls.Names", "typealias Names = List<String>"),
+            ("lib.calls.Box", "class Box<T>(val item: T) {"),
+        ] {
+            let at = user.find(import).unwrap() + import.len();
+            let targets = crate::definition(db.db(), file, rowan::TextSize::from(at as u32));
+            let [crate::Destination::Library(found)] = &targets[..] else {
+                panic!("{root}: {import}: {targets:?}");
+            };
+            assert!(found.document.from_source, "{root}: {import}");
+            let declared = &found.document.text[found.full_range];
+            assert_eq!(declared.lines().next(), Some(declaration), "{root}");
+            // The document's path leads back to the same document, and the
+            // declaration in it to the same symbol.
+            let again = library_document_at(db.db(), &found.document.path());
+            assert_eq!(again.as_ref(), Some(&found.document), "{root}: {import}");
+            if let Some(id) = &found.symbol {
+                let symbol = library_symbol_at(db.db(), &found.document, found.focus_range.start());
+                assert!(
+                    symbol.is_some_and(|(symbol, _)| Some(symbol) == id.resolve(db.db())),
+                    "{root}: {import}"
+                );
+            }
+        }
+    }
 }

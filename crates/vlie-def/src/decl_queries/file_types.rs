@@ -22,19 +22,16 @@ pub struct FileTypes {
 }
 
 impl FileTypes {
+    /// The dotted package of a live item tree.
     pub(crate) fn package(tree: &crate::ItemTree) -> SmolStr {
-        tree.package
-            .as_ref()
-            .map(|p| {
-                SmolStr::from(
-                    p.segments()
-                        .iter()
-                        .map(|s| s.as_str())
-                        .collect::<Vec<_>>()
-                        .join("."),
-                )
-            })
-            .unwrap_or_default()
+        let segments = tree.package.iter().flat_map(|p| p.segments());
+        dotted(segments.map(|segment| segment.as_str()))
+    }
+
+    /// The dotted package of a stored item tree.
+    pub(crate) fn archived_package(tree: &crate::item_tree::ArchivedItemTree) -> SmolStr {
+        let segments = tree.package.iter().flat_map(|p| p.0.iter());
+        dotted(segments.map(|segment| segment.as_str()))
     }
 
     /// Collect the live declarations for persistence or a cold lookup.
@@ -64,6 +61,10 @@ impl FileTypes {
             kotlin_facade,
         }
     }
+}
+
+fn dotted<'a>(segments: impl Iterator<Item = &'a str>) -> SmolStr {
+    SmolStr::from(segments.collect::<Vec<_>>().join("."))
 }
 
 /// Memoize declaration names so content-hash changes revalidate one file

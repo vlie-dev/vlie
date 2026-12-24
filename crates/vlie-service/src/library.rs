@@ -23,10 +23,11 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 use vlie_stubs::{ClassStub, MemberKind, MemberStub};
 
+mod facade;
 mod render;
 mod sources;
 use render::{render_java, render_kotlin};
-use sources::source_text;
+use sources::Sources;
 pub(crate) use sources::{SourceLayout, attached_sources};
 
 /// One library class's document.
@@ -124,8 +125,9 @@ pub struct LibraryLocation {
     /// The declared name.
     pub focus_range: TextRange,
     /// The declaration's identity, so a client's later request can name it
-    /// again without a workspace file to find it in (ADR-0455).
-    pub symbol: crate::symbol::SymbolId,
+    /// again without a workspace file to find it in (ADR-0455). `None` for a
+    /// typealias, which no symbol stands for.
+    pub symbol: Option<crate::symbol::SymbolId>,
 }
 
 /// The declaration of a library type or member, in its class's document:
@@ -168,14 +170,53 @@ fn location_in<'db>(
         DefKind::Function(m)
         | DefKind::Field(m)
         | DefKind::Property(m)
-        | DefKind::Constructor(m) => (m.owner, Some(m.index)),
+        | DefKind::Constructor(m) => (m.owner, Some(m.index as usize)),
         _ => return None,
     };
-    let vlie_def::ClassCopy {
-        jar_index,
-        class_path,
-    } = select(owner)?;
-    // The document is the top-level class's, which holds its nested ones.
+    let (document, stub) = document_of(db, owner, &select(owner)?)?;
+    let (full_range, focus_range) = if facade::is_facade(&stub) {
+        facade::locate(&document, &stub, facade::Declared::Member(member?))?
+    } else {
+        let wanted = member.and_then(|index| stub.members.get(index));
+        locate(&document, &owner.fqn(db), wanted)?
+    };
+    Some(LibraryLocation {
+        document,
+        full_range,
+        focus_range,
+        symbol: Some(crate::symbol::SymbolId::of(db, symbol)?),
+    })
+}
+
+/// The declaration of the typealias at `index` of the metadata of the file
+/// facade `facade`, in the document of the facade's copy the compilation of
+/// `from` reads.
+pub(crate) fn alias_location(
+    db: &dyn Db,
+    from: FileId,
+    facade: TypeId<'_>,
+    index: u32,
+) -> Option<LibraryLocation> {
+    let copy = library_copy(db, Some(from), facade)?;
+    let (document, stub) = document_of(db, facade, &copy)?;
+    let alias = facade::Declared::TypeAlias(index as usize);
+    let (full_range, focus_range) = facade::locate(&document, &stub, alias)?;
+    Some(LibraryLocation {
+        document,
+        full_range,
+        focus_range,
+        symbol: None,
+    })
+}
+
+/// The document that declares the class `owner` in the archive that holds
+/// `copy`, and the stub of that copy. The document is the top-level class's,
+/// which holds its nested ones.
+fn document_of(
+    db: &dyn Db,
+    owner: TypeId<'_>,
+    copy: &vlie_def::ClassCopy,
+) -> Option<(Arc<LibraryDocument>, Arc<ClassStub>)> {
     let fqn = owner.fqn(db);
     let top = fqn.class_path.first()?;
     let top = if fqn.package.is_empty() {
@@ -183,16 +224,9 @@ fn location_in<'db>(
     } else {
         format!("{}.{top}", fqn.package)
     };
-    let document = library_document(db, jar_index, &top)?;
-    let stub = class_stub(db, jar_index, &class_path)?;
-    let wanted = member.and_then(|index| stub.members.get(index as usize));
-    let (full_range, focus_range) = locate(&document, &owner.fqn(db), wanted)?;
-    Some(LibraryLocation {
-        document,
-        full_range,
-        focus_range,
-        symbol: crate::symbol::SymbolId::of(db, symbol)?,
-    })
+    let document = library_document(db, copy.jar_index, &top)?;
+    let stub = class_stub(db, copy.jar_index, &copy.class_path)?;
+    Some((document, stub))
 }
 
 /// The document of the top-level class `binary_name`, dotted as
@@ -213,7 +247,7 @@ pub fn library_document(
     let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
     let class_path = index.class_path_for(binary_name)?;
     let stub = class_stub(db, jar_index, &SmolStr::new(class_path))?;
-    if let Some(document) = source_document(entry, class_path, binary_name) {
+    if let Some(document) = source_document(entry, class_path, binary_name, &stub) {
         return Some(document);
     }
     let nested: Vec<Arc<ClassStub>> = nested_classes(db, jar_index, &index, binary_name);
@@ -237,22 +271,43 @@ pub fn library_document(
     }))
 }
 
-/// The document of the top-level class `binary_name`, dotted, when the
-/// archive `entry` has the class's source, read from its source archive.
+/// The document of the top-level class `binary_name`, dotted, whose stub is
+/// `stub`, when the archive `entry` has the class's source, read from its
+/// source archive.
 fn source_document(
     entry: &vlie_salsa::JarEntry,
     class_path: &str,
     binary_name: &str,
+    stub: &ClassStub,
 ) -> Option<Arc<LibraryDocument>> {
     let internal = binary_name.replace('.', "/");
-    let (text, language) = source_text(entry, class_path, &internal)?;
-    Some(Arc::new(LibraryDocument {
-        archive: document_archive(entry),
-        binary_name: internal,
+    let archive = document_archive(entry);
+    let document = |(text, language): (String, Language)| LibraryDocument {
+        archive: archive.clone(),
+        binary_name: internal.clone(),
         language,
         text: text.into(),
         from_source: true,
-    }))
+    };
+    let declares = |document: &LibraryDocument| {
+        let parsed = Parsed::of(document);
+        let (package, class) = binary_name.rsplit_once('.').unwrap_or(("", binary_name));
+        parsed.package() == package
+            && if facade::is_facade(stub) {
+                facade::is_declared_in(document, &parsed.tree, stub)
+            } else {
+                let class = FqName::new(package.into(), [SmolStr::new(class)].into());
+                vlie_def::class_item_for_fqn(&parsed.tree, &class).is_some()
+            }
+    };
+    let mut sources = Sources::open(entry, class_path)?;
+    let by_class = sources.of_class(&internal).map(document);
+    by_class
+        .or_else(|| {
+            let mut named = sources.of_file(&internal, stub.source_file.as_deref()?);
+            named.find_map(|source| Some(document(source)).filter(|d| declares(d)))
+        })
+        .map(Arc::new)
 }
 
 /// The stub of the class file at `class_path` in the `jar_index`-th archive.
@@ -348,7 +403,9 @@ fn source_parameters<'db>(
     let Some(top_path) = index.class_path_for(&top) else {
         return none;
     };
-    let Some(document) = source_document(entry, top_path, &top) else {
+    let document = class_stub(db, jar_index as u32, &SmolStr::new(top_path))
+        .and_then(|stub| source_document(entry, top_path, &top, &stub));
+    let Some(document) = document else {
         return none;
     };
     let parsed = Parsed::of(&document);
@@ -481,9 +538,7 @@ fn locate(
         None => class.ast_id,
         Some(member) => member_ast_id(class, member)?,
     };
-    let node = parsed.nodes.get(ast_id.0 as usize)?;
-    let focus = crate::navigation::header_name(node).map_or(node.text_range(), |t| t.text_range());
-    Some((crate::structure::declaration_range(node), focus))
+    parsed.ranges(ast_id)
 }
 
 /// A library document parsed: its syntax tree, its item tree and its
@@ -500,6 +555,14 @@ impl Parsed {
         let (tree, root) = crate::document::library_declarations(document);
         let nodes = vlie_def::declaration_nodes(&root, document.language);
         Parsed { root, tree, nodes }
+    }
+
+    /// The range of the declaration `ast_id` and of its name.
+    fn ranges(&self, ast_id: vlie_def::FileAstId) -> Option<(TextRange, TextRange)> {
+        let node = self.nodes.get(ast_id.0 as usize)?;
+        let focus =
+            crate::navigation::header_name(node).map_or(node.text_range(), |t| t.text_range());
+        Some((crate::structure::declaration_range(node), focus))
     }
 
     fn package(&self) -> SmolStr {
@@ -672,7 +735,7 @@ pub fn library_symbol_at<'db>(
     let parsed = Parsed::of(document);
     let token = crate::navigation::identifier_at(&parsed.root, offset)?;
     let package = parsed.package();
-    let symbol = declared_at(db, jar_index, &package, &parsed, &token).or_else(|| {
+    let symbol = declared_at(db, jar_index, document, &parsed, &token).or_else(|| {
         let kotlin = document.language == Language::Kotlin;
         named_at(db, jar_index, &package, &parsed, &token, kotlin).map(DefKind::Type)
     })?;
@@ -747,7 +810,7 @@ pub fn library_hover(
 fn declared_at<'db>(
     db: &'db dyn Db,
     jar_index: u32,
-    package: &str,
+    document: &LibraryDocument,
     parsed: &Parsed,
     token: &vlie_parser::SyntaxToken,
 ) -> Option<DefKind<'db>> {
@@ -761,9 +824,16 @@ fn declared_at<'db>(
         return None;
     }
     let ast_id = vlie_def::FileAstId(u32::try_from(index).ok()?);
+    let package = parsed.package();
     parsed.tree.items.iter().find_map(|item| match item {
         vlie_def::Item::Class(class) => {
-            declared_in(db, jar_index, package, class, ast_id, &mut Vec::new())
+            declared_in(db, jar_index, &package, class, ast_id, &mut Vec::new())
+        }
+        vlie_def::Item::Function(f) if f.ast_id == ast_id => {
+            facade::member_at(db, jar_index, document, &parsed.tree, ast_id)
+        }
+        vlie_def::Item::Property(p) if p.ast_id == ast_id => {
+            facade::member_at(db, jar_index, document, &parsed.tree, ast_id)
         }
         _ => None,
     })
@@ -791,8 +861,11 @@ fn declared_in<'db>(
                     declared_in(db, jar_index, package, nested, ast_id, path)
                 }
                 _ if member_item_ast_id(member) == Some(ast_id) => {
-                    type_in_archive(db, jar_index, package, path)
-                        .and_then(|owner| stub_member(db, jar_index, owner, class, ast_id))
+                    type_in_archive(db, jar_index, package, path).and_then(|owner| {
+                        stub_member(db, jar_index, owner, |member| {
+                            member_ast_id(class, member) == Some(ast_id)
+                        })
+                    })
                 }
                 _ => None,
             };
@@ -817,37 +890,35 @@ fn member_item_ast_id(member: &MemberItem) -> Option<vlie_def::FileAstId> {
     }
 }
 
-/// The member of the stub of `owner` in the `jar_index`-th archive that
-/// `ast_id` declares in `class`, matched as [`member_ast_id`] locates a stub
-/// member in the text.
+/// The first member of the stub of `owner` in the `jar_index`-th archive
+/// that `is_it` accepts, which matches one as the text locates it.
 fn stub_member<'db>(
     db: &'db dyn Db,
     jar_index: u32,
     owner: TypeId<'db>,
-    class: &vlie_def::ClassItem,
-    ast_id: vlie_def::FileAstId,
+    is_it: impl Fn(&MemberStub) -> bool,
 ) -> Option<DefKind<'db>> {
-    let class_path = vlie_def::class_copies(db, owner)
-        .iter()
-        .find(|copy| copy.jar_index == jar_index)?
-        .class_path
-        .clone();
-    let stub = class_stub(db, jar_index, &class_path)?;
-    let (index, member) = stub
-        .members
-        .iter()
-        .enumerate()
-        .find(|(_, m)| member_ast_id(class, m) == Some(ast_id))?;
-    let id = vlie_hir::MemberId {
-        owner,
-        index: u32::try_from(index).ok()?,
-    };
-    Some(match member.kind {
+    let stub = stub_of(db, jar_index, owner)?;
+    let index = stub.members.iter().position(is_it)?;
+    let id = vlie_hir::MemberId::new(owner, u32::try_from(index).ok()?);
+    Some(symbol_of(id, stub.members.get(index)?))
+}
+
+/// The stub of the class `owner` in the `jar_index`-th archive.
+fn stub_of(db: &dyn Db, jar_index: u32, owner: TypeId<'_>) -> Option<Arc<ClassStub>> {
+    let copies = vlie_def::class_copies(db, owner);
+    let copy = copies.iter().find(|copy| copy.jar_index == jar_index)?;
+    class_stub(db, jar_index, &copy.class_path)
+}
+
+/// The symbol of the member `id`, whose stub is `member`.
+fn symbol_of<'db>(id: vlie_hir::MemberId<'db>, member: &MemberStub) -> DefKind<'db> {
+    match member.kind {
         MemberKind::Method { .. } => DefKind::Function(id),
         MemberKind::Constructor { .. } => DefKind::Constructor(id),
         MemberKind::Field { .. } | MemberKind::EnumConstant => DefKind::Field(id),
         MemberKind::Property { .. } => DefKind::Property(id),
-    })
+    }
 }
 
 /// The type the qualified name around `token` names, up to `token`, in a

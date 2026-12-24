@@ -23,6 +23,8 @@ use vlie_hir::{DefKind, ExprId, FunctionLoc};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile, TypeId};
 
+use crate::callables::{CallableLookup, CallableTarget};
+
 /// Where a definition is.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NavTarget {
@@ -50,6 +52,10 @@ pub enum Destination {
 pub fn definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destination> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return Vec::new();
+    }
+    let imported = imported_declarations(db, file, offset);
+    if !imported.is_empty() {
+        return imported;
     }
     let from = Some(file.file_id(db));
     symbol_at(db, file, offset)
@@ -169,15 +175,8 @@ pub(crate) fn annotation_name(annotation: &SyntaxNode) -> Vec<SyntaxToken> {
         .collect()
 }
 
-/// The member an import's last name names when it isn't a type: a Java
-/// `import static p.Util.pad;`, or a Kotlin import of a class's member.
-/// Every overload shares the name; the first stands for them, as it does
-/// for an import's own semantics.
-fn imported_member<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    token: &SyntaxToken,
-) -> Option<DefKind<'db>> {
+/// The names of the import whose last name `token` is, that one included.
+fn import_ending_at(token: &SyntaxToken) -> Option<Vec<SyntaxToken>> {
     let import = token.parent_ancestors().find(|n| {
         matches!(
             n.kind(),
@@ -185,23 +184,153 @@ fn imported_member<'db>(
         )
     })?;
     let segments = name_segments(&import);
-    let (last, qualifier) = segments.split_last()?;
-    if last != token {
-        return None;
-    }
-    let owner = resolve_segments(db, file, qualifier, &[])?;
+    (segments.last() == Some(token)).then_some(segments)
+}
+
+/// The member an import's last name names when it isn't a type: a Java
+/// `import static p.Util.pad;`, or a Kotlin import of a class's member or of
+/// a top-level function or property. Every overload shares the name; the
+/// first stands for them, as it does for an import's own semantics.
+fn imported_member<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let segments = import_ending_at(token)?;
+    let (_, qualifier) = segments.split_last()?;
+    let name = vlie_parser::identifier_name(token.text());
+    imported_class_members(db, file, qualifier, name)
+        .into_iter()
+        .next()
+        .or_else(|| {
+            imported_top_level(db, file, qualifier, name)
+                .into_iter()
+                .find_map(|target| callable_symbol(db, file, target))
+        })
+}
+
+/// The members named `name` of the class that `qualifier` spells, one for
+/// each declaration.
+fn imported_class_members<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    qualifier: &[SyntaxToken],
+    name: &str,
+) -> Vec<DefKind<'db>> {
+    let Some(owner) = resolve_segments(db, file, qualifier, &[]) else {
+        return Vec::new();
+    };
     // The import reads the members as the file's analysis does, so a Java
     // static import names a Kotlin class's JVM members.
     let view = view_of(db, file);
     let decl = type_decl(db, view, owner);
-    let found = decl
-        .members_by_name(
-            db,
-            &vlie_def::Name::new(vlie_parser::identifier_name(token.text())),
-        )
-        .first()?;
-    let symbol = crate::symbol::member_symbol(owner, found);
-    Some(crate::symbol::declared_symbol(db, view, &symbol))
+    let mut out = Vec::new();
+    for member in decl.members_by_name(db, &vlie_def::Name::new(name)).iter() {
+        let member = crate::symbol::member_symbol(owner, member);
+        let declared = crate::symbol::declared_symbol(db, view, &member);
+        if !out.contains(&declared) {
+            out.push(declared);
+        }
+    }
+    out
+}
+
+/// The symbol of the function or property `target`. No symbol stands for a
+/// typealias.
+fn callable_symbol<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    target: CallableTarget<'db>,
+) -> Option<DefKind<'db>> {
+    let symbol = match target {
+        CallableTarget::Function(id) => DefKind::Function(id),
+        CallableTarget::Property(id) => DefKind::Property(id),
+        CallableTarget::TypeAlias(_) => return None,
+    };
+    Some(crate::symbol::declared_symbol(
+        db,
+        view_of(db, file),
+        &symbol,
+    ))
+}
+
+/// Every declaration the import whose last name is at `offset` imports: the
+/// class of the name, the members of a class, and in Kotlin the typealias
+/// and each top-level function and property. Empty anywhere else.
+fn imported_declarations(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destination> {
+    let parse = vlie_parser::queries::full_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let Some(token) = identifier_at(&root, offset) else {
+        return Vec::new();
+    };
+    let Some(segments) = import_ending_at(&token) else {
+        return Vec::new();
+    };
+    let [qualifier @ .., _] = &segments[..] else {
+        return Vec::new();
+    };
+    let name = vlie_parser::identifier_name(token.text());
+    let from = file.file_id(db);
+    let top_level = imported_top_level(db, file, qualifier, name);
+    // A typealias resolves to the class it names, which the import doesn't.
+    let aliased = (top_level.iter()).any(|t| matches!(t, CallableTarget::TypeAlias(_)));
+    let class = resolve_segments(db, file, &segments, &[]).filter(|_| !aliased);
+    let members = imported_class_members(db, file, qualifier, name);
+    let mut out: Vec<Destination> = Vec::new();
+    let mut add = |found: Option<Destination>| {
+        out.extend(found.filter(|found| !out.contains(found)));
+    };
+    for symbol in class.map(DefKind::Type).into_iter().chain(members) {
+        add(destination(db, Some(from), &symbol));
+    }
+    for target in top_level {
+        add(match target {
+            CallableTarget::TypeAlias(alias) => alias_destination(db, from, alias),
+            _ => callable_symbol(db, file, target)
+                .and_then(|symbol| destination(db, Some(from), &symbol)),
+        });
+    }
+    out
+}
+
+/// Where the top-level typealias `alias` is declared, as the file `from`
+/// reads it.
+fn alias_destination(
+    db: &dyn Db,
+    from: vlie_salsa::FileId,
+    alias: vlie_def::TypeAliasLoc<'_>,
+) -> Option<Destination> {
+    match alias {
+        vlie_def::TypeAliasLoc::Source { file, item_index } => {
+            let alias = vlie_def::source_type_alias(db, file, item_index)?;
+            location_target(db, file, alias.ast_id).map(Destination::Workspace)
+        }
+        vlie_def::TypeAliasLoc::Library { facade, index } => {
+            crate::library::alias_location(db, from, facade, index).map(Destination::Library)
+        }
+        // A class's own typealias is not a top-level declaration.
+        vlie_def::TypeAliasLoc::Member { .. } => None,
+    }
+}
+
+/// The top-level Kotlin declarations `name` of the package that `qualifier`
+/// spells.
+fn imported_top_level<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    qualifier: &[SyntaxToken],
+    name: &str,
+) -> Vec<CallableTarget<'db>> {
+    let package: Vec<&str> = qualifier
+        .iter()
+        .map(|segment| vlie_parser::identifier_name(segment.text()))
+        .collect();
+    let package = package.join(".");
+    crate::callables::kotlin_callables(db, file, CallableLookup::Name(name))
+        .into_iter()
+        .filter(|callable| callable.package == package)
+        .map(|callable| callable.target)
+        .collect()
 }
 
 /// The type parameters a class or method declaration declares, in order.
@@ -1190,6 +1319,7 @@ pub(crate) fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use vlie_common::Language;
     use vlie_salsa::TestDb;
 
     fn at(text: &str, needle: &str, nth: usize) -> TextSize {
@@ -1574,6 +1704,167 @@ pub(crate) mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    /// The offset in the last name of the first `needle` in `text`.
+    fn end_of(text: &str, needle: &str) -> TextSize {
+        TextSize::try_from(text.find(needle).unwrap() + needle.len()).unwrap()
+    }
+
+    /// REQ-8606: a Kotlin import of a top-level function, extension or
+    /// property goes to its declaration, in source and in a library. A private
+    /// function is no import's target.
+    #[test]
+    fn a_kotlin_import_goes_to_its_top_level_declaration() {
+        let util = "package p\nfun pad(n: Int) = n\nval String.dotted get() = 1\n\
+                    val width = 2\nprivate fun hidden() {}\n";
+        let user = "package q\nimport p.pad\nimport p.dotted\nimport p.width as w\n\
+                    import p.hidden\nimport lib.calls.shout\n\
+                    import lib.calls.version\nimport other.pad\n";
+        let mut db = TestDb::new();
+        let util_id = db.add_kotlin(util).1;
+        let user_file = db.add_kotlin(user).0;
+        db.seal_workspace();
+        crate::callables::tests::use_fixture_archives(&mut db);
+        for (import, declaration) in [
+            ("import p.pad", "fun pad"),
+            ("import p.dotted", "val String.dotted"),
+            ("import p.width", "val width"),
+        ] {
+            let targets = definition(db.db(), user_file, end_of(user, import));
+            let [Destination::Workspace(target)] = &targets[..] else {
+                panic!("{import}: {targets:?}");
+            };
+            let found = (target.file, target.focus_range.end());
+            assert_eq!(found, (util_id, end_of(util, declaration)), "{import}");
+        }
+        for (import, name) in [
+            ("import lib.calls.shout", "shout"),
+            ("import lib.calls.version", "version"),
+        ] {
+            let targets = definition(db.db(), user_file, end_of(user, import));
+            let [Destination::Library(target)] = &targets[..] else {
+                panic!("{import}: {targets:?}");
+            };
+            assert_eq!(&target.document.text[target.focus_range], name, "{import}");
+            // The declaration in the document is the symbol the import names.
+            let (there, _) = crate::library::library_symbol_at(
+                db.db(),
+                &target.document,
+                target.focus_range.start(),
+            )
+            .expect("a symbol at the declaration");
+            let here = symbol_at(db.db(), user_file, end_of(user, import));
+            assert!(Some(there) == here, "{import}");
+        }
+        for import in ["import p.hidden", "import other.pad"] {
+            let targets = definition(db.db(), user_file, end_of(user, import));
+            assert!(targets.is_empty(), "{import}: {targets:?}");
+        }
+    }
+
+    /// The declarations the name `import` imports goes to, each as its first
+    /// line in its document, over the files `declaring` and the fixture
+    /// archives.
+    fn imported(declaring: &[(&str, Language)], import: &str, language: Language) -> Vec<String> {
+        let mut db = TestDb::new();
+        for (text, language) in declaring {
+            db.add_file_lang(text, *language);
+        }
+        let end = if language == Language::Java { ";" } else { "" };
+        let user = format!("package q{end}\n{import}{end}\n");
+        let file = db.add_file_lang(&user, language).0;
+        db.seal_workspace();
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../vlie-stubs/tests/fixtures/");
+        let archives = [
+            "stdlib-slice.jar",
+            "kotlin-callables.jar",
+            "kotlin-renamed-facade.jar",
+        ];
+        crate::callables::tests::use_archives(
+            &mut db,
+            archives.map(|jar| std::path::Path::new(fixtures).join(jar)),
+        );
+        let line = |text: &str, range: TextRange| {
+            let line = text[range].lines().next().unwrap_or_default();
+            line.to_owned()
+        };
+        let name = import.split(" as ").next().unwrap_or(import);
+        definition(db.db(), file, end_of(&user, name))
+            .iter()
+            .map(|target| match target {
+                Destination::Workspace(target) => {
+                    let source = db.db().lookup_file(target.file).unwrap();
+                    line(source.content(db.db()), target.full_range)
+                }
+                Destination::Library(target) => line(&target.document.text, target.full_range),
+            })
+            .collect()
+    }
+
+    /// REQ-8606: an import goes to everything it imports: the class of the
+    /// name and each overload of a function, in every file and archive, a
+    /// property among them, and each overload of an object's or a Java class's
+    /// member.
+    #[test]
+    fn an_import_goes_to_every_declaration_of_its_name() {
+        let first = "package lib.calls\nclass launch\nfun launch(a: String) {}\n";
+        let second = "package lib.calls\nfun launch(b: Long) {}\nval launch = 1\n\
+                      private fun launch(hidden: Int) {}\n";
+        let kotlin = Language::Kotlin;
+        assert_eq!(
+            imported(
+                &[(first, kotlin), (second, kotlin)],
+                "import lib.calls.launch",
+                kotlin
+            ),
+            [
+                "class launch",
+                "fun launch(a: String) {}",
+                "fun launch(b: Long) {}",
+                "val launch = 1",
+                "fun launch(count: Int): Int",
+            ]
+        );
+        assert_eq!(
+            imported(&[], "import lib.tools.pick as choose", kotlin).len(),
+            5
+        );
+        let object = "package p\nobject Tools { fun go(a: Int) {}\nfun go(b: String) {} }\n";
+        assert_eq!(
+            imported(&[(object, kotlin)], "import p.Tools.go", kotlin),
+            ["fun go(a: Int) {}", "fun go(b: String) {}"]
+        );
+        let java =
+            "package p; class Util {\nstatic void go(int a) {}\nstatic void go(long b) {}\n}";
+        assert_eq!(
+            imported(
+                &[(java, Language::Java)],
+                "import static p.Util.go",
+                Language::Java
+            ),
+            ["static void go(int a) {}", "static void go(long b) {}"]
+        );
+    }
+
+    /// REQ-8606: an import of a typealias goes to the alias, in source and in
+    /// a library, and not to the class it names.
+    #[test]
+    fn an_import_of_a_typealias_goes_to_the_alias() {
+        let kotlin = Language::Kotlin;
+        let alias = "package p\nclass Row\ntypealias Rows = Row\nfun Rows() = Row()\n";
+        assert_eq!(
+            imported(&[(alias, kotlin)], "import p.Rows", kotlin),
+            ["fun Rows() = Row()", "typealias Rows = Row"]
+        );
+        assert_eq!(
+            imported(&[], "import lib.calls.Names", kotlin),
+            ["typealias Names = List<String>"]
+        );
+        assert_eq!(
+            imported(&[], "import lib.calls.HiddenNames", kotlin),
+            [""; 0]
+        );
     }
 
     /// REQ-8606: a for-each variable has no syntax pointer, only the range

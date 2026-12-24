@@ -21,9 +21,11 @@ mod kotlin_builtins;
 mod kotlin_metadata;
 pub mod kotlin_model;
 mod kotlin_module;
+mod kotlin_names;
 mod kotlin_project_structure;
 mod kotlin_proto;
 mod kotlin_stdlib;
+mod library_callables;
 mod library_symbols;
 mod nullability;
 mod prefetch;
@@ -51,6 +53,7 @@ pub use kotlin_model::{
     KotlinVariance, KotlinVisibility,
 };
 pub use kotlin_module::{KotlinModuleMapping, KotlinPackagePart, parse_kotlin_module};
+pub use kotlin_names::{kotlin_inherited_name, kotlin_mapped_name, receiver_key};
 pub use kotlin_project_structure::{
     PROJECT_STRUCTURE_ENTRY, ProjectStructure, ProjectStructureError,
 };
@@ -94,14 +97,15 @@ pub use jimage::JImageError;
 pub use kotlin_stdlib::{StdlibAvailability, detect_kotlin_stdlib, inspect_kotlin_stdlib};
 
 /// Salsa tracked queries for bytecode stubs.
+pub use library_callables::{ANY_RECEIVER, LibraryCallable, LibraryCallableKind, LibraryCallables};
 pub use library_symbols::{
     LibraryClassName, LibrarySymbolEntry, LibrarySymbolIndex, LibrarySymbolKind, library_class_name,
 };
 pub use queries::{
     ClassLocation, IndexBuilds, MergedClassIndex, StubDb, archive_service_providers,
-    classpath_class_index, classpath_jar_indexes, index_builds, jar_class_index, jar_module,
-    jar_module_name, jar_services, jar_symbol_index, lookup_class_stub, service_providers,
-    set_memo_capacity,
+    classpath_class_index, classpath_jar_indexes, index_builds, jar_callable_index,
+    jar_class_index, jar_module, jar_module_name, jar_services, jar_symbol_index,
+    lookup_class_stub, service_providers, set_memo_capacity,
 };
 
 /// Disk cache for parsed stubs.

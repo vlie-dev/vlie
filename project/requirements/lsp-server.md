@@ -1298,7 +1298,7 @@ A Kotlin user opens the build script in the first minute, and an editor that sho
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-salsa/src/db.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-service/src/signature.rs]
+- tests: [crates/vlie-salsa/src/db.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-service/src/signature/tests.rs]
 
 During startup the server's availability level MUST only rise, progressing strictly through `Lexical`, `OpenFilesParsed`, `FullyParsed`, and `FullSemantic` in that order.
 

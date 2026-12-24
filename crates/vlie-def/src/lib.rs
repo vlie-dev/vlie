@@ -29,9 +29,11 @@ pub mod jvm_names;
 pub mod jvm_projection;
 mod kotlin_args;
 mod module_imports;
+mod module_units;
 mod override_visibility;
 pub mod persist;
 pub mod queries;
+mod source_callables;
 mod type_aliases;
 
 pub use ast_ids::{declaration_node, declaration_nodes};
@@ -54,27 +56,25 @@ pub use decl_provider::{
     TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, inline_param,
     is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name,
     kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
-    kotlin_builtin_type_id_in_view, kotlin_inherited_name, kotlin_mapped_name, navigate_class_item,
-    same_mapped_type, shown_java_members,
+    kotlin_builtin_type_id_in_view, navigate_class_item, same_mapped_type, shown_java_members,
 };
 pub use decl_queries::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, DeclaredMember, FileTypes, NestedLookup,
-    ScopedTypeIndex, SourceTopLevel, SourceView, TypeIndex, ViewDependence, archives_in,
-    auxiliary_class_file, class_copies, class_copy_decl_of, class_copy_from, class_copy_in,
-    class_copy_named, class_file_unreadable, class_item_for_fqn, class_view,
-    classpath_class_corrupt, classpath_class_missing_dependency, classpath_package_member,
-    classpath_package_members, classpath_type_id, classpath_type_id_from, companion_type_id,
-    compilation_sees, copies_differ, declarations_in, declared_member, declared_member_loc,
-    declared_nested_type_id, declared_nested_type_id_in, declaring_language,
-    enclosing_class_type_id, enclosing_instance_class, hierarchy_copies_differ,
-    inherited_nested_types, inherited_nested_types_in, inherited_nested_types_through,
-    is_friend_archive, is_importable_from, is_importable_from_in, is_internal_proprietary,
-    later_copy_supertypes, locate_class_path, method_type_param_owner, own_view_dependence,
-    package_declares_types, package_exists, resolve_nested_type, resolve_nested_type_in,
-    resolve_type_id, resolve_type_id_from, resolve_type_id_in_view, source_facade,
-    source_facade_name, source_facade_parts, source_method_type_param_owner,
-    source_package_members, type_decl, type_decl_from, type_decl_in, visible_types,
-    workspace_type_index,
+    ScopedTypeIndex, SourceView, TypeIndex, ViewDependence, archives_in, auxiliary_class_file,
+    class_copies, class_copy_decl_of, class_copy_from, class_copy_in, class_copy_named,
+    class_file_unreadable, class_item_for_fqn, class_view, classpath_class_corrupt,
+    classpath_class_missing_dependency, classpath_package_member, classpath_package_members,
+    classpath_type_id, classpath_type_id_from, companion_type_id, compilation_sees, copies_differ,
+    declarations_in, declared_member, declared_member_loc, declared_nested_type_id,
+    declared_nested_type_id_in, declaring_language, enclosing_class_type_id,
+    enclosing_instance_class, hierarchy_copies_differ, inherited_nested_types,
+    inherited_nested_types_in, inherited_nested_types_through, is_friend_archive,
+    is_importable_from, is_importable_from_in, is_internal_proprietary, later_copy_supertypes,
+    locate_class_path, method_type_param_owner, own_view_dependence, package_declares_types,
+    package_exists, resolve_nested_type, resolve_nested_type_in, resolve_type_id,
+    resolve_type_id_from, resolve_type_id_in_view, source_facade, source_facade_name,
+    source_facade_parts, source_method_type_param_owner, type_decl, type_decl_from, type_decl_in,
+    visible_types, workspace_type_index,
 };
 pub use expanded_type::{ExpandedType, expand_kotlin_type, item_loc_class_path};
 pub use import_spans::{ImportSpan, LazyImportSpans};
@@ -88,6 +88,11 @@ pub use item_tree::{
 /// Kotlin call-argument-to-parameter mapping.
 pub use kotlin_args::{TrailingLambda, map_kotlin_call_args};
 pub use module_imports::{archive_module_named, module_import_packages};
+pub use module_units::{SymbolUnit, symbol_units, unit_files};
+pub use source_callables::{
+    SourceCallable, SourceTopLevel, SourceTypeAlias, class_source_name, receiver_key,
+    source_callables_named, source_extensions_on, source_package_members,
+};
 pub use type_aliases::{
     TypeAliasDecl, TypeAliasLoc, aliased_type, class_and_enclosing, declared_type_alias,
     enclosing_type_alias_named, expand_enclosing_type_alias, expand_type_alias, package_type_alias,
@@ -101,3 +106,4 @@ pub use vlie_stubs::InvocationKind;
 pub use vlie_stubs::KotlinValueParam;
 /// Whether the JDK marks a declaration a preview API.
 pub use vlie_stubs::PreviewApi;
+pub use vlie_stubs::{kotlin_inherited_name, kotlin_mapped_name};

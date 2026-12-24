@@ -2234,49 +2234,6 @@ pub fn is_serializable_builtin(package: &str, class: &str) -> bool {
             .is_some())
 }
 
-/// The Kotlin type a mapped JVM type is to Kotlin, its read-only form for a
-/// collection, the inverse of [`jvm_mapped_name`]: `java.util.Collection`
-/// is `kotlin.collections.Collection`. `None` for a type that isn't mapped.
-pub fn kotlin_mapped_name(jvm: &str) -> Option<&'static str> {
-    Some(match jvm {
-        "java.lang.Object" => "kotlin.Any",
-        "java.lang.String" => "kotlin.String",
-        "java.lang.CharSequence" => "kotlin.CharSequence",
-        "java.lang.Comparable" => "kotlin.Comparable",
-        "java.lang.Number" => "kotlin.Number",
-        "java.lang.Throwable" => "kotlin.Throwable",
-        "java.lang.Cloneable" => "kotlin.Cloneable",
-        "java.lang.annotation.Annotation" => "kotlin.Annotation",
-        "java.lang.Enum" => "kotlin.Enum",
-        "java.lang.Iterable" => "kotlin.collections.Iterable",
-        "java.util.Collection" => "kotlin.collections.Collection",
-        "java.util.List" => "kotlin.collections.List",
-        "java.util.Set" => "kotlin.collections.Set",
-        "java.util.Map" => "kotlin.collections.Map",
-        "java.util.Map.Entry" => "kotlin.collections.Map.Entry",
-        "java.util.Iterator" => "kotlin.collections.Iterator",
-        "java.util.ListIterator" => "kotlin.collections.ListIterator",
-        _ => return None,
-    })
-}
-
-/// The Kotlin type whose members and supertypes a class inherits from the
-/// mapped JVM type `jvm`, the mutable form for a collection: a Java class
-/// that implements `java.util.Collection` is a `MutableCollection`. `None`
-/// for a type that isn't mapped.
-pub fn kotlin_inherited_name(jvm: &str) -> Option<&'static str> {
-    Some(match jvm {
-        "java.lang.Iterable" => "kotlin.collections.MutableIterable",
-        "java.util.Collection" => "kotlin.collections.MutableCollection",
-        "java.util.List" => "kotlin.collections.MutableList",
-        "java.util.Set" => "kotlin.collections.MutableSet",
-        "java.util.Map" => "kotlin.collections.MutableMap",
-        "java.util.Iterator" => "kotlin.collections.MutableIterator",
-        "java.util.ListIterator" => "kotlin.collections.MutableListIterator",
-        other => return kotlin_mapped_name(other),
-    })
-}
-
 /// Whether `a` and `b` are one type under a Kotlin and a JVM name: a mapped
 /// type ([`jvm_mapped_name`]), `kotlin.Int` and the wrapper
 /// `java.lang.Integer`, or `kotlin.Function1` and the interface
@@ -5909,6 +5866,8 @@ mod tests {
 
 #[cfg(test)]
 mod mapped_types {
+    use vlie_stubs::kotlin_mapped_name;
+
     use super::*;
 
     /// The Kotlin specification's mapped types: a Kotlin core name and its JVM
@@ -6044,6 +6003,18 @@ mod mapped_types {
         "java.util.ListIterator",
         mutable "kotlin.collections.MutableListIterator"
     );
+
+    /// An extension on a boxed primitive is found by its Kotlin type, for
+    /// every primitive the type model has.
+    #[test]
+    fn a_wrapper_class_has_the_receiver_key_of_its_primitive() {
+        for primitive in vlie_types::PrimitiveType::ALL {
+            assert_eq!(
+                vlie_stubs::receiver_key(primitive.boxed_class_name()),
+                format!("kotlin.{}", primitive.kotlin_name())
+            );
+        }
+    }
 
     #[test]
     fn unmapped_jvm_name_has_no_kotlin_name() {

@@ -15,12 +15,11 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use vlie_common::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
+use vlie_def::{SymbolUnit, symbol_units, unit_files};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 use xxhash_rust::xxh3::Xxh3;
-
-use crate::workspace_symbols::{SymbolUnit, symbol_units, unit_files};
 
 /// A file's declaration hash.
 #[derive(

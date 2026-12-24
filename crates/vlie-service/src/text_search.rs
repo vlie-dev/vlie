@@ -20,11 +20,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use vlie_common::FileId;
 use vlie_def::persist::PerFileIndex;
+use vlie_def::{SymbolUnit, symbol_units, unit_files};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
 use crate::scope::SearchScope;
-use crate::workspace_symbols::{SymbolUnit, symbol_units, unit_files};
 
 /// The most exact strings the planner tracks for one part of an expression
 /// before it falls back to requiring each part's query.

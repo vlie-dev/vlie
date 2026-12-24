@@ -22,8 +22,9 @@ use vlie_salsa::{ClasspathInput, Db, InternedPath, JarId};
 use crate::automatic_module::JarModule;
 use crate::class_stub::ClassStub;
 use crate::disk_cache::{self, default_cache_dir};
-use crate::jar::{JarClassIndex, JarReadError, JarReader};
+use crate::jar::{JarClassIndex, JarReadError, JarReader, KotlinFacades};
 use crate::jdk::{JdkSource, list_jdk_entries, read_jdk_class};
+use crate::library_callables::CallablesBuilder;
 use crate::library_symbols::{LibrarySymbolIndex, library_class_name};
 
 /// Salsa tracked query that returns a `ClassStub` for a given class in a JAR or JDK source.
@@ -705,10 +706,13 @@ pub struct IndexBuilds {
     pub class_indexes: usize,
     /// Archive symbol indexes.
     pub symbol_indexes: usize,
+    /// Searches of an archive's class files for Kotlin metadata.
+    pub kotlin_searches: usize,
 }
 
 static CLASS_INDEX_BUILDS: AtomicUsize = AtomicUsize::new(0);
 static SYMBOL_INDEX_BUILDS: AtomicUsize = AtomicUsize::new(0);
+static KOTLIN_SEARCHES: AtomicUsize = AtomicUsize::new(0);
 
 /// How many archive indexes this process has built so far, so a restart over
 /// an unchanged classpath is seen to build none (REQ-7432).
@@ -716,6 +720,7 @@ pub fn index_builds() -> IndexBuilds {
     IndexBuilds {
         class_indexes: CLASS_INDEX_BUILDS.load(Ordering::Relaxed),
         symbol_indexes: SYMBOL_INDEX_BUILDS.load(Ordering::Relaxed),
+        kotlin_searches: KOTLIN_SEARCHES.load(Ordering::Relaxed),
     }
 }
 
@@ -739,6 +744,96 @@ pub fn jar_symbol_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<LibrarySym
         // a newer revision between classes.
         &|| db.unwind_if_revision_cancelled(),
     )
+}
+
+/// The symbol index of an archive that can declare top-level Kotlin
+/// functions, properties or typealiases, whose
+/// [`callables`](LibrarySymbolIndex::callables) hold them, and `None` for
+/// any other archive.
+///
+/// Building a symbol index parses every class of its archive, so none is
+/// built for an archive without a file facade. A JDK holds none, and most
+/// Kotlin archives list theirs in a module file. Any other archive is
+/// searched once for a class with Kotlin metadata, and the shared library
+/// cache keeps the answer.
+pub fn jar_callable_index<'db>(
+    db: &'db dyn Db,
+    jar: JarId<'db>,
+) -> Option<Arc<LibrarySymbolIndex>> {
+    jar_may_hold_callables(db, jar).then(|| jar_symbol_index(db, jar))
+}
+
+/// Whether an archive can hold a Kotlin file facade.
+#[salsa::tracked(returns(copy))]
+fn jar_may_hold_callables<'db>(db: &'db dyn Db, jar: JarId<'db>) -> bool {
+    let path = jar.path(db);
+    let archive = Path::new(path.as_str());
+    if is_jimage_path(archive) || crate::jar::is_ct_sym_path(archive) {
+        return false;
+    }
+    let classes = jar_class_index(db, jar);
+    match classes.kotlin_facades() {
+        KotlinFacades::Present => true,
+        KotlinFacades::Absent => false,
+        KotlinFacades::Unknown => has_kotlin_classes(archive, jar.hash(db), &classes, &|| {
+            db.unwind_if_revision_cancelled();
+        }),
+    }
+}
+
+/// Whether the archive has a class file with Kotlin metadata, from the
+/// shared library cache or else the class files, which are searched and not
+/// parsed.
+fn has_kotlin_classes(
+    archive: &Path,
+    hash: [u8; 16],
+    classes: &JarClassIndex,
+    cancelled: &dyn Fn(),
+) -> bool {
+    if hash != [0; 16]
+        && let Some(known) = crate::symbol_cache::read_kotlin_classes(&hash)
+    {
+        return known;
+    }
+    KOTLIN_SEARCHES.fetch_add(1, Ordering::Relaxed);
+    let mut reader = ClassReader::new(archive);
+    let mut found = false;
+    let mut complete = true;
+    for (binary, entry) in classes.iter() {
+        cancelled();
+        if library_class_name(binary).is_none() {
+            continue;
+        }
+        match reader.read(entry.path()) {
+            Ok(bytes) if has_kotlin_metadata(&bytes) => {
+                found = true;
+                break;
+            }
+            Ok(_) => {}
+            // Whether an unreadable class is a facade is unknown, so the
+            // symbol index decides, and the answer isn't stored.
+            Err(_) => complete = false,
+        }
+    }
+    // As for the indexes, bytes replaced after the scan hashed them must not
+    // be filed under the earlier digest (REQ-3108).
+    if complete
+        && hash != [0; 16]
+        && vlie_common::ContentHash::of_classpath_entry(archive)
+            .is_ok_and(|now| *now.as_bytes() == hash)
+    {
+        crate::cache_writer::queue_kotlin_classes(hash, found);
+    }
+    found || !complete
+}
+
+/// Whether the class file `bytes` can carry a `kotlin.Metadata` annotation,
+/// whose descriptor its constant pool then spells.
+fn has_kotlin_metadata(bytes: &[u8]) -> bool {
+    const DESCRIPTOR: &[u8] = b"Lkotlin/Metadata;";
+    bytes
+        .windows(DESCRIPTOR.len())
+        .any(|window| window == DESCRIPTOR)
 }
 
 /// An archive's symbol index and whether the bytes it was built from still
@@ -811,16 +906,18 @@ fn build_archive_symbols(
     // The archive opens once for every class its stub cache misses.
     let mut reader = ClassReader::new(archive);
     let mut entries = Vec::new();
+    let mut callables = CallablesBuilder::default();
+    let facades = classes.module_facades();
     let mut complete = true;
     for (binary, entry) in classes.iter() {
         cancelled();
         let Some(name) = library_class_name(binary) else {
             continue;
         };
-        let stub = match entry
+        let builtin = entry
             .path()
-            .strip_prefix(crate::jar::BUILTINS_SENTINEL_PREFIX)
-        {
+            .strip_prefix(crate::jar::BUILTINS_SENTINEL_PREFIX);
+        let stub = match builtin {
             Some(fqn) => classes.builtin_stub(fqn).cloned().map(Arc::new),
             None => match load_class_stub_through(&mut reader, hash, entry.path()) {
                 Ok(stub) => stub,
@@ -833,8 +930,19 @@ fn build_archive_symbols(
             },
         };
         crate::library_symbols::class_entries(&name, stub.as_deref(), &mut entries);
+        // Name resolution finds a facade through its archive's module file
+        // when there is one, so the table lists no facade the file lacks. A
+        // module file never names a metadata-only package.
+        if let Some(stub) = &stub
+            && (builtin.is_some()
+                || facades
+                    .as_ref()
+                    .is_none_or(|named| named.contains(binary.as_str())))
+        {
+            callables.add(binary, stub);
+        }
     }
-    let index = Arc::new(LibrarySymbolIndex::from_entries(entries));
+    let index = Arc::new(LibrarySymbolIndex::from_parts(entries, callables.finish()));
     // As for the class index, bytes replaced after the scan hashed them must
     // not be filed under the earlier digest (REQ-3108).
     let current = complete

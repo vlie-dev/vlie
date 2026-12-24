@@ -169,7 +169,7 @@ Shipping `vlie` and `vlied` as self-contained native sibling executables preserv
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/memory.rs, crates/vlie-bench/src/lsp_client/process.rs, crates/vlie-def/tests/warm_aliases.rs, crates/vlie-def/tests/warm_types.rs, crates/vlie-lsp/src/idle.rs, crates/vlie-lsp/src/idle/mapped_pages.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-bench/src/bench/memory.rs, crates/vlie-bench/src/lsp_client/process.rs, crates/vlie-def/tests/warm_top_levels.rs, crates/vlie-def/tests/warm_types.rs, crates/vlie-lsp/src/idle.rs, crates/vlie-lsp/src/idle/mapped_pages.rs, crates/vlie-lsp/tests/it/session.rs]
 
 The language server SHOULD use under 500 MB of resident memory. CI MUST enforce
 this threshold after indexing, after 100 edits, and after the edited documents

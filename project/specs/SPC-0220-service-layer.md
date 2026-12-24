@@ -2,7 +2,7 @@
 id: SPC-0220
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1225,
@@ -24,7 +24,7 @@ states:
 | Field              | Value                                                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation     | **Implemented** — powers all `vlie-lsp` IDE features and the persisted workspace indexes shared with `vlie check`               |
-| Owning crate       | `crates/vlie-service` (32 modules); index persistence via `crates/vlie-def::persist` and `vlie-store`                           |
+| Owning crate       | `crates/vlie-service` (41 modules); index persistence via `crates/vlie-def::persist` and `vlie-store`                           |
 | Related boundaries | `crates/vlie-analysis` (diagnostics), `crates/vlie-formatter` (formatting), `crates/vlie-lsp` (LSP adapter & capability gating) |
 
 `crates/vlie-service` powers every IDE feature of `vlie-lsp` as well as the persisted workspace indexes shared with `vlie check`. Diagnostic computation lives in `vlie-analysis` rather than `vlie-service`.
@@ -67,7 +67,7 @@ All modules below live in `crates/vlie-service/src/` and are re-exported from `c
 | Document structure           | `structure`, `document`                                                            | `document_symbols` (hierarchical tree from `ItemTree`, `REQ-8752`), `folding_ranges`, `selection_ranges`, `highlights`, `document_links`, `linked_label_ranges`, `SyntaxDocument`                                                                                             |
 | Navigation & hierarchies     | `navigation`, `implementation`, `hierarchy`                                        | `definition`, `symbol_at`, `name_at`, `type_definition`, `implementation`, `implementations`, `overridden`, `overriders`, `declaration`, `supertypes`, `subtypes`, `incoming_calls`, `outgoing_calls`, `warm_subtypes`, `Destination`, `NavTarget`, `HierarchyItem`           |
 | References & search          | `references`, `workspace_symbols`, `text_search`, `word_filter`                    | `file_references`, `find_references`, `file_symbols`, `workspace_symbols` (per-module FST + subsequence/Levenshtein-2), `text_search` (per-module roaring-bitmap trigrams), `file_word_filter`                                                                                |
-| Completion & assistance      | `access`, `completion`, `hover`, `signature`                                       | `completion`, `inline_completion`, `hover`, `symbol_documentation`, `doc_to_markdown`, `hover_linked`, `signature_help`, `Completions`, `HoverResult`, `SignatureHelp`                                                                                                        |
+| Completion & assistance      | `access`, `callables`, `completion`, `hover`, `signature`                          | `completion`, `inline_completion`, `hover`, `symbol_documentation`, `doc_to_markdown`, `hover_linked`, `signature_help`, `kotlin_callables`, `Completions`, `HoverResult`, `SignatureHelp`                                                                                    |
 | Semantic tokens & hints      | `semantic_tokens`, `inlay_hints`                                                   | `semantic_tokens`, `TOKEN_TYPES`, `TOKEN_MODIFIERS`, `inlay_hints`, `resolve_hint` (note: range slicing and delta encoding live in `vlie-lsp/src/semantic.rs`)                                                                                                                |
 | Lenses, colors & debug       | `lenses`, `colors`, `inline_values`, `moniker`                                     | `code_lenses`, `lens_targets`, `document_colors`, `color_presentation`, `inline_values`, `moniker`, `library_moniker`                                                                                                                                                         |
 | Code actions & refactoring   | `fixes`, `imports`, `rename`, `file_moves`, `transaction`                          | `code_actions`, `compute_fix`, `resolve_quick_fixes`, `offered_kinds`, `ImportBlock`, `import_transaction`, `prepare_rename`, `rename`, `moved_files`, `RefactoringTransaction`, `admit`, `AdmitError`                                                                        |

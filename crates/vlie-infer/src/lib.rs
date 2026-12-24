@@ -33,7 +33,7 @@ pub use castability::{
     boxed_primitive_of, is_unconditional_pattern_match, is_unconditionally_exact_primitive,
 };
 pub use context::resolve_type_ref_with_owner;
-pub use declared_bounds::bound_is_erroneous;
+pub use declared_bounds::{bound_is_erroneous, declared_bounds_as_written};
 pub use delegates::{DelegatedMethod, delegated_methods};
 pub use member_parameters::{
     MemberParameters, clash_parameters, erased_parameter_names, erased_parameter_names_given,
@@ -42,7 +42,7 @@ pub use member_parameters::{
     same_parameter_erasures,
 };
 pub use override_return::ReturnSubstitution;
-pub use subtype_checker::{SubtypeChecker, is_functional_interface};
+pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};
 pub use supertypes::{
     InferredSupertypes, direct_supertypes, is_raw_class_type, parameterized_supertypes,
 };

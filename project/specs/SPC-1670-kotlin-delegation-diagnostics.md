@@ -2,7 +2,7 @@
 id: SPC-1670
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-24
 states: [REQ-6351, REQ-6352, REQ-6353, REQ-6354, REQ-6355, REQ-6356, REQ-6357]
 ---
 
@@ -10,13 +10,13 @@ states: [REQ-6351, REQ-6352, REQ-6353, REQ-6354, REQ-6355, REQ-6356, REQ-6357]
 
 ## Status
 
-| Metric            | Value                                                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `16` (`delegation`, compiler rule)                                                                                                                            |
-| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                 |
-| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                             |
-| Gold fixtures     | `43`; a code fires in `K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 5, `K16007`: 9, `K16014`: 2, `K16015`: 3, the others: 1 each |
-| Emitting crates   | `vlie-analysis` (`semantic/kotlin/inheritance.rs`, `semantic/kotlin/delegation.rs`), `vlie-infer` (`walk/flow.rs` via `walk/delegate.rs`)                     |
+| Metric            | Value                                                                                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `16` (`delegation`, compiler rule)                                                                                                                                         |
+| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                              |
+| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                          |
+| Gold fixtures     | `44`; a code fires in `K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 6, `K16007`: 9, `K16014`: 3, `K16015`: 3, `K16016`: 2, the others: 1 each |
+| Emitting crates   | `vlie-analysis` (`semantic/kotlin/inheritance.rs`, `semantic/kotlin/delegation.rs`), `vlie-infer` (`walk/flow.rs` via `walk/delegate.rs`)                                  |
 
 ## Scope
 
@@ -144,7 +144,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### K16014 DelegateOperatorNoneApplicable
 
-- **Trigger**: The delegate of a local or top-level property has a `getValue` or `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`), or the nearest scope with extensions of the name has several that source declares, none for the delegate's type (`REQ-6356`).
+- **Trigger**: The delegate of a local or top-level property has a `getValue` or `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`), or the nearest scope with extensions of the name has several that source declares, none for the delegate's type, or the delegate can be null and an extension of the name takes only its non-null value, by the receiver type it declares or by the bound of its type parameter (`REQ-6356`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
 - **Message template**: `"No '{0}' function of the delegate of this property applies to the property access. Change its parameters to accept the receiver and the property."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"]` in `kind.rs`.
@@ -165,7 +165,7 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### K16016 DelegatedPropertyMemberOperatorNoneApplicable
 
-- **Trigger**: A class-level delegated property's delegate has a `getValue` or `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`) (`REQ-6357`).
+- **Trigger**: A class-level delegated property's delegate has a `getValue` or `setValue` that no call fits (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`), under the conditions of `K16014` (`REQ-6357`).
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`, via `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate expression.
 - **Message template**: `"No '{0}' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE"]` in `kind.rs`.

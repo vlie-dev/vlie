@@ -209,9 +209,9 @@ fn declaration_hash(state: &ServerState, file: FileId) -> Option<vlie_service::D
 
 /// The open documents whose diagnostics can read `file`'s declarations: a
 /// document any of whose compilation views is one of `file`'s views'
-/// compilations, or depends on one, and every document when either side
-/// has no compilation, because an unknown compilation sees the whole
-/// workspace.
+/// compilations, or depends on one. A view of no compilation reads as its
+/// module's `main`, or the whole workspace where the module has none, and
+/// every document can read a `file` of no compilation.
 fn dependents(state: &ServerState, file: FileId) -> FxHashSet<FileId> {
     let saved = state.vfs.ids_of(file);
     state

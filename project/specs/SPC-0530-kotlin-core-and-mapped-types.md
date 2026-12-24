@@ -2,7 +2,7 @@
 id: SPC-0530
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-2150,
@@ -170,7 +170,7 @@ A mapped Kotlin type shows Kotlin some members of its Java class that it doesn't
 
 A subtype inherits them. Any other member of the Java class is hidden, so `"a".getBytes()` is unresolved, and a read-only collection shows no member that writes. `walk/mapped_members.rs` asks for them after the type's own members and after the extensions whose shape the call has, so `map.forEach { (k, v) -> }` calls the standard library's extension and `map.forEach { k, v -> }` calls `java.util.Map.forEach`. The extension call shape accounts for omitted default arguments in Kotlin extensions (SPC-0550). A getter among the Java members reads as a property, `error.localizedMessage`.
 
-`String`, `Number`, `Enum`, `Throwable`, the primitives' classes and the array classes are subtypes of `java.io.Serializable` to Kotlin, and an array is a `java.lang.Cloneable` (`vlie_def::is_serializable_builtin`), although no declaration of theirs says so. Both rules hold for JVM and Android compilations.
+`String`, `Number`, `Enum`, `Throwable`, the primitives' classes and the array classes are subtypes of `java.io.Serializable` to Kotlin, and an array is a `java.lang.Cloneable` and a `kotlin.Cloneable` (`vlie_infer::undeclared_jvm_interfaces`), although no declaration of theirs says so. Both rules hold for JVM and Android compilations.
 
 ### Java types in Kotlin
 

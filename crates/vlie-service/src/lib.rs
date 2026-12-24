@@ -18,6 +18,7 @@
 
 mod access;
 mod add_override;
+pub mod callables;
 pub mod colors;
 pub mod completion;
 mod cursor_scope;

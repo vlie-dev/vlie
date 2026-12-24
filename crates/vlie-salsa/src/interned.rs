@@ -8,7 +8,7 @@ use smol_str::SmolStr;
 use crate::FileId;
 use crate::core_types::{DeclOrigin, FqName};
 
-#[salsa::interned]
+#[salsa::interned(debug)]
 pub struct Name {
     #[returns(clone)]
     pub text: SmolStr,
