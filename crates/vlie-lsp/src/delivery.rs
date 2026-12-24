@@ -31,7 +31,7 @@ use gen_lsp_types::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_analysis::DriverEvent;
 use vlie_common::FileId;
-use vlie_salsa::{Db, DiagnosticsConfig, VlieDatabase};
+use vlie_salsa::{Db, VlieDatabase};
 
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
@@ -68,7 +68,6 @@ pub enum Mode {
 pub struct Delivery {
     mode: Mode,
     pub(crate) rendering: Rendering,
-    pub(crate) config: Option<DiagnosticsConfig>,
     generation: u64,
     /// Configuration changes invalidate push jobs without cancelling an
     /// edit's outstanding usage collection debounce.
@@ -107,11 +106,6 @@ impl Delivery {
                 negotiated.publish_markup
             },
         };
-    }
-
-    /// Use `config` for every code's severity from now on.
-    pub fn set_config(&mut self, config: Option<DiagnosticsConfig>) {
-        self.config = config;
     }
 
     /// The mode in force.
@@ -426,14 +420,13 @@ fn internal_error_lines(uri: &Uri, report: &FileReport) -> impl Iterator<Item = 
 /// Compute `file`'s diagnostics off the main loop so the pull that follows
 /// reads them from the database; the result itself is dropped.
 fn warm(state: &mut ServerState, file: FileId) {
-    let config = state.delivery.config;
     let rendering = state.delivery.rendering;
     let views = state.vfs.ids_of(file);
     // The pull that follows an edit computes the file itself.
     let reruns = crate::executor::Reruns::AFTER_INTERNAL;
     crate::executor::spawn_job(state, "warm", reruns, move |snapshot| {
         if let Some(sources) = sources(snapshot, &views) {
-            file_diagnostics(snapshot, &sources, config, rendering);
+            file_diagnostics(snapshot, &sources, rendering);
         }
         Warmed
     });
@@ -535,7 +528,6 @@ pub fn register(router: &mut Router<ServerState>) {
     router
         .request::<DocumentDiagnosticRequest, _>(|state, params| {
             let pull = document_report(state, params);
-            let config = state.delivery.config;
             let rendering = state.delivery.rendering;
             let client = state.client.clone();
             let views = pull.views;
@@ -545,12 +537,12 @@ pub fn register(router: &mut Router<ServerState>) {
                     // A build descriptor reports its module's compilation
                     // (REQ-9997).
                     let path = path.as_ref()?;
-                    return compilation_reports(db, config, rendering)
+                    return compilation_reports(db, rendering)
                         .into_iter()
                         .find(|(descriptor, _)| descriptor == path)
                         .map(|(_, report)| report);
                 };
-                Some(file_diagnostics(db, &sources, config, rendering))
+                Some(file_diagnostics(db, &sources, rendering))
             });
             async move {
                 let previous = pull.previous;
@@ -656,7 +648,7 @@ fn workspace_pull(
                     complete = true;
                 }
             })?;
-            for (path, report) in compilation_reports(&db, batch.config, batch.rendering) {
+            for (path, report) in compilation_reports(&db, batch.rendering) {
                 pulled.emit(uri::from_path(&path), None, report);
             }
             Some(WorkspaceDiagnosticReport {
@@ -790,7 +782,6 @@ mod tests {
             crate::diagnostics::file_diagnostics_from_reports(
                 db.db(),
                 &[view],
-                None,
                 Rendering::default(),
             )
         };
@@ -927,7 +918,7 @@ mod tests {
         db.set_classpath(cp);
         db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
         assert!(descriptorless_configuration(&db).is_empty());
-        let reports = compilation_reports(&db, None, Rendering::default());
+        let reports = compilation_reports(&db, Rendering::default());
         assert!(
             reports
                 .iter()
@@ -1140,12 +1131,7 @@ mod tests {
                     .is_slow(id, views[0].content_hash(&state.db))
             );
             assert!(
-                file_diagnostics(
-                    &state.db,
-                    &views,
-                    state.delivery.config,
-                    state.delivery.rendering
-                )
+                file_diagnostics(&state.db, &views, state.delivery.rendering)
                 .items
                 .is_empty(),
                 "{path}"

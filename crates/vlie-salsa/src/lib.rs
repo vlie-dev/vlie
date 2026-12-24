@@ -14,6 +14,10 @@
 //! | Deletion clears the old input before recreation registers a fresh one. | incremental recomputation | REQ-1097 | `vfs_bridge::tests::deletion_clears_the_old_handle_before_recreation` |
 //! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
 
+use std::path::Path;
+
+use smol_str::SmolStr;
+
 mod core_types;
 mod db;
 mod declaring;
@@ -155,9 +159,8 @@ pub trait Db: salsa::Database {
     fn external_diagnostics(&self) -> Option<ExternalDiagnostics>;
     /// Store or replace the outside diagnostics input singleton.
     fn set_external_diagnostics(&mut self, diagnostics: ExternalDiagnostics);
-    /// Returns the resolved diagnostics configuration, if one has been set.
-    /// Unset means every check runs, as with an empty `.vlie.toml`.
-    fn diagnostics_config(&self) -> Option<DiagnosticsConfig>;
+    /// Ordered folder configurations; an empty list uses the unconfigured levels.
+    fn diagnostics_configs(&self) -> &[(SmolStr, DiagnosticsConfig)];
     /// Returns the extension-set input singleton, if one has been set
     /// (ADR-0686). Unset means only the bundled extensions, run where their
     /// processors run.
@@ -169,11 +172,7 @@ pub trait Db: salsa::Database {
     fn extension_config_files(&self) -> Option<ExtensionConfigFiles>;
     /// Store or replace the extensions' configuration files input.
     fn set_extension_config_files(&mut self, files: ExtensionConfigFiles);
-    /// Store the diagnostics configuration singleton.
-    ///
-    /// Set it before the first query runs: the handle is a plain field, so
-    /// replacing it invalidates nothing. Change a setting through the input's
-    /// own setters instead, which Salsa tracks.
+    /// Install a single diagnostic configuration for all files.
     fn set_diagnostics_config(&mut self, config: DiagnosticsConfig);
 }
 
@@ -206,6 +205,7 @@ pub fn check_enabled(db: &dyn Db, file: FileId, kind: vlie_common::DiagnosticKin
     let base = diagnostic_level(db, file, kind);
     check_enabled_at(
         db,
+        || diagnostics_config_for_file(db, file),
         kind,
         base,
         || source_origin(db, file),
@@ -287,19 +287,96 @@ pub fn diagnostic_level(
     }
 }
 
+/// The deepest configured workspace folder containing `path`, using workspace
+/// order to break ties and the first configuration for outside files.
+pub fn diagnostics_config_for_path(db: &dyn Db, path: &Path) -> Option<DiagnosticsConfig> {
+    diagnostics_config_for_logical_path(db, &vlie_common::logical_path(path))
+}
+
+/// Match the same slash-separated paths that the VFS stores on source inputs,
+/// including Windows verbatim paths whose native separators differ.
+fn diagnostics_config_for_logical_path(db: &dyn Db, path: &str) -> Option<DiagnosticsConfig> {
+    let configs = db.diagnostics_configs();
+    configs
+        .iter()
+        .rev()
+        .filter(|(root, _)| {
+            path.strip_prefix(root.as_str()).is_some_and(|suffix| {
+                suffix.is_empty() || root.ends_with('/') || suffix.starts_with('/')
+            })
+        })
+        .max_by_key(|(root, _)| root.len())
+        .or_else(|| configs.first())
+        .map(|(_, config)| *config)
+}
+
+/// The diagnostic configuration of a source file, including its compilation views.
+pub fn diagnostics_config_for_file(db: &dyn Db, file: FileId) -> Option<DiagnosticsConfig> {
+    db.lookup_file(file).map_or_else(
+        || db.diagnostics_configs().first().map(|(_, config)| *config),
+        |source| source_diagnostics_config(db, source),
+    )
+}
+
+#[salsa::tracked(returns(copy))]
+fn source_diagnostics_config(db: &dyn Db, source: SourceFile) -> Option<DiagnosticsConfig> {
+    let configs = db.diagnostics_configs();
+    if configs.len() <= 1 {
+        return configs.first().map(|(_, config)| *config);
+    }
+    diagnostics_config_for_logical_path(db, source.path(db))
+}
+
+/// The configuration of a build module, using its descriptor's workspace folder.
+/// Without a descriptor, use a source file of the compilation when available.
+/// The default compilation with no identifiable source uses the first folder.
+pub fn diagnostics_config_for_compilation(
+    db: &dyn Db,
+    module: Option<&smol_str::SmolStr>,
+    file: Option<FileId>,
+) -> Option<DiagnosticsConfig> {
+    let configs = db.diagnostics_configs();
+    if configs.len() <= 1 {
+        return configs.first().map(|(_, config)| *config);
+    }
+    if let Some(path) = module.and_then(|module| db.compiler_options()?.descriptors(db).get(module))
+    {
+        return diagnostics_config_for_path(db, path);
+    }
+    let file = file.or_else(|| {
+        let module = module?;
+        let assignments = db.module_assignments()?;
+        assignments
+            .by_file(db)
+            .iter()
+            .find_map(|(&file, owner)| (owner == module).then_some(file))
+    });
+    file.map_or_else(
+        || db.diagnostics_configs().first().map(|(_, config)| *config),
+        |file| diagnostics_config_for_file(db, file),
+    )
+}
+
 /// Whether the check that reports `kind` runs in a compilation whose javac
 /// options are `javac` and whose versions are `versions`, as
 /// [`check_enabled`] decides it for a file of that compilation.
 pub fn check_enabled_in_compilation(
     db: &dyn Db,
+    module: Option<&smol_str::SmolStr>,
+    file: Option<FileId>,
     kind: vlie_common::DiagnosticKind,
     javac: &JavacOptions,
     versions: &vlie_common::TargetVersions,
 ) -> bool {
     let base = kind.level(|feature| versions.kotlin_feature_enabled(feature));
-    check_enabled_at(db, kind, base, SourceOrigin::default, || {
-        javac_lint_on(kind, javac, versions)
-    })
+    check_enabled_at(
+        db,
+        || diagnostics_config_for_compilation(db, module, file),
+        kind,
+        base,
+        SourceOrigin::default,
+        || javac_lint_on(kind, javac, versions),
+    )
 }
 
 /// Whether the check that reports `kind` runs, as [`check_enabled`] decides
@@ -309,11 +386,13 @@ pub fn check_enabled_in_compilation(
 /// reported, which its options already let through, passes `|| true`.
 pub fn check_enabled_by(
     db: &dyn Db,
+    module: Option<&smol_str::SmolStr>,
     kind: vlie_common::DiagnosticKind,
     lint_on: impl FnOnce() -> bool,
 ) -> bool {
     check_enabled_at(
         db,
+        || diagnostics_config_for_compilation(db, module, None),
         kind,
         kind.default_severity(),
         SourceOrigin::default,
@@ -325,6 +404,7 @@ pub fn check_enabled_by(
 /// `base`.
 fn check_enabled_at(
     db: &dyn Db,
+    config: impl FnOnce() -> Option<DiagnosticsConfig>,
     kind: vlie_common::DiagnosticKind,
     base: vlie_common::Severity,
     origin: impl FnOnce() -> SourceOrigin,
@@ -333,7 +413,7 @@ fn check_enabled_at(
     if !kind.configurable_at(base) {
         return true;
     }
-    match db.diagnostics_config() {
+    match config() {
         Some(config) => config.runs(db, kind, base, origin, lint_on),
         None => origin().unconfigured_level(kind, base).is_some() && lint_on(),
     }

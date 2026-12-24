@@ -677,3 +677,134 @@ async fn background_usage_collection_runs_no_full_parses() {
     drop(client_io);
     task.abort();
 }
+
+/// REQ-9944: an interrupted first scan leaves folder settings in workspace
+/// order, including when a buffered event arrives from the second folder.
+#[tokio::test]
+async fn an_interrupted_first_scan_preserves_workspace_config_order() {
+    use vlie_common::{DiagnosticKind, JavaVersion, Severity};
+    use vlie_vfs::ChangeKind;
+
+    for failed in [false, true] {
+        let workspace = tempfile::tempdir().unwrap();
+        let roots = ["first", "second"].map(|name| workspace.path().join(name));
+        let paths = roots.each_ref().map(|root| root.join(".vlie.toml"));
+        for (root, path, java, jobs, level, extension_setting) in [
+            (&roots[0], &paths[0], 17, 1, "warning", "disable"),
+            (&roots[1], &paths[1], 21, 2, "off", "enable"),
+        ] {
+            std::fs::create_dir_all(root).unwrap();
+            std::fs::write(
+                path,
+                format!(
+                    concat!(
+                        "[project]\njava_version = {}\n[analysis]\njobs = {}\n",
+                        "[lint.rules]\nJ50001 = \"{}\"\n[extensions]\n{} = [\"lombok\"]\n"
+                    ),
+                    java, jobs, level, extension_setting
+                ),
+            )
+            .unwrap();
+        }
+        let mut state = ServerState::for_test();
+        state.roots = roots.to_vec();
+        let progress = Progress::unreported(state.client.clone());
+        state.indexing = Some(progress.clone());
+        state.scanning_sources = true;
+        crate::workspace::files_changed(&mut state, [(paths[1].clone(), ChangeKind::Modified)]);
+        state.scanned(if failed {
+            Scanned::Failed {
+                progress,
+                message: "scan failed".into(),
+            }
+        } else {
+            Scanned::Cancelled(progress)
+        });
+        let level = |state: &ServerState, path: &Path| {
+            let kind = DiagnosticKind::UnusedImport;
+            vlie_salsa::diagnostics_config_for_path(&state.db, &Vfs::canonical_path(path))
+                .unwrap()
+                .resolve_severity(&state.db, kind, kind.default_severity())
+        };
+        assert_eq!(
+            level(&state, &roots[0].join("A.java")),
+            Some(Severity::Warning)
+        );
+        assert_eq!(level(&state, &roots[1].join("B.java")), None);
+        assert_eq!(
+            state
+                .db
+                .language_versions()
+                .unwrap()
+                .default(&state.db)
+                .java,
+            JavaVersion(17)
+        );
+        assert_eq!(state.project_config().unwrap().analysis.jobs, Some(1));
+        let extensions = state.db.extension_set().unwrap();
+        assert!(extensions.disable(&state.db).contains("lombok"));
+        assert!(!extensions.enable(&state.db).contains("lombok"));
+        std::fs::write(
+            &paths[1],
+            concat!(
+                "[project]\njava_version = 22\n[analysis]\njobs = 3\n",
+                "[lint.rules]\nJ50001 = \"hint\"\n[extensions]\nenable = [\"lombok\"]\n"
+            ),
+        )
+        .unwrap();
+        crate::workspace::files_changed(&mut state, [(paths[1].clone(), ChangeKind::Modified)]);
+        assert_eq!(
+            level(&state, &roots[0].join("A.java")),
+            Some(Severity::Warning)
+        );
+        assert_eq!(
+            level(&state, &roots[1].join("B.java")),
+            Some(Severity::Hint)
+        );
+        assert_eq!(
+            state
+                .db
+                .language_versions()
+                .unwrap()
+                .default(&state.db)
+                .java,
+            JavaVersion(17)
+        );
+        assert_eq!(state.project_config().unwrap().analysis.jobs, Some(1));
+        assert!(
+            state
+                .db
+                .extension_set()
+                .unwrap()
+                .disable(&state.db)
+                .contains("lombok")
+        );
+        std::fs::write(
+            &paths[0],
+            "[project]\njava_version = 18\n[lint.rules]\nJ50001 = \"error\"\n",
+        )
+        .unwrap();
+        crate::workspace::files_changed(&mut state, [(paths[0].clone(), ChangeKind::Modified)]);
+        assert_eq!(
+            level(&state, &roots[0].join("A.java")),
+            Some(Severity::Error)
+        );
+        assert_eq!(
+            level(&state, &roots[1].join("B.java")),
+            Some(Severity::Hint)
+        );
+        assert_eq!(
+            state
+                .db
+                .language_versions()
+                .unwrap()
+                .default(&state.db)
+                .java,
+            JavaVersion(18)
+        );
+        assert_eq!(
+            level(&state, &workspace.path().join("Outside.java")),
+            Some(Severity::Error)
+        );
+    }
+}

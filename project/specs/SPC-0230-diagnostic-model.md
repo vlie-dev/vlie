@@ -2,7 +2,7 @@
 id: SPC-0230
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1245,
@@ -125,7 +125,7 @@ Additional metadata is derived statically in `crates/vlie-common/src/diagnostics
 
 `KOTLIN_FEATURES` (`crates/vlie-common/src/kotlin_features.rs`) lists every Kotlin language feature a descriptor's level depends on, with the language version that turns it on by default (`None` while no released version does); a unit test fails when a `LevelRule::Gated` descriptor names a feature outside it or isn't a Kotlin descriptor. `KotlinFeatures` is a `Copy` bit set of the features a compilation turns on or off by name, parsed from kotlinc's `-XXLanguage:+Feature` / `-XXLanguage:-Feature` arguments (the last one naming a feature wins), and `TargetVersions::kotlin_features` carries it per file through the `LanguageVersions` Salsa input. `TargetVersions::kotlin_feature_enabled(feature)` is `true` when the feature is turned on by name, or on by default at the file's Kotlin language version and not turned off by name.
 
-`vlie_salsa::diagnostic_level(db, file, kind)` returns a descriptor's level in a file before configuration. A `LevelRule::Fixed` descriptor reads nothing, so asking records no Salsa dependency; only a `LevelRule::Gated` descriptor reads the file's `LanguageVersions`. Every per-file consumer resolves levels through it: `vlie_salsa::check_enabled` (which decides configurability from the file's level before reading the configuration), suppression filtering in `vlie_analysis::all_diagnostics`, `vlie check`'s reported severities and exit status, and the language server's published severities. Compilation-level diagnostics (`check_enabled_in_compilation`, `check_enabled_by`) resolve from the compilation's versions or the descriptor's default level.
+`vlie_salsa::diagnostic_level(db, file, kind)` returns a descriptor's level in a file before configuration. A `LevelRule::Fixed` descriptor reads nothing, so asking records no Salsa dependency; only a `LevelRule::Gated` descriptor reads the file's `LanguageVersions`. Every per-file consumer resolves levels through it: `vlie_salsa::check_enabled` (which decides configurability from the file's level before reading the configuration), suppression filtering in `vlie_analysis::all_diagnostics`, `vlie check`'s reported severities and exit status, and the language server's published severities. Compilation-level diagnostics (`check_enabled_in_compilation`, `check_enabled_by`) resolve from the compilation's versions or the descriptor's default level. In the language server, file stages and delivery share the file's workspace folder configuration, while compilation gates and build descriptor delivery use the compilation's folder (`SPC-0266`).
 
 `K01066` (`KWrappedLhsInAssignment`, kotlinc `WRAPPED_LHS_IN_ASSIGNMENT_WARNING` / `WRAPPED_LHS_IN_ASSIGNMENT_ERROR`) is declared `level = Warning => Error @ "ForbidParenthesizedLhsInAssignments"`.
 

@@ -21,6 +21,15 @@ const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// What the watcher does with each event notify sends it.
 type Handler = Arc<dyn Fn(notify::Result<notify::Event>) + Send + Sync>;
 
+/// A backend registration and the path whose contents may need rereading
+/// if the backend reports lost events.
+#[derive(Clone)]
+struct Registration {
+    path: PathBuf,
+    mode: RecursiveMode,
+    recovery: PathBuf,
+}
+
 /// Actor that watches source roots for file system changes.
 ///
 /// Runs the notify-rs watcher on the calling thread's context (notify manages
@@ -32,13 +41,13 @@ type Handler = Arc<dyn Fn(notify::Result<notify::Event>) + Send + Sync>;
 /// It uses the platform's watcher, and polls instead when that watcher can't
 /// start or runs out of watches, as inotify does past its limit (SPC-0140).
 /// When notify reports an error, events may be lost, so the watcher sends a
-/// `Created` event for each watched root, which a receiver takes as a walk of
-/// everything under it.
+/// `Created` event for each watched root or file, which a receiver takes
+/// as a walk of the root or a reread of the file.
 pub struct NativeWatcher {
     backend: Box<dyn Watcher + Send>,
     handler: Handler,
-    /// The roots watched, which the polling fallback watches again.
-    watched: Arc<Mutex<Vec<PathBuf>>>,
+    /// The registrations the polling fallback watches again.
+    watched: Arc<Mutex<Vec<Registration>>>,
     polling: bool,
 }
 
@@ -56,13 +65,13 @@ impl NativeWatcher {
         tx: DiskSender,
         keep: impl Fn(&Path) -> bool + Send + Sync + 'static,
     ) -> notify::Result<Self> {
-        let watched: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
+        let watched: Arc<Mutex<Vec<Registration>>> = Arc::default();
         let roots = watched.clone();
         let handler: Handler = Arc::new(move |result: notify::Result<notify::Event>| {
             let Ok(event) = result else {
-                for path in roots.lock().clone() {
+                for registration in roots.lock().clone() {
                     tx.send(RawFileEvent {
-                        path,
+                        path: registration.recovery,
                         kind: ChangeKind::Created,
                     });
                 }
@@ -101,27 +110,53 @@ impl NativeWatcher {
     /// watcher runs out of watches, the watcher polls every tree it watches
     /// from then on.
     pub fn watch(&mut self, path: &Path) -> notify::Result<()> {
-        match self.backend.watch(path, RecursiveMode::Recursive) {
+        self.register(path, RecursiveMode::Recursive, path)
+    }
+
+    /// Watch a file's parent non-recursively, so replacement or recreation of
+    /// the file stays observable. The forwarding predicate selects the events
+    /// the caller accepts. On lost events, report the file for rereading.
+    ///
+    /// # Errors
+    /// Returns the backend error if registration fails or `file` has no parent.
+    pub fn watch_file(&mut self, file: &Path) -> notify::Result<()> {
+        let parent = file
+            .parent()
+            .ok_or_else(|| notify::Error::generic("file has no parent"))?;
+        self.register(parent, RecursiveMode::NonRecursive, file)
+    }
+
+    fn register(
+        &mut self,
+        path: &Path,
+        mode: RecursiveMode,
+        recovery: &Path,
+    ) -> notify::Result<()> {
+        match self.backend.watch(path, mode) {
             Err(e) if !self.polling && out_of_watches(&e) => {
                 warn!("the file watcher polls, because it ran out of watches: {e}");
                 let mut polling = polling_backend(&self.handler)?;
                 let roots = self.watched.lock().clone();
-                for root in &roots {
-                    polling.watch(root, RecursiveMode::Recursive)?;
+                for registration in &roots {
+                    polling.watch(&registration.path, registration.mode)?;
                 }
-                polling.watch(path, RecursiveMode::Recursive)?;
+                polling.watch(path, mode)?;
                 self.backend = polling;
                 self.polling = true;
             }
             result => result?,
         }
-        self.watched.lock().push(path.to_path_buf());
+        self.watched.lock().push(Registration {
+            path: path.to_path_buf(),
+            mode,
+            recovery: recovery.to_path_buf(),
+        });
         Ok(())
     }
 
     /// Stop watching a directory tree.
     pub fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
-        self.watched.lock().retain(|root| root != path);
+        self.watched.lock().retain(|root| root.path != path);
         self.backend.unwatch(path)
     }
 
@@ -173,6 +208,34 @@ mod tests {
             std::io::Error::from_raw_os_error(28)
         )));
         assert!(!out_of_watches(&notify::Error::path_not_found()));
+    }
+
+    /// The polling fallback retains a deleted file's parent and reports the
+    /// file itself on loss of events, without asking for an ancestor rescan.
+    #[test]
+    fn a_watched_file_survives_recreation_and_recovers_as_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join(".vlie.toml");
+        std::fs::write(&file, "[lint]\n").unwrap();
+        let (tx, rx) = crate::channel::disk_channel(64);
+        let watched_file = file.clone();
+        let mut watcher = NativeWatcher::forwarding(tx, move |path| path == watched_file).unwrap();
+        watcher.backend = polling_backend(&watcher.handler).unwrap();
+        watcher.polling = true;
+        watcher.watch_file(&file).unwrap();
+        let next = || rx.recv_event_timeout(POLL_INTERVAL * 5).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let event = next();
+        assert_eq!(event.path, file);
+        assert_eq!(event.kind, ChangeKind::Deleted);
+        std::fs::write(&file, "[lint]\nenabled = false\n").unwrap();
+        let event = next();
+        assert_eq!(event.path, file);
+        assert_eq!(event.kind, ChangeKind::Created);
+        (watcher.handler)(Err(notify::Error::generic("lost events")));
+        let event = next();
+        assert_eq!(event.path, file);
+        assert_eq!(event.kind, ChangeKind::Created);
     }
 
     /// A watcher reports a change under a root it polls, and the error that

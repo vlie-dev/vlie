@@ -227,7 +227,7 @@ Every per-body pass costs time linear in the body's size, up to a logarithmic fa
 Before executing any configurable check, the owning stage calls `vlie_salsa::check_enabled(db, file, kind)` or `check_enabled_in_compilation` (`crates/vlie-salsa/src/lib.rs`, `REQ-3915`, `REQ-7420`):
 
 - Fixed levels require no language feature lookup. A gated level reads the file’s language settings before deciding configurability. A compiler error in that file bypasses `DiagnosticsConfig`.
-- Configurable diagnostics read `DiagnosticsConfig` (stored on `VlieDatabase` before the first query runs, including `--min-severity` as `min_severity`) and, for javac lint/doclint/hidden-option warnings, the compilation's `JavacOptions` and `TargetVersions` (`-Xlint`, `-Xdoclint`, `-XD`, `-nowarn`).
+- Configurable diagnostics read the `DiagnosticsConfig` selected for the file or compilation (including `--min-severity` as `min_severity`) and, for javac lint/doclint/hidden-option warnings, the compilation's `JavacOptions` and `TargetVersions` (`-Xlint`, `-Xdoclint`, `-XD`, `-nowarn`).
 - Kotlin checks count executions only when enabled for `K01066`, `K03006`, `K09018`, `K11010`, `K12012`, `K19008`, `K20003`, `K29001`–`K29006`, `K32001`–`K32003` and `K46001`. The same rule applies to `UnusedImport`, `UnusedLocalVariable`, `DeadStore` and every configurable Java diagnostic.
 - For `K12012` (`KNullableTypeMultiple`), the parser still produces the same CST regardless of configuration; gating applies when `syntax_diagnostics` decides whether to report it.
 - `crates/vlie-testsuite/tests/disabled_checks.rs` runs in its own test binary and verifies every `DiagnosticKind` where `configurable` is true:
@@ -236,6 +236,8 @@ Before executing any configurable check, the owning stage calls `vlie_salsa::che
 2. Enabled on a targeted fixture, the check counts `> 0` executions.
 3. Disabled via `[lint.rules]` (`Setting::RuleOff`) or filtered out via `--min-severity error` (for non-Error defaults), the check counts `0` executions and `0` reports.
 4. Any new configurable diagnostic without a fixture in `disabled_checks.rs` fails the test.
+
+`folder_diagnostics.rs` runs separately and checks that folder-specific disabled checks record zero executions, including after configuration updates and database rebuild.
 
 ### Phase spans, timing lines, and memory reporting
 

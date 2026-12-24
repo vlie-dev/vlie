@@ -153,7 +153,10 @@ build to capture. `vlie check`'s automatic sync keeps the last sync's choice.
 Generated sources, such as `target/generated-sources/` and `build/generated/`, are
 indexed for completion, navigation, and resolution, and their compilation errors are
 always reported. Lints and compiler warnings on them are off unless `.vlie.toml`
-sets `[lint] generated = true`.
+sets `[lint] generated = true`. In a multi-folder editor workspace, each file
+uses the diagnostic settings of the deepest workspace folder containing it, or
+the first folder for files outside the workspace.
+Changes to the folder's `.vlie.toml` take effect without restarting the server.
 
 Run `vlie fmt --check` to verify formatting or `vlie check --format sarif` to export
 diagnostics. See the [CLI specification](project/specs/SPC-0750-cli-command-surface.md)
