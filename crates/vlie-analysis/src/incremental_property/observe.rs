@@ -10,6 +10,7 @@ use vlie_hir::{BindingId, Expr, FunctionLoc, ItemLoc};
 use vlie_resolve::{CompletionCandidateKind, Namespace, ResolvedName, WrittenSupertypes};
 use vlie_salsa::{Db, SourceFile, TestDb, TypeId};
 
+use super::Observed;
 use super::render::{observe_inference, render_origin};
 use crate::all_diagnostics;
 
@@ -228,11 +229,9 @@ fn observe_names<'db>(
 /// it. So the observable holds the diagnostics, the names every function and
 /// Kotlin class initialization scope sees, the supertype chains on which
 /// member resolution depends, and the inference of every function.
-pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Vec<String> {
-    let mut out: Vec<String> = all_diagnostics(db.db(), sf)
-        .iter()
-        .map(|d| format!("diag {:?}@{:?}:{}", d.kind, d.range, d.message()))
-        .collect();
+pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Observed {
+    let diagnostics = all_diagnostics(db.db(), sf);
+    let mut out = Vec::new();
     let tree = vlie_def::queries::item_tree(db.db(), sf);
     let mut owners = vlie_hir::file_functions(db.db(), sf);
     if sf.language(db.db()) != Language::Java {
@@ -252,9 +251,10 @@ pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Vec<String> {
         observe_names(db.db(), sf, owner, &mut out);
     }
 
-    // Supertype chains of every type declared in the file. This is the
-    // layer the backdating bug corrupted, and it is invisible from the
-    // diagnostic output for many inputs.
+    let package = tree.package.as_ref().map_or_else(String::new, |p| {
+        let segments: Vec<&str> = p.segments().iter().map(|s| s.as_str()).collect();
+        segments.join(".")
+    });
     for item in tree.items.iter() {
         let vlie_def::Item::Class(class) = item else {
             continue;
@@ -262,32 +262,64 @@ pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Vec<String> {
         let Some(name) = class.name.as_ref() else {
             continue;
         };
-        let Some(tid) = vlie_def::resolve_type_id(db.db(), "", name.as_str()) else {
-            continue;
-        };
-        let ty = vlie_types::Type::new(
-            db.db(),
-            vlie_types::TypeKind::Applied {
-                base: tid,
-                args: Box::new([]),
-                outer: None,
-            },
-            vlie_types::Nullability::NotNull,
-        );
-        let chain: Vec<String> =
-            vlie_infer::parameterized_supertypes(db.db(), vlie_def::ClassViewKey::POOL, ty)
-                .iter()
-                .map(|s| match s.kind(db.db()) {
-                    vlie_types::TypeKind::Applied { base, .. } => format!(
-                        "{}@{}",
-                        base.fqn(db.db()).class_path.join("."),
-                        render_origin(db.db(), &base.origin(db.db()))
-                    ),
-                    other => format!("{other:?}"),
-                })
-                .collect();
-        out.push(format!("supers {}: {}", name.as_str(), chain.join(",")));
+        if let Some(tid) = vlie_def::resolve_type_id(db.db(), &package, name.as_str()) {
+            observe_supertypes(db.db(), class, tid, &mut out);
+        }
     }
     observe_inference(db, sf, &mut out);
-    out
+    Observed {
+        text: sf.content(db.db()).to_string(),
+        diagnostics,
+        queries: out,
+    }
+}
+
+/// The supertype chain of `class`, declared as `tid`, and of its member types.
+/// This is the layer a backdating defect corrupts while many inputs report the
+/// same diagnostics.
+fn observe_supertypes<'db>(
+    db: &'db dyn Db,
+    class: &vlie_def::ClassItem,
+    tid: TypeId<'db>,
+    out: &mut Vec<String>,
+) {
+    let ty = vlie_types::Type::new(
+        db,
+        vlie_types::TypeKind::Applied {
+            base: tid,
+            args: Box::new([]),
+            outer: None,
+        },
+        vlie_types::Nullability::NotNull,
+    );
+    let chain: Vec<String> =
+        vlie_infer::parameterized_supertypes(db, vlie_def::ClassViewKey::POOL, ty)
+            .iter()
+            .map(|s| match s.kind(db) {
+                vlie_types::TypeKind::Applied { base, .. } => format!(
+                    "{}@{}",
+                    base.fqn(db).class_path.join("."),
+                    render_origin(db, &base.origin(db))
+                ),
+                other => format!("{other:?}"),
+            })
+            .collect();
+    out.push(format!(
+        "supers {}: {}",
+        type_name(db, tid),
+        chain.join(",")
+    ));
+    for member in class.members.iter() {
+        let vlie_def::MemberItem::Nested(nested) = member else {
+            continue;
+        };
+        let Some(name) = nested.name.as_ref() else {
+            continue;
+        };
+        if let vlie_def::NestedLookup::Declared(tid) =
+            vlie_def::resolve_nested_type(db, tid, name.as_str())
+        {
+            observe_supertypes(db, nested, tid, out);
+        }
+    }
 }

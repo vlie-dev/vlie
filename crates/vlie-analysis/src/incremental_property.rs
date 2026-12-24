@@ -19,8 +19,8 @@ mod workspace;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use vlie_common::{FileId, Language};
-use vlie_salsa::{Durability, TestDb, VfsChange};
+use vlie_common::{Diagnostic, FileId, Language};
+use vlie_salsa::{AvailabilityLevel, Durability, TestDb, VfsChange};
 
 /// One change to the workspace.
 #[derive(Debug, Clone, Copy)]
@@ -34,8 +34,21 @@ enum Step<'a> {
     Delete(&'a str),
 }
 
+/// What the analysis of one file answers.
+#[derive(Debug, PartialEq, Eq)]
+struct Observed {
+    /// The file's text, which the diagnostics' ranges index.
+    text: String,
+    /// The complete diagnostics, their related locations and other context
+    /// included. Both databases number the files alike, so these compare as
+    /// values.
+    diagnostics: Arc<[Diagnostic]>,
+    /// The intermediate queries, as text (see [`observe::observe`]).
+    queries: Vec<String>,
+}
+
 /// What the analysis of each present file answers, by path.
-type State = BTreeMap<String, Vec<String>>;
+type State = BTreeMap<String, Observed>;
 
 /// The workspace's texts, in the order of their `FileId`s. A deleted file
 /// keeps its slot.
@@ -68,7 +81,11 @@ impl<'a> Texts<'a> {
 
     /// A database built from scratch on the present files.
     fn fresh(&self) -> TestDb {
-        let mut db = TestDb::new();
+        self.load(TestDb::new())
+    }
+
+    /// Add the present files to the empty `db` as its workspace.
+    fn load(&self, mut db: TestDb) -> TestDb {
         // The harness addresses files by slot, so a deleted slot leaves a
         // hole in the `FileId`s rather than renumbering the files after it.
         let creations: Vec<VfsChange> = self
@@ -190,7 +207,7 @@ fn assert_files_edit(
     assert_eq!(steps.len(), 1, "[{name}] an edit changes one file");
     let mut states = assert_incremental_matches_fresh(name, before, &steps)
         .into_iter()
-        .map(|state| state.into_values().flatten().collect());
+        .map(|state| state.into_values().flat_map(|o| o.queries).collect());
     let before = states.next().expect("the first state");
     (before, states.next().expect("the state after the edit"))
 }
@@ -233,7 +250,36 @@ fn target_edit(
     files.push((target, before));
     let mut states = assert_incremental_matches_fresh(name, &files, &[Step::Edit(target, after)])
         .into_iter()
-        .map(|mut state| state.remove(target).expect("the edited file"));
+        .map(|mut state| state.remove(target).expect("the edited file").queries);
     let before = states.next().expect("the first state");
     (before, states.next().expect("the state after the edit"))
+}
+
+/// Raising the availability level runs no query again, on any file of a mixed
+/// workspace (REQ-1035).
+#[test]
+fn raising_availability_keeps_every_memo() {
+    use AvailabilityLevel::{FullSemantic, FullyParsed, Lexical, OpenFilesParsed};
+    let texts = Texts(vec![
+        (
+            "src/Base.java",
+            Some("class Base { int value() { return 1; } }"),
+        ),
+        (
+            "src/Use.kt",
+            Some("fun f(): Boolean { val b: Boolean = Base().value(); return b }"),
+        ),
+    ]);
+    let logs = Arc::new(parking_lot::Mutex::new(None));
+    let mut db = texts.load(TestDb::with_logs_at(logs.clone(), Lexical));
+    *logs.lock() = Some(Vec::new());
+    let observed = texts.observe(&db);
+    let computed = logs.lock().replace(Vec::new()).expect("a recording log");
+    assert!(!computed.is_empty(), "the log records executed queries");
+    for level in [OpenFilesParsed, FullyParsed, FullSemantic] {
+        db.db_mut().set_availability(level);
+        assert_eq!(texts.observe(&db), observed, "{level:?}");
+        let rerun = logs.lock().replace(Vec::new()).expect("a recording log");
+        assert!(rerun.is_empty(), "{level:?} ran {rerun:#?}");
+    }
 }

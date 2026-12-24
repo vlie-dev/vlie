@@ -22,7 +22,8 @@ pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> Str
             nesting,
             member_index,
         } => format!(
-            "MethodTypeParams({}, top_level={top_level}, nesting={nesting:?}, member={member_index})",
+            "MethodTypeParams({}, top_level={top_level}, nesting={nesting:?}, \
+             member={member_index})",
             file_path(*file)
         ),
         DeclOrigin::InnerMethodTypeParams {
@@ -40,7 +41,8 @@ pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> Str
             inner,
             local_index,
         } => format!(
-            "Local({}, top_level={top_level:?}, nesting={nesting:?}, owner={owner:?}, inner={inner:?}, local={local_index})",
+            "Local({}, top_level={top_level:?}, nesting={nesting:?}, owner={owner:?}, \
+             inner={inner:?}, local={local_index})",
             file_path(*file)
         ),
         DeclOrigin::Anonymous {
@@ -51,7 +53,8 @@ pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> Str
             inner,
             anon_index,
         } => format!(
-            "Anonymous({}, top_level={top_level:?}, nesting={nesting:?}, owner={owner:?}, inner={inner:?}, anon={anon_index})",
+            "Anonymous({}, top_level={top_level:?}, nesting={nesting:?}, owner={owner:?}, \
+             inner={inner:?}, anon={anon_index})",
             file_path(*file)
         ),
         other => format!("{other:?}"),

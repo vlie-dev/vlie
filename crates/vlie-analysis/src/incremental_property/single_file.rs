@@ -20,8 +20,10 @@ fn body_edit() {
 fn extends_clause_change() {
     assert_java_edit(
         "extends change",
-        "class P { int v() { return 1; } } class Q {} class C extends P { int u() { return v(); } }",
-        "class P { int v() { return 1; } } class Q {} class C extends Q { int u() { return v(); } }",
+        "class P { int v() { return 1; } } class Q {} \
+             class C extends P { int u() { return v(); } }",
+        "class P { int v() { return 1; } } class Q {} \
+             class C extends Q { int u() { return v(); } }",
     );
 }
 

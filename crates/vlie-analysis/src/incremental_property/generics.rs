@@ -101,7 +101,8 @@ fn generic_method_bound_changed() {
 fn generic_method_bound_changed_across_files() {
     let declaring = |bound: &str| {
         format!(
-            "class P {{ int v() {{ return 1; }} }} class Q {{}} class A {{ <T extends {bound}> T id(T t) {{ return t; }} }}"
+            "class P {{ int v() {{ return 1; }} }} class Q {{}} \
+             class A {{ <T extends {bound}> T id(T t) {{ return t; }} }}"
         )
     };
     let caller = "class B { int f(P p) { return new A().id(p).v(); } }";
