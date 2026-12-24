@@ -6,7 +6,7 @@
 //! that resolve the call.
 
 use rowan::TextRange;
-use vlie_def::{KotlinValueParam, TrailingLambda};
+use vlie_def::{KotlinValueParam, LastArgument};
 use vlie_hir::{Expr, ExprId, FunctionLoc, InferenceResult};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
@@ -63,7 +63,7 @@ pub(crate) fn nameable_parameters<'db>(
             InferTy::Resolved(ty.unwrap_or_else(|| Type::new_error(db)))
         })
         .collect();
-    let trailing = super::call::trailing_lambda_of(&ctx, expr);
+    let last_argument = super::call::last_argument_of(&ctx, expr);
     Some(
         candidates
             .iter()
@@ -87,7 +87,7 @@ pub(crate) fn nameable_parameters<'db>(
                     return Vec::new();
                 };
                 open_parameters(
-                    &ctx, &name, &params, &written, &names, &arg_tys, position, trailing,
+                    &ctx, &name, &params, &written, &names, &arg_tys, position, last_argument,
                 )
             })
             .collect(),
@@ -106,7 +106,7 @@ fn open_parameters<'db>(
     names: &[Option<smol_str::SmolStr>],
     arg_tys: &[InferTy<'db>],
     position: usize,
-    trailing: TrailingLambda,
+    last_argument: LastArgument,
 ) -> Vec<usize> {
     // The call may still be missing arguments, so none is required yet.
     let lenient: Vec<KotlinValueParam> = params
@@ -122,7 +122,7 @@ fn open_parameters<'db>(
             let mut all = names.to_vec();
             all.insert(position, Some(params[index].name.clone()));
             let Some(mut mapping) =
-                vlie_def::map_kotlin_call_args(&lenient, all.len(), &all, trailing)
+                vlie_def::map_kotlin_call_args(&lenient, all.len(), &all, last_argument)
             else {
                 return false;
             };
