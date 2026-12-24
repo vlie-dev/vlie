@@ -612,6 +612,13 @@ fn check_json_import_work(qualify: bool) {
 }
 
 fn check_fix_work(root: &Path, format: &str) -> (String, usize) {
+    // The fixtures supply all named types. Pin class-free platform archives
+    // so the host JDK and Kotlin stdlib cannot add candidates or packages.
+    let platform = tempfile::tempdir().unwrap();
+    let jdk = platform.path().join("jdk");
+    let stdlib = platform.path().join("kotlin-stdlib.jar");
+    write_jar(&jdk.join("lib/rt.jar"), 1);
+    write_jar(&stdlib, 1);
     let output = Command::new(crate::vlie_bin())
         .args([
             "check",
@@ -624,7 +631,9 @@ fn check_fix_work(root: &Path, format: &str) -> (String, usize) {
             format,
         ])
         .arg(root)
-        .env_remove("JAVA_HOME")
+        .env("JAVA_HOME", &jdk)
+        .env("KOTLIN_STDLIB", &stdlib)
+        .env("XDG_CACHE_HOME", platform.path().join("cache"))
         .env("VLIE_PHASES", "1")
         .env("VLIE_STORE", "0")
         .output()
