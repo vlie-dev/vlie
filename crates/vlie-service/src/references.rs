@@ -11,49 +11,24 @@
 //! identifiers contain the symbol's name (REQ-7431), so every result is a
 //! resolution, never a text match alone (REQ-7433).
 
-use std::sync::Arc;
-
 use rowan::TextRange;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_common::{FileId, SyntaxKind};
-use vlie_def::Visibility;
+use vlie_common::FileId;
 use vlie_hir::DefKind;
-use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{Db, SourceFile};
 
-use crate::navigation::{
-    def_target, enclosing_class_path, file_package, is_qualified_name, is_type_arguments,
-    name_segments, qualified_symbol,
-};
-use crate::spelling::{NameRole, Spellings, name_token, resolutions};
+use crate::navigation::def_target;
+use crate::spelling::Spellings;
 
-/// How a reference uses its symbol.
-#[derive(
-    Copy,
-    Clone,
-    Debug,
-    PartialEq,
-    Eq,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
-pub enum ReferenceKind {
-    /// The symbol's own declaration.
-    Declaration,
-    /// A use that reads the symbol's value or calls it.
-    Read,
-    /// An assignment to the symbol, or an increment or decrement of it.
-    Write,
-    /// A type reference that names the symbol.
-    TypeRef,
-    /// An import that names the symbol.
-    Import,
-}
+mod index;
+mod visibility;
+
+#[cfg(test)]
+pub(crate) use index::CONTEXT_BODIES;
+pub use index::{FileReferences, ReferenceKind, UsageContext, file_references};
+pub(crate) use index::{file_references_with_contexts, set_memo_capacity};
+use visibility::candidate_files;
 
 /// One place that names a symbol.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -66,302 +41,10 @@ pub struct Reference {
     pub kind: ReferenceKind,
 }
 
-/// Where a use sits, for ranking by typed context (SPC-0300).
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct UsageContext<'db> {
-    /// At a member use, the class of the receiver, or the enclosing class
-    /// for a use with no receiver.
-    pub receiver: Option<TypeId<'db>>,
-    /// For a use that fills an argument or a local's initializer, the class
-    /// the parameter or the local declares.
-    pub expected: Option<TypeId<'db>>,
-}
-
-/// The references one file holds, by the symbol they name.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct FileReferences<'db> {
-    refs: FxHashMap<DefKind<'db>, Vec<(TextRange, ReferenceKind)>>,
-    contexts: FxHashMap<TextRange, UsageContext<'db>>,
-}
-
-impl<'db> FileReferences<'db> {
-    /// The references to `symbol`, in source order.
-    pub fn of(&self, symbol: &DefKind<'db>) -> &[(TextRange, ReferenceKind)] {
-        self.refs.get(symbol).map_or(&[], Vec::as_slice)
-    }
-
-    /// The context of the use whose name spans `range`.
-    pub fn context(&self, range: TextRange) -> UsageContext<'db> {
-        self.contexts.get(&range).copied().unwrap_or_default()
-    }
-
-    /// Every symbol the file names, with its references, in no fixed order.
-    pub fn iter(&self) -> impl Iterator<Item = (&DefKind<'db>, &[(TextRange, ReferenceKind)])> {
-        self.refs
-            .iter()
-            .map(|(symbol, refs)| (symbol, refs.as_slice()))
-    }
-}
-
 /// Whether `file` may spell one of `names`, by its word filter, which never
 /// omits a name the file spells (REQ-7431).
 fn may_spell(db: &dyn Db, file: SourceFile, names: &[SmolStr]) -> bool {
     crate::word_filter::may_spell(db, file, names)
-}
-
-/// Keep at most `cap` files' reference indexes.
-pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
-    file_references::set_lru_capacity(db, cap);
-}
-
-/// Every reference in `file`, indexed by the symbol it names. An edit
-/// recomputes only the edited file's index.
-// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
-// retention check for this query's output. The blockers are foreign types
-// Salsa does not implement the trait for, which the orphan rule keeps this
-// crate from doing: the `BindingId` of a `DefKind::Local` key of
-// `FileReferences::refs`, a `la_arena::Idx<T>`, so `DefKind` cannot derive the
-// trait, and the `text_size::TextRange` the maps of `FileReferences` hold
-// beside `'db` data. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
-// with no borrow and a `TextRange` is two `u32` offsets; every other key part
-// is an interned handle (`TypeId`, `FunctionLoc`, `Name`) or an index, every
-// other value a `ReferenceKind` or a `UsageContext` of interned `TypeId`s, and
-// the index holds no `rowan` node, token or other value tied to a tree.
-#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
-pub fn file_references<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileReferences<'db>> {
-    let parse = vlie_parser::queries::full_cst(db, file);
-    let root = SyntaxNode::new_root(parse.green().clone());
-    let mut found: FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)> = FxHashSet::default();
-    let mut contexts: FxHashMap<TextRange, UsageContext<'db>> = FxHashMap::default();
-    body_references(db, file, &root, &mut found, &mut contexts);
-    qualified_references(db, file, &root, &mut found);
-    let mut refs: FxHashMap<DefKind<'db>, Vec<(TextRange, ReferenceKind)>> = FxHashMap::default();
-    for (symbol, range, kind) in found {
-        refs.entry(symbol).or_default().push((range, kind));
-    }
-    for list in refs.values_mut() {
-        list.sort_by_key(|(range, _)| range.start());
-    }
-    Arc::new(FileReferences { refs, contexts })
-}
-
-/// The class `func` is declared in, for a use with no receiver.
-fn enclosing_class<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    func: vlie_hir::FunctionLoc<'db>,
-) -> Option<TypeId<'db>> {
-    let tree = vlie_def::queries::item_tree(db, file);
-    let fqn = vlie_def::compute_fqn(file.file_id(db), tree, func.item_loc(db)?);
-    vlie_def::class_item_for_fqn(tree, &fqn)?;
-    Some(TypeId::new(db, DeclOrigin::Source(file.file_id(db)), fqn))
-}
-
-/// The class each argument and declared local's initializer of a body is
-/// expected to have: the parameter type of the method or constructor the
-/// call resolved to, and the inferred type of an initializer whose local
-/// declares its type.
-fn expected_classes<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    body: &vlie_hir::BodyWithSourceMap<'db>,
-    inference: &vlie_hir::InferenceResult<'db>,
-) -> FxHashMap<vlie_hir::ExprId<'db>, TypeId<'db>> {
-    let mut expected = FxHashMap::default();
-    let fim = vlie_resolve::file_import_map(db, file);
-    for (id, expr) in body.body.exprs.iter() {
-        let (callee, args) = match expr {
-            vlie_hir::Expr::Call { args, .. } => {
-                (inference.call_resolutions.get(id).copied(), args)
-            }
-            vlie_hir::Expr::New { args, .. } => {
-                (inference.constructor_resolution(id).copied(), args)
-            }
-            _ => continue,
-        };
-        let Some(member) = callee.and_then(|def| match def.kind {
-            DefKind::Function(m) | DefKind::Constructor(m) => Some(m),
-            _ => None,
-        }) else {
-            continue;
-        };
-        let Some(params) =
-            vlie_infer::member_parameters(db, &fim, member.owner, member.owner, member.index)
-        else {
-            continue;
-        };
-        for (i, &arg) in args.iter().enumerate() {
-            let ty = params
-                .types
-                .get(i.min(params.types.len().saturating_sub(1)));
-            if let Some(class) = ty.and_then(|&ty| crate::implementation::class_of(db, ty)) {
-                expected.insert(arg, class);
-            }
-        }
-    }
-    for (_, stmt) in body.body.stmts.iter() {
-        if let vlie_hir::Stmt::Let {
-            type_ref: Some(_),
-            initializer: Some(init),
-            ..
-        } = stmt
-            && let Some(ty) = inference.expr_types.get(*init)
-            && let Some(class) = crate::implementation::class_of(db, ty)
-        {
-            expected.insert(*init, class);
-        }
-    }
-    expected
-}
-
-/// The class of the receiver of member use `expr`, or of the enclosing
-/// class for one with no receiver.
-fn receiver_class<'db>(
-    db: &'db dyn Db,
-    expr: &vlie_hir::Expr<'db>,
-    inference: &vlie_hir::InferenceResult<'db>,
-    enclosing: Option<TypeId<'db>>,
-) -> Option<TypeId<'db>> {
-    let receiver = match expr {
-        vlie_hir::Expr::Call { receiver, .. } | vlie_hir::Expr::MethodRef { receiver, .. } => {
-            *receiver
-        }
-        vlie_hir::Expr::FieldAccess { receiver, .. } => Some(*receiver),
-        vlie_hir::Expr::Path(_) => None,
-        _ => return None,
-    };
-    match receiver {
-        Some(r) => {
-            let ty = inference.expr_types.get(r)?;
-            crate::implementation::class_of(db, ty)
-        }
-        None => enclosing,
-    }
-}
-
-/// The references inference resolved in the bodies of `file`, with the
-/// context of each.
-fn body_references<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    root: &SyntaxNode,
-    found: &mut FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)>,
-    contexts: &mut FxHashMap<TextRange, UsageContext<'db>>,
-) {
-    let view = crate::navigation::view_of(db, file);
-    for func in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        let inference = vlie_infer::inference(db, func);
-        let enclosing = enclosing_class(db, file, func);
-        let expected = expected_classes(db, file, &body, &inference);
-        for (ptr, &expr) in body.source_map.expr_map.iter() {
-            // Lowering maps a short Kotlin template entry to the name
-            // inside a token. The range already excludes its dollar prefix.
-            if ptr.kind == SyntaxKind::STRING_REF {
-                let Some(name) = file
-                    .content(db)
-                    .get(std::ops::Range::<usize>::from(ptr.range))
-                else {
-                    continue;
-                };
-                let name = vlie_parser::identifier_name(name);
-                for symbol in resolutions(db, view, &inference, expr) {
-                    if Spellings::of(db, &symbol).is_some_and(|spellings| spellings.spells(name)) {
-                        found.insert((symbol, ptr.range, ReferenceKind::Read));
-                    }
-                }
-                continue;
-            }
-            let Some(node) = ptr.to_node(root) else {
-                continue;
-            };
-            for symbol in resolutions(db, view, &inference, expr) {
-                // A Java call names a Kotlin property by its accessor, and a
-                // `new` expression its constructor by its class's name.
-                let Some(token) = Spellings::of(db, &symbol)
-                    .and_then(|spellings| name_token(&node, &spellings, NameRole::Use))
-                else {
-                    continue;
-                };
-                let is_member = matches!(
-                    symbol,
-                    DefKind::Function(_) | DefKind::Field(_) | DefKind::Property(_)
-                );
-                let context = UsageContext {
-                    receiver: is_member
-                        .then(|| receiver_class(db, &body.body.exprs[expr], &inference, enclosing))
-                        .flatten(),
-                    expected: expected.get(&expr).copied(),
-                };
-                if context != UsageContext::default() {
-                    contexts.insert(token.text_range(), context);
-                }
-                found.insert((symbol, token.text_range(), access(&node)));
-            }
-        }
-    }
-}
-
-/// Whether `expr` is written to: the target of an assignment, or the
-/// operand of an increment or decrement.
-fn access(expr: &SyntaxNode) -> ReferenceKind {
-    let Some(parent) = expr.parent() else {
-        return ReferenceKind::Read;
-    };
-    let first_operand = parent.first_child().as_ref() == Some(expr);
-    let written = match parent.kind() {
-        SyntaxKind::ASSIGN_EXPR | SyntaxKind::KT_ASSIGNMENT_STMT => first_operand,
-        SyntaxKind::UNARY_EXPR
-        | SyntaxKind::POSTFIX_EXPR
-        | SyntaxKind::KT_POSTFIX_EXPR
-        | SyntaxKind::KT_UNARY_EXPR => parent
-            .children_with_tokens()
-            .filter_map(|e| e.into_token())
-            .any(|t| matches!(t.text(), "++" | "--")),
-        _ => false,
-    };
-    if written {
-        ReferenceKind::Write
-    } else {
-        ReferenceKind::Read
-    }
-}
-
-/// The packages and types each qualified name mentions, segment by segment.
-fn qualified_references<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    root: &SyntaxNode,
-    found: &mut FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)>,
-) {
-    for reference in root.descendants().filter(|n| is_qualified_name(n.kind())) {
-        let nested = reference
-            .ancestors()
-            .skip(1)
-            .take_while(|n| !is_type_arguments(n.kind()))
-            .any(|n| is_qualified_name(n.kind()));
-        if nested {
-            continue;
-        }
-        let kind = match reference.kind() {
-            SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE => ReferenceKind::Import,
-            SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE => {
-                ReferenceKind::Declaration
-            }
-            _ => ReferenceKind::TypeRef,
-        };
-        let segments = name_segments(&reference);
-        let Some(first) = segments.first() else {
-            continue;
-        };
-        let enclosing = enclosing_class_path(first);
-        for end in 1..=segments.len() {
-            let prefix = &segments[..end];
-            if let Some(symbol) = qualified_symbol(db, file, reference.kind(), prefix, &enclosing) {
-                found.insert((symbol, prefix[end - 1].text_range(), kind));
-            }
-        }
-    }
 }
 
 /// The references to `symbol` across the workspace, and its declaration
@@ -525,146 +208,21 @@ pub(crate) fn override_family<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Ve
     family.into_iter().map(DefKind::Function).collect()
 }
 
-/// The files that can name `symbol`, as its visibility allows (REQ-1335).
-/// Its declaring file is always one, first, because a file outside the
-/// workspace, as an editor opens without a workspace root, still names its
-/// own declarations, and a rename that missed those uses would be partial
-/// (REQ-6047).
-fn candidate_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
-    let mut files = visible_files(db, symbol);
-    if let Some(declaring) = declaring_file(db, symbol)
-        && !files.contains(&declaring)
-    {
-        files.insert(0, declaring);
-    }
-    files
-}
-
-/// The source file that declares `symbol`, if source declares it.
-fn declaring_file(db: &dyn Db, symbol: &DefKind<'_>) -> Option<FileId> {
-    match symbol {
-        DefKind::Local { body_owner, .. } => Some(body_owner.file(db)),
-        DefKind::Type(tid) => source_file(&tid.origin(db)),
-        DefKind::Function(member)
-        | DefKind::Field(member)
-        | DefKind::Property(member)
-        | DefKind::Constructor(member) => source_file(&member.owner.origin(db)),
-        _ => None,
-    }
-}
-
-/// The workspace files `symbol`'s visibility lets name it.
-fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
-    let declaring = match symbol {
-        DefKind::Local { body_owner, .. } => return vec![body_owner.file(db)],
-        DefKind::Type(tid) => source_file(&tid.origin(db)).map(|f| (f, *tid, None)),
-        DefKind::Function(member)
-        | DefKind::Field(member)
-        | DefKind::Property(member)
-        | DefKind::Constructor(member) => {
-            source_file(&member.owner.origin(db)).map(|f| (f, member.owner, Some(member.index)))
-        }
-        _ => None,
-    };
-    let all = || {
-        db.workspace()
-            .map(|w| w.files(db).to_vec())
-            .unwrap_or_default()
-    };
-    let Some((file, owner, member)) = declaring else {
-        return all();
-    };
-    let decl = vlie_def::type_decl(db, owner);
-    let class_visibility = enclosing_visibility(db, owner);
-    let visibility = match member {
-        None => class_visibility,
-        Some(index) => {
-            let Some(found) = decl.member(db, index) else {
-                return all();
-            };
-            // A member is no more visible than its class.
-            narrower(found.visibility, class_visibility)
-        }
-    };
-    match visibility {
-        Visibility::Private => {
-            // A private member is visible in the whole top-level class,
-            // which its declaring file holds.
-            vec![file]
-        }
-        Visibility::PackagePrivate => {
-            let package = db
-                .lookup_file(file)
-                .map(|f| file_package(db, f))
-                .unwrap_or_default();
-            all()
-                .into_iter()
-                .filter(|&f| {
-                    db.lookup_file(f)
-                        .is_some_and(|s| file_package(db, s) == package)
-                })
-                .collect()
-        }
-        Visibility::Internal => all()
-            .into_iter()
-            .filter(|&from| {
-                vlie_salsa::can_read_internal(db, from, file)
-                    || db
-                        .module_assignments()
-                        .is_none_or(|modules| modules.module_of(db, from).is_none())
-            })
-            .collect(),
-        Visibility::Protected | Visibility::Public => all(),
-    }
-}
-
-/// The visibility of the class `owner` as code outside it sees it: its own,
-/// narrowed by every class it is nested in, because a public member type of
-/// a private class is no more visible than that class (REQ-1335).
-fn enclosing_visibility(db: &dyn Db, owner: TypeId<'_>) -> Visibility {
-    let fqn = owner.fqn(db);
-    let mut visibility = vlie_def::type_decl(db, owner).visibility(db);
-    for depth in 1..fqn.class_path.len() {
-        let outer = vlie_salsa::FqName::new(fqn.package.clone(), fqn.class_path[..depth].into());
-        let outer = TypeId::new(db, owner.origin(db), outer);
-        visibility = narrower(visibility, vlie_def::type_decl(db, outer).visibility(db));
-    }
-    visibility
-}
-
-fn narrower(a: Visibility, b: Visibility) -> Visibility {
-    let rank = |v: Visibility| match v {
-        Visibility::Private => 0,
-        Visibility::PackagePrivate => 1,
-        Visibility::Internal => 2,
-        Visibility::Protected => 3,
-        Visibility::Public => 4,
-    };
-    if rank(a) <= rank(b) { a } else { b }
-}
-
-fn source_file(origin: &DeclOrigin) -> Option<FileId> {
-    match origin {
-        DeclOrigin::Source(file) => Some(*file),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use rowan::TextSize;
     use vlie_salsa::TestDb;
 
     use super::*;
     use crate::symbol_at;
 
-    fn at(text: &str, needle: &str, nth: usize) -> TextSize {
+    pub(super) fn at(text: &str, needle: &str, nth: usize) -> TextSize {
         TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)
     }
 
     /// The references to the symbol at the `nth` match of `needle`, as
     /// `(file, start, kind)`.
-    fn refs(
+    pub(super) fn refs(
         db: &TestDb,
         file: SourceFile,
         text: &str,
@@ -677,62 +235,6 @@ mod tests {
             .into_iter()
             .map(|r| (r.file, r.range.start(), r.kind))
             .collect()
-    }
-
-    /// REQ-1334, ADR-0766: a class literal, a qualified constant and enum
-    /// constants in annotation element values are references.
-    #[test]
-    fn names_in_element_values_are_references() {
-        let text = crate::navigation::tests::ELEMENT_VALUES;
-        let mut db = TestDb::new();
-        let file = db
-            .add_file_at("q/U.java", text, vlie_salsa::Language::Java)
-            .0;
-        db.seal_workspace();
-        let starts = |needle: &str| -> Vec<TextSize> {
-            refs(&db, file, text, needle, 0, false)
-                .into_iter()
-                .map(|(_, start, _)| start)
-                .collect()
-        };
-        assert_eq!(starts("C {}"), [at(text, "C.class", 0)]);
-        assert_eq!(starts("K = 1"), [at(text, "K)", 0), at(text, "K)", 1)]);
-        assert_eq!(
-            starts("Inner {"),
-            [at(text, "Inner.K", 0), at(text, "Inner.K", 1)]
-        );
-        assert_eq!(
-            starts("Outer {"),
-            [at(text, "Outer.Inner", 0), at(text, "Outer.Inner", 1)]
-        );
-        assert_eq!(starts("V, W"), [at(text, "V; }", 0)]);
-        assert_eq!(starts("W }"), [at(text, "W)", 0)]);
-    }
-
-    #[test]
-    fn a_local_is_found_with_its_writes() {
-        let text =
-            "class A { int f() { int count = 1; count = count + 1; count++; return count; } }";
-        let mut db = TestDb::new();
-        let (file, id) = db.add_java(text);
-        db.seal_workspace();
-        let c = |nth| at(text, "count", nth);
-        // From any occurrence, the same set comes back.
-        for nth in 0..5 {
-            assert_eq!(
-                refs(&db, file, text, "count", nth, true),
-                [
-                    (id, c(0), ReferenceKind::Declaration),
-                    (id, c(1), ReferenceKind::Write),
-                    (id, c(2), ReferenceKind::Read),
-                    (id, c(3), ReferenceKind::Write),
-                    (id, c(4), ReferenceKind::Read),
-                ],
-                "from occurrence {nth}"
-            );
-        }
-        let without = refs(&db, file, text, "count", 0, false);
-        assert_eq!(without.len(), 4);
     }
 
     #[test]
@@ -840,62 +342,6 @@ mod tests {
         }
     }
 
-    /// REQ-9905: a Kotlin operator calls a function without spelling its
-    /// name, so an operand that spells the name of another declaration is no
-    /// reference to that function, and a call that spells it is.
-    #[test]
-    fn an_operator_is_no_reference_to_a_name_its_operands_spell() {
-        let text = "class Money(val n: Int) { operator fun plus(o: Money): Money = o\n\
-                    operator fun get(i: Int): Money = this\n\
-                    operator fun contains(i: Int): Boolean = true\n\
-                    operator fun unaryMinus(): Money = this\n\
-                    operator fun invoke(): Money = this }\n\
-                    class H(val plus: Money, val get: Int, val contains: Money, \
-                    val unaryMinus: Money, val invoke: Money, val v: Money)\n\
-                    fun f(a: Money, h: H) { a + h.plus\n a[h.get]\n h.get in h.contains\n\
-                    -h.unaryMinus\n h.invoke.n\n\
-                    when (1) { in h.contains -> {} }\n\
-                    a.plus(a) }\n\
-                    fun g(plus: Money, a: Money) { a + plus }";
-        let mut db = TestDb::new();
-        let (file, id) = db.add_kotlin(text);
-        db.seal_workspace();
-        assert_eq!(
-            refs(&db, file, text, "plus", 0, false),
-            [(id, at(text, "plus(a)", 0), ReferenceKind::Read)]
-        );
-        for name in ["get(i", "contains(i", "unaryMinus()", "invoke()"] {
-            assert_eq!(refs(&db, file, text, name, 0, false), [], "{name}");
-        }
-        // The operand's name still leads to the property it reads.
-        assert_eq!(
-            refs(&db, file, text, "plus: Money, val", 0, false),
-            [(id, at(text, "plus\n", 0), ReferenceKind::Read)]
-        );
-        assert_eq!(
-            definition_at(&db, file, text, "plus }", 0),
-            Some(at(text, "plus: Money, a", 0))
-        );
-    }
-
-    /// REQ-9905: an infix call spells its function between its operands,
-    /// and a call of a value spells the value and not its `invoke`.
-    #[test]
-    fn an_infix_call_names_its_function_and_a_value_call_its_value() {
-        let text = "class Money { infix fun of(o: Money): Money = o\n\
-                    operator fun invoke(): Money = this }\n\
-                    class H(val of: Money, val v: Money, val invoke: H)\n\
-                    fun f(a: Money, h: H) { a of h.of\n h.invoke.v() }";
-        let mut db = TestDb::new();
-        let (file, id) = db.add_kotlin(text);
-        db.seal_workspace();
-        assert_eq!(
-            refs(&db, file, text, "of(", 0, false),
-            [(id, at(text, "of h", 0), ReferenceKind::Read)]
-        );
-        assert_eq!(refs(&db, file, text, "invoke()", 0, false), []);
-    }
-
     /// REQ-7431: a search reads only the files whose word filter accepts
     /// the name, so a file that never spells it resolves nothing.
     #[test]
@@ -990,32 +436,9 @@ mod tests {
         );
     }
 
-    /// A short template contributes a read at its name, excluding the dollar.
-    #[test]
-    fn a_kotlin_short_template_names_the_property() {
-        let mut db = TestDb::new();
-        let declaration = "package p\nval size = 1";
-        let reader = r#"package p
-val read = "$size"
-val literal = "\$size"
-"#;
-        let (file, _) = db.add_kotlin(declaration);
-        let (_, reader_id) = db.add_kotlin(reader);
-        db.seal_workspace();
-        let symbol = symbol_at(db.db(), file, at(declaration, "size", 0)).unwrap();
-        let references = find_references(db.db(), &symbol, false);
-        assert_eq!(references.len(), 1);
-        assert_eq!(references[0].file, reader_id);
-        assert_eq!(references[0].kind, ReferenceKind::Read);
-        assert_eq!(
-            references[0].range,
-            TextRange::at(at(reader, "size", 0), TextSize::of("size"))
-        );
-    }
-
     /// Where definition on the `nth` match of `needle` in `file` leads, as
     /// an offset in a workspace file.
-    fn definition_at(
+    pub(super) fn definition_at(
         db: &TestDb,
         file: SourceFile,
         text: &str,
@@ -1174,33 +597,6 @@ val literal = "\$size"
         let symbol = symbol_at(db.db(), file, at(text, "size", 0)).unwrap();
         let names = Spellings::of(db.db(), &symbol).unwrap().names();
         assert_eq!(names, ["size", "getSize", "setSize"].map(SmolStr::new));
-    }
-
-    #[test]
-    fn package_segments_agree_across_declarations_imports_and_qualified_types() {
-        let lib = "package demo.api; public class Box {}";
-        let user = "package other\nimport demo.api.Box\nclass User(val item: demo.api.Box)";
-        let mut db = TestDb::new();
-        let (file, id) = db.add_java(lib);
-        let (source, other) = db.add_kotlin(user);
-        db.seal_workspace();
-        assert!(matches!(
-            symbol_at(db.db(), source, at(user, "Box", 0)),
-            Some(DefKind::Type(_))
-        ));
-        for name in ["demo", "api"] {
-            let references = refs(&db, file, lib, name, 0, false);
-            assert_eq!(
-                references,
-                [
-                    (other, at(user, name, 0), ReferenceKind::Import),
-                    (other, at(user, name, 1), ReferenceKind::TypeRef),
-                ]
-            );
-            let all = refs(&db, file, lib, name, 0, true);
-            assert_eq!(all.len(), 3);
-            assert!(all.contains(&(id, at(lib, name, 0), ReferenceKind::Declaration)));
-        }
     }
 
     /// REQ-8604, REQ-1337: a call through a sibling override, one that

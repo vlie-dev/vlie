@@ -4,7 +4,7 @@
 //! The printed report of `bench lsp` and its verdicts.
 
 use super::sample::{FAILED_LOOKUPS, METHODS};
-use super::tokens::{self, Budget};
+use super::tokens;
 use super::{COLD_START_BUDGET, Class, KEYSTROKE_BUDGET};
 use crate::bench::record::{Figure, ProjectRecord, Record, Stats};
 
@@ -162,41 +162,32 @@ fn method_rows(project: &ProjectRecord) -> Vec<String> {
     rows
 }
 
-/// A semantic-tokens row's verdict on `p95` seconds. A computation budget
-/// is strict, and the protocol latency is only a proxy for it: under the
-/// budget proves it met, and anything else proves nothing.
-fn token_verdict(p95: f64, budget: Budget) -> String {
-    match budget {
-        Budget::Latency(limit) => {
-            let word = if p95 > limit { "OVER" } else { "within" };
-            format!("{word} {:.0}ms", limit * 1000.0)
-        }
-        Budget::Computation(limit) => {
-            let word = if p95 < limit { "met" } else { "unproven" };
-            format!(
-                "computation under {:.0}ms {word} (protocol proxy)",
-                limit * 1000.0
-            )
-        }
-    }
+/// A semantic-tokens row's verdict on `p95` seconds against `limit`. A
+/// latency budget includes its bound (REQ-1380); the computation must stay
+/// under its own (REQ-8385).
+fn token_verdict(row: &str, p95: f64, limit: f64) -> String {
+    let over = if row == tokens::COMPUTE_COLD {
+        p95 >= limit
+    } else {
+        p95 > limit
+    };
+    let word = if over { "OVER" } else { "within" };
+    format!("{word} {:.0}ms", limit * 1000.0)
 }
 
 /// The report's row for each semantic-tokens request `project` has figures
-/// for, with a verdict against each of its budgets.
+/// for, with a verdict against its budget.
 fn token_rows(project: &ProjectRecord) -> Vec<String> {
     tokens::ROWS
         .iter()
-        .filter_map(|&(row, budgets)| {
+        .filter_map(|&(row, budget)| {
             let stats = |label: &str| {
                 project
                     .figure(&format!("{label} {row}"))
                     .and_then(Figure::stats)
             };
             let (p50, p95) = (stats("p50")?, stats("p95")?);
-            let verdicts: Vec<String> = budgets
-                .iter()
-                .map(|&budget| token_verdict(p95.min, budget))
-                .collect();
+            let verdict = budget.map(|limit| token_verdict(row, p95.min, limit));
             Some(format!(
                 "  {row:<34} {:<26} {:>8} {:>6.1}ms {:>6.1}ms {:>6.0}%  {}",
                 "semantic tokens",
@@ -204,7 +195,7 @@ fn token_rows(project: &ProjectRecord) -> Vec<String> {
                 p50.min * 1000.0,
                 p95.min * 1000.0,
                 p95.spread() * 100.0,
-                verdicts.join(", ")
+                verdict.unwrap_or_default()
             ))
         })
         .collect()
@@ -258,11 +249,11 @@ mod tests {
         );
     }
 
-    /// A cold full request gets a verdict against REQ-1380 and REQ-8385,
-    /// and a row with no budget none.
+    /// A cold full request gets a verdict against REQ-1380, its computation
+    /// one against REQ-8385, and a row with no budget none.
     #[test]
-    fn a_cold_full_row_gives_a_verdict_against_each_budget() {
-        let figures = [tokens::FULL_COLD, tokens::DELTA_WARM]
+    fn a_budgeted_token_row_gives_a_verdict() {
+        let figures = [tokens::FULL_COLD, tokens::COMPUTE_COLD, tokens::FULL_WARM]
             .iter()
             .flat_map(|row| {
                 [("p50", 0.004), ("p95", 0.025)].map(|(label, value)| {
@@ -274,27 +265,21 @@ mod tests {
             name: "probe (kt)".to_string(),
             figures,
         });
-        assert_eq!(rows.len(), 2);
-        assert!(
-            rows[0].ends_with("  within 30ms, computation under 20ms unproven (protocol proxy)"),
-            "{rows:?}"
-        );
-        assert!(rows[1].ends_with("  OVER 5ms"), "{rows:?}");
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].ends_with("  within 30ms"), "{rows:?}");
+        assert!(rows[1].ends_with("  OVER 20ms"), "{rows:?}");
+        assert!(rows[2].ends_with("%  "), "{rows:?}");
     }
 
-    /// A latency budget includes its bound; the computation budget doesn't.
+    /// A latency budget includes its bound; the computation's doesn't.
     #[test]
     fn a_token_budget_is_judged_at_its_boundary() {
-        assert_eq!(token_verdict(0.030, Budget::Latency(0.030)), "within 30ms");
-        assert_eq!(token_verdict(0.0301, Budget::Latency(0.030)), "OVER 30ms");
-        assert_eq!(
-            token_verdict(0.0199, Budget::Computation(0.020)),
-            "computation under 20ms met (protocol proxy)"
-        );
-        assert_eq!(
-            token_verdict(0.020, Budget::Computation(0.020)),
-            "computation under 20ms unproven (protocol proxy)"
-        );
+        let full = |p95| token_verdict(tokens::FULL_COLD, p95, 0.030);
+        assert_eq!(full(0.030), "within 30ms");
+        assert_eq!(full(0.0301), "OVER 30ms");
+        let computation = |p95| token_verdict(tokens::COMPUTE_COLD, p95, 0.020);
+        assert_eq!(computation(0.0199), "within 20ms");
+        assert_eq!(computation(0.020), "OVER 20ms");
     }
 
     /// A hover that only ever failed gets a row that says so and no verdict.
