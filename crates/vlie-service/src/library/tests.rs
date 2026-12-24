@@ -802,3 +802,21 @@ fn a_facade_declaration_goes_to_its_attached_source() {
         }
     }
 }
+
+#[test]
+fn annotated_java_overloads_keep_their_erased_types() {
+    let source = "package p; class Box { void put(java.lang.@Nullable String text) {} void put(Object @Nullable ... values) {} }";
+    assert_eq!(
+        matched_names(source, "put", vec![TypeRef::simple("java.lang.String")]).as_deref(),
+        Some("text")
+    );
+    assert_eq!(
+        matched_names(
+            source,
+            "put",
+            vec![TypeRef::array(TypeRef::simple("java.lang.Object"), 1)]
+        )
+        .as_deref(),
+        Some("values")
+    );
+}
