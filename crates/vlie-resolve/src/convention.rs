@@ -8,6 +8,9 @@
 //! compares the literal of its own. `componentN` is a name pattern, not one
 //! name, and has no entry.
 
+use vlie_common::SyntaxKind;
+use vlie_parser::{SyntaxNode, SyntaxToken};
+
 macro_rules! convention_names {
     ( $( $(#[$vmeta:meta])* $variant:ident = $name:literal, )+ ) => {
         /// A method name a language construct calls by convention.
@@ -99,6 +102,56 @@ convention_names! {
     SetValue = "setValue",
     /// `provideDelegate`, a delegate's creation.
     ProvideDelegate = "provideDelegate",
+}
+
+/// The functions a Kotlin operator token of `kind` can call by convention,
+/// whatever its operands; none for a token that is no such operator.
+pub fn operator_functions(kind: SyntaxKind) -> &'static [ConventionName] {
+    use ConventionName as C;
+    match kind {
+        SyntaxKind::PLUS => &[C::Plus, C::UnaryPlus],
+        SyntaxKind::MINUS => &[C::Minus, C::UnaryMinus],
+        SyntaxKind::STAR => &[C::Times],
+        SyntaxKind::SLASH => &[C::Div],
+        SyntaxKind::PERCENT => &[C::Rem],
+        SyntaxKind::BANG => &[C::Not],
+        SyntaxKind::PLUS_PLUS => &[C::Inc],
+        SyntaxKind::MINUS_MINUS => &[C::Dec],
+        SyntaxKind::RANGE => &[C::RangeTo],
+        SyntaxKind::RANGE_UNTIL => &[C::RangeUntil],
+        SyntaxKind::KT_IN_KW => &[C::Contains],
+        SyntaxKind::LT | SyntaxKind::GT | SyntaxKind::LT_EQ | SyntaxKind::GT_EQ => &[C::CompareTo],
+        SyntaxKind::L_BRACKET => &[C::Get, C::Set],
+        SyntaxKind::PLUS_EQ => &[C::PlusAssign, C::Plus],
+        SyntaxKind::MINUS_EQ => &[C::MinusAssign, C::Minus],
+        SyntaxKind::STAR_EQ => &[C::TimesAssign, C::Times],
+        SyntaxKind::SLASH_EQ => &[C::DivAssign, C::Div],
+        SyntaxKind::PERCENT_EQ => &[C::RemAssign, C::Rem],
+        _ => &[],
+    }
+}
+
+/// The tokens of the Kotlin operator expression `node` that can call a
+/// function by convention; none for any other node, a type argument list's
+/// `<` or a collection literal's `[` included.
+pub fn operator_tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
+    let is_operator = matches!(
+        node.kind(),
+        SyntaxKind::KT_BINARY_EXPR
+            | SyntaxKind::KT_IN_EXPR
+            | SyntaxKind::KT_RANGE_EXPR
+            | SyntaxKind::KT_UNARY_EXPR
+            | SyntaxKind::KT_POSTFIX_EXPR
+            | SyntaxKind::KT_INDEX_EXPR
+            | SyntaxKind::KT_WHEN_CONDITION
+            | SyntaxKind::KT_ASSIGNMENT_STMT
+    );
+    is_operator
+        .then(|| node.children_with_tokens())
+        .into_iter()
+        .flatten()
+        .filter_map(|element| element.into_token())
+        .filter(|token| !operator_functions(token.kind()).is_empty())
 }
 
 /// Whether `name` is a `componentN` that a destructuring declaration calls.

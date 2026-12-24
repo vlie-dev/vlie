@@ -1118,6 +1118,29 @@ imports are never reported, and unresolved imports are excluded because
 they already report J03001 and removing them would hide the resolution
 error.
 
+## REQ-9966
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests: [tests/diagnostics/kotlin/50-unused-code,
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
+
+When a Kotlin named import resolves, and nothing in the file resolves to
+what it imports, by its name or by convention, and no comment holds the
+name it brings into scope, the analysis MUST report K50001 KUnusedImport
+on the import directive. A declaration, local, type parameter, nested
+classifier or other member of the same name MUST NOT count as a use.
+When the analysis cannot decide what a name or a construct of the file
+denotes, it MUST NOT report the import.
+
+Kotlin calls an imported operator, delegate accessor or `componentN`
+without writing its name, so a name alone can't settle such an import,
+and a report on a used one would have the user delete code the file
+needs.
+
 ## REQ-6594
 
 - class: functional

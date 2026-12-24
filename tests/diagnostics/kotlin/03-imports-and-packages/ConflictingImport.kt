@@ -1,3 +1,4 @@
+//! tests: K50001 conflicting-import
 // ===== file: a.kt =====
 package a
 class C

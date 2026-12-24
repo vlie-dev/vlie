@@ -1,0 +1,12 @@
+## Source
+//! tests: K50001 unresolved-import
+package app
+
+import lib.Nope
+//~^ K03001
+
+fun use() {}
+
+## Diagnostics
+  (count: 1)
+K03001    KUnresolvedImport                    Unresolved import 'lib.Nope': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  4:1..4:16     "import lib.Nope"

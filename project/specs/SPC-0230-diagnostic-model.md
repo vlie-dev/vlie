@@ -292,10 +292,10 @@ Default-level coverage across the descriptor table, which
 `default_levels_cover_the_recorded_pairs` in
 `crates/vlie-common/src/diagnostics/tests.rs` records exactly:
 
-| Language | `Error`   | `Warning` | `Information`             | `Hint`                 |
-| -------- | --------- | --------- | ------------------------- | ---------------------- |
-| Java     | Populated | Populated | 1 (`J50001 UnusedImport`) | 2 (`J43006`, `J54006`) |
-| Kotlin   | Populated | Populated | None                      | None                   |
+| Language | `Error`   | `Warning` | `Information`              | `Hint`                 |
+| -------- | --------- | --------- | -------------------------- | ---------------------- |
+| Java     | Populated | Populated | 1 (`J50001 UnusedImport`)  | 2 (`J43006`, `J54006`) |
+| Kotlin   | Populated | Populated | 1 (`K50001 KUnusedImport`) | None                   |
 
 ### Ranges, related locations, and tags
 
@@ -379,7 +379,7 @@ in `kind.rs` (REQ-3421, REQ-3432):
 - `tag = Unnecessary` is set on redundant/unreachable/unused codes
   including `J20001`, `J15017`, `J15018`, `J29002`, `J29003`, `J29004`,
   `J29006`, `J31008`, `J31012`, `J31017`, `J31018`, `J31019`, `J50001`,
-  `K12012`, `K09018`, and `K20003`.
+  `K50001`, `K12012`, `K09018`, and `K20003`.
 - `tag = Deprecated` is set on `J25040`, `J25041`, `J30001`, and
   `J30002`.
 - CLI `json` and `sarif` formatters (`crates/vlied/src/output.rs`) emit

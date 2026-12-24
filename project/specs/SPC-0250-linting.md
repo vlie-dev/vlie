@@ -462,11 +462,15 @@ them preserves `.vlie.toml` override precedence:
   file's kotlinc options inside the calling query, so changing the
   arguments re-runs exactly those checks).
 - **Built-in advisory diagnostics (`Counterpart::VlieOnly`, themes
-  `40`–`83`)**: Sixteen advisory codes are implemented:
+  `40`–`83`)**: Seventeen advisory codes are implemented:
 - `J50001 UnusedImport` (`50-unused-code`, `Information`, tagged
   `Unnecessary`, in
   `crates/vlie-analysis/src/semantic/java/unused_imports.rs`,
   `REQ-9918`), enabled by default.
+- `K50001 KUnusedImport` (`50-unused-code`, `Information`, tagged
+  `Unnecessary`, in
+  `crates/vlie-analysis/src/hir/kotlin/unused_imports.rs`, `REQ-9966`),
+  enabled by default (`SPC-1950`).
 - `J50002 UnusedLocalVariable` and `J50003 DeadStore` (`50-unused-code`,
   `Warning`, tagged `Unnecessary`, in
   `crates/vlie-cfg/src/unused_locals.rs`, `REQ-6594`, `REQ-6595`), off

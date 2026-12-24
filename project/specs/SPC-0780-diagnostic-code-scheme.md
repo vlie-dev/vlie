@@ -140,12 +140,13 @@ codes `J33058`, `J33061`, and `J33062`. Compiler-rule themes `28`
 `31` (`serialization-rules`), `32` (`suspicious-construct-warnings`),
 and `33` (`compilation`) all carry active codes; in the advisory range
 (`40`–`83`), themes `43` (`J43001`–`J43006`), `46` (`K46001`), `50`
-(`J50001`–`J50003`) and `54` (`J54001`–`J54006`) carry active codes. An
-advisory theme aims to hold at most ~60 codes per language because
-larger groups mix rules a user wants to keep with rules a user wants to
-silence, making the theme switch too coarse; growing past ~60 signals
-splitting the theme, and cross-cutting toggles across subjects belong in
-a separate tag or preset grouping rather than coarsened subject themes.
+(`J50001`–`J50003`, `K50001`) and `54` (`J54001`–`J54006`) carry active
+codes. An advisory theme aims to hold at most ~60 codes per language
+because larger groups mix rules a user wants to keep with rules a user
+wants to silence, making the theme switch too coarse; growing past ~60
+signals splitting the theme, and cross-cutting toggles across subjects
+belong in a separate tag or preset grouping rather than coarsened
+subject themes.
 
 ### Severity levels and consumer mappings
 

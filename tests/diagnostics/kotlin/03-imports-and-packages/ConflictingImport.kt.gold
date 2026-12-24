@@ -1,4 +1,5 @@
 ## Source
+//! tests: K50001 conflicting-import
 // ===== file: a.kt =====
 package a
 class C
@@ -12,4 +13,4 @@ import b.C
 
 ## Diagnostics
   (count: 1)
-K03005    KConflictingImport                   Conflicting import: the name 'C' is imported more than once. Alias one import with 'as', e.g. 'import java.sql.Date as SqlDate'.  9:1..9:11     "import b.C"
+K03005    KConflictingImport                   Conflicting import: the name 'C' is imported more than once. Alias one import with 'as', e.g. 'import java.sql.Date as SqlDate'.  10:1..10:11   "import b.C"

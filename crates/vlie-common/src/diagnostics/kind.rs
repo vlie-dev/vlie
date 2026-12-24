@@ -2101,6 +2101,9 @@ diagnostics! {
     /// A single-type or single-static import whose name nothing in the file
     /// spells (SPC-1850, REQ-9918).
     UnusedImport = "J50001" => vlie_only, "Import '{0}' is never used. Remove it.", level = Information, tag = Unnecessary;
+    /// A Kotlin named import whose name the file spells nowhere and whose
+    /// function no construct calls by convention (SPC-1950, REQ-9930).
+    KUnusedImport = "K50001" => vlie_only, "Import '{0}' is never used. Remove it.", level = Information, tag = Unnecessary;
     /// A local variable no operation of its method reads (SPC-1850,
     /// REQ-8583).
     UnusedLocalVariable = "J50002" => vlie_only, "Local variable '{0}' is never read. Remove it, or use its value.", level = Warning, tag = Unnecessary, default = off;

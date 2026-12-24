@@ -92,6 +92,18 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
                 "package app;\n\nimport test.Helper;\n\nclass User {}\n",
             ),
         ],
+        DiagnosticKind::KUnusedImport => &[
+            (
+                "test/Helper.kt",
+                Language::Kotlin,
+                "package test\n\nclass Helper\n",
+            ),
+            (
+                "app/User.kt",
+                Language::Kotlin,
+                "package app\n\nimport test.Helper\n\nclass User\n",
+            ),
+        ],
         DiagnosticKind::KNullableTypeMultiple => &[(
             "test/nullable.kt",
             Language::Kotlin,
