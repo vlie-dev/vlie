@@ -1,0 +1,681 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Declaration and type rendering shared by editor services.
+
+use std::sync::Arc;
+
+use vlie_def::{ClassViewKey, MemberDeclKind, MemberItem, Modifiers, TypeRef};
+use vlie_hir::{DefKind, MemberId};
+use vlie_salsa::{Db, DeclOrigin};
+use vlie_stubs::kotlin_model::{KotlinMemberInfo, KotlinModifiers, KotlinValueParameter};
+use vlie_types::Nullability;
+
+use crate::navigation::type_decl;
+use crate::signature::Signature;
+
+mod types;
+use types::formatted_type;
+pub(crate) use types::{
+    TypeArgument, TypeArguments, document_type, instantiated_text, kotlin_identifier,
+    source_type_text, type_ref_text,
+};
+
+/// A library declaration's signature from its class file: its name and
+/// parameter types, from the copy `view` reads.
+pub(crate) fn library_signature<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+    kotlin: bool,
+) -> Option<String> {
+    let member = match symbol {
+        DefKind::Type(tid) => {
+            let declaration = type_decl(db, view, *tid);
+            let keyword = match declaration.kind(db) {
+                vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface => "interface",
+                vlie_def::DeclKind::Enum => {
+                    if kotlin {
+                        "enum class"
+                    } else {
+                        "enum"
+                    }
+                }
+                vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject if kotlin => {
+                    "object"
+                }
+                vlie_def::DeclKind::AnnotationDecl => {
+                    if kotlin {
+                        "annotation class"
+                    } else {
+                        "@interface"
+                    }
+                }
+                vlie_def::DeclKind::Record => "record",
+                vlie_def::DeclKind::ValueClass
+                    if kotlin && declaration.kotlin_class_info().is_none() =>
+                {
+                    "value class"
+                }
+                _ => "class",
+            };
+            let modifiers = declaration.modifiers(db);
+            let prefix = if kotlin {
+                declaration.kotlin_class_info().map_or_else(
+                    || {
+                        if modifiers.contains(Modifiers::SEALED) {
+                            "sealed "
+                        } else {
+                            ""
+                        }
+                    },
+                    kotlin_class_modifier,
+                )
+            } else {
+                ""
+            };
+            let params = declaration.type_params(db);
+            let names = params
+                .iter()
+                .map(|p| p.name.to_string())
+                .collect::<Vec<_>>();
+            let generics = if names.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", names.join(", "))
+            };
+            return Some(format!(
+                "{prefix}{keyword} {}{generics}",
+                tid.fqn(db).class_path.last()?
+            ));
+        }
+        DefKind::Function(m)
+        | DefKind::Field(m)
+        | DefKind::Property(m)
+        | DefKind::Constructor(m) => *m,
+        _ => return None,
+    };
+    // A symbol obtained for navigation counts declared members. A caller
+    // without an expression (for example completion resolve) uses the
+    // first projected member carrying that declaration's identity.
+    if !kotlin
+        && view.source_view() == vlie_def::SourceView::Declared
+        && let DeclOrigin::Source(file) = member.owner.origin(db)
+        && db
+            .lookup_file(file)
+            .is_some_and(|file| file.language(db) != vlie_common::Language::Java)
+    {
+        let jvm = view.jvm();
+        let projected = type_decl(db, jvm, member.owner);
+        let members = projected.members(db);
+        let found = members.iter().find(|candidate| {
+            vlie_def::declared_member(db, jvm, member.owner, candidate.member_index)
+                == vlie_def::DeclaredMember::Member {
+                    owner: member.owner,
+                    index: member.index,
+                }
+        })?;
+        let symbol = crate::symbol::member_symbol(member.owner, found);
+        return library_signature(db, jvm, &symbol, false);
+    }
+    let decl = type_decl(db, view, member.owner);
+    let found = decl.member(db, member.index)?;
+    if kotlin
+        && let Some(info) = decl.kotlin_member(member.index)
+        && let Some(signature) = kotlin_metadata_signature(
+            info,
+            member.owner.fqn(db).class_path.last()?.as_str(),
+            &TypeArguments::default(),
+            None,
+        )
+    {
+        return Some(signature.label);
+    }
+    let ty = decl
+        .member_type_ref(db, member.index)
+        .or_else(|| source_return_type(db, view, member));
+    match found.kind {
+        MemberDeclKind::Method { .. } | MemberDeclKind::Constructor { .. } => {
+            Some(member_signature(db, view, member, kotlin, &TypeArguments::default())?.label)
+        }
+        _ => Some(match (kotlin, ty) {
+            (true, Some(ty)) => {
+                let mutable = matches!(found.kind, MemberDeclKind::Property { is_var: true, .. })
+                    || matches!(found.kind, MemberDeclKind::Field { .. })
+                        && !found.modifiers.contains(Modifiers::FINAL);
+                let keyword = if mutable { "var" } else { "val" };
+                format!(
+                    "{keyword} {}: {}",
+                    kotlin_identifier(found.name.as_str()),
+                    type_ref_text(&qualify_java_type(db, member, ty), true)
+                )
+            }
+            (false, Some(ty)) => format!("{} {}", type_ref_text(&ty, false), found.name),
+            (_, None) => found.name.to_string(),
+        }),
+    }
+}
+
+/// The Kotlin class-level modifier encoded in metadata.
+pub(crate) fn kotlin_class_modifier(info: &vlie_stubs::KotlinClassInfo) -> &'static str {
+    if info.is_data {
+        "data "
+    } else if info.is_value {
+        "value "
+    } else if info.modality == vlie_stubs::kotlin_model::KotlinModality::Sealed {
+        "sealed "
+    } else {
+        ""
+    }
+}
+
+/// Renders the callable label and records the exact parameter byte ranges.
+pub(crate) fn callable(
+    prefix: &str,
+    params: impl IntoIterator<Item = String>,
+    suffix: &str,
+    variadic: bool,
+) -> Signature {
+    let mut label = format!("{prefix}(");
+    let mut parameters = Vec::new();
+    for param in params {
+        if !parameters.is_empty() {
+            label.push_str(", ");
+        }
+        let start = label.len() as u32;
+        label.push_str(&param);
+        parameters.push((start, label.len() as u32));
+    }
+    label.push(')');
+    label.push_str(suffix);
+    Signature {
+        label,
+        parameters,
+        variadic,
+        documentation: None,
+    }
+}
+
+/// The source-level Kotlin declaration encoded in a class file.
+pub(crate) fn kotlin_metadata_signature(
+    info: &KotlinMemberInfo,
+    constructor_name: &str,
+    arguments: &TypeArguments,
+    document_package: Option<&str>,
+) -> Option<Signature> {
+    let ty = |t: &vlie_stubs::kotlin_model::KotlinType| {
+        formatted_type(
+            &vlie_def::kotlin_metadata_type_ref(t),
+            true,
+            arguments,
+            document_package,
+            true,
+        )
+    };
+    let receiver = |r: Option<&vlie_stubs::kotlin_model::KotlinType>| {
+        r.map(|r| receiver_text(&vlie_def::kotlin_metadata_type_ref(r), &ty(r)))
+            .unwrap_or_default()
+    };
+    let params = |p: &KotlinValueParameter| {
+        let mut text = declaration_text(
+            Some(p.name.as_str()),
+            ty(p.vararg_element_type.as_ref().unwrap_or(&p.ty)),
+            true,
+        );
+        if p.vararg_element_type.is_some() {
+            text.insert_str(0, "vararg ");
+        }
+        if p.declares_default {
+            text.push_str(" = TODO()");
+        }
+        text
+    };
+    let context = |parameters: &[KotlinValueParameter]| {
+        if parameters.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "context({}) ",
+                parameters.iter().map(params).collect::<Vec<_>>().join(", ")
+            )
+        }
+    };
+    match info {
+        KotlinMemberInfo::Function(f) => {
+            let mut prefix = context(&f.context_parameters);
+            for (flag, word) in [
+                (KotlinModifiers::SUSPEND, "suspend "),
+                (KotlinModifiers::INFIX, "infix "),
+                (KotlinModifiers::OPERATOR, "operator "),
+                (KotlinModifiers::INLINE, "inline "),
+                (KotlinModifiers::TAILREC, "tailrec "),
+            ] {
+                if f.modifiers.contains(flag) {
+                    prefix.push_str(word);
+                }
+            }
+            prefix.push_str("fun ");
+            prefix.push_str(&metadata_type_parameters(
+                &f.type_parameters,
+                arguments,
+                document_package,
+            ));
+            prefix.push_str(&receiver(f.receiver.as_ref()));
+            prefix.push_str(&kotlin_identifier(&f.name));
+            Some(callable(
+                &prefix,
+                f.value_parameters.iter().map(params),
+                &format!(": {}", ty(&f.return_type)),
+                f.value_parameters
+                    .iter()
+                    .any(|p| p.vararg_element_type.is_some()),
+            ))
+        }
+        KotlinMemberInfo::Constructor(c) => Some(callable(
+            constructor_name,
+            c.value_parameters.iter().map(params),
+            "",
+            c.value_parameters
+                .iter()
+                .any(|p| p.vararg_element_type.is_some()),
+        )),
+        KotlinMemberInfo::Property(p) => {
+            let keyword = if p.modifiers.contains(KotlinModifiers::CONST) {
+                "const val"
+            } else if p.is_var() {
+                "var"
+            } else {
+                "val"
+            };
+            Some(Signature {
+                label: format!(
+                    "{}{keyword} {}{}{}: {}",
+                    context(&p.context_parameters),
+                    metadata_type_parameters(&p.type_parameters, arguments, document_package),
+                    receiver(p.receiver.as_ref()),
+                    kotlin_identifier(&p.name),
+                    ty(&p.return_type)
+                ),
+                parameters: Vec::new(),
+                variadic: false,
+                documentation: None,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn metadata_type_parameters(
+    params: &[vlie_stubs::kotlin_model::KotlinTypeParameter],
+    arguments: &TypeArguments,
+    document_package: Option<&str>,
+) -> String {
+    let names: Vec<_> = params
+        .iter()
+        .filter(|p| !arguments.contains_key(p.name.as_str()))
+        .map(|p| {
+            let mut name = p.name.to_string();
+            if p.reified {
+                name.insert_str(0, "reified ");
+            }
+            if let Some(bound) = p.upper_bounds.first() {
+                use std::fmt::Write as _;
+                let _ = write!(
+                    name,
+                    ": {}",
+                    formatted_type(
+                        &vlie_def::kotlin_metadata_type_ref(bound),
+                        true,
+                        &TypeArguments::default(),
+                        document_package,
+                        true
+                    )
+                );
+            }
+            name
+        })
+        .collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!("<{}> ", names.join(", "))
+    }
+}
+
+fn receiver_text(ty: &TypeRef, text: &str) -> String {
+    if matches!(
+        ty.unannotated(),
+        TypeRef::Function {
+            nullable: Nullability::NotNull,
+            ..
+        }
+    ) {
+        format!("({text}).")
+    } else {
+        format!("{text}.")
+    }
+}
+
+/// Renders a resolved callable in the requesting language.
+pub(crate) fn member_signature<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    member: MemberId<'db>,
+    kotlin: bool,
+    arguments: &TypeArguments,
+) -> Option<Signature> {
+    let decl = type_decl(db, view, member.owner);
+    let found = decl.member(db, member.index)?;
+    let fqn = member.owner.fqn(db);
+    let owner = fqn.class_path.last()?.as_str();
+    if kotlin
+        && let Some(info) = decl.kotlin_member(member.index)
+        && let Some(signature) = kotlin_metadata_signature(info, owner, arguments, None)
+    {
+        return Some(signature);
+    }
+    let constructor = matches!(found.kind, MemberDeclKind::Constructor { .. });
+    let name = if constructor {
+        owner
+    } else {
+        found.name.as_str()
+    };
+    let parameter_decls = match &found.kind {
+        MemberDeclKind::Method { params, .. } | MemberDeclKind::Constructor { params, .. } => {
+            params.as_ref()
+        }
+        _ => return None,
+    };
+    let params = parameters(db, view, member);
+    let variadic = if kotlin {
+        found.modifiers.contains(Modifiers::VARARG) || parameter_decls.iter().any(|p| p.is_vararg)
+    } else if matches!(member.owner.origin(db), DeclOrigin::Bytecode) {
+        decl.jvm_member_is_vararg(member.index)
+    } else {
+        parameter_decls.last().is_some_and(|p| p.is_vararg)
+    };
+    let rendered = params.iter().enumerate().map(|(i, (name, ty))| {
+        let declaration = parameter_decls.get(i);
+        let vararg = if kotlin {
+            declaration.is_some_and(|p| p.is_vararg)
+                || found.modifiers.contains(Modifiers::VARARG) && i + 1 == params.len()
+        } else {
+            variadic && i + 1 == params.len()
+        };
+        let element = match ty.unannotated() {
+            TypeRef::Array { element, .. } if vararg => element.as_ref(),
+            _ => ty,
+        };
+        let mut ty = if kotlin {
+            instantiated_text(
+                &qualify_java_type(db, member, element.clone()),
+                true,
+                arguments,
+            )
+        } else {
+            instantiated_text(element, false, arguments)
+        };
+        if vararg && !kotlin {
+            ty.push_str("...");
+        }
+        let mut text = declaration_text(name.as_deref(), ty, kotlin);
+        if kotlin && vararg {
+            text.insert_str(0, "vararg ");
+        }
+        if kotlin && declaration.is_some_and(|p| p.has_default) {
+            text.push_str(" = TODO()");
+        }
+        text
+    });
+    let mut prefix = if kotlin {
+        kotlin_identifier(name)
+    } else {
+        name.to_owned()
+    };
+    let mut suffix = String::new();
+    if !constructor {
+        let ret = decl
+            .member_type_ref(db, member.index)
+            .or_else(|| source_return_type(db, view, member));
+        let ret = ret
+            .map(|ret| {
+                if kotlin {
+                    instantiated_text(&qualify_java_type(db, member, ret), true, arguments)
+                } else {
+                    instantiated_text(&ret, false, arguments)
+                }
+            })
+            .or_else(|| inferred_return_text(db, view, member, kotlin))
+            .unwrap_or_else(|| {
+                if kotlin {
+                    "Unit".to_owned()
+                } else {
+                    "void".to_owned()
+                }
+            });
+        let generic = decl
+            .member_generic_signature(db, member.index)
+            .map(|(params, _)| {
+                params
+                    .iter()
+                    .filter(|p| !arguments.contains_key(p.name.as_str()))
+                    .map(|p| p.name.to_string())
+                    .collect::<Vec<_>>()
+            })
+            .or_else(|| {
+                let DeclOrigin::Source(file) = member.owner.origin(db) else {
+                    return None;
+                };
+                let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
+                let class = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db))?;
+                let MemberItem::Method(f) = class.members.get(member.index as usize)? else {
+                    return None;
+                };
+                Some(
+                    f.type_params
+                        .iter()
+                        .filter(|p| !arguments.contains_key(p.name.as_str()))
+                        .map(|p| p.name.to_string())
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        let generic = if generic.is_empty() {
+            String::new()
+        } else {
+            format!("<{}> ", generic.join(", "))
+        };
+        if kotlin {
+            prefix = format!("fun {generic}{prefix}");
+            suffix = format!(": {ret}");
+        } else {
+            prefix = format!("{generic}{ret} {prefix}");
+        }
+    }
+    Some(callable(&prefix, rendered, &suffix, variadic))
+}
+
+fn qualify_java_type(db: &dyn Db, member: MemberId<'_>, mut ty: TypeRef) -> TypeRef {
+    if let TypeRef::Named {
+        name, qualifier, ..
+    } = &ty
+        && qualifier.is_empty()
+        && matches!(name.as_str(), "Object" | "Integer" | "Character")
+        && let DeclOrigin::Source(file) = member.owner.origin(db)
+        && let Some(file) = db.lookup_file(file)
+        && file.language(db) == vlie_common::Language::Java
+        && is_java_lang_type(db, file, member, name, &ty)
+        && let TypeRef::Named { qualifier, .. } = &mut ty
+    {
+        *qualifier = [vlie_def::Name::new("java"), vlie_def::Name::new("lang")].into();
+    }
+    ty
+}
+
+fn is_java_lang_type(
+    db: &dyn Db,
+    file: vlie_salsa::SourceFile,
+    member: MemberId<'_>,
+    name: &vlie_def::Name,
+    ty: &TypeRef,
+) -> bool {
+    let view = crate::navigation::view_of(db, file);
+    if vlie_infer::method_type_param_names(db, view, member.owner, member.index)
+        .is_some_and(|names| names.iter().any(|param| param == name.as_str()))
+        || type_decl(db, view, member.owner)
+            .type_params(db)
+            .iter()
+            .any(|p| p.name == *name)
+    {
+        return false;
+    }
+    if let Some(id) = vlie_resolve::resolve_type_ref_in_class(db, member.owner, ty) {
+        return id.fqn(db).package == "java.lang";
+    }
+    // Without a JDK, the implicitly imported class may not resolve. An
+    // explicit import of that name still shadows the implicit import.
+    let tree = vlie_def::queries::item_tree(db, file);
+    !tree.imports.iter().any(|import| matches!(import, vlie_def::ImportItem::Named { path, .. } if path.last() == Some(name) && !path.iter().map(vlie_def::Name::as_str).eq(["java", "lang", name.as_str()])))
+}
+
+fn inferred_return_text<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    member: MemberId<'db>,
+    kotlin: bool,
+) -> Option<String> {
+    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+        return None;
+    };
+    let file = db.lookup_file(file)?;
+    if file.language(db) == vlie_common::Language::Java {
+        return None;
+    }
+    let tree = vlie_def::declarations_in(db, view, file);
+    let loc = vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
+    let ty = vlie_infer::inferred_member_return_type(db, view, file, &loc, member.index)?;
+    Some(
+        vlie_infer::TypePrinter::new(db)
+            .with_kotlin_style(kotlin)
+            .display_type(ty),
+    )
+}
+
+fn source_return_type(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    member: MemberId<'_>,
+) -> Option<TypeRef> {
+    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+        return None;
+    };
+    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
+    let class = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db))?;
+    match class.members.get(member.index as usize)? {
+        MemberItem::Method(f) => f.return_type.clone(),
+        MemberItem::Field(f) => Some(f.type_ref.clone()),
+        MemberItem::Property(p) => p.type_ref.clone(),
+        _ => None,
+    }
+}
+
+/// Source and library parameters in the selected class view. Missing
+/// names retain their argument slots.
+pub(crate) fn parameters<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    member: MemberId<'db>,
+) -> Vec<(Option<String>, TypeRef)> {
+    if let Some(params) = source_parameters(db, view, member) {
+        return params
+            .iter()
+            .map(|p| (Some(p.name.to_string()), p.type_ref.clone()))
+            .collect();
+    }
+    let decl = type_decl(db, view, member.owner);
+    let names = decl.member_param_names(member.index);
+    let type_refs = decl.member_param_type_refs(db, member.index);
+    // A class file without `MethodParameters` or debug information names
+    // none of its parameters; the class's source archive, where one is
+    // attached, does.
+    let from_source = if names.iter().any(Option::is_some) || type_refs.is_empty() {
+        None
+    } else {
+        source_parameter_names(db, view, member)
+    };
+    type_refs
+        .into_vec()
+        .into_iter()
+        .enumerate()
+        .map(|(i, ty)| {
+            let name = match &from_source {
+                Some(source) => source.get(i).map(ToString::to_string),
+                None => names
+                    .get(i)
+                    .and_then(Option::as_ref)
+                    .map(ToString::to_string),
+            };
+            (name, ty)
+        })
+        .collect()
+}
+
+/// The names a library method's or constructor's source gives its
+/// parameters, `None` where the class has no source archive or the source
+/// has no declaration for the member.
+fn source_parameter_names(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    member: MemberId<'_>,
+) -> Option<Arc<[smol_str::SmolStr]>> {
+    let copy = vlie_def::class_copy_in(db, view, member.owner)?;
+    let names = crate::library::source_parameter_names(db, copy.jar_index, &copy.class_path)?;
+    names.get(member.index as usize)?.clone()
+}
+
+/// A source method's, constructor's or Kotlin top-level function's
+/// parameters as `view` declares them, the view whose members `member`'s
+/// index counts, or `None` for a library member. A Java file's view reads a
+/// Kotlin class through its JVM projection, whose accessors, copies and
+/// facade class have parameters of their own (ADR-0679).
+fn source_parameters(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    member: MemberId<'_>,
+) -> Option<Box<[vlie_def::ParamItem]>> {
+    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+        return None;
+    };
+    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
+    if let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+        return match class.members.get(member.index as usize)? {
+            MemberItem::Method(f) => Some(f.params.clone()),
+            MemberItem::Constructor(c) => Some(c.params.clone()),
+            _ => None,
+        };
+    }
+    // In the declared view, a member of a Kotlin file's facade is the
+    // file's item at its index (ADR-0453).
+    if !type_decl(db, ClassViewKey::POOL, member.owner).is_kotlin_file_facade(db) {
+        return None;
+    }
+    match tree.items.get(member.index as usize)? {
+        vlie_def::Item::Function(f) => Some(f.params.clone()),
+        _ => None,
+    }
+}
+
+/// One parameter as its language writes it: `Type name` in Java and
+/// `name: Type` in Kotlin.
+pub(crate) fn param_text(name: Option<&str>, ty: &TypeRef, kotlin: bool) -> String {
+    declaration_text(name, type_ref_text(ty, kotlin), kotlin)
+}
+
+/// A parameter of type `ty` as the language declares it.
+pub(crate) fn declaration_text(name: Option<&str>, ty: String, kotlin: bool) -> String {
+    match (name, kotlin) {
+        (Some(name), true) => format!("{}: {ty}", kotlin_identifier(name)),
+        (Some(name), false) => format!("{ty} {name}"),
+        (None, _) => ty,
+    }
+}

@@ -57,6 +57,7 @@ pub mod navigation;
 pub mod on_type;
 pub mod references;
 pub mod rename;
+mod render;
 mod replace_text;
 pub mod scope;
 pub mod semantic_tokens;

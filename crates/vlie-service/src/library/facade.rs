@@ -5,8 +5,7 @@
 //!
 //! A facade's members are the document's top-level declarations, so no class
 //! there holds them. A document rendered from the stub writes each as its
-//! JVM method, with the JVM name and an extension's receiver as the first
-//! parameter. One from a source archive writes the Kotlin declaration.
+//! Kotlin declaration from metadata when available, as does a source archive.
 //!
 //! [`pairs`] matches the two sides one to one, so finding the declaration of
 //! a member and the member of a declaration undo each other.
@@ -128,7 +127,10 @@ fn pairs(
                 }
                 Item::Property(p) => {
                     let receivers = usize::from(p.receiver_type.is_some());
-                    (p.ast_id, (1, p.name.as_str(), [0, receivers, 0]))
+                    (
+                        p.ast_id,
+                        (1, p.name.as_str(), [p.context_params.len(), receivers, 0]),
+                    )
                 }
                 Item::TypeAlias(a) => (a.ast_id, (2, a.name.as_str(), [0; 3])),
                 _ => return None,
@@ -185,7 +187,11 @@ fn declared_in_source(stub: &ClassStub) -> Vec<Side<'_, Declared, Option<&Kotlin
             }
             (KotlinMemberInfo::Property(p), MemberKind::Property { .. }) => {
                 let receivers = usize::from(p.receiver.is_some());
-                (1, p.name.as_str(), [0, receivers, 0])
+                (
+                    1,
+                    p.name.as_str(),
+                    [p.context_parameters.len(), receivers, 0],
+                )
             }
             _ => return None,
         };
@@ -201,12 +207,31 @@ fn declared_in_source(stub: &ClassStub) -> Vec<Side<'_, Declared, Option<&Kotlin
 /// The declarations of `stub` as the document rendered from it writes them.
 fn declared_in_rendering(stub: &ClassStub) -> Vec<Side<'_, Declared, Option<&KotlinMemberInfo>>> {
     let members = rendered_kotlin_members(stub).filter_map(|(at, member): (usize, &MemberStub)| {
-        let shape = match member.kind {
-            MemberKind::Method { .. } => {
+        let info = member.kotlin_info.as_ref();
+        let shape = match (info, &member.kind) {
+            (Some(KotlinMemberInfo::Function(f)), MemberKind::Method { .. }) => (
+                0,
+                f.name.as_str(),
+                [
+                    f.context_parameters.len(),
+                    usize::from(f.receiver.is_some()),
+                    f.value_parameters.len(),
+                ],
+            ),
+            (Some(KotlinMemberInfo::Property(p)), MemberKind::Property { .. }) => (
+                1,
+                p.name.as_str(),
+                [
+                    p.context_parameters.len(),
+                    usize::from(p.receiver.is_some()),
+                    0,
+                ],
+            ),
+            (_, MemberKind::Method { .. }) => {
                 let counts = [0, 0, member.signature.param_types.len()];
                 (0, member.name.as_str(), counts)
             }
-            MemberKind::Property { .. } => (1, member.name.as_str(), [0; 3]),
+            (_, MemberKind::Property { .. }) => (1, member.name.as_str(), [0; 3]),
             _ => return None,
         };
         Some(Side {
@@ -413,8 +438,7 @@ mod tests {
     }
 
     /// Each declaration of a facade is found under its Kotlin name in the
-    /// facade's source and under its JVM name in a document rendered from
-    /// the stub. The declaration found is that of no other member, so the
+    /// facade's source and in a document rendered from the stub. The declaration found is that of no other member, so the
     /// member at it is the one looked for.
     #[test]
     fn every_facade_declaration_has_its_own_place_in_both_documents() {
@@ -451,7 +475,7 @@ mod tests {
                 if member.visibility != vlie_stubs::Visibility::Private {
                     let (_, focus) = locate(&rendered, &stub, at)
                         .unwrap_or_else(|| panic!("{name} is in {}", rendered.text));
-                    assert_eq!(&rendered.text[focus], member.name.as_str());
+                    assert_eq!(&rendered.text[focus], name.as_str());
                 }
             }
             assert!(found(&source).len() >= expected, "{}", found(&source).len());
@@ -480,7 +504,7 @@ mod tests {
             (
                 "(Ljava/lang/String;Ljava/util/List;)I",
                 "fun pick(name: String, names: List<String>): Int = 3",
-                "fun pick(name: String, names: java.util.List<String>): Int",
+                "fun pick(name: String, names: List<String>): Int",
             ),
         ] {
             let named = |m: &MemberStub| m.name == "pick" && m.jvm_descriptor == descriptor;

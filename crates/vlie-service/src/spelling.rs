@@ -74,6 +74,7 @@ impl Spellings {
 
     /// Whether `text` is one of the spellings.
     pub fn spells(&self, text: &str) -> bool {
+        let text = vlie_parser::identifier_name(text);
         self.own == text
             || self.projected.iter().any(|jvm| jvm.name == text)
             || self.property.as_deref() == Some(text)
@@ -99,6 +100,7 @@ impl Spellings {
             getter_name, kotlin_property_of_java_accessor, kotlin_property_of_java_getter,
             setter_name,
         };
+        let spelled = vlie_parser::identifier_name(spelled);
         match site {
             // Java sees a Kotlin source member only by its JVM names.
             UseSite::Java => match self.projected.iter().find(|jvm| jvm.name == spelled) {
@@ -280,6 +282,18 @@ pub fn resolutions<'db>(
     inference: &InferenceResult<'db>,
     expr: ExprId<'db>,
 ) -> Vec<DefKind<'db>> {
+    raw_resolutions(inference, expr)
+        .into_iter()
+        .map(|symbol| crate::symbol::declared_symbol(db, view, &symbol))
+        .map(|symbol| crate::navigation::class_property(db, symbol))
+        .collect()
+}
+
+/// The member indices in the caller's analysis view, before navigation normalization.
+pub(crate) fn raw_resolutions<'db>(
+    inference: &InferenceResult<'db>,
+    expr: ExprId<'db>,
+) -> Vec<DefKind<'db>> {
     let path = inference.path_resolutions.get(expr);
     // A bare type name is a path, which records its type already.
     let named = inference
@@ -298,8 +312,7 @@ pub fn resolutions<'db>(
     .flatten()
     .copied()
     .chain(named)
-    .map(|def| crate::symbol::declared_symbol(db, view, &def.kind))
-    .map(|symbol| crate::navigation::class_property(db, symbol))
+    .map(|def| def.kind)
     .collect()
 }
 
@@ -500,6 +513,10 @@ mod tests {
         assert!(spellings.spells("name"));
         assert_eq!(
             spellings.after("name", UseSite::KotlinPropertyRead, "getTitle"),
+            Ok(Some("title".into()))
+        );
+        assert_eq!(
+            spellings.after("`name`", UseSite::KotlinPropertyRead, "getTitle"),
             Ok(Some("title".into()))
         );
         for not_a_getter in ["title", "setTitle"] {

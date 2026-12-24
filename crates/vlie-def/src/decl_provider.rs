@@ -8,6 +8,7 @@
 
 mod kotlin_builtins;
 mod kotlin_types;
+pub use kotlin_types::declared as kotlin_metadata_type_ref;
 
 pub(crate) use kotlin_builtins::builtin_of;
 pub use kotlin_builtins::{
@@ -4143,9 +4144,8 @@ fn annotation_deprecation(annotations: &[crate::item_tree::Annotation]) -> vlie_
     }
 }
 
-/// [`stub_type_ref_to_def_type_ref_with`] at platform nullability — what every
-/// ordinary bytecode declaration gets.
-fn stub_type_ref_to_def_type_ref(type_ref: &vlie_stubs::TypeRef) -> TypeRef {
+/// Converts a JVM signature type into the declaration model with platform nullability.
+pub fn stub_type_ref_to_def_type_ref(type_ref: &vlie_stubs::TypeRef) -> TypeRef {
     stub_type_ref_to_def_type_ref_with(type_ref, crate::item_tree::Nullability::Unknown)
 }
 
@@ -4354,6 +4354,30 @@ impl TypeDecl {
             }
             _ => None,
         }
+    }
+
+    /// Whether the JVM method or constructor has ACC_VARARGS.
+    pub fn jvm_member_is_vararg(&self, index: u32) -> bool {
+        let TypeDeclKind::Bytecode(decl) = &self.kind else {
+            return false;
+        };
+        decl.stub.members.get(index as usize).is_some_and(|m| {
+            matches!(
+                m.kind,
+                vlie_stubs::MemberKind::Method {
+                    is_vararg: true,
+                    ..
+                } | vlie_stubs::MemberKind::Constructor { is_vararg: true }
+            )
+        })
+    }
+
+    /// Class-level Kotlin metadata for a compiled declaration.
+    pub fn kotlin_class_info(&self) -> Option<&vlie_stubs::KotlinClassInfo> {
+        let TypeDeclKind::Bytecode(decl) = &self.kind else {
+            return None;
+        };
+        decl.stub.kotlin_info.as_ref()
     }
 
     /// Complete Kotlin signature, including type annotations and contract effects.

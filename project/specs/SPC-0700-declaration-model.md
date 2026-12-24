@@ -96,7 +96,7 @@ Declaration lookup keys on `TypeId` (`REQ-3007`), and single-request navigation,
 
 ### Cross-language presentation
 
-At the declaration boundary and language-view adapters, declarations adapt to the calling language (`REQ-3005`). Kotlin callers always read `SourceView::Declared`, so `jvm_projection` applies strictly to Java callers.
+At the declaration boundary and language-view adapters, declarations adapt to the calling language (`REQ-3005`). Kotlin callers always read `SourceView::Declared`, so `jvm_projection` applies strictly to Java callers. Hover and signature help render library signatures in the requesting file’s language using the declaration model and Kotlin metadata (`SPC-0310`). Java hover retains the JVM member identity for signature rendering and uses its declared-view identity for source navigation and documentation.
 
 | Source or bytecode construct                  | Other-language view                                                                                                                                                                    | Owning mechanism                                                             |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |

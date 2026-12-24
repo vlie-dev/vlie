@@ -528,7 +528,7 @@ fn source_type_name(ty: &vlie_def::TypeRef) -> String {
             format!("{}[]", source_type_name(element))
         }
         primitive @ vlie_def::TypeRef::Primitive(_) => {
-            crate::hover::type_ref_text(primitive, false)
+            crate::render::type_ref_text(primitive, false)
         }
         _ => String::new(),
     }

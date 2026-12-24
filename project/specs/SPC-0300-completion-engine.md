@@ -56,7 +56,7 @@ states:
 
 This specification defines context classification, candidate gathering, expected-type and usage-weighted scoring, import-on-accept edits, inline completion, and the LSP handlers for `textDocument/completion`, `completionItem/resolve`, and `textDocument/inlineCompletion`.
 
-LSP framing and client-capability downgrading belong to `SPC-0260` and `SPC-0262`, documentation rendering belongs to `vlie_service::hover`, shared usage extraction belongs to `SPC-0290`, and plugin- or script-contributed completions belong to `SPC-0330`.
+LSP framing and client-capability downgrading belong to `SPC-0260` and `SPC-0262`, documentation rendering belongs to `vlie_service::hover`, declaration type spelling uses the shared renderer (`SPC-0310`), with platform markers omitted from snippet placeholders and nullability ignored when comparing unresolved written override parameter types, shared usage extraction belongs to `SPC-0290`, and plugin- or script-contributed completions belong to `SPC-0330`.
 
 ## Boundary
 

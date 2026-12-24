@@ -28,12 +28,12 @@ use vlie_types::{Type, TypeKind};
 
 use crate::access::Access;
 
-use crate::hover::{param_text, parameters, type_ref_text};
 use crate::implementation::{all_supertypes, class_of};
 use crate::importable::{
     classpath_type_is_nameable, classpath_types, workspace_type_is_importable,
 };
 use crate::navigation::{NavTarget, def_target, file_package, type_decl};
+use crate::render::{param_text, parameters, type_ref_text};
 use crate::symbol::SymbolId;
 
 mod callables;
@@ -1260,7 +1260,9 @@ fn method_snippet(name: &str, params: &[(Option<String>, TypeRef)], kotlin: bool
         .iter()
         .enumerate()
         .map(|(i, (param, ty))| {
-            let placeholder = param.clone().unwrap_or_else(|| type_ref_text(ty, kotlin));
+            let placeholder = param
+                .clone()
+                .unwrap_or_else(|| crate::render::source_type_text(ty, kotlin));
             format!(
                 "${{{}:{}}}",
                 i + 1,
@@ -2665,6 +2667,15 @@ mod tests {
         completion(db.db(), file, end_of(text, "box."))
     }
 
+    #[test]
+    fn nameless_kotlin_snippet_omits_platform_markers() {
+        let ty = TypeRef::named([], vlie_def::Name::new("String"));
+        assert_eq!(
+            method_snippet("put", &[(None, ty)], true),
+            "put(${1:String})$0"
+        );
+    }
+
     fn snippet_of<'a>(found: &'a Completions, label: &str) -> Vec<&'a str> {
         found
             .items
@@ -2770,7 +2781,10 @@ mod tests {
             zip.write_all(b"").unwrap();
         }
         zip.finish().unwrap();
-        let entry = vlie_salsa::JarEntry::new(jar, [0x5a; 16]);
+        let hash = *vlie_common::ContentHash::of_archive(&jar)
+            .unwrap()
+            .as_bytes();
+        let entry = vlie_salsa::JarEntry::new(jar, hash);
         let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
         db.db_mut().set_classpath(classpath);
         // The jar is read when a query first asks for it, so the caller keeps

@@ -104,7 +104,7 @@ fn colors(db: &dyn Db, file: SourceFile, focus: Option<TextRange>) -> Vec<Docume
             if file.language(db) == Language::Java
                 && android
                 && matches!(
-                    crate::hover::parameters(db, crate::navigation::view_of(db, file), *member)
+                    crate::render::parameters(db, crate::navigation::view_of(db, file), *member)
                         .first(),
                     Some((
                         _,
