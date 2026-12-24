@@ -11,8 +11,9 @@
 
 use vlie_common::FileId;
 use vlie_def::{FunctionItem, Item, KotlinValueParam, MemberItem};
+use vlie_hir::{Expr, ExprId, FunctionLoc};
 use vlie_resolve::ResolvedName;
-use vlie_salsa::DeclOrigin;
+use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use super::call::ReceiverCall;
@@ -214,4 +215,122 @@ pub(super) fn type_extension_call<'db>(
         Applicability::Applies,
     );
     Some((function, result))
+}
+
+/// An extension a call through a receiver can select, with what the receiver
+/// says about its type parameters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionOverload<'db> {
+    /// The facade or class that declares it.
+    pub owner: TypeId<'db>,
+    /// Its index among `owner`'s members.
+    pub member_index: u32,
+    /// The argument the receiver decides for each of its type parameters.
+    pub receiver_type_args: Box<[Option<Type<'db>>]>,
+}
+
+/// The extensions named `name` that the Kotlin call `expr` of the body of
+/// `func` can select through a receiver of type `receiver`, as inference
+/// finds them: those in scope whose declared receiver, bounds included, the
+/// receiver satisfies, whatever the call's arguments.
+pub fn extension_overloads<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+) -> Vec<ExtensionOverload<'db>> {
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return Vec::new();
+    };
+    let body = vlie_hir::function_body(db, func);
+    let safe = body
+        .body
+        .exprs
+        .iter()
+        .any(|(_, e)| matches!(e, Expr::SafeCall { call, .. } if *call == expr));
+    let receiver = if safe {
+        Type::new(db, receiver.kind(db).clone(), Nullability::NotNull)
+    } else {
+        receiver
+    };
+    let ctx = InferenceContext::new(db, func, body, vlie_resolve::file_import_map(db, file));
+    super::call::extensions_in_scope(&ctx, expr, name, receiver)
+        .iter()
+        .filter_map(|found| overload(&ctx, found, receiver))
+        .collect()
+}
+
+/// `found` as an overload of a call on `receiver`, `None` when the receiver
+/// doesn't satisfy it.
+fn overload<'db>(
+    ctx: &InferenceContext<'db>,
+    found: &ResolvedName<'db>,
+    receiver: Type<'db>,
+) -> Option<ExtensionOverload<'db>> {
+    let db = ctx.db;
+    let (owner, member_index) = match *found {
+        ResolvedName::TopLevelFn { file, item_index } => (
+            vlie_def::source_facade(db, db.lookup_file(file)?)?,
+            item_index,
+        ),
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => (owner, member_index),
+        _ => return None,
+    };
+    let candidate = candidate(ctx, found)?;
+    let (declared, declaring) = super::call::declared_extension_receiver(ctx, found)?;
+    let imports = declaring.as_deref().unwrap_or(ctx.fim());
+    let receiver_type_args = match candidate.type_params.as_ref() {
+        None => {
+            let formal = crate::context::resolve_type_ref_impl(db, imports, &declared);
+            let fits = formal.has_error(db)
+                || SubtypeChecker::new(db, ctx.view).is_subtype(receiver, formal);
+            fits.then(Box::default)?
+        }
+        Some(own) => {
+            let names: Vec<(&str, u16)> = own
+                .names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| (name.as_str(), i as u16))
+                .collect();
+            let formal = crate::context::resolve_type_ref_with_type_params(
+                db, imports, &declared, &names, own.owner, None,
+            );
+            let solution = super::solve::solve(
+                ctx,
+                &super::solve::Problem {
+                    owner: own.owner,
+                    declared_bounds: own.bounds.clone(),
+                    pairs: vec![(formal, receiver)],
+                    return_target: None,
+                    lower: Vec::new(),
+                    exact: Vec::new(),
+                    mode: crate::infer::CompletionMode::Applicability,
+                    exceptions: Default::default(),
+                },
+            );
+            if solution.inconsistent {
+                return None;
+            }
+            solution
+                .types
+                .into_iter()
+                .zip(solution.informed)
+                .map(|(ty, informed)| ty.filter(|_| informed))
+                .collect()
+        }
+    };
+    Some(ExtensionOverload {
+        owner,
+        member_index,
+        receiver_type_args,
+    })
 }

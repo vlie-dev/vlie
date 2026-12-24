@@ -1948,6 +1948,35 @@ pub(super) fn is_extension_function<'db>(
     )
 }
 
+/// The receiver type the extension `name` declares, with the import map of
+/// its file when a source file declares it; a class file's is read by the
+/// use site's.
+pub(super) fn declared_extension_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<(
+    vlie_def::TypeRef,
+    Option<std::sync::Arc<vlie_resolve::FileImportMap<'db>>>,
+)> {
+    // A source extension, top-level or a member one, reads its receiver in
+    // its own file's scope.
+    if let Some((file, function)) = super::extension::source_function(ctx, name) {
+        let imports = vlie_resolve::file_import_map(ctx.db, ctx.db.lookup_file(file)?);
+        return Some((function.receiver_type.clone()?, Some(imports)));
+    }
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = *name
+    else {
+        return None;
+    };
+    Some((
+        ctx.type_decl(owner).kotlin_receiver_type(member_index)?,
+        None,
+    ))
+}
+
 /// The receiver type the extension `candidate` declares, in its own type
 /// parameters, with the type of the receiver the call `expr_id` gives it:
 /// a constraint of the early lambda signature and of the final invocation
@@ -1964,25 +1993,8 @@ pub(super) fn extension_constraint<'db>(
         _ if candidate.called_on.is_some() => None,
         _ => return None,
     };
-    // A source extension, top-level or a member one, reads its receiver in
-    // its own file's scope.
-    let declaring;
-    let (receiver, imports) =
-        if let Some((file, function)) = super::extension::source_function(ctx, &candidate.name) {
-            declaring = vlie_resolve::file_import_map(ctx.db, ctx.db.lookup_file(file)?);
-            (function.receiver_type.clone()?, &*declaring)
-        } else if let ResolvedName::Member {
-            owner,
-            member_index,
-        } = candidate.name
-        {
-            (
-                ctx.type_decl(owner).kotlin_receiver_type(member_index)?,
-                ctx.fim(),
-            )
-        } else {
-            return None;
-        };
+    let (receiver, declaring) = declared_extension_receiver(ctx, &candidate.name)?;
+    let imports = declaring.as_deref().unwrap_or(ctx.fim());
     let own = candidate.type_params.as_ref()?;
     let actual = match (candidate.called_on, id) {
         (Some(actual), _) => actual,

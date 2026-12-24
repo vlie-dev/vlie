@@ -1386,7 +1386,9 @@ impl<'db> InferenceContext<'db> {
         }
 
         // Convert resolution maps into compact sparse tables (ADR-0774).
-        use vlie_hir::{DefId, DefKind, ExprTypeMap, InferenceExtras, SparseMap, SparseSet};
+        use vlie_hir::{
+            DefId, DefKind, ExprTypeMap, InferenceExtras, SolvedTypeArgs, SparseMap, SparseSet,
+        };
 
         let mut members = MemberKinds::default();
         let call_resolutions = SparseMap::from_entries(
@@ -1550,7 +1552,24 @@ impl<'db> InferenceContext<'db> {
         } else {
             Vec::new()
         };
+        let method_type_args = SparseMap::from_entries(
+            self.in_progress
+                .method_type_args
+                .into_iter()
+                .map(|(call, (owner, args))| {
+                    let args = args
+                        .into_iter()
+                        .map(|ty| {
+                            let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                            ground(db, ty, "a method type argument")
+                        })
+                        .collect();
+                    (call, SolvedTypeArgs { owner, args })
+                })
+                .collect(),
+        );
         let extras = InferenceExtras {
+            method_type_args,
             method_ref_resolutions,
             constructor_resolutions,
             type_ref_resolutions: type_ref_resolutions.into_boxed_slice(),

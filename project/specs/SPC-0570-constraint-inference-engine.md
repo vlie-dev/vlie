@@ -2,7 +2,7 @@
 id: SPC-0570
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-2401,
@@ -175,7 +175,7 @@ A capture is represented as `TypeKind::Captured { owner, index, upper, lower, si
 
 ### Groundness enforcement at `fixup`
 
-`InferenceContext::fixup` verifies every type written into `InferenceResult` (expressions, bindings, type references, record components, and anonymous supertypes) via `TypeFlags`: any surviving `has_infer_var` or `has_solver_state` panics in debug builds and degrades to `TypeKind::Error` counted under `escaped_solver_state` in release builds. A Java invocation's check phase reuses the receiver value capture from selection rather than minting a duplicate capture.
+`InferenceContext::fixup` verifies every type written into `InferenceResult` (expressions, bindings, type references, record components, anonymous supertypes, and the type arguments solved for each generic call, `method_type_args`, each list kept with the owner of the type parameters it instantiates) via `TypeFlags`: any surviving `has_infer_var` or `has_solver_state` panics in debug builds and degrades to `TypeKind::Error` counted under `escaped_solver_state` in release builds. A Java invocation's check phase reuses the receiver value capture from selection rather than minting a duplicate capture.
 
 ## Failure paths
 

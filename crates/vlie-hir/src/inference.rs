@@ -283,11 +283,25 @@ pub struct ImplicitReturnRead<'db> {
     pub smart_cast: bool,
 }
 
+/// The type arguments inference solved at one call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SolvedTypeArgs<'db> {
+    /// The owner of the instantiated type parameters: the callee's own, or
+    /// the class of an anonymous diamond creation.
+    pub owner: vlie_salsa::TypeId<'db>,
+    /// One argument per parameter, in declaration order. An argument
+    /// inference couldn't decide is the error type.
+    pub args: Box<[Type<'db>]>,
+}
+
 /// Rare side tables boxed behind `Option<Box<InferenceExtras<'db>>>` so bodies
 /// without method references, constructors, type refs, anonymous classes, or
 /// record patterns pay 8 bytes inline and zero heap allocations (ADR-0774).
 #[derive(Clone, PartialEq)]
 pub struct InferenceExtras<'db> {
+    /// The type arguments inferred for each generic call, with the owner of
+    /// the type parameters they instantiate.
+    pub method_type_args: SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,
     /// Method reference expression resolutions.
     pub method_ref_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
     /// The constructor a Java class instance creation, `this(...)`, or
@@ -403,7 +417,8 @@ pub enum CompoundAssignOperator {
 impl<'db> InferenceExtras<'db> {
     /// Returns `true` when every rare table is empty.
     pub fn is_empty(&self) -> bool {
-        self.method_ref_resolutions.is_empty()
+        self.method_type_args.is_empty()
+            && self.method_ref_resolutions.is_empty()
             && self.constructor_resolutions.is_empty()
             && self.type_ref_resolutions.is_empty()
             && self.type_names.is_empty()
@@ -481,6 +496,13 @@ impl<'db> InferenceResult<'db> {
     #[inline]
     pub fn has_extras(&self) -> bool {
         self.extras.is_some()
+    }
+
+    /// Returns the type arguments inferred for the generic call `expr`.
+    /// Check [`SolvedTypeArgs::owner`] before substituting them.
+    #[inline]
+    pub fn method_type_args(&self, expr: ExprId<'db>) -> Option<&SolvedTypeArgs<'db>> {
+        self.extras.as_deref()?.method_type_args.get(expr)
     }
 
     /// Returns the resolved target of method reference `expr`, if any.
