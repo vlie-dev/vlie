@@ -5963,6 +5963,114 @@ async fn code_lenses_count_references_and_implementations() {
     }
 }
 
+/// REQ-9942: a listed lens resolves after an edit that preserves its
+/// declaration's range, but a moved or deleted declaration requires a new list.
+#[tokio::test]
+async fn code_lens_resolve_checks_the_declaration_range_after_edits() {
+    let lazy = json!({
+        "textDocument": {"codeLens": {"resolveSupport": {"properties": ["command"]}}}
+    });
+    for (name, declarations) in [
+        (
+            "Target.java",
+            "class Target {}\nclass Use { Target value; }\n",
+        ),
+        ("Target.kt", "class Target\nclass Use(val value: Target)\n"),
+    ] {
+        let original = format!("// before\n{declarations}");
+        let (mut client, _workspace, uris) = session_on(&[(name, &original)], lazy.clone()).await;
+        let uri = &uris[0];
+        let lenses = lenses_of(&mut client, 2, uri).await;
+        let lens = lenses
+            .iter()
+            .find(|lens| {
+                lens["range"]["start"] == json!({"line": 1, "character": 6})
+                    && lens["data"]["item"]["counts"] == "references"
+            })
+            .unwrap_or_else(|| panic!("{name}: {lenses:?}"));
+        assert!(lens.get("command").is_none(), "{name}: {lens}");
+
+        let mut responses = Vec::new();
+        for (i, edited) in [
+            format!("// a longer comment\n{declarations}"),
+            format!("// before\n\n{declarations}"),
+            "// before\nclass Absent {}\n".to_owned(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            client
+                .notify(
+                    "textDocument/didChange",
+                    json!({
+                        "textDocument": {"uri": uri, "version": i + 2},
+                        "contentChanges": [{"text": edited}]
+                    }),
+                )
+                .await;
+            responses.push(
+                client
+                    .request(3 + i as i64, "codeLens/resolve", lens.clone())
+                    .await,
+            );
+        }
+
+        let kept = &responses[0]["result"];
+        assert_eq!(kept["range"], lens["range"], "{name}: {}", responses[0]);
+        assert_eq!(kept["command"]["title"], "1 reference", "{name}: {kept}");
+        assert_eq!(
+            kept["command"]["arguments"][1], lens["range"]["start"],
+            "{name}: {kept}"
+        );
+        assert_eq!(
+            [
+                &responses[1]["error"]["code"],
+                &responses[2]["error"]["code"]
+            ],
+            [&json!(-32801), &json!(-32801)],
+            "{name}: moved: {}, deleted: {}",
+            responses[1],
+            responses[2]
+        );
+    }
+}
+
+/// REQ-9942: a listed lens becomes stale when its document is removed.
+#[tokio::test]
+async fn code_lens_resolve_rejects_a_removed_document() {
+    let lazy = json!({
+        "textDocument": {"codeLens": {"resolveSupport": {"properties": ["command"]}}}
+    });
+    for (name, source) in [
+        ("Target.java", "class Target {}\n"),
+        ("Target.kt", "class Target\n"),
+    ] {
+        let (mut client, workspace, uris) = session_on(&[(name, source)], lazy.clone()).await;
+        let uri = &uris[0];
+        let mut lenses = lenses_of(&mut client, 2, uri).await;
+        let lens = lenses.pop().unwrap_or_else(|| panic!("{name}: no lens"));
+        assert!(lens.get("command").is_none(), "{name}: {lens}");
+
+        std::fs::remove_file(workspace.path().join(name)).unwrap();
+        client
+            .notify(
+                "textDocument/didClose",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        let listed = client
+            .request(
+                3,
+                "textDocument/codeLens",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        assert_eq!(listed.get("result"), Some(&Value::Null), "{name}: {listed}");
+        let resolved = client.request(4, "codeLens/resolve", lens).await;
+        assert_eq!(resolved["error"]["code"], -32801, "{name}: {resolved}");
+    }
+}
+
 /// Wait for the usage collection to deliver its counts, which the server
 /// traces as it takes them.
 async fn usages_collected(client: &mut TestClient) {

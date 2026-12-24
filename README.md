@@ -50,6 +50,9 @@ and package-qualified references to top-level functions and properties.
 While editing Java, the document outline retains later class members when a
 missing closing brace leaves a body open before a member with an access modifier.
 
+Java and Kotlin code lenses show reference and implementation counts. When a
+declaration moves or is deleted, the editor needs a fresh lens list.
+
 The compiler-oracle suites compare selected cases against `javac` and `kotlinc`.
 See [the project record](project/README.md) for precise behavior and coverage.
 
