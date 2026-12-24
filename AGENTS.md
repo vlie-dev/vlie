@@ -2,7 +2,7 @@
 id: constitution
 artifact: constitution
 status: live
-revised: 2026-12-21
+revised: 2026-12-25
 ---
 
 # Agent instructions
@@ -37,6 +37,9 @@ changes. Link any deferral.
 - Validate VFS, LSP, configuration, project model, and Starlark inputs.
 - Keep diagnostic codes, severity, and emitters consistent with the
   relevant language theme specification and the table in `vlie-common`.
+- Give each diagnostic and quick fix what "What a diagnostic and a quick
+  fix ship with" in TESTING_GUIDELINES.md lists, also when the issue
+  doesn't repeat it.
 - Preserve recorded compiler verdicts and write a focused regression
   fixture. The corpus accepts zero known false positives.
 

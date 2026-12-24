@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: testing
-revised: 2026-12-23
+revised: 2026-12-25
 ---
 
 # Testing requirements
@@ -1134,3 +1134,32 @@ Rules that depend on JPMS module readability from the unnamed
 module—such as `javac`'s `package.not.visible` when a module is not
 named by `--add-modules`—cannot be faithfully tested without per-fixture
 module-path compilation and dependency-ordered JAR builds.
+
+## REQ-3435
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: static
+
+The condition list of each implemented diagnostic code MUST have a row
+of each kind that `TESTING_GUIDELINES.md` names as owed for its kind of
+diagnostic, or a row that records why that kind can't apply.
+
+REQ-9433 tests every condition a list names, but a list its author chose
+freely leaves out the cases nobody thought of, such as an unresolved
+type or a declaration read from a class file.
+
+## REQ-3436
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: static
+
+Each quick fix that isn't valid at every report of its diagnostic MUST
+have a fixture in which the diagnostic is reported and the fix isn't
+offered.
+
+The fixture that applies a fix shows only the case the fix was written
+for, and a wrong edit costs a user more than a missing one.
