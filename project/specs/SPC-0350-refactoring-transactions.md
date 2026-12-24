@@ -158,11 +158,11 @@ LSP-triggered refactorings return a `WorkspaceEdit` and never mutate the server'
 
 ## Failure paths
 
-| Condition                                                             | Returned error / behavior                                                                     |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Target file absent from database                                      | `TransactionError::MissingFile(file)`                                                         |
-| Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                              |
-| File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`)         |
-| Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                           |
-| Transaction touches a generated, library or decompiled file           | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                        |
+| Condition                                                             | Returned error / behavior                                                                       |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Target file absent from database                                      | `TransactionError::MissingFile(file)`                                                           |
+| Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                                |
+| File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`)           |
+| Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                             |
+| Transaction touches a generated, library or decompiled file           | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                          |
 | Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047`, `REQ-6048`) |
