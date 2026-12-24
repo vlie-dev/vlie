@@ -135,6 +135,11 @@ One compact JSON object per line (`format_json` in `src/output.rs`):
 - `reportedAt` (optional): 0-indexed `{ line, character }`, included only when a Java diagnostic's `reported_at` differs from `range.start`.
 - `module` (optional): build module name, included only for compilation-level diagnostics (`REQ-9996`).
 
+MCP hosts pair this same JSON diagnostic object with a plain-text rendering.
+The MCP session carries the object unchanged in `structuredContent.diagnostics`
+and presents the text in a corresponding content block. Its output bound
+retains or omits each pair as a unit (`REQ-0746`, `SPC-0750`).
+
 ### `sarif` (SARIF 2.1.0)
 
 One pretty-printed SARIF 2.1.0 JSON document (`format_sarif` in `src/output.rs`, `REQ-3228`):

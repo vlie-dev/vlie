@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use vlie::output::OutputFormat;
 
+mod mcp;
 mod project_cli;
 #[cfg(test)]
 mod skills_check;
@@ -210,6 +211,13 @@ enum Commands {
         /// document, and exit.
         #[arg(long)]
         settings_schema: bool,
+    },
+    /// Serve the Model Context Protocol over stdio.
+    #[command(hide = true)]
+    Mcp {
+        /// Workspace directory (default: current directory).
+        #[arg(long, value_name = "DIR", default_value = ".")]
+        root: PathBuf,
     },
     /// Print version information.
     Version {
@@ -1089,6 +1097,7 @@ fn run() -> i32 {
                 }
             }
         }
+        Some(Commands::Mcp { root }) => mcp::run(&root),
         Some(Commands::PanicProbe { caught }) => {
             let _ = std::thread::spawn(move || {
                 if caught {

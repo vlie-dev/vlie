@@ -29,7 +29,7 @@ use vlie_gold::layer::workspace_root;
 
 /// Crates that must carry a `# Testing` section. Each crate's inventory PR
 /// adds the crate.
-const REQUIRED: &[&str] = &["vlie-parser"];
+const REQUIRED: &[&str] = &["vlie-mcp", "vlie-parser"];
 
 /// The directories whose subdirectories are gold trees.
 const GOLD_ROOTS: &[&str] = &[

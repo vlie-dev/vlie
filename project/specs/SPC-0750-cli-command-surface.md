@@ -50,6 +50,24 @@ states:
     REQ-0964,
     REQ-9506,
     REQ-6221,
+    REQ-0658,
+    REQ-0659,
+    REQ-0660,
+    REQ-0661,
+    REQ-0662,
+    REQ-0671,
+    REQ-0730,
+    REQ-0742,
+    REQ-0743,
+    REQ-0744,
+    REQ-0745,
+    REQ-0746,
+    REQ-0748,
+    REQ-0749,
+    REQ-0750,
+    REQ-0751,
+    REQ-0752,
+    REQ-0753,
     REQ-6225,
     REQ-6226,
     REQ-0668,
@@ -72,10 +90,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                   |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/usage.rs`, `src/terminal.rs`, `src/lib.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`), `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `mcp`, `bench`, and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                     |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/usage.rs`, `src/terminal.rs`, `src/lib.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`), `vlie-mcp`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -89,7 +107,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 Vlie ships as one binary produced by the root `vlie` package (`Cargo.toml`, `src/main.rs`); no separate `vlie-cli` crate exists. Shipping one binary with subcommands simplifies distribution, versioning, and LSP server caching compared to separate `vlie-fmt`/`vlie-check`/`vlie-lsp` binaries or plugin-dispatched commands, at the cost that every user downloads and loads the full engine for any single subcommand and all subcommands share one release cadence.
 
-The binary installs `mimalloc` wrapped in a lightweight atomic allocation counter (`CountingAlloc`) as its global allocator, resets `SIGPIPE` to `SIG_DFL` on Unix so piping output into tools such as `head` terminates cleanly, prints any `vlie_common::depth::stack_size_warning` to stderr, and runs all work on a dedicated worker thread sized by `vlie_common::depth::stack_size` (`REQ-9954`) whose `run() -> i32` return value supplies the process exit code to `fn main`. Configuration loading, file discovery, and output formatting run in pure Rust without starting a JVM (`REQ-3201`).
+The binary installs `mimalloc` wrapped in a lightweight atomic allocation counter (`CountingAlloc`) as its global allocator, resets `SIGPIPE` to `SIG_DFL` on Unix so ordinary CLI output piped into tools such as `head` terminates cleanly, prints any `vlie_common::depth::stack_size_warning` to stderr, and runs all work on a dedicated worker thread sized by `vlie_common::depth::stack_size` (`REQ-9954`) whose `run() -> i32` return value supplies the process exit code to `fn main`. Configuration loading, file discovery, and output formatting run in pure Rust without starting a JVM (`REQ-3201`).
 
 ### Subcommands
 
@@ -104,6 +122,7 @@ The binary installs `mimalloc` wrapped in a lightweight atomic allocation counte
 | `vlie trust`       | List or revoke trusted workspaces in the per-user trust list                                                                                                                  |
 | `vlie doctor`      | Report workspace setup and model health                                                                                                                                       |
 | `vlie lsp`         | Serve LSP over stdio, or emit editor settings JSON Schema                                                                                                                     |
+| `vlie mcp`         | Hidden Model Context Protocol server over stdio                                                                                                                               |
 | `vlie version`     | Print `vlie <version>` (or JSON with `--json` / `--format json`)                                                                                                              |
 | `vlie bench`       | Hidden in-process workspace memory and latency benchmark                                                                                                                      |
 | `vlie panic-probe` | Hidden test hook: panics on a spawned thread, or with `--caught` inside an isolation boundary, to exercise the panic hook                                                     |
@@ -125,7 +144,7 @@ Global options on `Cli` are accepted before or after any subcommand (`vlie --hel
 
 ANSI color in `vlie check` and `vlie check --watch` follows `--color`: under `auto` it is on only when stdout is a terminal, `NO_COLOR` is empty or unset, and `--output` is not set; `--color always` forces it, including into the `--output` file. Help follows the same decision, whatever `CLICOLOR_FORCE` says, and usage errors are always plain text. `sync`, `fmt`, and `trust` write no color, progress bars, or box drawing: `sync` runs Gradle with `--console=plain` and strips escape sequences from the build-tool text it relays, so piped output of every command carries no escape sequence unless `--color always` is given (`REQ-0736`).
 
-No command prompts. A question a command could ask, trusting a build, is a refusal with exit `2` that names the option that answers it (`vlie sync --trust`), so no command waits on stdin. `vlie fmt --stdin` and `vlie lsp` read stdin by request, as their input and protocol channel (`REQ-0735`).
+No command prompts. A question a command could ask, trusting a build, is a refusal with exit `2` that names the option that answers it (`vlie sync --trust`), so no command waits on stdin. `vlie fmt --stdin`, `vlie lsp`, and `vlie mcp` read stdin as their input or protocol channel (`REQ-0735`).
 
 The top-level help fits the 1,200-character bound (`REQ-0721`). Each verb's own `--help` carries the full description of every option it accepts, global ones included.
 
@@ -297,6 +316,66 @@ findings. `--format text` selects plain text. Doctor performs no builds or
 filesystem writes. It reads store metadata without opening the stores, and
 inspects model hashes without taking the sync lock.
 
+### Hidden `vlie mcp [--root <DIR>]`
+
+`vlie mcp` serves newline-delimited UTF-8 JSON-RPC 2.0 over stdin and stdout.
+It takes the workspace from `--root` or the current directory and resolves it
+to an existing directory before opening the session. MCP client roots have
+no role in workspace selection. The CLI serves the session in process and
+reserves stdout for protocol frames. Clean input EOF cancels outstanding
+evaluations and exits `0` after the evaluator stops. Launch and transport
+errors go to stderr and exit `2`. On Unix the command ignores `SIGPIPE` while
+serving so a closed stdout pipe follows the transport-error path.
+
+`vlie-mcp::serve` accepts a byte reader, writer, and `EvalHost`. It accepts
+`2026-07-28` requests with per-request protocol version and client capabilities
+in `params._meta`, with optional `server/discover`. For `2025-11-25` clients it
+answers `initialize`, accepts `notifications/initialized`, and serves legacy
+`ping`. Discovery, list, and resource-read results carry `ttlMs: 0` and
+`cacheScope: "private"`. Modern ordinary results carry `resultType: "complete"`.
+The session emits no log notifications.
+
+`tools/list` yields just `vlie_eval`, with `destructiveHint: true` and
+`readOnlyHint: false`. Inputs are a required string `script`, `mode` (defaults
+to and accepts only `read_only`), boolean `verify` (defaults to `false`),
+`max_output_bytes` (256–65,536, defaults to 65,536), and an optional positive
+integer `max_steps` (the host uses its own default when omitted). Calls use the
+selected workspace and their own arguments, with fresh evaluation state.
+`resources/list` yields one plain-text resource, `vlie://api`, whose content
+comes from the host. The CLI host reports that Starlark evaluation and
+bindings are unavailable in this build. Tool attempts return `isError: true`.
+
+Malformed JSON uses `-32700`, malformed requests `-32600`, unknown methods
+`-32601`, and invalid protocol parameters (including unknown tools or resources)
+`-32602`. Unsupported modern revisions use MCP-defined `-32022` with the
+supported revisions. Vlie uses `-32000` for input frames over 1 MiB, including
+the newline, and `-32001` for a full evaluation queue. Correctable tool
+argument and script errors return tool results with `isError: true`. Calls
+that need a stopped evaluator return `-32603`.
+
+The session evaluates one call at a time and queues at most eight more.
+It reads cancellation while the evaluator is running. A cancelled queued
+call is skipped, a running host stops cooperatively, and the session suppresses
+the cancelled call's response and further progress. Input EOF and write
+failures cancel all outstanding calls. An unwinding evaluator stops its
+worker and abandons its pending evaluations. The stream session reports the
+worker panic as an I/O error when the input loop ends. Progress requires a
+request's `_meta.progressToken`, increases monotonically, and precedes its
+result.
+
+Tool output uses text blocks. Each diagnostic also appears as the same
+object used by CLI NDJSON in `structuredContent.diagnostics` (`SPC-0760`).
+The byte limit counts the complete UTF-8 JSON serialization of the tool
+result, including text, structured content, and truncation metadata. Vlie
+keeps items in order and preserves each diagnostic's text and structured
+representations together. If the first item that cannot fit is text, Vlie
+includes the longest prefix that fits after JSON escaping, ending at a UTF-8
+character boundary. When it omits any content, it sets `truncated: true` and
+reports `omittedResults` and `omittedFiles` in `summary`. The former counts
+items with any omitted content, and the latter counts distinct files among
+omitted diagnostics. If a partial text block is present, `partialResults: 1`
+identifies the item included in the omission count.
+
 ### `vlie version [OPTIONS]`
 
 `vlie version`, `vlie --version`, `vlie -V`, and bare `vlie` each print one line to stdout — `vlie <version>` (for example `vlie 0.0.1`, read from `CARGO_PKG_VERSION` with no `v` prefix) — and exit `0` (`REQ-9962`). Passing `--json` (`vlie version --json`) or the global `--format json` (`vlie --format json version` / `vlie version --format json`) prints `{"name":"vlie","version":"<version>"}` on stdout and exits `0`.
@@ -338,6 +417,7 @@ Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 | `vlie trust`   | Trust list printed, including an empty one when no config dir or `trust.toml` exists; root revoked or already absent                                | —                                                                                            | Listing: unreadable or malformed `trust.toml`. Revoking: missing config dir, in-workspace trust path, unresolvable `DIR`, unreadable or malformed `trust.toml`. Either: invalid `clap` arguments or worker panic                                                                                                                                                       |
 | `vlie doctor`  | Workspace report written, regardless of section statuses                                                                                            | —                                                                                            | Invalid arguments or workspace directory, output failure, or worker panic                                                                                                                                                                                                                                                                                              |
 | `vlie lsp`     | Clean `shutdown` followed by `exit`, or `--settings-schema`                                                                                         | `exit` without `shutdown`, stdin EOF, client process death, or transport failure             | Invalid `clap` arguments or worker panic                                                                                                                                                                                                                                                                                                                               |
+| `vlie mcp`     | Clean input EOF after cancelling outstanding calls                                                                                                  | —                                                                                            | Invalid CLI arguments, invalid workspace directory, transport failure (including a closed stdout pipe on Unix), or worker panic                                                                                                                                                                                                                                        |
 | `vlie version` | Always                                                                                                                                              | —                                                                                            | Invalid `clap` arguments                                                                                                                                                                                                                                                                                                                                               |
 | `vlie bench`   | Benchmark completed                                                                                                                                 | —                                                                                            | Benchmark/child error or invalid arguments                                                                                                                                                                                                                                                                                                                             |
 

@@ -43,10 +43,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                        |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `doctor`, `lsp`, `version`), and LSP 3.18.0 server |
-| Owning crates        | Workspace root `vlie` (`src/`) and 25 member crates under `crates/vlie-*`                                                                                                            |
+| Dimension            | Current state                                                                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `doctor`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
+| Owning crates        | Workspace root `vlie` (`src/`) and 26 member crates under `crates/vlie-*`                                                                                                                               |
 
 ## Scope
 
@@ -60,14 +60,15 @@ Child specification areas:
 
 ## Boundary
 
-Vlie ships as a single static Rust binary per platform with no runtime dependencies (`REQ-1475`). It consumes project metadata (`.vlie/project.json`, `.vlie.toml`), Java and Kotlin source files, JARs, `.class` directories, and JDK images (`jimage`, `ct.sym`, `rt.jar`), and exposes two interfaces over one engine:
+Vlie ships as a single static Rust binary per platform with no runtime dependencies (`REQ-1475`). It consumes project metadata (`.vlie/project.json`, `.vlie.toml`), Java and Kotlin source files, JARs, `.class` directories, and JDK images (`jimage`, `ct.sym`, `rt.jar`), and exposes these interfaces:
 
 | Interface | Consumer          | Purpose                                                                                                                                                     |
 | --------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`), formatting (`fmt`), build sync, workspace setup reporting (`doctor`), LSP entry point |
 | LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                                                        |
+| MCP       | Agent clients     | Stdio protocol serving one evaluation tool and the Vlie API resource (`SPC-0750`)                                                                           |
 
-The `vlie` binary (`src/main.rs`) exposes `sync`, `init`, `trust`, `doctor`, `check`, `fmt`, `lsp` (including `--settings-schema`), `version`, and the hidden `bench workspace` measurement command.
+The `vlie` binary (`src/main.rs`) exposes `sync`, `init`, `trust`, `doctor`, `check`, `fmt`, `lsp` (including `--settings-schema`), `version`, and the hidden `mcp` and `bench workspace` commands.
 
 Vlie is not an IDE, a build system, an AI agent, an editor replacement, or a compiler: it does not generate bytecode (`REQ-1480`), does not execute annotation processors (`REQ-1481`), and does not replace Gradle or Maven (`REQ-1483`).
 
@@ -83,6 +84,7 @@ The current workspace dependency graph across runtime crates (omitting test/gold
 graph TD
  BIN["Binary CLI: vlie"]
  LSP["LSP server: vlie-lsp"]
+ MCP["MCP adapter: vlie-mcp"]
  SVC["Service & indexes: vlie-service"]
  WSP["Workspace bridge: vlie-workspace"]
  ANA["Analysis & driver: vlie-analysis"]
@@ -103,6 +105,8 @@ graph TD
  CMN["Common: vlie-common"]
 
  BIN --> LSP
+ BIN --> MCP
+ MCP --> CMN
  BIN --> SVC
  BIN --> FMT
  BIN --> WSP
@@ -157,7 +161,7 @@ Key structural properties of the workspace graph:
 
 ### Workspace crates
 
-The workspace comprises the root `vlie` crate plus 25 member crates declared in `Cargo.toml`:
+The workspace comprises the root `vlie` crate plus 26 member crates declared in `Cargo.toml`:
 
 | Crate            | Owns                                                                                                                                                                                                             |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -181,6 +185,7 @@ The workspace comprises the root `vlie` crate plus 25 member crates declared in 
 | `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout                                       |
 | `vlie-service`   | Protocol-agnostic IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                            |
 | `vlie-lsp`       | LSP 3.18.0 stdio server (`async-lsp` + `gen-lsp-types`), 7-layer middleware stack, typed router, capability filter, progressive feature registration                                                             |
+| `vlie-mcp`       | MCP framing, discovery, validation, cancellation, progress, and bounded results. The `EvalHost` boundary supplies evaluation and API text. Workspace dependencies stop at `vlie-common`.                         |
 | `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                                                           |
 | `vlie-testsuite` | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests                                                                                             |
 | `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwarding engine jobs; links no workspace crate                                                   |
@@ -263,7 +268,7 @@ Product targets are tracked as measured goals to investigate on a miss in `vlie 
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package and all 24 member crates under `crates/`) inherits `[lints] workspace = true` from root `Cargo.toml`, with `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust hygiene rules at compile time (`REQ-6213`, verified by `crates/vlie-testsuite/tests/it/workspace_lints.rs`):
+Every workspace crate (the root `vlie` package and all 26 member crates under `crates/`) inherits `[lints] workspace = true` from root `Cargo.toml`, with `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust hygiene rules at compile time (`REQ-6213`, verified by `crates/vlie-testsuite/tests/it/workspace_lints.rs`):
 
 - **Denied Clippy lints (`[workspace.lints.clippy]`):** All 22 workspace lints declared in root `Cargo.toml`, enforcing suppression hygiene (`allow_attributes`, `allow_attributes_without_reason`), `unsafe` documentation (`undocumented_unsafe_blocks`, `missing_safety_doc`), debugging and unimplemented placeholder macros (`dbg_macro`, `unimplemented`, and placeholder-macro denial), non-test `.unwrap()` denial (`unwrap_used`), banned standard collections and locks (`disallowed_types`), banned methods (`disallowed_methods`), library stdout/stderr isolation (`print_stdout`, `print_stderr`), safe teardown (`exit`, `mem_forget`), compact enums and errors (`large_enum_variant`, `result_large_err`), allocation and ownership hygiene (`redundant_clone`, `cloned_instead_of_copied`, `inefficient_to_string`, `needless_pass_by_value`), and uniform control flow (`manual_let_else`, `semicolon_if_nothing_returned`). Blanket `panic` and `expect_used` denial is deliberately absent, because a proven invariant may `.expect("invariant: ...")` and an `assert!` may guard one.
 - **Workspace thresholds, banned methods and banned types (`clippy.toml`):** `allow-unwrap-in-tests = true`, `allow-print-in-tests = true`, `enum-variant-size-threshold = 128` (the byte difference between an enum's largest variant and its second largest above which `large_enum_variant` fires, not a bound on a variant's own size), `disallowed-methods` forbidding `vlie_types::kind::Type::new_raw`, `vlie_salsa::interned::TypeId::new_raw` and the unchecked slice and string accessors (`slice::get_unchecked`, `slice::get_unchecked_mut`, `str::get_unchecked`, `str::get_unchecked_mut`, `core::str::from_utf8_unchecked`, `core::str::from_utf8_unchecked_mut`, the inherent `str::from_utf8_unchecked` and `str::from_utf8_unchecked_mut`, and `String::from_utf8_unchecked`), and `disallowed-types` forbidding `std::collections::HashMap`, `std::collections::HashSet`, `std::sync::Mutex`, and `std::sync::RwLock`. `result_large_err` fires on an error type of 128 bytes or more, its default threshold.
