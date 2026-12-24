@@ -125,19 +125,21 @@ An editor's language server ignores disk events for a file it holds open with un
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-ipc/src/lib.rs]
 
 A client whose binary version, store format, or launch options differ from a running daemon's MUST get its answer from a process that matches it, never from that daemon.
 
-An editor's bundled binary and the `vlie` executable on `PATH` are installed separately and can differ in version, build, or launch flags, so answering from a mismatched daemon would apply the wrong rules or schema. Changes to workspace configuration files such as `.vlie.toml` are not a mismatch, because the daemon reloads those files live.
+An editor's bundled binary and the `vlie` executable on `PATH` are installed separately and can differ in version, build, or launch flags, so answering from a mismatched daemon would apply the wrong rules or schema. Changes to workspace configuration files such as `.vlie.toml` are not a mismatch, because the daemon reloads those files live. The linked test covers the local transport’s refusal of a different build ID.
 
 ## REQ-0769
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-ipc/tests/local.rs]
 
 The channel between a client and its daemon MUST work on macOS, Linux, and Windows for a workspace at any path depth.
 
@@ -147,8 +149,9 @@ Unix domain socket paths are limited to 104 bytes on macOS and 108 bytes on Linu
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-ipc/src/sys/unix.rs, crates/vlie-ipc/src/sys/windows.rs]
 
 A daemon MUST accept calls only from processes running as the user who started it.
 
@@ -158,8 +161,9 @@ A daemon reads the user's source code and can write files and execute scripts, s
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-ipc/tests/local.rs]
 
 A client MUST NOT treat a channel left behind by a terminated daemon as a live daemon.
 
