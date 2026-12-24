@@ -5,6 +5,7 @@ mod check_cli;
 mod exit_codes;
 mod init_cli;
 mod kmp_metadata;
+mod kotlin_source_sets;
 mod lsp_process;
 mod multiplatform;
 mod smoke;

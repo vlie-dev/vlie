@@ -2479,38 +2479,29 @@ pub fn source_facade_parts<'db>(db: &'db dyn Db, facade: TypeId<'db>) -> Vec<Typ
 }
 
 /// The top-level functions and properties named `name` that Kotlin source
-/// declares in `package`, extensions among them, each a member of its file's
-/// facade (ADR-0453).
-///
-/// Where the compilation of `from` sees some of them, only those are given,
-/// so another target's `actual` never competes with the reader's own. Where
-/// it sees none, all are, because a model can lack the edge that shows one.
-/// Extensions and plain declarations never compete, so each is decided apart.
+/// declares in `package` and the compilation of the file `from` sees
+/// ([`compilation_sees`]), extensions among them, each a member of its
+/// declaring file's facade (ADR-0453). A common source set sees nothing a
+/// source set refining it declares, another target's `actual` never competes
+/// with the reader's own, and a module whose edges the model states sees
+/// another module's declarations only through an edge to it.
 pub fn source_package_members<'db>(
     db: &'db dyn Db,
     from: FileId,
     package: &str,
     name: &str,
 ) -> Vec<SourceTopLevel<'db>> {
-    let mut members = source_top_level_index(db)
+    source_top_level_index(db)
         .by_package_name
         .get(&(SmolStr::new(package), SmolStr::new(name)))
-        .cloned()
-        .unwrap_or_default();
-    if members.len() > 1 {
-        let seen: Vec<_> = members
-            .iter()
-            .map(|member| compilation_sees(db, from, member.file))
-            .collect();
-        let any_seen = |extension: bool| {
-            (members.iter().zip(&seen)).any(|(m, &seen)| seen && m.is_extension == extension)
-        };
-        let decided = [any_seen(false), any_seen(true)];
-        let mut seen = seen.into_iter();
-        members
-            .retain(|m| seen.next().unwrap_or_default() || !decided[usize::from(m.is_extension)]);
-    }
-    members
+        .map(|members| {
+            members
+                .iter()
+                .filter(|member| compilation_sees(db, from, member.file))
+                .copied()
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The workspace's Kotlin source top-level declarations by package and

@@ -135,7 +135,7 @@ Taken together, the codes in this theme report unresolved references at callees,
 
 ### K06008 OverloadResolutionAmbiguity
 
-- Trigger: `kotlin_overload_ambiguity` reads the applicable candidates from call selection, including imported library overloads. At least two signatures apply and none dominates by subtyping. An unresolved argument or receiver cannot establish ambiguity (REQ-5858). Nor can a candidate with a type parameter bounded by another of its own (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc rejects when the two are given types with no common value.
+- Trigger: `kotlin_overload_ambiguity` reads the applicable candidates from call selection, including imported library overloads. At least two signatures apply and none dominates by subtyping. An unresolved argument or receiver cannot establish ambiguity (REQ-5858). Nor can a candidate with a type parameter bounded by another of its own (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc rejects when the two are given types with no common value. A common source set's function is one candidate in every source set that refines it, because `source_package_members` gives it once, under its declaring file (`SPC-0600`).
 - Message: `"Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload."`
 - Emission: inference (`crates/vlie-infer/src/walk/overload.rs`); FIR `OVERLOAD_RESOLUTION_AMBIGUITY`.
 
@@ -153,9 +153,9 @@ Taken together, the codes in this theme report unresolved references at callees,
 
 ### K06011 UnresolvedReferenceWrongReceiver
 
-- Trigger: `receiver.name` resolves to no class member, same-file extensions named `name` exist, every one of their receivers resolves, and `classify_extension_receiver` finds the actual receiver a subtype of none. If any extension receiver cannot be resolved, the access counts as resolved. (REQ-5861)
+- Trigger: a property access `receiver.name` resolves to no class member, same-file extensions named `name` exist, every one of their receivers resolves, and `classify_extension_receiver` finds the actual receiver a subtype of none. If any extension receiver cannot be resolved, the access counts as resolved. A call written through a receiver, `receiver.name(...)`, `receiver?.name(...)`, `receiver name arg` or `receiver[index]`, that no member and no extension in scope takes fires when the receiver's class and each of its supertypes are declared and exactly one extension function of the name is in a scope the file declares or writes: its own and enclosing local scopes, its named imports, its package and its star imports (`receiver_miss`). The default imports are no such scope: kotlinc skips a default import whose receiver doesn't fit, so a call that only default-imported extensions of the name match, such as `sheet.trim()` on a class of the project, reports `K06004`. Two or more such extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An `expect` function beside `actual` ones of the name doesn't count, since the `actual` stands for the pair. A call a loop or a destructuring declaration desugars to reports `K06004`, and an operator written as `a + b`, `x in a` or `-a` has no resolution to report from. (REQ-5861)
 - Message: `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`, where `{0}` is the accessed member name.
-- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR `UNRESOLVED_REFERENCE_WRONG_RECEIVER`.
+- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs` for a property access, `crates/vlie-infer/src/walk/call.rs` for a call); FIR `UNRESOLVED_REFERENCE_WRONG_RECEIVER`.
 
 ### K06012 CallableReferenceLhsNotAClass
 

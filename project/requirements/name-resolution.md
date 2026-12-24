@@ -182,11 +182,11 @@ A named import of a member, `import a.b.C.member`, MUST bring every member of `C
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/pipeline/kotlin/03-declarations/ExplicitExtensionOverloads.kt, tests/pipeline/kotlin/03-declarations/Lambda.kt]
+- tests: [tests/pipeline/kotlin/03-declarations/Lambda.kt, tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfExtensionOfAnotherFile.kt, tests/diagnostics/kotlin/03-imports-and-packages/StarImportOfExtensionOfAnotherFile.kt, tests/diagnostics/kotlin/03-imports-and-packages/ImportOfPlatformOnlyFunctionFromCommonFires.kt, tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileInThePackage.kt, tests/diagnostics/kotlin/06-resolution/ExtensionOverPrivateFunctionOfAnotherFile.kt, tests/diagnostics/kotlin/06-resolution/PackageExtensionThatDoesNotFitLeavesDefaultImport.kt, tests/diagnostics/kotlin/06-resolution/CommonExtensionUsedFromRefiningSourceSet.kt, tests/diagnostics/kotlin/06-resolution/CommonCallToPlatformOnlyFunctionFires.kt, tests/it/kotlin_source_sets.rs, tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromModuleWithoutEdgeFires.kt, tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromDependencyModule.kt, tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt]
 
-Kotlin named, star and implicit imports MUST make every visible overload of a compiled top-level function or property available to call resolution under its imported name. Selection MUST consider the extension receiver and value arguments.
+Kotlin named, star and implicit imports, and a file's own package, MUST make every visible overload of a compiled or source top-level function or property available to call resolution under its name, extensions among them, whichever file of the package declares it. A source declaration is visible only where the file's compilation sees the declaring file. Selection MUST consider the extension receiver and value arguments.
 
 ## REQ-2516
 

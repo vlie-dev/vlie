@@ -71,7 +71,7 @@ Theme `03` (`imports-and-packages`) covers errors in a Kotlin file's `import` di
 
 ### K03007 AmbiguousImport
 
-- **Trigger**: In `resolve_kotlin_named_import`, `ScopedTypeIndex::lookup` returns two or more source `TypeId`s for the same `(package, name)` pair (`REQ-5707`). Because `K05002` checks only a single syntax tree, this is the only place cross-file duplicate Kotlin top-level classifiers are flagged.
+- **Trigger**: In `resolve_kotlin_named_import`, `ScopedTypeIndex::lookup` returns two or more source `TypeId`s for the same `(package, name)` pair (`REQ-5707`). A shared source file's class has one `TypeId` in every source set that refines its own (`SPC-0600`), so the trigger is two declaring files. Because `K05002` checks only a single syntax tree, this is the only place cross-file duplicate Kotlin top-level classifiers are flagged.
 - **Message**: `"Ambiguous import: '{0}' matches more than one declaration under this package and name. Rename one declaration, or remove the duplicate."`
 - **Compiler ref**: `kotlinc` `CLASSIFIER_REDECLARATION`.
 

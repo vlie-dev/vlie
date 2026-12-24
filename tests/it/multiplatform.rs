@@ -568,6 +568,35 @@ fn an_import_of_two_declared_classes_stays_ambiguous() {
     assert_eq!(check(dir.path()), ["app/jvmMain/J.kt:2 K03007"]);
 }
 
+/// An `actual` extension stands for its `expect`, so a call neither takes has
+/// one candidate, and a common file's gets the same report from every
+/// compilation that reads it, as kotlinc gives it once.
+#[test]
+fn an_actual_extension_and_its_expect_are_one_candidate() {
+    let dir = project(
+        &json!([module("app", COMMON_AND_JVM, &[])]),
+        &[
+            (
+                "app/commonMain/Pad.kt",
+                "package p\n\nclass Sheet\nclass Other\n\nexpect fun Sheet.pad(n: Int): Int\n\n\
+                 fun common(s: Sheet, o: Other): Int = s.pad(1) + o.pad(1)\n",
+            ),
+            (
+                "app/jvmMain/Pad.jvm.kt",
+                "package p\n\nactual fun Sheet.pad(n: Int): Int = n\n\n\
+                 fun platform(s: Sheet, o: Other): Int = s.pad(1) + o.pad(1)\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Pad.kt:7 K06011",
+            "app/jvmMain/Pad.jvm.kt:4 K06011"
+        ]
+    );
+}
+
 /// A class name used as a value is its companion object, looked up in the
 /// class the reader sees: the `actual` class in a platform compilation, the
 /// `expect` class in the common one.
