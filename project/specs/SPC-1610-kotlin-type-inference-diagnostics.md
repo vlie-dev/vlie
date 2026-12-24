@@ -142,24 +142,24 @@ A violated Kotlin builder-inference restriction reports the code for that restri
 
 Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`).
 
-| Code     | Condition                | What the fixture shows                                                                        |
-| -------- | ------------------------ | --------------------------------------------------------------------------------------------- |
-| `K10001` | `self-recursion`         | a top-level function whose implicit return type is its own call, `fun f() = f()`              |
-| `K10001` | `generic-self-recursion` | a top-level function that calls itself with explicit type arguments, `fun <T> f() = f<Int>()` |
-| `K10001` | `member-self-recursion`  | a member function whose implicit return type is its own call                                  |
-| `K10001` | `mutual-recursion`       | two functions whose implicit return types are each other's, in one file and across two files  |
-| `K10001` | `indirect-recursion`     | a cycle `a -> b -> c -> a` of implicit return types, in one file and across three files       |
-| `K10001` | `call-into-cycle`        | calls that only reach a cycle, directly and transitively, in expression and block bodies      |
-| `K10001` | `convention-into-cycle`  | operators whose function reaches a cycle, for each convention that reports                    |
-| `K10001` | `reference-into-cycle`   | callable references to functions that reach a cycle, and calls of the values that hold them   |
-| `K10001` | `poisoned-local-read`    | uses of a local whose initializer reaches a cycle, transitively                               |
-| `K10001` | `initializer-into-cycle` | calls in initializers, `init` blocks, accessors and default values that reach a cycle         |
-| `K10001` | `recursive-initializer` | a read in an initializer closes its property's implicit type cycle, directly or through another property |
-| `K10001` | `recursive-getter` | a member getter reads its own implicitly typed property |
-| `K10001` | `recursive-top-level-getter` | a top-level getter reads its own implicitly typed property |
-| `K10001` | `read-of-recursive-property` | a qualified read of a member whose inferred type depends on a cycle |
-| `K10001` | `extension-receiver` | a bare read of a recursive property through an extension function's receiver |
-| `K10001` | `lambda-receiver` | a bare read of a recursive property through a lambda receiver in `with` or `apply` |
+| Code     | Condition                    | What the fixture shows                                                                                   |
+| -------- | ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `K10001` | `self-recursion`             | a top-level function whose implicit return type is its own call, `fun f() = f()`                         |
+| `K10001` | `generic-self-recursion`     | a top-level function that calls itself with explicit type arguments, `fun <T> f() = f<Int>()`            |
+| `K10001` | `member-self-recursion`      | a member function whose implicit return type is its own call                                             |
+| `K10001` | `mutual-recursion`           | two functions whose implicit return types are each other's, in one file and across two files             |
+| `K10001` | `indirect-recursion`         | a cycle `a -> b -> c -> a` of implicit return types, in one file and across three files                  |
+| `K10001` | `call-into-cycle`            | calls that only reach a cycle, directly and transitively, in expression and block bodies                 |
+| `K10001` | `convention-into-cycle`      | operators whose function reaches a cycle, for each convention that reports                               |
+| `K10001` | `reference-into-cycle`       | callable references to functions that reach a cycle, and calls of the values that hold them              |
+| `K10001` | `poisoned-local-read`        | uses of a local whose initializer reaches a cycle, transitively                                          |
+| `K10001` | `initializer-into-cycle`     | calls in initializers, `init` blocks, accessors and default values that reach a cycle                    |
+| `K10001` | `recursive-initializer`      | a read in an initializer closes its property's implicit type cycle, directly or through another property |
+| `K10001` | `recursive-getter`           | a member getter reads its own implicitly typed property                                                  |
+| `K10001` | `recursive-top-level-getter` | a top-level getter reads its own implicitly typed property                                               |
+| `K10001` | `read-of-recursive-property` | a qualified read of a member whose inferred type depends on a cycle                                      |
+| `K10001` | `extension-receiver`         | a bare read of a recursive property through an extension function's receiver                             |
+| `K10001` | `lambda-receiver`            | a bare read of a recursive property through a lambda receiver in `with` or `apply`                       |
 
 ## Failure paths
 
