@@ -8,8 +8,8 @@ use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{
-    InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind, resolve_type_ref_impl,
-    resolve_type_ref_with_type_params,
+    Expected, InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind,
+    resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
 
 use super::call::{mint_postponed_var_id, substitute_type_params, type_arg_inner};
@@ -2820,7 +2820,7 @@ pub(super) fn begin_lambda_body<'db>(
     lambda: ExprId<'db>,
     body: ExprId<'db>,
     in_place: Option<vlie_def::InvocationKind>,
-    target: Option<InferTy<'db>>,
+    target: Expected<'db>,
 ) {
     if in_place == Some(vlie_def::InvocationKind::AtLeastOnce) {
         super::flow::clear_assigned_narrowings(ctx, body);
@@ -2997,7 +2997,7 @@ fn infer_lambda_body<'db>(
 ) -> InferTy<'db> {
     ctx.lambda_depth += 1;
     let target = ctx.return_target();
-    begin_lambda_body(ctx, lambda, body, None, target);
+    begin_lambda_body(ctx, lambda, body, None, target.into());
     let raw_ty = infer_expr(ctx, body);
     let ty = finish_lambda_body(ctx, lambda, raw_ty);
     ctx.lambda_depth -= 1;
@@ -3251,17 +3251,17 @@ fn collect_reachable_return_values<'db>(
     }
 }
 
-/// The type a Kotlin `return` gives its value to: the declared result of the
+/// What a Kotlin `return` expects of its value: the declared result of the
 /// function under inference, or the one of the function literal it returns
-/// from. `None` where neither is known.
+/// from.
 pub(super) fn kotlin_return_target<'db>(
     ctx: &InferenceContext<'db>,
     ret_expr: ExprId<'db>,
     label: Option<vlie_hir::LabelId>,
-) -> Option<InferTy<'db>> {
+) -> Expected<'db> {
     match return_frame(ctx, ret_expr, label) {
         Some(frame) => ctx.lambda_return_frames[frame].target.clone(),
-        None => ctx.return_targets.first().cloned().flatten(),
+        None => Expected::of_argument(ctx.return_targets.first().cloned().flatten()),
     }
 }
 
@@ -3308,20 +3308,22 @@ pub(super) fn schedule_lambda<'db>(
         .and_then(|e| extract_function_type(e, ctx));
     let expected_recv = expected_fn.as_ref().and_then(|(recv, _, _, _)| *recv);
     let expected_recv = written_recv.or(expected_recv);
-    // `{ it.length }` where a function of one parameter is expected has that
-    // parameter, and a lambda is a suspending one where one is expected. An
-    // anonymous `fun` never is, so `fun() = 1` mismatches a
-    // `suspend () -> Int`, as kotlinc reports.
+    // A lambda is a suspending one where one is expected. An anonymous `fun`
+    // never is, so `fun() = 1` mismatches a `suspend () -> Int`, as kotlinc
+    // reports.
     let literal = !super::flow::is_java(ctx) && !is_kotlin_local_function(ctx, expr_id);
     let suspend = literal
         && expected_fn
             .as_ref()
             .is_some_and(|(_, _, _, suspend)| *suspend);
-    let known = expected_fn.is_some();
-    let implicit_param = expected_fn.and_then(|(_, expected, _, _)| match expected[..] {
-        [only] if literal && params.is_empty() => Some(only),
+    let taken = match (expected_fn, ctx.current_expected()) {
+        (Some((_, taken, _, _)), _) => Some(taken),
+        (None, Some(&InferTy::Resolved(target))) if literal => {
+            extract_sam_signature(target, ctx).map(|(taken, _)| taken)
+        }
         _ => None,
-    });
+    };
+    let implicit_param = super::implicit_it::enter(ctx, expr_id, taken.as_deref());
     // What the lambda gives its body is keyed by its own scope, which the
     // scope index finds from anywhere in the body.
     let lambda_scope = ctx
@@ -3330,13 +3332,6 @@ pub(super) fn schedule_lambda<'db>(
         .expr_scopes
         .get(&body)
         .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next());
-    if literal
-        && params.is_empty()
-        && (implicit_param.is_some() || !known)
-        && let Some(scope) = lambda_scope
-    {
-        ctx.implicit_params.insert(scope, implicit_param);
-    }
     if let Some(recv) = expected_recv
         && let Some(scope) = lambda_scope
     {
@@ -3415,7 +3410,11 @@ pub(super) fn schedule_lambda<'db>(
         ctx.lambda_depth += 1;
         ctx.lambda_frames.push((expr_id, frame));
         let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-        let target = ret_expected.or(expected_ret_for_postponed.map(InferTy::Resolved));
+        let target = match ret_expected.or(expected_ret_for_postponed.map(InferTy::Resolved)) {
+            Some(target) => Expected::Type(target),
+            None if super::implicit_it::gives_no_target(ctx) => Expected::Nothing,
+            None => Expected::Unknown,
+        };
         begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
         push_post(stack, PostStep::Expr(expr_id));
         // JLS 15.27.3: the body's target is the function type's result. A
@@ -3447,7 +3446,7 @@ pub(super) fn schedule_lambda<'db>(
                 },
             ));
             let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-            let target = Some(InferTy::Resolved(expected_ret));
+            let target = Expected::Type(InferTy::Resolved(expected_ret));
             begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
             push_post(stack, PostStep::Expr(expr_id));
             super::drive::sched_body(stack, body, target);
@@ -3461,15 +3460,22 @@ pub(super) fn schedule_lambda<'db>(
             }
             ctx.lambda_targets.insert(expr_id, sam_ret);
             ctx.lambda_depth += 1;
-            ctx.lambda_frames.push((
-                expr_id,
+            let frame = if is_function_n(ctx, expected_ty) {
+                LambdaFrame::FunctionType {
+                    receiver: None,
+                    params: sam_params,
+                    ret: sam_ret,
+                    suspend: false,
+                }
+            } else {
                 LambdaFrame::Sam {
                     target: expected_ty,
                     ret: sam_ret,
-                },
-            ));
+                }
+            };
+            ctx.lambda_frames.push((expr_id, frame));
             let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-            let target = Some(InferTy::Resolved(sam_ret));
+            let target = Expected::Type(InferTy::Resolved(sam_ret));
             begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
             push_post(stack, PostStep::Expr(expr_id));
             super::drive::sched_body(stack, body, target);
@@ -3499,7 +3505,8 @@ pub(super) fn schedule_lambda<'db>(
 /// type, when it is an interface Kotlin admits whose one abstract method
 /// takes as many parameters, or one parameter for a lambda written without a
 /// parameter list, which takes it as `it` (`{ it.isEmpty() }`, `{ true }`).
-/// `None` in Java, whose lambda Case A types by its own rule.
+/// `None` in Java, whose lambda Case A types by its own rule, and for a
+/// `FunctionN` ([`is_function_n`]).
 fn kotlin_sam_target<'db>(
     ctx: &InferenceContext<'db>,
     lambda: ExprId<'db>,
@@ -3511,14 +3518,21 @@ fn kotlin_sam_target<'db>(
     let &InferTy::Resolved(expected) = ctx.current_expected()? else {
         return None;
     };
+    if is_function_n(ctx, expected) {
+        return None;
+    }
     let (params, ret) = extract_sam_signature(expected, ctx)?;
-    let implicit_it = arity == 0
-        && params.len() == 1
-        && ctx
-            .kotlin_sites()
-            .implicit_parameter_lambdas
-            .contains(&lambda);
+    let implicit_it = params.len() == 1 && super::implicit_it::takes_implicit_param(ctx, lambda);
     (params.len() == arity || implicit_it).then_some((expected, ret))
+}
+
+/// Whether `ty` is, to a Kotlin lambda, a `FunctionN`, the class a function
+/// type stands for. Against it a lambda stays a function, which `add { 1 }`
+/// in a subclass of `ArrayList<() -> Int>` passes.
+fn is_function_n<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    !super::flow::is_java(ctx)
+        && matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. }
+            if crate::subtype_checker::is_kotlin_function_class(ctx.db, *base))
 }
 
 /// A lambda's step once its body is typed: leave the lambda and record its
@@ -3934,7 +3948,7 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
         infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
     }
     ctx.lambda_targets.insert(expr_id, *fn_ret);
-    ctx.push_expected(Some(InferTy::Resolved(*fn_ret)));
+    ctx.push_expected(Expected::Type(InferTy::Resolved(*fn_ret)));
     ctx.push_return_target(Some(InferTy::Resolved(*fn_ret)));
     let raw_body_ty = infer_lambda_body(ctx, expr_id, body);
     ctx.pop_return_target();
@@ -4064,7 +4078,7 @@ fn attribute_java_lambda<'db>(
     // A result still naming the callee's variables is no target: the
     // results bound those variables instead (JLS 18.2.1).
     let body_target = (!open_result).then_some(InferTy::Resolved(sam_ret));
-    ctx.push_expected(body_target.clone());
+    ctx.push_expected(body_target.clone().into());
     ctx.push_return_target(body_target);
     let raw_body_ty = infer_lambda_body(ctx, lambda, body);
     ctx.pop_return_target();
@@ -4112,7 +4126,7 @@ pub(super) fn resolve_call_signature<'db>(
     method_name: &str,
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
-) -> Option<Vec<Option<InferTy<'db>>>> {
+) -> Option<Vec<Expected<'db>>> {
     crate::counters::record_call_site();
     // A Kotlin literal is an object of its default type: `1.let { .. }`.
     let receiver = receiver_ty
@@ -4123,6 +4137,13 @@ pub(super) fn resolve_call_signature<'db>(
         })
         .filter(|t| matches!(t.kind(ctx.db), TypeKind::Applied { .. }));
 
+    if !super::flow::is_java(ctx)
+        && let Some(outer) = receiver_ty
+        && let Some(class) =
+            super::call::qualified_constructed_class(ctx, expr_id, outer, method_name)
+    {
+        return constructor_signature(ctx, expr_id, class, args, known_arg_tys);
+    }
     if let Some(recv) = receiver {
         let own = receiver_call_signature(ctx, expr_id, recv, method_name, args, known_arg_tys);
         if own.is_some() {
@@ -4186,15 +4207,7 @@ pub(super) fn resolve_call_signature<'db>(
         && let Some(class) =
             super::resolve::resolve_name_as_type_id(ctx, method_name, ctx.expr_position(expr_id))
     {
-        let at = ctx.expr_position(expr_id);
-        let written: Vec<Type<'db>> = match &ctx.bwsm.body.exprs[expr_id] {
-            Expr::Call { type_args, .. } => type_args
-                .iter()
-                .map(|ty| super::resolve::resolve_type_ref_in_body_scope(ctx, ty, at))
-                .collect(),
-            _ => Vec::new(),
-        };
-        return constructor_signature(ctx, expr_id, class, &written, args, known_arg_tys);
+        return constructor_signature(ctx, expr_id, class, args, known_arg_tys);
     }
     if candidates.is_empty() && !super::flow::is_java(ctx) {
         let java = super::receivers::implicit_receivers(ctx, expr_id)
@@ -4213,7 +4226,7 @@ pub(super) fn superclass_constructor_signature<'db>(
     expr_id: ExprId<'db>,
     class: &TypeRef,
     args: &[ExprId<'db>],
-) -> Option<Vec<Option<InferTy<'db>>>> {
+) -> Option<Vec<Expected<'db>>> {
     if super::flow::is_java(ctx) || args.is_empty() {
         return None;
     }
@@ -4231,22 +4244,47 @@ pub(super) fn superclass_constructor_signature<'db>(
         .iter()
         .filter_map(super::call::type_arg_inner)
         .collect();
-    constructor_signature(ctx, expr_id, *base, &written, args, &vec![None; args.len()])
+    class_constructor_signature(ctx, expr_id, *base, &written, args, &vec![None; args.len()])
 }
 
 /// [`resolve_call_signature`] for the constructors of the Kotlin class
-/// `class`, whose type arguments the call writes as `written`. The call
+/// `class`, which the call `expr_id` names.
+fn constructor_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    class: TypeId<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Option<Vec<Expected<'db>>> {
+    let at = ctx.expr_position(expr_id);
+    let written: Vec<Type<'db>> = match &ctx.bwsm.body.exprs[expr_id] {
+        Expr::Call { type_args, .. } => type_args
+            .iter()
+            .map(|ty| super::resolve::resolve_type_ref_in_body_scope(ctx, ty, at))
+            .collect(),
+        _ => Vec::new(),
+    };
+    class_constructor_signature(ctx, expr_id, class, &written, args, known_arg_tys)
+}
+
+/// [`resolve_call_signature`] for the constructors of the Kotlin class
+/// `class`, whose type arguments the source writes as `written`. The call
 /// doesn't say yet what a type parameter without one is, so a parameter that
 /// names it gives no type, or for a function type, one unknown there: a
 /// lambda still has the receiver and the parameters it declares.
-fn constructor_signature<'db>(
+fn class_constructor_signature<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     class: TypeId<'db>,
     written: &[Type<'db>],
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
-) -> Option<Vec<Option<InferTy<'db>>>> {
+) -> Option<Vec<Expected<'db>>> {
+    if let [_] = args
+        && let Some(function) = sam_constructor_parameter(ctx, class, written)
+    {
+        return Some(vec![Expected::Type(InferTy::Resolved(function))]);
+    }
     let candidates: Vec<Candidate<'db>> = ctx
         .type_decl(class)
         .members(ctx.db)
@@ -4262,17 +4300,77 @@ fn constructor_signature<'db>(
         .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
         .collect();
     let mut expected = expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)?;
-    for expected in &mut expected {
-        let Some(InferTy::Resolved(declared)) = *expected else {
+    let params: Vec<Option<Type<'db>>> = expected
+        .iter()
+        .map(|param| match param {
+            Expected::Type(InferTy::Resolved(declared)) => Some(*declared),
+            _ => None,
+        })
+        .collect();
+    for (expected, declared) in expected.iter_mut().zip(&params) {
+        let Some(declared) = *declared else {
             continue;
         };
         let ty = super::call::substitute_type_params(ctx, class, declared, written);
         let known = !ty.has_error(ctx.db)
             || declared.has_error(ctx.db)
             || matches!(ty.kind(ctx.db), TypeKind::Function { .. });
-        *expected = known.then_some(InferTy::Resolved(ty));
+        *expected = match *declared.kind(ctx.db) {
+            _ if known => Expected::Type(InferTy::Resolved(ty)),
+            TypeKind::TypeParam { owner, index }
+                if owner == class
+                    && super::implicit_it::is_uninformed(
+                        ctx,
+                        class,
+                        index,
+                        params.iter().copied(),
+                        args,
+                    ) =>
+            {
+                Expected::Nothing
+            }
+            _ => Expected::Unknown,
+        };
     }
     Some(expected)
+}
+
+/// The function type that the SAM constructor of the functional interface
+/// `class` takes, `(Box) -> Int` for `Sizer { it.size() }`: its method's, at
+/// the type arguments the call writes as `written`, else at those of the
+/// interface type the call is expected to give. A type argument neither says
+/// is unknown in the function type. `None` when no function converts to
+/// `class`.
+fn sam_constructor_parameter<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    written: &[Type<'db>],
+) -> Option<Type<'db>> {
+    if super::flow::is_java(ctx) {
+        return None;
+    }
+    let declared = super::resolve::identity_class_type(ctx, class);
+    let target = match ctx.current_expected() {
+        Some(&InferTy::Resolved(expected))
+            if written.is_empty()
+                && matches!(expected.kind(ctx.db), TypeKind::Applied { base, args, .. }
+                    if *base == class && !args.is_empty()) =>
+        {
+            expected
+        }
+        _ => super::call::substitute_type_params(ctx, class, declared, written),
+    };
+    let (params, ret) = extract_sam_signature(target, ctx)?;
+    Some(Type::new(
+        ctx.db,
+        TypeKind::Function {
+            receiver: None,
+            params: params.into_boxed_slice(),
+            ret,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    ))
 }
 
 /// [`resolve_call_signature`] for the methods a receiver of the class type
@@ -4287,7 +4385,7 @@ fn receiver_call_signature<'db>(
     method_name: &str,
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
-) -> Option<Vec<Option<InferTy<'db>>>> {
+) -> Option<Vec<Expected<'db>>> {
     let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
         return None;
     };
@@ -4336,7 +4434,7 @@ fn class_call_signature<'db>(
     method_name: &str,
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
-) -> Option<Vec<Option<InferTy<'db>>>> {
+) -> Option<Vec<Expected<'db>>> {
     let decl = ctx.type_decl(class);
     let candidates: Vec<Candidate<'db>> =
         super::call::declared_methods_named(ctx, class, method_name)
@@ -4368,7 +4466,7 @@ fn expected_from_overloads<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
     candidates: &[Candidate<'db>],
-) -> Option<Vec<Option<InferTy<'db>>>> {
+) -> Option<Vec<Expected<'db>>> {
     let functional = |a: &ExprId<'db>| {
         matches!(
             ctx.bwsm.body.exprs[*a],
@@ -4387,34 +4485,68 @@ fn expected_from_overloads<'db>(
             None => extract_sam_signature(p, ctx).map(|(params, _)| params),
         }
     };
-    let usable_for_lambdas = |params: &[Option<InferTy<'db>>]| {
+    let usable = |param: Option<&Expected<'db>>| {
+        matches!(param, Some(Expected::Type(InferTy::Resolved(p)))
+        if lambda_params(*p).is_some_and(|lambda_params| {
+            !lambda_params
+                .iter()
+                .any(|lp| lp.has_error(ctx.db))
+        }))
+    };
+    let usable_for_lambdas = |params: &[Expected<'db>]| {
+        args.iter()
+            .enumerate()
+            .all(|(i, a)| !functional(a) || usable(params.get(i)))
+    };
+    // A parameter that makes no function of a lambda, `Any` or an uninformed
+    // `T`, says of the one function the call can mean that `{ it }` has no
+    // parameter there.
+    let gives_no_target = |a: ExprId<'db>, param: Option<&Expected<'db>>| {
+        super::implicit_it::takes_implicit_param(ctx, a)
+            && match param {
+                Some(Expected::Nothing) => true,
+                Some(Expected::Type(InferTy::Resolved(p))) => {
+                    super::implicit_it::is_no_target(ctx, *p)
+                }
+                _ => false,
+            }
+    };
+    let settled = |params: &[Expected<'db>]| {
         args.iter().enumerate().all(|(i, a)| {
-            !functional(a)
-                || matches!(params.get(i), Some(Some(InferTy::Resolved(p)))
-                if lambda_params(*p).is_some_and(|lambda_params| {
-                    !lambda_params
-                        .iter()
-                        .any(|lp| lp.has_error(ctx.db))
-                }))
+            !functional(a) || usable(params.get(i)) || gives_no_target(*a, params.get(i))
         })
     };
     let mut fallback = None;
+    let mut targetless = !candidates.is_empty();
     for candidate in candidates {
         let params = candidate_expected_types(ctx, expr_id, candidate, args, known_arg_tys);
+        targetless &= (0..)
+            .zip(args)
+            .all(|(i, a)| !functional(a) || gives_no_target(*a, params.get(i)));
         if usable_for_lambdas(&params) {
             return Some(params);
         }
         // A declaration that names an unresolved type is where the error is,
         // so the one function the call can mean still types its lambdas.
-        if candidates.len() == 1 && candidate.params.iter().any(|p| p.has_error(ctx.db)) {
+        if candidates.len() == 1
+            && (candidate.params.iter().any(|p| p.has_error(ctx.db)) || settled(&params))
+        {
             return Some(params);
         }
         fallback.get_or_insert(params);
     }
-    if args.iter().any(functional) {
-        return None;
+    if !args.iter().any(functional) {
+        return fallback;
     }
-    fallback
+    // Whichever function `listOf({ it })` calls, the lambda has no target.
+    targetless.then(|| {
+        args.iter()
+            .map(|a| match functional(a) {
+                true => Expected::Nothing,
+                false => Expected::Unknown,
+            })
+            .collect()
+    })
 }
 
 /// The expected type at each argument of a call to `candidate`: its
@@ -4427,12 +4559,12 @@ fn candidate_expected_types<'db>(
     candidate: &Candidate<'db>,
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
-) -> Vec<Option<InferTy<'db>>> {
+) -> Vec<Expected<'db>> {
     let params = match &candidate.type_params {
         Some(own) => generic_param_types(ctx, expr_id, candidate, own, args, known_arg_tys),
         None => expected_per_argument(ctx, candidate, args, known_arg_tys)
             .into_iter()
-            .map(|p| p.map(InferTy::Resolved))
+            .map(|p| Expected::of_argument(p.map(InferTy::Resolved)))
             .collect(),
     };
     align_expected_to_args(ctx, args, params)
@@ -4450,16 +4582,18 @@ fn expected_per_argument<'db>(
 ) -> Vec<Option<Type<'db>>> {
     if candidate.varargs
         && !super::flow::is_java(ctx)
-        && let Some(&element) = candidate.params.last()
+        && let Some((&vararg, fixed)) = candidate.params.split_last()
     {
-        let repeated = args.len().saturating_sub(candidate.params.len());
-        return candidate
-            .params
-            .iter()
-            .copied()
-            .chain(std::iter::repeat_n(element, repeated))
-            .map(Some)
-            .collect();
+        // A library's parameter is the array of its elements, which only a
+        // spread meets.
+        let element = |arg: ExprId<'db>| match vararg.kind(ctx.db) {
+            TypeKind::Array(element) if !matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_)) => {
+                *element
+            }
+            _ => vararg,
+        };
+        let passed = args.iter().skip(fixed.len()).map(|&arg| element(arg));
+        return fixed.iter().copied().chain(passed).map(Some).collect();
     }
     let array_tail = candidate
         .params
@@ -4536,8 +4670,9 @@ pub(super) fn potentially_applicable<'db>(
 
 /// Whether the Kotlin function literal `literal`, which declares `count`
 /// parameters, can be a value of the function type or functional interface
-/// `param`: a lambda that declares none takes one as `it`, and one that
-/// declares the receiver of an extension function type first takes it so.
+/// `param`: a lambda without a parameter list takes one as `it`, which one
+/// with an empty list, `{ -> 1 }`, doesn't, and a lambda that declares the
+/// receiver of an extension function type first takes it so.
 /// `None` when `param` isn't known to be either.
 pub(super) fn literal_meets_function_type<'db>(
     ctx: &InferenceContext<'db>,
@@ -4551,7 +4686,7 @@ pub(super) fn literal_meets_function_type<'db>(
         } => (receiver.is_some(), params.len()),
         _ => (false, extract_sam_signature(param, ctx)?.0.len()),
     };
-    let implicit_param = count == 0 && taken == 1 && !is_kotlin_local_function(ctx, literal);
+    let implicit_param = taken == 1 && super::implicit_it::takes_implicit_param(ctx, literal);
     Some(count == taken || implicit_param || (receiver && count == taken + 1))
 }
 
@@ -4910,8 +5045,8 @@ pub(super) fn vararg_slot_takes_element<'db>(
 fn align_expected_to_args<'db>(
     ctx: &InferenceContext<'db>,
     args: &[ExprId<'db>],
-    per_param: Vec<Option<InferTy<'db>>>,
-) -> Vec<Option<InferTy<'db>>> {
+    per_param: Vec<Expected<'db>>,
+) -> Vec<Expected<'db>> {
     if super::flow::is_java(ctx) || args.is_empty() || per_param.len() <= args.len() {
         return per_param;
     }
@@ -4922,7 +5057,7 @@ fn align_expected_to_args<'db>(
     if !last_arg_is_lambda {
         return per_param;
     }
-    let mut aligned: Vec<Option<InferTy<'db>>> = per_param[..args.len() - 1].to_vec();
+    let mut aligned: Vec<Expected<'db>> = per_param[..args.len() - 1].to_vec();
     aligned.push(per_param[per_param.len() - 1].clone());
     aligned
 }
@@ -4960,7 +5095,7 @@ fn generic_param_types<'db>(
     // any earlier binding source (design: "a type parameter solvable only
     // from a callback argument", Phase 1).
     known_arg_tys: &[Option<Type<'db>>],
-) -> Vec<Option<InferTy<'db>>> {
+) -> Vec<Expected<'db>> {
     crate::counters::record_generic_call_site();
     let tp_owner = own.owner;
     // The candidate's parameter types keep its own type parameters as
@@ -5074,9 +5209,33 @@ fn generic_param_types<'db>(
         })
         .collect();
 
+    let uninformed = |t: Type<'db>| match *t.kind(ctx.db) {
+        TypeKind::TypeParam { owner, index } if owner == tp_owner => {
+            let index_in = usize::from(index);
+            resolved.get(index_in).is_some_and(Option::is_none)
+                && own.bounds.get(index_in).is_none_or(|bounds| {
+                    let mut bounds = bounds.iter();
+                    bounds.all(|&bound| super::implicit_it::is_no_target(ctx, bound))
+                })
+                && super::implicit_it::is_uninformed(
+                    ctx,
+                    tp_owner,
+                    index,
+                    placeholder_types.iter().copied(),
+                    args,
+                )
+        }
+        _ => false,
+    };
     placeholder_types
         .iter()
-        .map(|t| t.map(|t| InferTy::Resolved(substitute_type_params(ctx, tp_owner, t, &solved))))
+        .map(|t| match *t {
+            None => Expected::Unknown,
+            Some(t) if uninformed(t) => Expected::Nothing,
+            Some(t) => Expected::Type(InferTy::Resolved(substitute_type_params(
+                ctx, tp_owner, t, &solved,
+            ))),
+        })
         .collect()
 }
 

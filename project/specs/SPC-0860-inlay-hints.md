@@ -48,10 +48,10 @@ To stay within the `REQ-9882` 50 ms p95 latency budget and avoid re-inferring un
 
 A declaration with an inferred type receives a type hint (`: <Type>`, `REQ-8481`, `REQ-8482`), after its name, or after its parameter list for a function:
 
-| Language | Emitted declarations                                                                                                                                                                                                                                                                          |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Java     | `var` locals, `var` loop variables, bare or `var` lambda parameters                                                                                                                                                                                                                           |
-| Kotlin   | Local `val` / `var`, class, object, and top-level properties, expression-bodied functions with no return type, loop variables, destructuring entries, lambda parameters (and `it: <Type>` after a lambda's `{` when inference records a single-parameter `TypeKind::Function` for the lambda) |
+| Language | Emitted declarations                                                                                                                                                                                                                                                                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Java     | `var` locals, `var` loop variables, bare or `var` lambda parameters                                                                                                                                                                                                                                                                                                             |
+| Kotlin   | Local `val` / `var`, class, object, and top-level properties, expression-bodied functions with no return type, loop variables, destructuring entries, lambda parameters (and `it: <Type>` after the `{` of a lambda with an implicit parameter, whether it is typed as a function type or as the functional interface it converts to, `InferenceResult::implicit_lambda_param`) |
 
 Inference, formatting, and suppression rules:
 
@@ -90,7 +90,7 @@ A Kotlin lambda literal whose inferred type is a `TypeKind::Function` with a rec
 A Kotlin lambda literal written over several lines gets `^<label>` before the last expression of its body (`REQ-8493`):
 
 - The label is the `label@` the lambda is written under, or the name of the call that takes the lambda as an argument (`Body::call_argument_labels`, the rule `return@name` follows). A lambda with neither gets no hint.
-- A lambda that gives no value gets no hint: its function type or interface method returns `Unit` or `void` (`InferenceResult::discards_lambda_value`). For the lambda of a call resolved to construct an interface, such as `Runnable { }`, the interface's method decides, with the type arguments the call writes; a factory function with the interface's name is an ordinary call.
+- A lambda that gives no value gets no hint: its function type or interface method returns `Unit` or `void` (`InferenceResult::discards_lambda_value`). For the lambda of a call resolved to construct an interface, such as `Runnable { }`, the interface's method decides, with the type arguments the call writes, or else those of the interface type it is expected to give; a factory function with the interface's name is an ordinary call.
 - A body that ends in a declaration, `return`, `break`, `continue`, `throw` or an expression of type `Nothing` gets no hint.
 - The label part names no declaration.
 - In `vlie-lsp`, the hint has no LSP kind, with `paddingLeft: false` and `paddingRight: true`.

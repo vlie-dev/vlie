@@ -145,7 +145,7 @@ In `queries::parse_text` (`crates/vlie-parser/src/queries.rs`), `Language::Kotli
 `Parser<'t>` (`crates/vlie-parser/src/parser/core.rs`) holds:
 
 - Cursor and output: `source: TokenSource<'t>`, `pos`, `events: Vec<Event>`, `fuel: Cell<u32>` (default 256), `pending_split: Option<SyntaxKind>`, `mode: ParseMode`
-- Language/nesting context: `newline_depth` (Kotlin; `0` means newlines are significant), `no_inferred_lambda` (Java `when` guards), `no_trailing_lambda` (Kotlin delegation), `class_body_depth`, `function_body_depth`, `class_body_inside_function_depth`, `method_body_required`, `implicit_no_body_depth`
+- Language/nesting context: `newline_depth` (Kotlin; `0` means newlines are significant), `no_inferred_lambda` (Java `when` guards), `no_trailing_lambda` (Kotlin delegation, where a `{` after `by expr` starts the class body; off inside the expression's brackets, so `by (Sizer { 1 }) { }` keeps its lambda), `class_body_depth`, `function_body_depth`, `class_body_inside_function_depth`, `method_body_required`, `implicit_no_body_depth`
 - Diagnostic state: `error_count` (capped at `MAX_ERRORS_PER_FILE = 100`), `premature_eof_emitted`, `context_error_code` (Kotlin), `last_error_offset`, `frontier: Option<ErrorFrontier>` (Java)
 
 Core operations:

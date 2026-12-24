@@ -8,7 +8,8 @@ use la_arena::ArenaMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Diagnostic;
 use vlie_hir::{
-    BindingId, BodyWithSourceMap, ExprId, FunctionLoc, InferenceResult, TypeName, TypeRefSource,
+    BindingId, BodyWithSourceMap, ExprId, FunctionLoc, ImplicitParam, InferenceResult,
+    ParameterlessLambda, TypeName, TypeRefSource,
 };
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, FileId, TypeId};
@@ -18,7 +19,7 @@ pub(crate) use crate::platform_reading::canonicalize_type_in_view;
 use crate::refinements::TypeRefinementMap;
 use crate::subtype_checker::SubtypeChecker;
 use crate::table::InferenceTable;
-use crate::walk::substitute_solved_infer_vars;
+use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 
 /// Replace every `TypeKind::TypeParam { owner, index }` placeholder in `ty`
 /// with `solved[index]`, recursing through each type-carrying kind.
@@ -197,8 +198,8 @@ pub(crate) enum LambdaReturnKind {
 pub(crate) struct LambdaReturnFrame<'db> {
     pub(crate) lambda: ExprId<'db>,
     pub(crate) kind: LambdaReturnKind,
-    /// The type the callable's results are expected to have, if known.
-    pub(crate) target: Option<InferTy<'db>>,
+    /// What is expected of the callable's results.
+    pub(crate) target: Expected<'db>,
     /// `(try_depth_at_return, refinement_snapshot)` for each local `return`
     /// targeting this callable.
     pub(crate) return_exits: Vec<(usize, crate::refinements::RefinementLayer<'db>)>,
@@ -214,6 +215,46 @@ pub(crate) struct LambdaReceiver<'db> {
     pub lambda: vlie_hir::ExprId<'db>,
     /// The receiver's type.
     pub ty: Type<'db>,
+}
+
+/// What the context of an expression says of the type it should have.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Expected<'db> {
+    /// Nothing: the expression stands on its own, as the initializer of a
+    /// local without a written type does.
+    #[default]
+    Nothing,
+    /// Nothing, and the expression decides this variable: the result of a
+    /// Kotlin declaration that writes no type.
+    Inferred(InferTy<'db>),
+    /// This type, or a variable another expression decides.
+    Type(InferTy<'db>),
+    /// A type that inference couldn't tell, such as the parameter of a call
+    /// that resolves to no function.
+    Unknown,
+}
+
+impl<'db> Expected<'db> {
+    /// What the call an argument belongs to expects of it, `None` where the
+    /// call doesn't say.
+    pub(crate) fn of_argument(ty: Option<InferTy<'db>>) -> Self {
+        ty.map_or(Self::Unknown, Self::Type)
+    }
+
+    /// The type expected, if any is known.
+    pub(crate) fn ty(&self) -> Option<&InferTy<'db>> {
+        match self {
+            Self::Inferred(ty) | Self::Type(ty) => Some(ty),
+            Self::Nothing | Self::Unknown => None,
+        }
+    }
+}
+
+impl<'db> From<Option<InferTy<'db>>> for Expected<'db> {
+    /// The type a declaration writes, `None` when it writes none.
+    fn from(written: Option<InferTy<'db>>) -> Self {
+        written.map_or(Self::Nothing, Self::Type)
+    }
 }
 
 /// What a lambda whose body the walk is typing inline knows of its function
@@ -429,7 +470,7 @@ pub(crate) struct InferenceContext<'db> {
     /// Expected return type of the function being inferred.
     pub(crate) return_ty: InferTy<'db>,
     /// Stack of expected types pushed by bidirectional context (call args, assignments).
-    pub(crate) expected_stack: Vec<Option<InferTy<'db>>>,
+    pub(crate) expected_stack: Vec<Expected<'db>>,
     /// What a `return` in the body currently being walked returns to: the
     /// enclosing method's declared return type, or the innermost lambda's.
     /// Separate from `expected_stack` because a Java block hides the expected
@@ -589,16 +630,21 @@ pub(crate) struct InferenceContext<'db> {
     /// inferred, which happens after HIR lowering, so the binding is
     /// recorded here at the inference layer instead.
     pub(crate) lambda_receiver_scopes: FxHashMap<vlie_hir::ScopeIdx<'db>, LambdaReceiver<'db>>,
-    /// The type `it` has in the body of each Kotlin lambda that writes no
-    /// parameters where a function of one is expected, by the body's scope.
-    /// `None` for a lambda nothing gives an expected type.
-    pub(crate) implicit_params: FxHashMap<vlie_hir::ScopeIdx<'db>, Option<Type<'db>>>,
+    /// What `it` names in each Kotlin lambda written without a parameter
+    /// list, from the time the walk reaches the lambda: its own implicit
+    /// parameter or, when it has none, the one around it.
+    pub(crate) implicit_its: FxHashMap<ExprId<'db>, Option<ImplicitIt<'db>>>,
+    /// What `it` names around the class whose member this body is, as the
+    /// body that declares the class records it.
+    pub(crate) enclosing_it: ImplicitParam<'db>,
+    /// What `it` names where the body declares each of its classes.
+    pub(crate) class_implicit_params: FxHashMap<vlie_hir::InnerClass, ImplicitParam<'db>>,
+    /// The Kotlin calls whose result only the result of their one callback
+    /// says anything of.
+    pub(crate) open_calls: FxHashSet<ExprId<'db>>,
     /// Kotlin `callsInPlace` invocation kinds used to invalidate writes
     /// before entering a lambda that can run more than once.
     pub(crate) in_place_lambdas: FxHashMap<ExprId<'db>, vlie_def::InvocationKind>,
-    /// The functional interface each Kotlin lambda implements as the argument
-    /// of a call that constructs it, as in `Runnable { }`.
-    pub(crate) constructed_interfaces: FxHashMap<ExprId<'db>, Type<'db>>,
     /// The lambda arguments the Kotlin callee runs in place, as
     /// kotlinc's capture analysis treats them: its parameter carries a
     /// `callsInPlace` contract of any kind, or is a function parameter of an
@@ -970,9 +1016,11 @@ impl<'db> InferenceContext<'db> {
             captured_mutable_locals,
             postponed_bindings: FxHashMap::default(),
             lambda_receiver_scopes: FxHashMap::default(),
-            implicit_params: FxHashMap::default(),
+            implicit_its: FxHashMap::default(),
+            enclosing_it: ImplicitParam::Unknown,
+            class_implicit_params: FxHashMap::default(),
+            open_calls: FxHashSet::default(),
             in_place_lambdas: FxHashMap::default(),
-            constructed_interfaces: FxHashMap::default(),
             in_place_closures: FxHashSet::default(),
             callee_facts: FxHashMap::default(),
             postponed_consumed_args: FxHashSet::default(),
@@ -1130,7 +1178,12 @@ impl<'db> InferenceContext<'db> {
 
     /// The type expected by the enclosing context (top of stack), if any.
     pub(crate) fn current_expected(&self) -> Option<&InferTy<'db>> {
-        self.expected_stack.last().and_then(|o| o.as_ref())
+        self.expected().ty()
+    }
+
+    /// What the enclosing context (top of stack) expects.
+    pub(crate) fn expected(&self) -> &Expected<'db> {
+        self.expected_stack.last().unwrap_or(&Expected::Nothing)
     }
 
     /// Records the class or interface type the lambda or method reference
@@ -1143,8 +1196,8 @@ impl<'db> InferenceContext<'db> {
         }
     }
 
-    pub(crate) fn push_expected(&mut self, ty: Option<InferTy<'db>>) {
-        self.expected_stack.push(ty);
+    pub(crate) fn push_expected(&mut self, expected: Expected<'db>) {
+        self.expected_stack.push(expected);
     }
 
     pub(crate) fn pop_expected(&mut self) {
@@ -1648,6 +1701,43 @@ impl<'db> InferenceContext<'db> {
                 })
                 .collect(),
         );
+        let converted_lambda_params = SparseMap::from_entries(
+            self.implicit_its
+                .iter()
+                .filter_map(|(&lambda, it)| {
+                    let it = it.filter(|it| it.lambda == ParameterlessLambda::Own(lambda))?;
+                    let ty = it.ty?;
+                    let slot = lambda.into_raw().into_u32() as usize;
+                    let function = expr_types
+                        .get(slot)
+                        .copied()
+                        .flatten()
+                        .is_some_and(|ty| matches!(ty.kind(db), TypeKind::Function { .. }));
+                    let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                    (!function).then(|| (lambda, ground(db, ty, "an implicit lambda parameter")))
+                })
+                .collect(),
+        );
+        let class_implicit_params = self
+            .class_implicit_params
+            .into_iter()
+            .map(|(class, param)| {
+                let param = match param {
+                    ImplicitParam::Typed(ty) => {
+                        let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                        // A type inference has not decided says nothing
+                        // outside the body.
+                        if ty.has_solver_state(db) {
+                            ImplicitParam::Unknown
+                        } else {
+                            ImplicitParam::Typed(ty)
+                        }
+                    }
+                    undecided => undecided,
+                };
+                (class, param)
+            })
+            .collect();
         let extras = InferenceExtras {
             method_type_args,
             call_candidates,
@@ -1716,7 +1806,9 @@ impl<'db> InferenceContext<'db> {
             ),
             lambda_receivers: SparseMap::from_entries(lambda_receivers),
             discarded_lambda_values: SparseSet::from_keys(discarded_lambda_values),
+            converted_lambda_params,
             class_facts: ground_class_facts(db, self.class_facts),
+            class_implicit_params: in_class_order(class_implicit_params),
         };
 
         let mut diagnostics = self.in_progress.diagnostics;
@@ -1743,8 +1835,8 @@ fn ground_class_facts<'db>(
     db: &'db dyn Db,
     class_facts: FxHashMap<vlie_hir::InnerClass, vlie_hir::Facts<'db>>,
 ) -> Box<[(vlie_hir::InnerClass, vlie_hir::Facts<'db>)]> {
-    use vlie_hir::{InnerClass, Narrowing};
-    let mut facts: Vec<_> = class_facts
+    use vlie_hir::Narrowing;
+    let facts: Vec<_> = class_facts
         .into_iter()
         .map(|(class, facts)| {
             let mut facts = facts.into_vec();
@@ -1755,11 +1847,19 @@ fn ground_class_facts<'db>(
             (class, facts.into_boxed_slice())
         })
         .collect();
-    facts.sort_by_key(|(class, _)| match class {
+    in_class_order(facts)
+}
+
+/// The entries of a table of a body's classes in a fixed order.
+fn in_class_order<T>(
+    mut entries: Vec<(vlie_hir::InnerClass, T)>,
+) -> Box<[(vlie_hir::InnerClass, T)]> {
+    use vlie_hir::InnerClass;
+    entries.sort_by_key(|(class, _)| match class {
         InnerClass::Anonymous(index) => (0, *index),
         InnerClass::Local(index) => (1, *index),
     });
-    facts.into_boxed_slice()
+    entries.into_boxed_slice()
 }
 
 /// `ty` as it may be stored in an `InferenceResult`: unchanged when it holds

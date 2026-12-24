@@ -73,7 +73,7 @@ fn declared<'db>(
 }
 
 /// The assignment operator's name and the value operator's for `op`.
-fn operator_names(op: BinaryOp) -> Option<(&'static str, &'static str)> {
+pub(super) fn operator_names(op: BinaryOp) -> Option<(&'static str, &'static str)> {
     Some(match op {
         BinaryOp::Add => ("plusAssign", "plus"),
         BinaryOp::Sub => ("minusAssign", "minus"),

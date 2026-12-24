@@ -1174,7 +1174,7 @@ fn anonymous_class_scope<'db>(
 /// captures: the scope `outermost`, the outermost local or anonymous class
 /// around the body reading them, is declared in, or the body's root when
 /// lowering recorded none.
-fn capture_scope<'db>(
+pub fn capture_scope<'db>(
     creator_body: &BodyWithSourceMap<'db>,
     outermost: vlie_hir::InnerClass,
 ) -> ScopeIdx<'db> {

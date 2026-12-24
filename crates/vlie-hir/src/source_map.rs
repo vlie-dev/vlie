@@ -389,14 +389,23 @@ pub struct KotlinSites<'db> {
     /// call or the left side of a callable reference, the only places a
     /// class name stands as a qualifier and not a value.
     pub qualifier_names: FxHashSet<ExprId<'db>>,
-    /// Each name `it` written in a lambda that declares no parameters, whose
-    /// implicit one it names, with the first such name of that lambda, which
-    /// stands for the parameter.
-    pub implicit_it: FxHashMap<ExprId<'db>, ExprId<'db>>,
+    /// Each name `it`, and each bare call `it(..)`, with the innermost lambda
+    /// around it that is written without a parameter list, whose implicit
+    /// parameter it can name. An `it` with no such lambda around it isn't
+    /// listed.
+    pub implicit_it: FxHashMap<ExprId<'db>, ParameterlessLambda<'db>>,
     /// The lambda literals written without a parameter list, `{ it }` and
     /// `{ true }` but not `{ -> true }` or an anonymous `fun`, which Kotlin
-    /// gives the implicit parameter `it` when their target takes one.
-    pub implicit_parameter_lambdas: FxHashSet<ExprId<'db>>,
+    /// gives the implicit parameter `it` when their target takes one. Each
+    /// comes with the next such lambda around it, whose parameter an `it`
+    /// inside names when this one takes none.
+    ///
+    /// [`Self::parameterless_lambda_around`] reads the link.
+    pub(crate) implicit_parameter_lambdas: FxHashMap<ExprId<'db>, Option<ParameterlessLambda<'db>>>,
+    /// The innermost such lambda around each class the body declares, whose
+    /// parameter an `it` in a member of the class can name. A class with no
+    /// such lambda around it isn't listed.
+    pub class_lambdas: FxHashMap<vlie_salsa::InnerClass, ParameterlessLambda<'db>>,
     /// The simple names that name a `context(...)` parameter of a function
     /// or property around them, which the body resolver doesn't surface.
     pub context_parameter_names: FxHashSet<ExprId<'db>>,
@@ -408,6 +417,42 @@ pub struct KotlinSites<'db> {
     /// Where each local class the body declares stands and is in scope, in
     /// `Body::local_classes` order; `None` for one whose syntax is gone.
     pub local_classes: Box<[Option<LocalClassScope>]>,
+}
+
+impl<'db> KotlinSites<'db> {
+    /// Whether `lambda` is a lambda literal written without a parameter list.
+    pub fn is_parameterless_lambda(&self, lambda: ExprId<'db>) -> bool {
+        self.implicit_parameter_lambdas.contains_key(&lambda)
+    }
+
+    /// The next lambda without a parameter list around the lambda `lambda`,
+    /// which is one itself. Each call is a step of a walk outward, counted
+    /// as `scope_steps`: a walk from each `it` of nested lambdas costs the
+    /// square of their depth.
+    pub fn parameterless_lambda_around(
+        &self,
+        lambda: ExprId<'db>,
+    ) -> Option<ParameterlessLambda<'db>> {
+        crate::counters::SCOPE_STEPS.incr();
+        self.implicit_parameter_lambdas
+            .get(&lambda)
+            .copied()
+            .flatten()
+    }
+}
+
+/// The name of a Kotlin lambda's implicit parameter.
+pub const IMPLICIT_PARAMETER: &str = "it";
+
+/// A Kotlin lambda literal written without a parameter list, as an
+/// expression inside it sees it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ParameterlessLambda<'db> {
+    /// A lambda of the expression's own body.
+    Own(ExprId<'db>),
+    /// A lambda of a body around the class whose member the expression's
+    /// body is, which numbers its expressions differently.
+    Enclosing,
 }
 
 /// Where the name of a local class is in scope: from its declaration to the
