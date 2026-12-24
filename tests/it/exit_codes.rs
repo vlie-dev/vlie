@@ -4,8 +4,10 @@
 //! The exit codes of every command but `vlie lsp` (`REQ-0729`) and the form
 //! of a usage error (`REQ-0731`).
 
+use std::process::Command;
+
 fn run(args: &[&str]) -> (i32, String) {
-    let output = crate::vlie_command()
+    let output = Command::new(crate::vlie_bin())
         .args(args)
         .env("VLIE_STORE", "0")
         .output()

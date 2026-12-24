@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::Path;
-use std::process::Output;
+use std::process::{Command, Output};
 
 use serde_json::Value;
 
 fn dump_cst(dir: &Path, name: &str, text: &str) -> (Output, Option<Value>) {
     let file = dir.join(name);
     std::fs::write(&file, text).expect("write source");
-    let output = crate::vlie_command()
+    let output = Command::new(crate::vlie_bin())
         .current_dir(dir)
         .args(["check", "--dump-cst", "--file"])
         .arg(&file)
@@ -90,7 +90,7 @@ fn dump_cst_rejects_missing_file_and_conflicting_flags() {
             "error",
         ],
     ] {
-        let output = crate::vlie_command()
+        let output = Command::new(crate::vlie_bin())
             .args(args)
             .output()
             .expect("failed to run vlie binary");
@@ -105,7 +105,7 @@ fn dump_cst_failures_exit_two_with_an_error_and_no_output() {
     std::fs::write(dir.path().join("Binary.java"), b"class A { }\0").expect("write");
     std::fs::write(dir.path().join("notes.txt"), "text").expect("write");
     for name in ["Missing.java", "Binary.java", "notes.txt"] {
-        let output = crate::vlie_command()
+        let output = Command::new(crate::vlie_bin())
             .current_dir(dir.path())
             .args(["check", "--dump-cst", "--file", name])
             .output()
@@ -127,7 +127,7 @@ fn dump_cst_handles_a_very_long_operator_chain() {
     let file = dir.path().join("A.java");
     let chain = vec!["1"; 125_000].join(" + ");
     std::fs::write(&file, format!("class A {{ int x = {chain}; }}\n")).expect("write");
-    let output = crate::vlie_command()
+    let output = Command::new(crate::vlie_bin())
         .env("VLIE_STACK_SIZE", "64")
         .args(["check", "--dump-cst", "--file"])
         .arg(&file)

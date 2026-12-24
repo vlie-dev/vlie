@@ -173,7 +173,6 @@ fn start_with(
     trust_config_dir: Option<std::path::PathBuf>,
     configure: impl FnOnce(&mut vlie_lsp::server::ServerState) + Send + 'static,
 ) -> TestClient {
-    let cache = crate::workspace_cache_dir();
     let (client, server) = tokio::io::duplex(1 << 20);
     let (server_read, server_write) = tokio::io::split(server);
     // The main loop parses as edits arrive, so it runs on a thread with the
@@ -188,12 +187,11 @@ fn start_with(
                 .block_on(async {
                     let input = futures::io::BufReader::new(server_read.compat());
                     let output = server_write.compat_write();
-                    vlie_lsp::serve_with(input, output, |state| {
-                        state.set_workspace_cache_dir(cache);
-                        state.set_trust_config_dir(trust_config_dir);
-                        configure(state);
-                    })
-                    .await
+                    if trust_config_dir.is_some() {
+                        vlie_lsp::serve_with_trust_config_dir(input, output, trust_config_dir).await
+                    } else {
+                        vlie_lsp::serve_with(input, output, configure).await
+                    }
                 })
                 .unwrap()
         })

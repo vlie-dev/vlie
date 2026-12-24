@@ -42,16 +42,3 @@ pub(crate) fn vlie_bin() -> String {
 pub(crate) fn vlied_beside(path: &str) -> std::path::PathBuf {
     std::path::Path::new(path).with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX))
 }
-
-thread_local! {
-    static CACHE: tempfile::TempDir = tempfile::tempdir().expect("CLI test cache");
-}
-
-/// Launch the CLI with a cache scoped to the current test thread.
-pub(crate) fn vlie_command() -> std::process::Command {
-    let mut command = std::process::Command::new(vlie_bin());
-    CACHE.with(|cache| {
-        command.env("XDG_CACHE_HOME", cache.path());
-    });
-    command
-}

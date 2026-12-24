@@ -16,7 +16,6 @@ base64 = { workspace = true }
 md-5 = { workspace = true }
 vlie-common = { path = "../vlie-common", features = ["serde"] }
 vlie-ext-abi = { path = "../vlie-ext-abi" }
-vlie-project = { path = "../vlie-project" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-salsa = { path = "../vlie-salsa" }
 vlie-starlark = { path = "../vlie-starlark" }
@@ -34,7 +33,6 @@ tracing = { workspace = true }
 xxhash-rust = { workspace = true }
 
 [dev-dependencies]
-serde_json.workspace = true
 parking_lot = { workspace = true }
 tempfile = "3"
 zip = { workspace = true }

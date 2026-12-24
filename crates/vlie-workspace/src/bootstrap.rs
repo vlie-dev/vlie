@@ -183,8 +183,6 @@ fn convention_compilations(module: &str) -> BTreeMap<smol_str::SmolStr, vlie_sal
 /// Result of an initial [`bootstrap_workspace`] call.
 #[derive(Debug, Clone)]
 pub struct BootstrapReport {
-    /// Fingerprint of the project model captured by the source scan.
-    pub model_fingerprint: u64,
     /// Source roots that were walked (convention-detected, or the workspace root itself
     /// as a fallback when no Gradle/Maven build files were found).
     pub source_roots: Vec<PathBuf>,
@@ -229,7 +227,6 @@ pub(crate) struct FileView {
 /// no database and no VFS, so the language server scans on a background
 /// job and applies the scan on its main loop (ADR-0457).
 pub struct WorkspaceScan {
-    model_fingerprint: u64,
     /// The canonical workspace root the scan read.
     workspace_root: PathBuf,
     /// An existing build descriptor for configuration diagnostics.
@@ -281,11 +278,6 @@ pub struct WorkspaceScan {
 }
 
 impl WorkspaceScan {
-    /// Fingerprint of the project model used to discover these sources.
-    pub fn model_fingerprint(&self) -> u64 {
-        self.model_fingerprint
-    }
-
     /// The store path, compilation and content hash of every file and
     /// compilation view the scan read, as applying the scan gives them to
     /// the inputs, so the workspace store can be probed for them before the
@@ -734,7 +726,6 @@ pub fn discover_workspace(
         .collect();
     DiscoveredWorkspace {
         scan: WorkspaceScan {
-            model_fingerprint: resolved.model_fingerprint,
             workspace_root: workspace_root
                 .canonicalize()
                 .unwrap_or_else(|_| workspace_root.to_path_buf()),
@@ -858,7 +849,6 @@ pub fn apply_workspace_scan<D: Db>(
     scan: WorkspaceScan,
 ) -> BootstrapReport {
     let WorkspaceScan {
-        model_fingerprint,
         workspace_root,
         workspace_descriptor,
         modules,
@@ -1255,7 +1245,6 @@ pub fn apply_workspace_scan<D: Db>(
     db.set_availability(vlie_salsa::AvailabilityLevel::FullyParsed);
 
     BootstrapReport {
-        model_fingerprint,
         source_roots,
         files_indexed: file_ids,
         model_warning,
@@ -2664,11 +2653,8 @@ fn build_descriptor(root: &Path) -> Option<PathBuf> {
 /// still finds a module a partial or failed sync missed. Empty when no
 /// Gradle/Maven build system is found, or detection found one but named no
 /// source roots anywhere.
-fn resolve_convention_modules(
-    conventions: Option<&vlie_project::ConventionModel>,
-    unsynced: bool,
-) -> Vec<ModuleRoots> {
-    match conventions {
+fn resolve_convention_modules(workspace_root: &Path, unsynced: bool) -> Vec<ModuleRoots> {
+    match vlie_project::detect_project(workspace_root) {
         Some(model) => model
             .modules
             .iter()
@@ -2772,7 +2758,6 @@ fn resolve_convention_modules(
 /// applies to everything else. See `bootstrap_workspace`'s use of
 /// `synced_root_count`.
 struct ResolvedModules {
-    model_fingerprint: u64,
     modules: Vec<ModuleRoots>,
     synced_root_count: usize,
     workspace_descriptor: Option<PathBuf>,
@@ -2793,17 +2778,11 @@ fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
             .or_else(|| Some(workspace_root.join(".vlie/project.json")))
         },
     );
-    let conventions = vlie_project::detect_project(workspace_root);
-    let model_fingerprint = vlie_project::workspace_model_fingerprint(
-        workspace_root,
-        config.as_ref(),
-        conventions.as_ref(),
-    );
     let mut modules = config
         .and_then(|config| synced_modules(workspace_root, &config))
         .unwrap_or_default();
     let synced_root_count = modules.len();
-    modules.extend(resolve_convention_modules(conventions.as_ref(), unsynced));
+    modules.extend(resolve_convention_modules(workspace_root, unsynced));
     modules.push(ModuleRoots {
         classpath_incomplete: true,
         id: None,
@@ -2824,7 +2803,6 @@ fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
         source_path: None,
     });
     ResolvedModules {
-        model_fingerprint,
         modules,
         synced_root_count,
         workspace_descriptor,

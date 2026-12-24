@@ -215,7 +215,6 @@ pub struct ServerState {
     /// allowing integration tests to isolate per-user trust without mutating
     /// process-global environment variables.
     pub(crate) trust_config_dir: Option<PathBuf>,
-    workspace_cache_dir: PathBuf,
     pub(crate) encoding: Encoding,
     pub(crate) open: FxHashMap<PathBuf, OpenDocument>,
     pub(crate) delivery: Delivery,
@@ -330,7 +329,6 @@ impl ServerState {
             settings: EditorSettings::default(),
             client_trust: vlie_project::TrustPolicy::UserList,
             trust_config_dir: None,
-            workspace_cache_dir: vlie_common::user_cache_dir(),
             encoding: Encoding::Utf16,
             open: FxHashMap::default(),
             delivery: Delivery::default(),
@@ -372,16 +370,6 @@ impl ServerState {
     pub fn with_trust_config_dir(mut self, trust_config_dir: Option<PathBuf>) -> Self {
         self.trust_config_dir = trust_config_dir;
         self
-    }
-
-    /// Configure an explicit workspace index cache base before indexing.
-    pub fn set_workspace_cache_dir(&mut self, cache: PathBuf) {
-        self.workspace_cache_dir = cache;
-    }
-
-    /// Configure the directory used for per-user trust lookups.
-    pub fn set_trust_config_dir(&mut self, trust_config_dir: Option<PathBuf>) {
-        self.trust_config_dir = trust_config_dir;
     }
 
     /// Whether `root` is trusted for build execution: an explicit
@@ -631,7 +619,6 @@ impl ServerState {
         self.watch.discard_buffered();
         crate::workspace::begin_watching(self);
         let reader = self.vfs.disk_reader();
-        let cache = self.workspace_cache_dir.clone();
         let hold = self.scan_hold.clone();
         let progress = progress.clone();
         let failed = progress.clone();
@@ -673,12 +660,7 @@ impl ServerState {
                 let stores = scans
                     .iter()
                     .map(|(folder, scan)| {
-                        let store = vlie_def::persist::open_workspace_store_for_model_in(
-                            folder,
-                            &cache,
-                            scan.model_fingerprint(),
-                            &indexes,
-                        )?;
+                        let store = vlie_def::persist::open_workspace_store(folder, &indexes)?;
                         let entries: Vec<_> = scan
                             .store_entries()
                             .into_iter()

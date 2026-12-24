@@ -4,6 +4,7 @@
 
 #[cfg(unix)]
 use std::path::Path;
+use std::process::Command;
 #[cfg(unix)]
 use std::process::Output;
 
@@ -43,7 +44,7 @@ fn gradle_build(status: u8) -> tempfile::TempDir {
 #[cfg(unix)]
 fn sync(root: &Path, args: &[&str]) -> Output {
     let config = tempfile::TempDir::new().unwrap();
-    crate::vlie_command()
+    Command::new(crate::vlie_bin())
         .env("XDG_CONFIG_HOME", config.path())
         .args(["sync", "--trust"])
         .arg("--project-dir")
@@ -193,7 +194,7 @@ fn a_missing_build_tool_fails_with_how_to_get_one() {
     ] {
         let tmp = tempfile::TempDir::new().unwrap();
         std::fs::write(tmp.path().join(file), "").unwrap();
-        let output = crate::vlie_command()
+        let output = Command::new(crate::vlie_bin())
             .args(["sync", "--trust", "--project-dir"])
             .arg(tmp.path())
             .env("XDG_CONFIG_HOME", empty.path())
@@ -241,7 +242,7 @@ fn a_check_warns_of_a_model_that_doesnt_load() {
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(root.join(".vlie/project.json"), r#"{"version": 2, "mod"#).unwrap();
 
-    let output = crate::vlie_command()
+    let output = Command::new(crate::vlie_bin())
         .args(["check", "--format", "json"])
         .arg(root)
         .output()
@@ -278,7 +279,7 @@ mod exit_status {
     use std::process::Command;
 
     fn vlie_with_config(xdg_config: &Path) -> Command {
-        let mut cmd = crate::vlie_command();
+        let mut cmd = Command::new(crate::vlie_bin());
         cmd.env("XDG_CONFIG_HOME", xdg_config);
         cmd.env("VLIE_STORE", "0");
         cmd
@@ -286,7 +287,7 @@ mod exit_status {
 
     /// A `vlie` with no configuration directory to find.
     fn vlie_without_config() -> Command {
-        let mut cmd = crate::vlie_command();
+        let mut cmd = Command::new(crate::vlie_bin());
         cmd.env_remove("XDG_CONFIG_HOME")
             .env_remove("HOME")
             .env_remove("USERPROFILE")
@@ -467,7 +468,7 @@ fn capture_off_syncs_the_model_and_records_that_capture_is_off() {
 /// REQ-6951: `--capture` takes `on` or `off` and nothing else.
 #[test]
 fn capture_takes_on_or_off() {
-    let output = crate::vlie_command()
+    let output = Command::new(crate::vlie_bin())
         .args(["sync", "--capture", "sometimes"])
         .output()
         .expect("failed to run vlie binary");
@@ -490,7 +491,7 @@ fn a_checks_automatic_sync_keeps_capture_off() {
     let root = tmp.path();
     let config = tempfile::TempDir::new().unwrap();
     let vlie = |args: &[&str]| {
-        crate::vlie_command()
+        Command::new(crate::vlie_bin())
             .env("XDG_CONFIG_HOME", config.path())
             .args(args)
             .output()
@@ -551,7 +552,7 @@ fn unresolved_dependencies_are_reported_even_when_quiet() {
     }
 
     // A later check of that model says what it lacks.
-    let output = crate::vlie_command()
+    let output = Command::new(crate::vlie_bin())
         .args(["check", "--no-sync", "--quiet"])
         .arg(root)
         .output()

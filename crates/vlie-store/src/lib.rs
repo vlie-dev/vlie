@@ -31,7 +31,6 @@
 
 mod format_version;
 mod lock;
-mod retention;
 pub mod rkyv_with;
 mod sys;
 mod table;

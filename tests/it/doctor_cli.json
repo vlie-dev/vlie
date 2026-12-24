@@ -73,8 +73,7 @@
   "workspace": "$ROOT/workspace",
   "workspace_store": {
     "hint": null,
-    "path": "$ROOT/cache/vlie/index/$PROJECT-$SALT/format-1",
-    "platform_default_unconfirmed": false,
+    "path": "$ROOT/workspace/.vlie/cache/index/format-1",
     "size_bytes": 0,
     "status": "ok",
     "summary": "Store has not been created."

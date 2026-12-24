@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-22
 states:
   [
     REQ-1110,
@@ -147,11 +147,6 @@ REQ-7029):
   directories are preserved (REQ-1117).
 - Unreadable files are treated as new so I/O failures surface downstream
   rather than silently dropping files.
-- `WorkspaceScan::model_fingerprint` captures the loaded project model
-  and convention roots for the salted persistent workspace store
-  (SPC-0175). `BootstrapReport` carries the same fingerprint to the
-  batch and benchmark callers, and the language server uses it on the
-  background scan.
 - The scan records each kept file a copy was left out for
   (`WorkspaceScan::copy_keepers`), and `apply_workspace_scan` stores
   them in `Workspace::copy_keepers`, an input no query reads: an edit to

@@ -2,19 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
 #[test]
 fn mcp_stdio_carries_only_protocol_frames() {
     let root = tempfile::tempdir().unwrap();
-    let help = crate::vlie_command().arg("--help").output().unwrap();
+    let help = Command::new(crate::vlie_bin())
+        .arg("--help")
+        .output()
+        .unwrap();
     assert!(help.status.success());
     assert!(!String::from_utf8(help.stdout).unwrap().contains("mcp"));
 
     for args in [vec!["mcp"], vec!["mcp", "--root", "."]] {
-        let mut child = crate::vlie_command()
+        let mut child = Command::new(crate::vlie_bin())
             .args(args)
             .current_dir(root.path())
             .stdin(Stdio::piped())
@@ -69,7 +72,7 @@ fn mcp_stdio_carries_only_protocol_frames() {
         assert_eq!(frames[2]["result"]["isError"], true);
     }
 
-    let invalid = crate::vlie_command()
+    let invalid = Command::new(crate::vlie_bin())
         .args(["mcp", "--root", "absent"])
         .current_dir(root.path())
         .output()
@@ -82,7 +85,7 @@ fn mcp_stdio_carries_only_protocol_frames() {
 #[cfg(unix)]
 #[test]
 fn mcp_closed_stdout_reports_a_transport_failure() {
-    let mut child = crate::vlie_command()
+    let mut child = Command::new(crate::vlie_bin())
         .arg("mcp")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

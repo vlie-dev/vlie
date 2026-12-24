@@ -113,19 +113,7 @@ fn doctor_reports_an_untrusted_stale_maven_workspace_without_writing() {
     let normalized = run(&["--format", "json"])
         .replace(encoded_root.trim_matches('"'), "$ROOT")
         .replace(r"\\", "/");
-    let mut report: Value = serde_json::from_str(&normalized).unwrap();
-    let path = report["workspace_store"]["path"].as_str().unwrap();
-    let name = path
-        .strip_prefix("$ROOT/cache/vlie/index/")
-        .unwrap()
-        .strip_suffix("/format-1")
-        .unwrap();
-    let (project, salt) = name.split_once('-').unwrap();
-    for digest in [project, salt] {
-        assert_eq!(digest.len(), 16);
-        assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    }
-    report["workspace_store"]["path"] = "$ROOT/cache/vlie/index/$PROJECT-$SALT/format-1".into();
+    let report: Value = serde_json::from_str(&normalized).unwrap();
     let snapshot: Value = serde_json::from_str(include_str!("doctor_cli.json")).unwrap();
     assert_eq!(report, snapshot);
 

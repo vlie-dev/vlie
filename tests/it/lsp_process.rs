@@ -1,7 +1,7 @@
 //! `vlie lsp` as an editor starts it: the real binary over pipes.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -66,7 +66,7 @@ impl Server {
 
     /// [`Server::start`] with `env` set for the server's process.
     fn start_with(env: &[(&str, &str)]) -> Server {
-        let mut child = crate::vlie_command()
+        let mut child = Command::new(crate::vlie_bin())
             .arg("lsp")
             .envs(env.iter().copied())
             .stdin(Stdio::piped())
@@ -224,7 +224,7 @@ fn the_log_goes_to_stderr_and_never_to_stdout() {
     })
     .to_string();
     let exit = json!({"jsonrpc": "2.0", "method": "exit"}).to_string();
-    let mut child = crate::vlie_command()
+    let mut child = Command::new(crate::vlie_bin())
         .arg("lsp")
         .env("VLIE_LOG", "trace")
         .stdin(Stdio::piped())
@@ -286,7 +286,7 @@ fn a_routine_warning_is_sent_typed_and_kept_off_stderr() {
         json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}),
         json!({"jsonrpc": "2.0", "method": "exit"}),
     ];
-    let mut child = crate::vlie_command()
+    let mut child = Command::new(crate::vlie_bin())
         .arg("lsp")
         .env_remove("VLIE_LOG")
         .env_remove("RUST_LOG")
@@ -351,7 +351,7 @@ fn the_server_exits_when_its_input_closes() {
 #[test]
 fn the_server_exits_when_its_client_process_dies() {
     let workspace = workspace();
-    let mut client = std::process::Command::new("sleep")
+    let mut client = Command::new("sleep")
         .arg("60")
         .spawn()
         .expect("a stand-in client process starts");
@@ -411,7 +411,7 @@ fn checking_during_an_editor_session_preserves_both_results() {
     let root = dir.path().canonicalize().unwrap();
     std::fs::write(root.join("B.java"), "class B {").unwrap();
     let check = || {
-        crate::vlie_command()
+        Command::new(crate::vlie_bin())
             .arg("check")
             .arg(&root)
             .args(["--format", "json"])
