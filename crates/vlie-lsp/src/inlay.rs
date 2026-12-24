@@ -106,18 +106,25 @@ pub fn register(router: &mut Router<ServerState>) {
                             .iter()
                             .map(|part| json!({"value": part.text}))
                             .collect();
+                        // LSP has no kind for a lambda's result.
                         let (kind, padding_left, padding_right) = match hint.kind {
-                            HintKind::Type => (1, false, false),
-                            HintKind::Parameter => (2, false, true),
+                            HintKind::Type => (Some(1), false, false),
+                            HintKind::Parameter => (Some(2), false, true),
+                            // Apart from the `{` before it and from an `it`
+                            // hint or the code after it.
+                            HintKind::Receiver => (Some(1), true, true),
+                            HintKind::Return => (None, false, true),
                         };
                         let mut value = json!({
                             "position": text.range(rowan::TextRange::empty(hint.offset)).start,
                             "label": labels,
-                            "kind": kind,
                             "paddingLeft": padding_left,
                             "paddingRight": padding_right,
                             "data": data.to_value()?,
                         });
+                        if let Some(kind) = kind {
+                            value["kind"] = json!(kind);
+                        }
                         if eager {
                             value = resolved(db, &mut cx, value, &parts, language);
                         }

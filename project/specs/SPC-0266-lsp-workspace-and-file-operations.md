@@ -31,7 +31,7 @@ states:
 | Implementation | Implemented                                                                                                      |
 | Owning modules | `crates/vlie-lsp/src/workspace.rs` (`workspace/{settings,file_ops}.rs`), `crates/vlie-service/src/file_moves.rs` |
 
-Workspace folder updates, editor settings (`workspace/configuration` + `vlie lsp --settings-schema`), dynamic and native fallback file watchers, `.vlie.toml` and extension-config live reloading, and all six LSP file-operation handlers (`willCreate`, `willRename`, `willDelete`, `didCreate`, `didRename`, `didDelete`) are implemented.
+Workspace folder updates, editor settings (`workspace/configuration` + `vlie lsp --settings-schema`), dynamic and native fallback file watchers, `.vlie.toml` and extension-config live reloading, and all eight LSP file-operation handlers (`willCreate`, `willRename`, `willDelete`, `didCreate`, `didRename`, `didDelete`) are implemented.
 
 ## Scope
 
@@ -51,16 +51,18 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Editor settings and `.vlie.toml` (`REQ-9863`, `REQ-9864`, `REQ-9950`, `REQ-9951`)
 
-- **Settings schema (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**: All six editor settings live in one static `SETTINGS` table read by `EditorSettings::from_sections` and exported as a JSON Schema (draft 2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). `settings_schema` emits flat dotted keys because editor declarations such as VS Code's `contributes.configuration` use dotted keys, letting plugins compare key by key without flattening, while `Setting::value` splits on `.` when reading `workspace/configuration`. `EditorSettings::from_sections` reads fields exclusively through `Setting::flag` and `Setting::choice` to prevent drift between the schema and server parsing, enforced by the unit test `the_settings_table_is_what_the_server_reads`.
+- **Settings schema (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**: All eight editor settings live in one static `SETTINGS` table read by `EditorSettings::from_sections` and exported as a JSON Schema (draft 2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). `settings_schema` emits flat dotted keys because editor declarations such as VS Code's `contributes.configuration` use dotted keys, letting plugins compare key by key without flattening, while `Setting::value` splits on `.` when reading `workspace/configuration`. `EditorSettings::from_sections` reads fields exclusively through `Setting::flag` and `Setting::choice` to prevent drift between the schema and server parsing, enforced by the unit test `the_settings_table_is_what_the_server_reads`.
 
-| Key                              | Type / values            | Default | Refresh on change                                                                                |
-| -------------------------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------ |
-| `vlie.telemetry`                 | `boolean`                | `false` | None (affects subsequent events only)                                                            |
-| `vlie.sync`                      | `"ask"` \| `"automatic"` | `"ask"` | None (affects subsequent build syncs)                                                            |
-| `vlie.inlayHints.types`          | `boolean`                | `true`  | `workspace/inlayHint/refresh`                                                                    |
-| `vlie.inlayHints.parameterNames` | `boolean`                | `true`  | `workspace/inlayHint/refresh`                                                                    |
-| `vlie.formatOnSave`              | `boolean`                | `false` | None (affects subsequent save requests)                                                          |
-| `vlie.captureBuildDiagnostics`   | `boolean`                | `true`  | None (affects subsequent build syncs; a sync with it `false` logs at `Info` that capture is off) |
+| Key                               | Type / values            | Default | Refresh on change                                                                                |
+| --------------------------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------ |
+| `vlie.telemetry`                  | `boolean`                | `false` | None (affects subsequent events only)                                                            |
+| `vlie.sync`                       | `"ask"` \| `"automatic"` | `"ask"` | None (affects subsequent build syncs)                                                            |
+| `vlie.inlayHints.types`           | `boolean`                | `true`  | `workspace/inlayHint/refresh`                                                                    |
+| `vlie.inlayHints.parameterNames`  | `boolean`                | `true`  | `workspace/inlayHint/refresh`                                                                    |
+| `vlie.inlayHints.lambdaReceivers` | `boolean`                | `true`  | `workspace/inlayHint/refresh`                                                                    |
+| `vlie.inlayHints.lambdaReturns`   | `boolean`                | `true`  | `workspace/inlayHint/refresh`                                                                    |
+| `vlie.formatOnSave`               | `boolean`                | `false` | None (affects subsequent save requests)                                                          |
+| `vlie.captureBuildDiagnostics`    | `boolean`                | `true`  | None (affects subsequent build syncs; a sync with it `false` logs at `Info` that capture is off) |
 
 - **First sync (`REQ-9953`)**: Folders present at `initialized` or added later that were never synced are offered a sync once the latest settings request is answered; an answer to an earlier request is ignored (`SPC-0264`).
 - **Reading settings**: At `initialized` and on `workspace/didChangeConfiguration`, the server requests the `vlie` section per folder via `workspace/configuration` (or reads `params.settings.vlie` directly for clients without `workspace/configuration`). The first folder setting a key wins; unknown keys and wrong-typed values are ignored. Keys set in `.vlie.toml` override editor settings so CI (`vlie check`) and every editor agree on project configuration instead of diverging per user.

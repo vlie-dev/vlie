@@ -5409,6 +5409,53 @@ async fn a_settings_change_turns_a_hint_kind_off_and_refreshes() {
     }
 }
 
+/// REQ-8485, REQ-8493: a lambda's receiver hint is a type hint and its
+/// result hint has no LSP kind, and REQ-9937: each turns off on its own from
+/// the next result after a configuration change.
+#[tokio::test]
+async fn lambda_hints_show_the_receiver_and_the_result() {
+    let files = [(
+        "A.kt",
+        "class Dsl\nfun <T> dsl(block: Dsl.() -> T) {}\nfun f() {\n    dsl {\n        1\n    }\n}\n",
+    )];
+    let refreshing = json!({"workspace": {"inlayHint": {"refreshSupport": true}}});
+    let (mut client, _workspace, uris) = session_on(&files, refreshing).await;
+    let hints = inlay_hints_of(&mut client, 2, &uris[0]).await;
+    let labels: Vec<String> = hints.iter().map(hint_label).collect();
+    assert_eq!(labels, ["this: Dsl", "^dsl"], "{hints:?}");
+    assert_eq!(hints[0]["kind"], 1);
+    assert_eq!(hints[0]["paddingLeft"], true);
+    assert!(hints[1].get("kind").is_none(), "{hints:?}");
+    assert_eq!(hints[1]["position"], json!({"line": 4, "character": 8}));
+
+    let changes = [
+        (json!({"lambdaReceivers": false}), &["^dsl"][..]),
+        (json!({"lambdaReturns": false}), &["this: Dsl"][..]),
+        (json!({}), &["this: Dsl", "^dsl"][..]),
+    ];
+    for (id, (inlay_hints, expected)) in (3..).zip(changes) {
+        client.skipped.clear();
+        client
+            .notify(
+                "workspace/didChangeConfiguration",
+                json!({"settings": {"vlie": {"inlayHints": inlay_hints}}}),
+            )
+            .await;
+        let refresh = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client.server_request("workspace/inlayHint/refresh"),
+        )
+        .await;
+        assert!(refresh.is_ok(), "{inlay_hints}: no refresh");
+        let labels: Vec<String> = inlay_hints_of(&mut client, id, &uris[0])
+            .await
+            .iter()
+            .map(hint_label)
+            .collect();
+        assert_eq!(labels, expected, "{inlay_hints}");
+    }
+}
+
 /// REQ-9853, REQ-9854: a debugger stopped on a line gets a lookup for each
 /// variable in scope up to it and none for one declared after it, and an
 /// edit asks a client that declares it to refresh, in Java and Kotlin.

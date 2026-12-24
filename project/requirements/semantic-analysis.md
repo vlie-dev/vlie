@@ -1021,7 +1021,7 @@ In `if (x instanceof String s)`, the binding `s` MUST have type `String` and be 
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/inlay_hints.rs, crates/vlie-service/tests/kotlin_property_types.rs]
+- tests: [crates/vlie-service/src/inlay_hints/tests.rs, crates/vlie-service/tests/kotlin_property_types.rs]
 
 For a Java `var` or Kotlin `val` or `var` declaration without a written type, the server MUST return an inlay hint with the inferred type, such as `: String` for `var x = "hello"`.
 
@@ -1033,6 +1033,30 @@ For a Java `var` or Kotlin `val` or `var` declaration without a written type, th
 - verification: behavioural
 
 For a lambda parameter without a written type, the server MUST return an inlay hint with the inferred parameter type.
+
+## REQ-8485
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests: [crates/vlie-service/src/inlay_hints/tests.rs, crates/vlie-lsp/tests/it/session.rs]
+
+For a Kotlin lambda literal whose function type has a receiver, the server MUST return an inlay hint after its `{` with the receiver's type, such as `this: StringBuilder` in `buildString { }`.
+
+A scope function or a builder changes what `this` names with nothing in the source saying so.
+
+## REQ-8493
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests: [crates/vlie-service/src/inlay_hints/tests.rs, crates/vlie-lsp/tests/it/session.rs]
+
+For a Kotlin lambda literal written over several lines that has a label and gives a value, the server MUST return an inlay hint with that label, such as `^let`, before its last expression, and none for a one-line lambda.
+
+The last expression of a lambda is its value with no `return` to say so, and in a long or nested lambda the reader can't tell which lambda takes it.
 
 ## REQ-8483
 

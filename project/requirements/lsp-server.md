@@ -1511,7 +1511,7 @@ An editor applies the preferred fix from one keystroke, so marking one of two im
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/inlay_hints.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/inlay_hints/tests.rs]
 
 For a Java or Kotlin call argument that is a literal or `null`, the LSP server MUST return an inlay hint of kind `Parameter` naming the parameter the argument binds to, such as `timeout:` before `30` in `connect(host, 30)`, and none for a Kotlin named argument or a parameter whose name is absent from the source, the library's class file and its attached source archive.
 
@@ -1533,12 +1533,12 @@ A hint in one file shows a type another file declares, so renaming `Helper` to `
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - elaborates: REQ-8483
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/workspace/settings.rs, crates/vlie-service/src/inlay_hints.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/workspace/settings.rs, crates/vlie-service/src/inlay_hints/tests.rs]
 
-The editor settings `vlie.inlayHints.types` and `vlie.inlayHints.parameterNames`, each on unless set to `false`, MUST turn the type hints and the parameter name hints off separately, each from the next inlay hint result after the setting changes, with no restart.
+The editor settings `vlie.inlayHints.types`, `vlie.inlayHints.parameterNames`, `vlie.inlayHints.lambdaReceivers` and `vlie.inlayHints.lambdaReturns`, each on unless set to `false`, MUST turn the type hints, the parameter name hints, the lambda receiver hints and the lambda result hints off separately, each from the next inlay hint result after the setting changes, with no restart.
 
 An editor's own toggle hides every hint at once, so a user who wants the types and finds the parameter names noisy has no way to keep one kind without this setting.
 
@@ -1548,7 +1548,7 @@ An editor's own toggle hides every hint at once, so a user who wants the types a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/inlay_hints.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/inlay_hints/tests.rs]
 
 The LSP server MUST give an inlay hint a tooltip with the documentation of the type or parameter it names, and each label part that names a declaration that declaration's location, on `inlayHint/resolve` for a client that resolves them and in the list for one that doesn't.
 
