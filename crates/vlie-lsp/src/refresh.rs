@@ -47,6 +47,9 @@ pub enum Cause {
     /// An open document's text changed, which moves the names a debugger
     /// shows values for (REQ-9854).
     DocumentEdited,
+    /// A panic left an open document's text unknown, so its pulled
+    /// diagnostics are no longer answered (REQ-9942).
+    DocumentPoisoned,
     /// The background collection counted the workspace's uses again, after
     /// indexing or a save, which changes the counts lenses show.
     UsagesCollected,
@@ -104,6 +107,7 @@ impl Cause {
             // then, not on each keystroke, which would rerun every visible
             // lens's search for a client that counts them in the list.
             Cause::DocumentEdited => &[Feature::InlineValues],
+            Cause::DocumentPoisoned => &[Feature::Diagnostics],
             Cause::UsagesCollected => &[Feature::CodeLenses],
         }
     }
@@ -149,6 +153,10 @@ impl Refresh {
 
 /// The collection window ended.
 struct RefreshDue;
+
+/// A cause raised where the server state is out of reach, to [`request`] on
+/// the main loop.
+pub(crate) struct Requested(pub(crate) Cause);
 
 /// Record that `cause` happened; its refreshes go out when the collection
 /// window ends.
@@ -245,8 +253,12 @@ fn send(state: &mut ServerState) {
     }
 }
 
-/// Register the collection window's end.
+/// Register the collection window's end and the causes raised off the state.
 pub fn register(router: &mut Router<ServerState>) {
+    router.event::<Requested>(|state, Requested(cause)| {
+        request(state, cause);
+        ControlFlow::Continue(())
+    });
     router.event::<RefreshDue>(|state, RefreshDue| {
         send(state);
         ControlFlow::Continue(())

@@ -508,6 +508,18 @@ When the LSP server recovers from a failure that leaves no trace in any result, 
 
 A recovered failure otherwise disappears, and the editor's server log is the one place a user looks when a feature stops working. This includes the recovered failures reported as `J90001` or `K90001` in a file report.
 
+## REQ-9942
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests: [crates/vlie-lsp/src/poison/tests.rs]
+
+When the handler of a notification or of a server-internal event panics, the LSP server MUST keep running and report the panic through `window/showMessage`. When a panic or a Salsa cancellation interrupts a `didOpen`, `didChange` or `didClose`, the server MUST answer requests for that document with `-32801 ContentModified` until it has applied a later `didOpen` of it. A Salsa cancellation MUST NOT be reported.
+
+No response carries a notification's failure, and ending the server loses the state of every open document. A change that stopped part way leaves a text the server can't vouch for, and only a `didOpen` sends the whole text again.
+
 ## REQ-9823
 
 - class: functional

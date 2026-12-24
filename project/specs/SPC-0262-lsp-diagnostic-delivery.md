@@ -2,7 +2,7 @@
 id: SPC-0262
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-9827,
@@ -13,6 +13,7 @@ states:
     REQ-9857,
     REQ-9858,
     REQ-9877,
+    REQ-9942,
     REQ-9997,
   ]
 ---
@@ -59,15 +60,16 @@ flowchart LR
 
 ### Pull mode
 
-- **`textDocument/diagnostic` (`REQ-9855`, `REQ-9997`)**: Runs on a snapshot via `on_snapshot` (server-cancellable, `Reruns::NEVER`). Returns `RelatedUnchangedDocumentDiagnosticReport` when `previousResultId` matches `report.result_id`, and `RelatedFullDocumentDiagnosticReport` otherwise (with `related_documents: None`). When the URI does not name a workspace source file, the handler checks `compilation_reports` for a matching module build descriptor.
-- **`workspace/diagnostic` (`REQ-9856`, `REQ-9827`)**. On a cancellable snapshot, `diagnostics_for_streaming` delivers open files first and the rest in workspace order. As each physical file's last view arrives, the server merges all its views into one report. Matching `previousResultIds` yield unchanged reports. Clean files without a prior result are omitted. Build descriptors follow the sources. With a `partialResultToken`, every 64 reports form a `WorkspaceDiagnosticReportPartialResult` sent via `$/progress`. A final short chunk carries any remainder and the response has an empty `items` list.
-- **`workspace/diagnostic/refresh` (`REQ-9857`)**: `refresh.rs` compares each open document's `vlie_service::file_declaration_hash` (which excludes block bodies and positions) against its prior hash; when declarations change, or on `Cause::Indexed`, `Cause::ConfigurationChanged`, or `Cause::FilesChanged`, `Refresh` coalesces causes over a 50 ms window and sends `workspace/diagnostic/refresh` if `mode == Mode::Pull` and the client declares `workspace.diagnostics.refreshSupport`.
+- **`textDocument/diagnostic` (`REQ-9855`, `REQ-9997`)**: Runs on a snapshot via `on_snapshot` (server-cancellable, `Reruns::NEVER`). Returns `RelatedUnchangedDocumentDiagnosticReport` when `previousResultId` matches `report.result_id`, and `RelatedFullDocumentDiagnosticReport` otherwise (with `related_documents: None`). A pull for a poisoned document answers `-32801 ContentModified` (`SPC-0260`, `REQ-9942`). When the URI does not name a workspace source file, the handler checks `compilation_reports` for a matching module build descriptor.
+- **`workspace/diagnostic` (`REQ-9856`, `REQ-9827`)**. On a cancellable snapshot, `diagnostics_for_streaming` delivers open files first and the rest in workspace order. As each physical file's last view arrives, the server merges all its views into one report. Matching `previousResultIds` yield unchanged reports. Clean files without a prior result are omitted. A poisoned document is reported like any other, from the text the server holds. Build descriptors follow the sources. With a `partialResultToken`, every 64 reports form a `WorkspaceDiagnosticReportPartialResult` sent via `$/progress`. A final short chunk carries any remainder and the response has an empty `items` list.
+- **`workspace/diagnostic/refresh` (`REQ-9857`)**: `refresh.rs` compares each open document's `vlie_service::file_declaration_hash` (which excludes block bodies and positions) against its prior hash; when declarations change, or on `Cause::Indexed`, `Cause::ConfigurationChanged`, `Cause::FilesChanged`, or `Cause::DocumentPoisoned` (a document change that didn't finish, `REQ-9942`), `Refresh` coalesces causes over a 50 ms window and sends `workspace/diagnostic/refresh` if `mode == Mode::Pull` and the client declares `workspace.diagnostics.refreshSupport`.
 
 ### Push mode, open, and save hooks
 
 - **`textDocument/didOpen` (`REQ-8797`, `REQ-9858`, `REQ-9927`)**. The opened document becomes the most recently active file. Push mode bypasses the debounce and schedules diagnostics for every open document if the open changed the database, since that write cancels in-flight publishes. If the database is unchanged, it publishes the opened document before rechecking closed files with prior diagnostics. Pull mode warms the opened document's Salsa memos. Database changes request `Cause::FilesChanged` to refresh dependent features. `refresh::document_changed` records the opened document's declaration hash.
 - **Open files**. Document edits and disk changes debounce for 200 ms. The current debounce, configuration changes and save hooks submit open views to the driver on a snapshot, which runs the stages of the current startup level, so no type, flow or semantic finding is published before `FullSemantic`. The main loop publishes open files before build descriptors, checks document versions (`REQ-1302`), and suppresses matching result IDs (`REQ-8805`).
-- **Close (`REQ-8799`)**. Closing restores disk content and immediately publishes an empty set without a version. If the file had diagnostics, the server retains its URI and records the empty result ID so a clean disk report needs no further notification.
+- **Poisoned documents (`REQ-9942`)**. Push delivery doesn't single out a poisoned document: a later publish computes it from the text the server holds. Its `didChange` is dropped, so it arms no debounce.
+- **Close (`REQ-8799`)**. Closing, of a poisoned document too, restores disk content and immediately publishes an empty set without a version. If the file had diagnostics, the server retains its URI and records the empty result ID so a clean disk report needs no further notification.
 - **Closed files (`REQ-8804`)**. After open reports for a cross-file trigger, the main loop queues closed files with prior nonempty reports in file ID order. Each `publish-closed` snapshot job analyzes up to 16 files together. The main loop sends changed reports without versions, clears missing files, removes clean files from consideration and skips reopened files. A closed file is a delivery target only while it holds a prior report, as a `PriorReport` demand of the diagnostic scope (`SPC-0220`), so the full-CST diagnostics that recheck runs are the one case of a closed file receiving them without a request. Another tick starts only while the generation is current and the queue has work. No idle timer drives this queue. A workspace reload remaps open IDs and clears old closed reports.
 - **`textDocument/willSave` (`REQ-9832`)**: Bypasses the 200 ms debounce — immediately schedules a push publish for the saved document in push mode, or spawns a `warm` background job in pull mode to populate Salsa memos before the client pulls.
 - **`textDocument/didSave` (`REQ-9830`)**: In push mode, immediately schedules a publish of all other open documents (excluding the saved document) without waiting for the debounce; in both modes, notifies `refresh::document_changed`.

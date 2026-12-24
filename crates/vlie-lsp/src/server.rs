@@ -31,6 +31,7 @@ use crate::bridge::Client;
 use crate::delivery::{self, Delivery};
 use crate::document::{file_language, language_of};
 use crate::guard::Update;
+use crate::poison::DocumentChange;
 use crate::position::Encoding;
 use crate::registration::{self, Registrations};
 use crate::router::Router;
@@ -275,6 +276,11 @@ pub struct ServerState {
     pub(crate) synced_while_indexing: FxHashSet<PathBuf>,
     /// The build syncs in flight, one per folder.
     pub(crate) syncs: crate::sync::Syncs,
+    /// The documents whose text an unfinished change left unknown.
+    pub(crate) poisoned: crate::poison::Poisoned,
+    /// Unwinds a test's document change after it was applied.
+    #[cfg(test)]
+    pub(crate) change_fault: Option<fn(DocumentChange, &str, Option<&str>)>,
     /// The refreshes waiting to go out (ADR-0461).
     pub(crate) refresh: crate::refresh::Refresh,
     /// The `.vlie.toml` configuration in force, `None` until indexing
@@ -342,6 +348,9 @@ impl ServerState {
             scan_hold: None,
             synced_while_indexing: FxHashSet::default(),
             syncs: crate::sync::Syncs::default(),
+            poisoned: crate::poison::Poisoned::default(),
+            #[cfg(test)]
+            change_fault: None,
             refresh: crate::refresh::Refresh::default(),
             project_config: None,
             format_configs: vlie_project::FormatConfigs::default(),
@@ -1094,6 +1103,7 @@ impl ScanHold {
 
 /// Register every handler on `router`.
 pub fn register(router: &mut Router<ServerState>) {
+    router.refuse_requests(crate::poison::refusal);
     router
         .request::<InitializeRequest, _>(|state, params| {
             std::future::ready(state.initialize(&params))
@@ -1112,16 +1122,19 @@ pub fn register(router: &mut Router<ServerState>) {
         // a client's progress for its own tokens needs nothing from it.
         .notification::<ProgressNotification>(|_, _| ControlFlow::Continue(()))
         .notification::<DidOpenTextDocumentNotification>(|state, params| {
-            state.did_open(params);
+            let uri = params.text_document.uri.clone();
+            state.change_document(&uri, DocumentChange::Open, |state| state.did_open(params));
             ControlFlow::Continue(())
         })
         .notification::<DidChangeTextDocumentNotification>(|state, params| {
-            state.did_change(params);
+            let uri = params.text_document.text_document_identifier.uri.clone();
+            state.change_document(&uri, DocumentChange::Edit, |state| state.did_change(params));
             crate::idle::edited(state);
             ControlFlow::Continue(())
         })
         .notification::<DidCloseTextDocumentNotification>(|state, params| {
-            state.did_close(params);
+            let uri = params.text_document.uri.clone();
+            state.change_document(&uri, DocumentChange::Close, |state| state.did_close(params));
             ControlFlow::Continue(())
         })
         // The text arrives through `didChange`, so a save changes no text the

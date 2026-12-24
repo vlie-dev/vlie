@@ -48,6 +48,7 @@ pub mod logging;
 pub mod navigation;
 pub mod notebooks;
 pub mod partial;
+mod poison;
 pub mod position;
 pub mod priority;
 pub mod recency;

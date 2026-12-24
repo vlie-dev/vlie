@@ -227,6 +227,17 @@ pub(crate) fn show_warning(client: &Client, message: impl Into<String>) {
     });
 }
 
+/// Report a failure the server recovered from that the user must know of at
+/// once: in the client's log (REQ-9822) and through `window/showMessage`.
+pub(crate) fn show_error(client: &Client, message: impl Into<String>) {
+    let message = message.into();
+    log_error(client, message.clone());
+    let _ = client.notify::<ShowMessageNotification>(ShowMessageParams {
+        kind: MessageType::Error,
+        message,
+    });
+}
+
 /// The condition `key` cleared, so it is shown again if it recurs.
 pub fn clear_condition(state: &mut ServerState, key: &str) {
     state.window.shown.remove(key);

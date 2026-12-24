@@ -19,6 +19,11 @@
 //! outside this one, which turns it into `-32603 InternalError`, and so
 //! does a panic Salsa propagated, because a client that retries it on the
 //! same revision meets it again (REQ-8309).
+//!
+//! A notification or a loopback event has no response to carry a failure, and
+//! a panic in one would unwind the main loop, so this layer catches it, reports
+//! it to the user and keeps the loop running (REQ-9942). A document whose
+//! change didn't finish stays poisoned.
 
 use std::future::Future;
 use std::ops::ControlFlow;
@@ -144,6 +149,34 @@ fn log_and_resume(client: &Client, method: &str, payload: Box<dyn std::any::Any 
     resume_unwind(payload)
 }
 
+/// Run `handle`, the handler of notification or event `name`, and keep the
+/// main loop running when it unwinds. A panic is reported to the user
+/// (REQ-9822, REQ-9942). A Salsa cancellation is dropped, because the next
+/// request computes the answer again.
+fn isolated(
+    client: &Client,
+    name: &str,
+    handle: impl FnOnce() -> ControlFlow<async_lsp::Result<()>>,
+) -> ControlFlow<async_lsp::Result<()>> {
+    // Asserting unwind safety accepts that the state may hold part of the
+    // handler's work: ending the server would lose all of it, and a document's
+    // text, the one part a client can't see is wrong, stays poisoned.
+    match catch_unwind(AssertUnwindSafe(handle)) {
+        Ok(flow) => flow,
+        Err(payload) if is_cancellation(&*payload) => ControlFlow::Continue(()),
+        Err(payload) => {
+            crate::window::show_error(
+                client,
+                format!(
+                    "the {name} handler panicked: {}",
+                    crate::panic_message(&*payload)
+                ),
+            );
+            ControlFlow::Continue(())
+        }
+    }
+}
+
 impl<S> Service<AnyRequest> for SalsaCancellation<S>
 where
     S: LspService<Error = ResponseError>,
@@ -184,11 +217,15 @@ where
     S::Future: Send + Unpin + 'static,
 {
     fn notify(&mut self, notification: AnyNotification) -> ControlFlow<async_lsp::Result<()>> {
-        self.inner.notify(notification)
+        let method = notification.method.clone();
+        let inner = &mut self.inner;
+        isolated(&self.client, &method, || inner.notify(notification))
     }
 
     fn emit(&mut self, event: AnyEvent) -> ControlFlow<async_lsp::Result<()>> {
-        self.inner.emit(event)
+        let name = event.type_name();
+        let inner = &mut self.inner;
+        isolated(&self.client, name, || inner.emit(event))
     }
 }
 
